@@ -13,6 +13,7 @@ step() {
 
 step cargo fmt --all -- --check
 step cargo clippy --workspace --all-targets --locked -- -D warnings
+step scripts/check_layer_probes.sh
 step cargo test --workspace --locked
 step cargo deny check
 step scripts/dep_count.sh
