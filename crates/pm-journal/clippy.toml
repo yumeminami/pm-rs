@@ -1,0 +1,14 @@
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "Replay requires stable iteration order." },
+    { path = "std::collections::HashSet", reason = "Replay requires stable iteration order." },
+    { path = "std::net::TcpStream", reason = "Network transport belongs at the edge." },
+    { path = "std::net::UdpSocket", reason = "Network transport belongs at the edge." },
+    { path = "std::net::TcpListener", reason = "Network transport belongs at the edge." },
+    { path = "std::thread::JoinHandle", reason = "The main loop owns execution." },
+]
+
+disallowed-methods = [
+    { path = "std::thread::spawn", reason = "The main loop owns execution." },
+    { path = "std::env::var", reason = "Supply configuration explicitly." },
+    { path = "std::env::var_os", reason = "Supply configuration explicitly." },
+]

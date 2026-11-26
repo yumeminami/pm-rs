@@ -1,0 +1,28 @@
+# Keep the layer boundaries visible in Cargo's dependency graph. All members
+# inherit the same compiler and lint policy so adding a crate preserves R4.
+# Check overflow in both profiles so replay and release fail consistently.
+[workspace]
+resolver = "2"
+members = ["crates/pm-types", "crates/pm-codec", "crates/pm-journal"]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.93"
+license = "UNLICENSED"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Tests may allow these locally.
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+
+[profile.release]
+overflow-checks = true
+debug = 1 # Crash reports need symbols.
+
+[profile.dev]
+overflow-checks = true

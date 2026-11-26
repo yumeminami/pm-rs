@@ -1,0 +1,27 @@
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "Replay requires stable iteration order." },
+    { path = "std::collections::HashSet", reason = "Replay requires stable iteration order." },
+    { path = "std::net::TcpStream", reason = "Network transport belongs at the edge." },
+    { path = "std::net::UdpSocket", reason = "Network transport belongs at the edge." },
+    { path = "std::net::TcpListener", reason = "Network transport belongs at the edge." },
+    { path = "std::thread::JoinHandle", reason = "The main loop owns execution." },
+    { path = "std::time::SystemTime", reason = "Pass time as an explicit input." },
+    { path = "std::time::Instant", reason = "Pass time as an explicit input." },
+    { path = "std::fs::File", reason = "File access belongs in the std I/O layer." },
+    { path = "std::fs::OpenOptions", reason = "File access belongs in the std I/O layer." },
+]
+
+disallowed-methods = [
+    { path = "std::thread::spawn", reason = "The main loop owns execution." },
+    { path = "std::env::var", reason = "Supply configuration explicitly." },
+    { path = "std::env::var_os", reason = "Supply configuration explicitly." },
+    { path = "std::env::vars", reason = "Supply configuration explicitly." },
+    { path = "std::env::args", reason = "Supply configuration explicitly." },
+    { path = "std::time::SystemTime::now", reason = "Replay must use recorded time." },
+    { path = "std::time::Instant::now", reason = "Replay must use recorded time." },
+    { path = "std::fs::read", reason = "File access belongs in the std I/O layer." },
+    { path = "std::fs::write", reason = "File access belongs in the std I/O layer." },
+    { path = "std::fs::read_to_string", reason = "File access belongs in the std I/O layer." },
+    { path = "std::fs::remove_file", reason = "File access belongs in the std I/O layer." },
+    { path = "std::fs::create_dir_all", reason = "File access belongs in the std I/O layer." },
+]
