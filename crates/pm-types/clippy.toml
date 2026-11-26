@@ -1,4 +1,8 @@
 disallowed-types = [
+    "std::process::Command", "std::thread::Builder", "std::net::ToSocketAddrs",
+    "std::os::unix::net::UnixStream", "std::os::unix::net::UnixListener", "std::os::unix::net::UnixDatagram",
+    "std::hash::RandomState",
+    "f32", "f64",
     { path = "std::collections::HashMap", reason = "Replay requires stable iteration order." },
     { path = "std::collections::HashSet", reason = "Replay requires stable iteration order." },
     { path = "std::net::TcpStream", reason = "Network transport belongs at the edge." },
@@ -12,6 +16,12 @@ disallowed-types = [
 ]
 
 disallowed-methods = [
+    "std::process::exit", "std::thread::scope", "std::thread::sleep",
+    "std::env::args_os", "std::env::vars_os", "std::env::current_dir", "std::env::set_var",
+    "std::fs::read_dir", "std::fs::metadata", "std::fs::rename", "std::fs::copy",
+    "std::fs::remove_dir_all", "std::fs::create_dir", "std::fs::symlink_metadata",
+    "std::path::Path::exists", "std::path::Path::metadata",
+    "std::time::SystemTime::elapsed", "std::time::Instant::elapsed",
     { path = "std::thread::spawn", reason = "The main loop owns execution." },
     { path = "std::env::var", reason = "Supply configuration explicitly." },
     { path = "std::env::var_os", reason = "Supply configuration explicitly." },

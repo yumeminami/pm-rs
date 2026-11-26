@@ -49,7 +49,7 @@ enter the workspace in M0. Later packages appear with their implementation.
 | Test | pm-sigcheck | Signature oracle using Python 1.0.2 vectors and the official SDK | Later |
 
 This repository has its own root `.gitignore` (added with the skeleton). It
-ignores only `target/`, so no file name is hidden here. We still avoid the names
+ignores `target/`, environment files, key material and `wallets.db`. We still avoid the names
 that the original Python repository ignores (directories journal/, data/, logs/,
 output/, control/ or capture/, and files matching *.log, *.gz or *.db) for
 modules and fixtures. Why: fixtures and code may be copied between the two
@@ -83,12 +83,14 @@ Std I/O bans std::net and std::thread. Confine std::fs to this layer so file
 access can be audited in one place. Apply `#![forbid(unsafe_code)]` everywhere
 through inherited `[workspace.lints]` so each workspace crate enforces R4.
 
-The skeleton PR (P4) delivers scripts/check_layer_probes.sh, a permanent CI
-check: for each M0 crate it copies the workspace to a temp directory, injects
-one forbidden construct at a time (HashMap, float arithmetic, Instant::now,
-std::fs, std::net, thread::spawn, env::var as the layer demands) and asserts
-that clippy fails with the expected diagnostic, plus a clean control that must
-pass. So a later clippy.toml edit cannot silently disable a layer rule.
+CI first rejects tracked paths under `target/`. In a temporary workspace,
+scripts/check_layer_probes.sh checks each layer against filesystem, process,
+thread, environment, network, random hashing, clock and float probes. Each
+rejection must match an error line. Clippy checks float types and arithmetic,
+and scripts/check_core_purity.sh checks explicit UNIX_EPOCH uses. Controls
+accept clean code, BTreeMap in pm-codec and filesystem reads in pm-journal.
+Removing the unsafe rules or the pm-codec Clippy configuration must let the
+corresponding unsafe or HashMap probe compile in the mutation self-test.
 P5/P6 deliver the other M0 enforcement scripts. check_layers.sh reads cargo metadata
 and checks the dependency edges above. check_core_purity.sh scans banned paths
 and f32/f64, catching uses that type and method lints alone can miss.

@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+scripts/check_tracked_target.sh
 rustc --version
 cargo --version
 cargo deny --version
@@ -13,6 +14,7 @@ step() {
 
 step cargo fmt --all -- --check
 step cargo clippy --workspace --all-targets --locked -- -D warnings
+step scripts/check_core_purity.sh
 step scripts/check_layer_probes.sh
 step cargo test --workspace --locked
 step cargo deny check

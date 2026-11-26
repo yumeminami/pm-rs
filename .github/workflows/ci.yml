@@ -1,10 +1,11 @@
 # Lean on purpose: this is a private repository on the free tier, so minutes
-# are a budget. Pull requests only (no push trigger, no duplicate runs), docs-only
+# are a budget. Pull requests and manual runs (no push trigger, no duplicate runs), docs-only
 # changes skip the run, a newer push cancels the older run, and the cargo
 # registry and the cargo-deny binary are cached. scripts/ci.sh is the single
 # entry point; the rd001 run of it is the evidence of record.
 name: ci
 on:
+  workflow_dispatch:
   pull_request:
     paths-ignore: ["**/*.md", "docs/**"]
 
@@ -20,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry/index
