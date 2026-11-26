@@ -143,13 +143,16 @@ a second outbox for the same writer.
 Writer IDs come from a process-wide counter (ours).
 Generic append accepts only non-request kinds. For Prepared or Cancel,
 append_prepared or append_cancel takes one owned request buffer and meta
-(the remaining key=value fields). The writer builds the record payload with
-request_sha256 (lowercase hex SHA-256 of the exact outbound bytes) and
-request_len (byte count). Meta cannot override either field. The writer
-moves that same buffer into Pending.request and returns the corresponding
+for non-conflicting fields such as timestamps, local_counter and run IDs already in the header.
+The writer parses the outbound request bytes and derives order_hash and the unsigned
+identity fields from them. For Prepared it also derives sig_sha256 from the signature in the request.
+It writes the derived fields, request_sha256 (lowercase hex SHA-256 of the exact outbound bytes)
+and request_len (byte count) into the record payload. The writer ignores any meta keys
+naming these fields and writes the derived values. It moves that same buffer into Pending.request and returns the corresponding
 Pending<T> (ours). Its fields and constructor
 are private. It implements neither Clone nor Copy. Only this token names a
 queueable request. Its writer, seq, kind and bytes come from that append.
+On recovery, request_sha256 is the identity of what was sent; recovery must never trust a disagreeing order_hash, and deriving order_hash and the unsigned identity fields from the same request buffer makes such disagreement unrepresentable in a committed record.
 Dropping a Pending without queueing leaves the Prepared or Cancel durable once committed but never sent; recovery treats “Prepared, no reply” as Unknown.
 Outbox<T>::queue consumes Pending<T> by value. A foreign token returns
 QueueError::WrongWriter. Rejected: queue(seq, Vec<u8>) let any bytes sit
@@ -165,7 +168,7 @@ the PlaceOrder and CancelOrder markers (F52a). At M2 pm-venue consumes a
 place permit in `submit_order` and a cancel permit in `cancel`.
 SendPermit implements neither Clone nor Copy. Its `into_request(self)`
 consumes it and returns its seq and owned bytes. pm-venue sends only those
-bytes. Rejected (ours): a caller-supplied payload at append or a second request argument could bind the record to one order and send another.
+bytes. Rejected (ours): a caller-supplied payload at append or a second request argument could bind the record to one order and send another, and accepting identity fields from meta could journal one order's order_hash and unsigned fields alongside another order's request bytes.
 
 | Crash boundary | Durable evidence | Recovery action and reason |
 |---|---|---|
@@ -500,6 +503,8 @@ journal client with real record classes, release and a counting stub venue.
 | `segment_create_dir_fsync_failure` | Fail parent fsync after syncing SegmentStart. Writer poisoned, no Committed, stub venue count 0. | M0/R5 |
 | `append_prepared_record_matches_request` | Call `append_prepared`, queue the token, commit, and release the permit. Decode the committed Prepared record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
 | `append_cancel_record_matches_request` | Call `append_cancel`, queue the token, commit, and release the permit. Decode the committed Cancel record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
+| `append_prepared_identity_derived_from_request` | Call `append_prepared` with request bytes for order B and meta naming order A's order_hash and unsigned identity fields. Queue, commit, and release. Decode the committed Prepared record and assert its order_hash and unsigned identity fields equal B's values derived from the permit bytes and differ from A's values in meta. | M0 runtime/R5 |
+| `append_cancel_identity_derived_from_request` | Call `append_cancel` with request bytes for order B and meta naming order A's order_hash and unsigned identity fields. Queue, commit, and release. Decode the committed Cancel record and assert its order_hash and unsigned identity fields equal B's values derived from the permit bytes and differ from A's values in meta. | M0 runtime/R5 |
 | `release_wrong_writer_refused` | A foreign Committed covers the queued seq. Return WrongWriter and leave the request queued. | M0/R5 |
 | `prepared_commit_io_failure` | Inject each failure at B. | FP17h/R5 |
 | `reply_commit_io_failure` | Inject each failure at C. | FP18h/R5 |
