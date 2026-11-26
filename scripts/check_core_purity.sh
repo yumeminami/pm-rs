@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Catch explicit UNIX_EPOCH uses, including imports, in pure-core Rust files.
-# Clippy cannot list constants. Skip comments and literals, preserve line numbers,
-# and fail with each source location instead of banning the word in documentation.
+# Scan pure-core source tokens and report locations, skipping comments and strings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 perl -MFile::Find -e '
@@ -10,22 +8,34 @@ perl -MFile::Find -e '
     my $found = 0;
     find({ no_chdir => 1, wanted => sub {
         return unless /\.rs\z/ && -f;
-        open my $file, "<", $_ or die "$_: $!";
+        open my $file, "<:encoding(UTF-8)", $_ or die "$_: $!";
         local $/;
         my $source = <$file>;
         my $line = 1;
         while ($source =~ m{
-            (?<comment> /\* (?: (?&comment) | [^*/]+ | /(?!\*) | \*(?!/) )* \*/ )
+            (?(DEFINE)
+                (?<gap> (?: \s | (?&comment) | //[^\n]*(?:\n|\z) )* )
+                (?<comment> /\* (?: (?&comment) | [^*/]+ | /(?!\*) | \*(?!/) )* \*/ )
+            )
+            (?&comment)
           | //[^\n]*
           | \b(?:br|cr|r)(?<hash>\#*)" .*? "\k<hash>
           | "(?:\\.|[^"\\])*"
           | \x27(?:\\.|[^\x27\\\n])\x27
+          | \bextern\b (?&gap) crate\b (?&gap) (?:r\#)?(?<std>std)\b
+          | \.\.=? | \. (?&gap) [0-9]+  # ranges and tuple fields, e.g. pair.0.1
+          | (?<float> \b[0-9][0-9_]* (?:
+                \.[0-9][0-9_]* | \.(?![.\w]) | [eE][+-]?_*[0-9] | f(?:32|64)\b
+            ))
           | (?<epoch>\bUNIX_EPOCH\b)
           | \n
         }gsx) {
             my $token = $&;
-            if (defined $+{epoch}) {
-                print "error: disallowed constant UNIX_EPOCH at $_:$line\n";
+            my $reason = defined $+{epoch} ? "disallowed constant UNIX_EPOCH"
+                       : defined $+{float} ? "disallowed float literal"
+                       : defined $+{std}   ? "explicit std import" : undef;
+            if (defined $reason) {
+                print "error: $reason at $_:$line\n";
                 $found = 1;
             }
             $line += ($token =~ tr/\n//);

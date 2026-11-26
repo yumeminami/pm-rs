@@ -17,15 +17,18 @@ Review release graph changes on every lockfile change to catch feature creep.
 Run the plan 3.2 count from the workspace for the Linux release target.
 
 ```sh
-cargo tree -p pm-engine -p pm-ctl -p pm-kill -p pm-recorder -e normal --target x86_64-unknown-linux-gnu --prefix none | sed 's/ (\*)//' | sort -u | wc -l
+cargo tree -p pm-engine -p pm-ctl -p pm-kill -p pm-recorder -e normal --target x86_64-unknown-linux-gnu --prefix none | sed 's/ (\*)//' | sort -u | awk 'NF {n++} END {print n+0}'
 ```
 
-This counts distinct normal-tree output lines, including workspace packages.
+This counts distinct nonblank normal-tree output lines, including workspace packages.
 Use the manifests to check the direct ceiling. Keep the tree count as R2
 evidence. Until the four binary packages exist, the command has no complete
 graph to measure. A missing package is never evidence of a zero count. Until then
 `scripts/dep_count.sh` (P4) measures the whole workspace normal-edge graph,
-a superset of the release graph, and prints that it did so.
+a superset of the release graph. It applies the 100-package ceiling to the
+full tree count and reports the third-party subset separately. At M0 the tree
+contains 3 workspace packages and 0 third-party packages. The direct
+third-party count is also 0.
 
 ## M0 ledger
 
