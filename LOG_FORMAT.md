@@ -142,10 +142,15 @@ crate-private. Rejected: Outbox::new(WriterId) plus a public id() allows
 a second outbox for the same writer.
 Writer IDs come from a process-wide counter (ours).
 Generic append accepts only non-request kinds. For Prepared or Cancel,
-append_prepared or append_cancel takes the payload and exact request bytes
-and returns the corresponding Pending<T> (ours). Its fields and constructor
+append_prepared or append_cancel takes one owned request buffer and meta
+(the remaining key=value fields). The writer builds the record payload with
+request_sha256 (lowercase hex SHA-256 of the exact outbound bytes) and
+request_len (byte count). Meta cannot override either field. The writer
+moves that same buffer into Pending.request and returns the corresponding
+Pending<T> (ours). Its fields and constructor
 are private. It implements neither Clone nor Copy. Only this token names a
 queueable request. Its writer, seq, kind and bytes come from that append.
+Dropping a Pending without queueing leaves the Prepared or Cancel durable once committed but never sent; recovery treats “Prepared, no reply” as Unknown.
 Outbox<T>::queue consumes Pending<T> by value. A foreign token returns
 QueueError::WrongWriter. Rejected: queue(seq, Vec<u8>) let any bytes sit
 under any seq. Committed carries its issuer's private
@@ -160,7 +165,7 @@ the PlaceOrder and CancelOrder markers (F52a). At M2 pm-venue consumes a
 place permit in `submit_order` and a cancel permit in `cancel`.
 SendPermit implements neither Clone nor Copy. Its `into_request(self)`
 consumes it and returns its seq and owned bytes. pm-venue sends only those
-bytes. Rejected (ours): a separate request argument could substitute another order.
+bytes. Rejected (ours): a caller-supplied payload at append or a second request argument could bind the record to one order and send another.
 
 | Crash boundary | Durable evidence | Recovery action and reason |
 |---|---|---|
@@ -284,8 +289,8 @@ order key, normalized result (Found, NotFoundCandidate or Unknown),
 SHA-256 of the raw reply when present, and parser version (F69(2/3)).
 Keep the normalized order observation for Found. A Void Decision cites
 the evidence IDs of both direct lookups so its proof survives parser changes.
-Persist each order's ever_seen bit (seen in any list, WS or trade) in the
-checkpoint and digest. A later negative lookup cannot erase prior evidence.
+Set ever_seen on any observation of the order key, including a POST reply carrying an orderID (a0), a Found direct lookup, or a list, WS or trade observation.
+Persist each order's bit in the checkpoint and digest. A later negative lookup cannot erase prior evidence.
 
 SettlementDelayStart and SettlementDelayEnd each carry trade key and time
 (F78(2)). Keep the start of an outstanding delay across recovery. MINED
@@ -412,16 +417,17 @@ impl Writer {
     /// Buffer a non-request record. Reject Prepared and Cancel.
     pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64,
                   payload: &[u8]) -> Result<u64 /*seq*/, JournalError>;
-    pub fn append_prepared(&mut self, utc_ns: u64, mono_ns: u64, payload: &[u8],
-                           request: Vec<u8>) -> Result<Pending<PlaceOrder>, JournalError>;
-    pub fn append_cancel(&mut self, utc_ns: u64, mono_ns: u64, payload: &[u8],
-                         request: Vec<u8>) -> Result<Pending<CancelOrder>, JournalError>;
+    pub fn append_prepared(&mut self, utc_ns: u64, mono_ns: u64, request: Vec<u8>,
+                           meta: &[u8]) -> Result<Pending<PlaceOrder>, JournalError>;
+    pub fn append_cancel(&mut self, utc_ns: u64, mono_ns: u64, request: Vec<u8>,
+                         meta: &[u8]) -> Result<Pending<CancelOrder>, JournalError>;
     /// None when the round has no fact and no flush is due.
     pub fn commit(&mut self) -> Result<Option<Committed>, JournalError>;
 }
 /// Private range, issued after fdatasync.
 pub struct Committed { writer: WriterId, first_seq: u64, last_seq: u64 }
 impl Committed { pub fn first_seq(&self) -> u64; pub fn last_seq(&self) -> u64; }
+#[must_use]
 pub struct Pending<T> { writer: WriterId, seq: u64, kind: u16, request: Vec<u8>, _t: PhantomData<T> }
 /// Release only queued requests covered by the proof.
 pub struct Outbox<T> { .. }
@@ -454,6 +460,10 @@ The dev-only R5 compile-fail fixtures are `permit_literal`, `permit_constructor`
 `cancel_with_place_permit`. Add `permit_clone` and `permit_reuse` to check single use.
 Add `queue_raw_seq`, `queue_cancel_into_place_outbox` and `queue_token_twice`.
 Each must fail for the access, type or move error in §4.
+The compile-fail fixture `append_prepared_mismatched_request_rejected` attempts
+to attach foreign bytes to a Prepared token. Neither Prepared nor Cancel
+accepts a second request argument at append, and neither Pending nor SendPermit
+has a public constructor from raw bytes.
 
 These are required test names. Milestones: the codec and writer tests
 (`crc32c_*` through `seq_continues_across_reopen`, except `side_file_io_failure`)
@@ -488,6 +498,8 @@ journal client with real record classes, release and a counting stub venue.
 | `crash_before_round_write` | Reopen returns previous prefix, zero sends. | FP1/R5 |
 | `crash_after_write_before_sync` | Drop unsynced write, trim and warn if a partial tail survives. | FP2/R5 |
 | `segment_create_dir_fsync_failure` | Fail parent fsync after syncing SegmentStart. Writer poisoned, no Committed, stub venue count 0. | M0/R5 |
+| `append_prepared_record_matches_request` | Call `append_prepared`, queue the token, commit, and release the permit. Decode the committed Prepared record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
+| `append_cancel_record_matches_request` | Call `append_cancel`, queue the token, commit, and release the permit. Decode the committed Cancel record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
 | `release_wrong_writer_refused` | A foreign Committed covers the queued seq. Return WrongWriter and leave the request queued. | M0/R5 |
 | `prepared_commit_io_failure` | Inject each failure at B. | FP17h/R5 |
 | `reply_commit_io_failure` | Inject each failure at C. | FP18h/R5 |
