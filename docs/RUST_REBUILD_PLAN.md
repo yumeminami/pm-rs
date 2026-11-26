@@ -449,7 +449,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 - 提交令牌（F32），由类型系统强制：
   - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
   - [v6.2] 每个 writer 对每种请求类型只签发一个 outbox，唯一入口是 `Writer::outbox<T>(&self) -> Outbox<T>` (ours)。`Writer::id()` 仅限 crate 内使用。弃用公开的 id() 加 Outbox::new(WriterId)，以免重复创建。
-  - [v6.2] 通用 append 只写非请求记录。append_prepared 和 append_cancel 接收 payload 和确切的请求字节，成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
+  - [v6.2] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 meta: &[u8]（其余 key=value 字段）。writer 从唯一的 request 缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），将两者写入对应记录的 payload，再把同一缓冲区移入 Pending.request，成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
   - [v6.2] `Outbox<T>::queue(&mut self, p: Pending<T>) -> Result<(), QueueError>` 按值消费令牌，其他 writer 的令牌返回 WrongWriter (ours)。弃用 queue(seq, Vec<u8>)，以免替换请求字节。
   - [v6.2] `release(&Committed)` 遇到其他 writer 的凭据返回 WrongWriter；验证通过后只放行已提交范围内的请求，并移除已放行的条目。 (pm-rs#6 复审)
   - [v6.2] `SendPermit<T>` 拥有请求字节，不实现 Clone 或 Copy。pm-venue 按值消费 permit，只发送其中的字节。 (pm-rs#3 复审 F1/F2/F3)
