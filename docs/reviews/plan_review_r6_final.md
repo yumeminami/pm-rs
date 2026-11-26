@@ -1,4 +1,4 @@
-<!-- Seeded final plan review (round 6, PASS). Same scrub pass as docs/RUST_REBUILD_PLAN.md; nothing removed. -->
+<!-- Seeded final plan review (round 6, PASS). Same scrub pass as docs/RUST_REBUILD_PLAN.md (no keys, wallet addresses or IPs present; internal names kept on purpose); text unchanged. -->
 
 # Plan review, round 6 final: line check on v6.1
 Reviewer: Antirez · Reviewer | Plan v6.1: /workspace/poly-research/rust_rebuild_plan_20261126.md (1326 lines) | Date: 2026-11-27 (Asia/Shanghai)
