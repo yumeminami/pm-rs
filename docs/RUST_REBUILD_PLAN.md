@@ -449,7 +449,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 - 提交令牌（F32），由类型系统强制：
   - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
   - [v6.2] 每个 writer 对每种请求类型只签发一个 outbox，唯一入口是 `Writer::outbox<T>(&self) -> Outbox<T>` (ours)。`Writer::id()` 仅限 crate 内使用。弃用公开的 id() 加 Outbox::new(WriterId)，以免重复创建。
-  - [v6.2] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 meta: &[u8]（其余 key=value 字段）。writer 从唯一的 request 缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），将两者写入对应记录的 payload，再把同一缓冲区移入 Pending.request，成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
+  - [v6.2] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 meta: &[u8]（其余 key=value 字段）。writer 解析唯一的 request 缓冲区，从中推导 order_hash 和未签名身份字段（meta 无法覆盖），并从同一缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），将这些字段写入对应记录的 payload，再把同一缓冲区移入 Pending.request，成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
   - [v6.2] `Outbox<T>::queue(&mut self, p: Pending<T>) -> Result<(), QueueError>` 按值消费令牌，其他 writer 的令牌返回 WrongWriter (ours)。弃用 queue(seq, Vec<u8>)，以免替换请求字节。
   - [v6.2] `release(&Committed)` 遇到其他 writer 的凭据返回 WrongWriter；验证通过后只放行已提交范围内的请求，并移除已放行的条目。 (pm-rs#6 复审)
   - [v6.2] `SendPermit<T>` 拥有请求字节，不实现 Clone 或 Copy。pm-venue 按值消费 permit，只发送其中的字节。 (pm-rs#3 复审 F1/F2/F3)
@@ -1246,7 +1246,7 @@ R16 诚实：「进行中」附证据；你自己重跑全部测试；实现 PR 
 
 | 编号 | 剩下的内容 | 负责人 | 里程碑 | 完成的标志 |
 |---|---|---|---|---|
-| F69（2、3） | 每张订单的 `ever_seen`（是否在任何列表、WS、成交里出现过）标志进检查点和摘要；`Decision{Void}` 带上两次直查的证据 id；每次直查的归一化记录（枚举、原始回复 SHA、解析器版本）进日志；加 `reparse` 黄金测试：改解析器不能改变已恢复的 `Void` | Forge · Builder（设计），Antirez · Reviewer（测试） | M0 设计 PR（LOG_FORMAT.md、STATE_TABLE.md），测试在 M2 | 设计 PR 里有字段；`reparse` 测试在 M2 通过 |
+| F69（2、3） | 每张订单的 `ever_seen`（只要观测到订单键就置位，包括带 orderID 的 POST 回复（a0）、结果为 Found 的直查，以及列表、WS 或成交中的观测）标志进检查点和摘要；`Decision{Void}` 带上两次直查的证据 id；每次直查的归一化记录（枚举、原始回复 SHA、解析器版本）进日志；加 `reparse` 黄金测试：改解析器不能改变已恢复的 `Void` | Forge · Builder（设计），Antirez · Reviewer（测试） | M0 设计 PR（LOG_FORMAT.md、STATE_TABLE.md），测试在 M2 | 设计 PR 里有字段；`reparse` 测试在 M2 通过 |
 | F72（d） | 把绝对的发送截止时刻带到分发点；测试在 `pm-venue` 的 `endDate` 闸之后卡住（虚拟时钟）仍不发出 | Forge · Builder，Antirez · Reviewer（测试） | M2（`pm-venue`） | EX-1 加一个"闸之后卡住"的变体通过 |
 | F75（a、b） | （a）两个 RPC 提供者的块高度可能不一致：读两边的 `finalized` 头取较小者，校验哈希，两个 `eth_call` 都用块号或哈希（EIP-1898）固定到这个高度；2.7 现在写的"块参数用十六进制块号"和 3.1 的"只用 `finalized`"要对齐；（b）账本里的临时成交和 `finalized` 块之后才确认的成交，和链上余额对不上：定义比较的账本子集（到该块为止已结算的分录），待结算的增量单列；加一个临时成交跨多轮 RPC 的测试 | Forge · Builder（`pm-reconcile` 和 `PolygonCall`），Antirez · Reviewer（测试） | 规格在 M0 设计 PR（RECONCILE 部分），实现在 M2 | RPC-10（提供者高度不一致）和一个"长寿临时成交"场景通过 |
 | F76 | 原始回复体里可能带 `owner`（API key 的 id，不是密钥），字段级脱敏盖不住整个回复体、旁路文件和探针摘录：每个持久化出口之前都脱敏；解析不了的带鉴权的回复体，只存摘要和安全的元数据（长度、SHA、前几个字节的类别），不原样存；测试：回显一个假的 key（canary）在合法回复和畸形回复里都不出现在任何持久化文件里。注意：这会改变 2.1 里"原始字节原样存旁路文件"的说法，M0 设计 PR 里一起改 | Forge · Builder（`pm-codec`、`pm-ctl scrub`），Antirez · Reviewer（canary 测试） | M1c | canary 测试通过；2.1 的相关文字在设计 PR 里改掉 |
