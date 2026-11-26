@@ -32,7 +32,7 @@ a superset of the release graph, and prints that it did so.
 | Scope | Entry | Reason |
 |---|---|---|
 | Release third-party | 0 | The M0 crates need only std and workspace crates. |
-| SHA-256 | In-tree in pm-codec | Follow FIPS 180-4 and verify against official test vectors. Keep the implementation suitable for later `#![no_std]` + alloc. |
+| SHA-256 | In-tree in pm-codec | Follow FIPS 180-4 and verify against official test vectors. Use `#![no_std]` + alloc from the start. |
 | Dev only, planned | trybuild | The journal PR tests that invalid SendPermit use fails to compile (2.2). |
 | Host tool | cargo-deny | Installed in user space on the dev host. CI checks policy without linking the tool. |
 
@@ -41,14 +41,30 @@ and sig_sha256, and later for segment SHA-256. pm-journal calls pm-codec on raw 
 Adding sha2 to either crate in M0 would spend dependency budget early and violate the
 “Pure core and std I/O | None” inventory entry. The M1b+ sign/venue entry for sha2,
 hmac and base64 rejects implementing SHA-256 in the signing stack. Keccak (sha3)
-stays in pm-sign. If M1b requires a single SHA-256 implementation, it may adopt
-sha2 across layers through the DEPS exception process.
+stays in pm-sign. pm-sign must use sha2 and must not call pm-codec's SHA-256.
+Two implementations after M1b are an accepted cost. The in-process differential
+checks that both produce identical digests.
 
-The in-tree SHA-256 in pm-codec is crypto code. Its M0 implementation PR MUST assert
-every message/digest pair in the full official NIST CAVP SHA-256 response files
-`SHA256ShortMsg.rsp` and `SHA256LongMsg.rsp`, not only the three FIPS 180-4 examples. The PR MUST also include a dev-only
-differential test against Python’s independent `hashlib.sha256` on identical inputs,
-including empty, short and long buffers. Python adds no release dependency.
+The separate `m0-codec-sha256` PR lands after P6b and before P9. Treat the in-tree
+digest as crypto code. pm-codec uses `#![no_std]` + alloc from the start. Limit the
+implementation to 120 code lines excluding tests and fixtures. Use no unsafe code
+and allow no indexing or arithmetic panics (use chunks_exact, iterators, `wrapping_*`
+and rotate_right). Provide incremental update/finalize for segment hashing. Prefer
+updating the digest as records are appended to avoid a whole-segment reread on the main loop.
+
+Copy the full official NIST CAVP SHA256ShortMsg.rsp, SHA256LongMsg.rsp and SHA256Monte.rsp
+(Monte Carlo) from the NIST archive into fixtures as hex text with the archive URL and
+copy date. Preserve the originals without regeneration and assert every pair. The three
+FIPS 180-4 examples alone are insufficient. Cover 0, 1, 55, 56, 57, 63, 64, 65, 119,
+120 and 128 bytes, 1 MiB (journal maximum payload), and one million 'a' bytes.
+Test update/finalize on every vector split at every byte offset.
+
+Require two dev/test-only differentials on identical inputs: Python hashlib.sha256
+(including empty, short and long buffers), and committed sha256sum/openssl dgst
+fixtures regenerated and compared by a CI script like `scripts/check_*.sh`. From M1b,
+also compare in-process against sha2 as a dev-dependency outside the R2 release count,
+like trybuild. Keep the oracle tooling out of release builds. Run external tools in
+the harness or CI only: pm-codec tests must never spawn a process (std::process::Command is banned).
 
 ## Plan 3.2 inventory, not yet added
 
@@ -63,7 +79,7 @@ features and consumers so a later PR can explain the cost of a graph change.
 | Same | tokio-rustls (ring, tls12), webpki-roots | TLS with pinned roots / root updates require a build / hosts agree / aws-lc-rs, OpenSSL and the host trust store. |
 | feeds, recorder | tokio-tungstenite (connect, rustls-tls-webpki-roots) | WS framing / a protocol dependency / framing stays at the edge / hand-written WS parsing. |
 | Edge parsing | serde, serde_json | Venue JSON / edge dependencies / raw evidence survives parsing subject to F76 / hand-written JSON parsing. |
-| sign, venue (combined inventory) | sha2, hmac, base64 | Auth headers, digests and manifest SHA / small primitives / signing keeps the narrower allowlist in DESIGN / implementing SHA-256. |
+| sign, venue (combined inventory) | sha2, hmac, base64 | Auth headers, digests and manifest SHA / small primitives / signing keeps the narrower allowlist in DESIGN / implementing SHA-256 in the signing stack. |
 | sign | k256 (ecdsa), sha3 | secp256k1 and Keccak-256 / crypto dependencies / SigningKey already uses transitive zeroize / alloy, a separate zeroize dependency and implementing curve arithmetic. |
 | Test sigcheck | polymarket_client_sdk_v2 =0.9.1 (clob only) | Independent signature comparison / SDK graph in tests (about 243 crates, never in the release graph) / vectors cover the boundary / rejected: Python 1.0.2 vectors alone (one implementation family only, no second opinion) and a hand-written second signer (we would be testing our own reading of the spec twice). |
 | Tests and fuzzing | proptest, cargo-fuzz (pinned nightly), trybuild (dev only) | Property, fuzz and compile-fail checks / separate test tools, a nightly toolchain for fuzz, dev-only graph growth / release graph stays small / rejected: proptest -> our own seeded xorshift loops against an inline slow reference (M0 uses these, no dependency); cargo-fuzz -> the same seeded loops until the nightly PR; trybuild -> hand-run `rustc` compile-fail scripts and `compile_fail` doctests, which cannot check the diagnostic or run in the one CI entry point. |

@@ -12,7 +12,8 @@
 
 [v6.2] 2026-11-27（Asia/Shanghai），pm-rs#6 复审：明确持久化下界 L、ZeroTail 的字节上限和截断前备份规则，创建目录项后 fsync 父目录；通过带类型的 Pending 令牌将 SendPermit 绑定到写入时的请求；R5 覆盖备用撤单，备用文件 fdatasync 失败时由带外 pm-kill 继续撤单。
 
-[v6.3] 2026-11-27（Asia/Shanghai），S2 复审：明确出站请求字节的绑定规则、签名方声明的核验方式，以及 M0 的 SHA-256 实现归属。
+[v6.3] 2026-11-27（Asia/Shanghai），S2 复审：明确出站请求字节的绑定规则、签名方声明的核验方式，以及 M0 的 SHA-256 实现归属。本版推翻 #6 已合并的 v6.2 表述：writer 不再从请求推导 order_hash，而是记录签名方的声明。
+
 第 5 版吸收第 4 轮审查（没有 P0；F53 到 F55 是 P1，F56 到 F61 是 P2，F48 的剩余部分一并关闭），逐条对应见 `/workspace/antirez/plan_response_r4.md`；第 4 版备份在 `/workspace/antirez/plan_round4_backup.md`。同时做了几处更正：Nautilus 的行数（src 114,750、src+tests+examples 合计 163,603（加 benches 和 bin 共 166,404），原来写的"约 11.7 万行含测试"是错的）；链上撤单的前提（V2 没有 `cancelOrder` 和 `incrementNonce`，只有 `pauseUser()`）；新增可移植性原则和两条决定记录 DR-1、DR-2（第 9.5 节）。
 
 第 4 版做两件事。一，吸收第 3 轮审查：没有 P0；新意见 F43 到 F52，这一版处理 F43 到 F49 和便宜的 F50 到 F52，逐条对应见 `/workspace/antirez/plan_response_r3.md`。二，吸收先例调研（你要求"不要闭门造车，尤其 GitHub"）：新增第 9 节"外部参考与借鉴"，笔记全文在 `/workspace/antirez/prior_art_r3.md`；第 3 版的备份在 `/workspace/antirez/plan_round3_backup.md`。先例调研没有推翻自写薄客户端、自写日志、状态机三个大决定，但推翻了一个前提（"截止后不再撮合"）并改了余额来源。
@@ -441,7 +442,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
   -> 主循环第 k+1 轮：Prepared{未签名字段, order_hash, sig_sha256}
              write + fdatasync 成功 -> 拿到 Committed(seq 范围)        <- 点 B
   -> outbox.release(Committed) -> SendPermit<下单请求>
-  -> venue 线程：submit(SendPermit, 签名)（超时 5 秒；从不自动重试）
+  -> venue 线程：submit(SendPermit)（超时 5 秒；从不自动重试）
   -> 回复或超时 -> 主循环：HttpExchange + OrderUpdate；write + fdatasync <- 点 C
   -> apply，状态转移
 ```
@@ -451,9 +452,14 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 - 提交令牌（F32），由类型系统强制：
   - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
   - [v6.2] 每个 writer 对每种请求类型只签发一个 outbox，唯一入口是 `Writer::outbox<T>(&self) -> Outbox<T>` (ours)。`Writer::id()` 仅限 crate 内使用。弃用公开的 id() 加 Outbox::new(WriterId)，以免重复创建。
-  - [v6.3] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 meta: &[u8]。writer 从唯一的 request 缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），写入记录后将同一缓冲区移入 Pending.request。meta 无法覆盖这两个字段。成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
-  - [v6.3] pm-codec 自行实现的 SHA-256 属于密码学代码，M0 实现 PR 必须逐条断言 NIST CAVP SHA-256 官方完整向量集 `SHA256ShortMsg.rsp` 和 `SHA256LongMsg.rsp` 中的每一对消息与摘要，并通过仅在开发环境运行的差分测试，用 Python 的独立实现 `hashlib.sha256` 对相同输入（含空缓冲区、短缓冲区和至少一个长缓冲区）核对摘要，发布版本不依赖 Python。
-  - [v6.3] Prepared 记录 pm-sign 在 §2.2 算出的 EIP-712 order_hash，Cancel 记录调用方提供的撤单目标（order_hash 或 orderID）。两者都是声明。恢复时以 request_sha256 识别已发送的请求，不能凭声明认定线上订单归属。每次实盘下单 POST 都按 §8.5 F81(c) 比较回复中的 orderID 与签名方声明，一次不符即关闭哈希门禁、停止新单并按 P0 处理。未签名字段和 sig_sha256 由签名方或引擎的请求构造器提供。pm-journal 可调用 pm-codec 对原始请求或单独传入的签名切片计算 SHA-256，只记录签名摘要。pm-journal 不计算 Keccak 或 EIP-712 哈希，也不解析 JSON 或从 HTTP 正文提取字段。
+  - [v6.3] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 各自的类型化 PreparedMeta 或 CancelMeta。writer 从唯一的 request 缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），写入记录后将同一缓冲区移入 Pending.request。meta 无法覆盖这两个字段。成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
+  - [v6.3] pm-codec 的 SHA-256 属于密码学代码，单独的 `m0-codec-sha256` PR 在 P6b 之后、P9 之前落地，从一开始使用 `#![no_std]` + alloc。实现最多 120 行代码（不计测试和 fixtures），禁止 unsafe、索引或算术 panic，使用 chunks_exact、迭代器、wrapping_* 和 rotate_right。分段摘要需要增量 update/finalize，优先在追加记录时更新，避免主循环重读整段。
+    - 从 NIST 官方归档原样复制完整 CAVP SHA256ShortMsg.rsp、SHA256LongMsg.rsp 和 SHA256Monte.rsp（Monte Carlo）的十六进制文本到 fixtures，注明 URL 和复制日期，不重新生成，逐对断言，不能只测三个 FIPS 180-4 示例。覆盖 0、1、55、56、57、63、64、65、119、120、128 字节、1 MiB（日志最大载荷）和一百万个 'a'。每个向量在每个字节偏移分割，验证增量摘要。
+    - 两组差分仅用于开发和测试，不链接到发布版本。用 Python hashlib.sha256 核对相同输入（含空、短、长缓冲区）；另用 sha256sum/openssl dgst 生成并提交 fixtures，由类似 scripts/check_*.sh 的 CI 脚本重新生成并比较。从 M1b 起再用 sha2 作开发依赖，在进程内比较，与 trybuild 一样不计入 R2 发布依赖。pm-codec 测试禁止启动子进程，禁用 std::process::Command。
+  - [v6.3] Prepared 记录 pm-sign 的 EIP-712 order_hash，Cancel 记录调用方的目标（order_hash 或 orderID）。仅在哈希门开启时，这两种声明才授权 pm-kill 按 ID 撤单和类别 2 孤儿按 ID 撤单。M1b 向量和 M2 探针共同建立门禁。每次实盘下单 POST 和每次回放都执行 F81(c)：HttpExchange 携带 Prepared 的 seq 和 request_sha256，将回复绑定到已提交的请求字节，再核对回复 orderID 与声明。一次失败即关闭门禁，所有声明失去授权效力，停止新单并报 P0。恢复以 request_sha256 + request_len 标识已发送的字节，不使用声明。request_sha256 是出站正文的摘要；对含签名的正文取摘要不会暴露签名（R15）。
+    - 构造器必须通过 PreparedMeta 提供 unsigned_fields、order_hash 和 sig_sha256（只传摘要），或通过 CancelMeta 提供目标。pm-journal 不解析正文，不计算 Keccak 或 EIP-712。paper/resimulate 的 order_hash 留空，省略 sig_sha256；恢复 paper 日志从不查询交易所（paper_prepared_has_no_claim）。
+    - P10 的 SendPermit 携带记录的声明和 request_sha256。S7 增补（M2，venue_refuses_claim_mismatch）：写套接字前，pm-venue 重算 permit 字节的 SHA-256 并核对记录的摘要；下单还用 pm-sign 从这些字节重算 EIP-712 order_hash 并核对 Prepared 声明，撤单则逐字符串比较正文目标和记录目标，不算 Keccak。任一不符均不发送，关闭门禁、停止新单并报 P0。
+    - M2 / fakevenue 测试 recover_wrong_claim_does_not_void_live_order：Prepared 声明 C，交易所已接受 B（挂单或已成交），回复丢失后崩溃。C 的 NotFound 仅是候选；对账发现类别 3 的 B 时，断言不记 Void、报 P0、暂停市场、保留预留且不越权撤单。
   - [v6.2] `Outbox<T>::queue(&mut self, p: Pending<T>) -> Result<(), QueueError>` 按值消费令牌，其他 writer 的令牌返回 WrongWriter (ours)。弃用 queue(seq, Vec<u8>)，以免替换请求字节。
   - [v6.2] `release(&Committed)` 遇到其他 writer 的凭据返回 WrongWriter；验证通过后只放行已提交范围内的请求，并移除已放行的条目。 (pm-rs#6 复审)
   - [v6.2] `SendPermit<T>` 拥有请求字节，不实现 Clone 或 Copy。pm-venue 按值消费 permit，只发送其中的字节。 (pm-rs#3 复审 F1/F2/F3)
@@ -800,7 +806,7 @@ SDK 能帮上的地方：
 | 同上 | `tokio-rustls`（ring、tls12）、`webpki-roots` | TLS；根证书随构建固定 | aws-lc-rs（要 C 和 cmake 构建）、openssl、系统证书库（随主机变化） |
 | `pm-feeds`、`pm-recorder` | `tokio-tungstenite`（connect、rustls-tls-webpki-roots） | WebSocket | 自己写 WS 帧解析 |
 | 边缘解析 | `serde`、`serde_json` | 解析交易所 JSON，只在边缘，原始字节先落盘 | 手写 JSON 解析 |
-| `pm-sign`、`pm-venue` | `sha2`、`hmac`、`base64` | L2 鉴权头、签名摘要、manifest SHA | 自己实现 SHA-256（不值） |
+| `pm-sign`、`pm-venue` | `sha2`、`hmac`、`base64` | L2 鉴权头、签名摘要、manifest SHA | 在签名栈自行实现 SHA-256；pm-sign 必须使用 sha2，不调用 pm-codec 的实现 |
 | `pm-sign` | `k256`（ecdsa）、`sha3` | secp256k1 签名、keccak256。k256 的 `SigningKey` 释放时自动清零（依赖里已有 zeroize），所以不单独加 zeroize | alloy（依赖面大）；自己实现椭圆曲线（绝不） |
 | 测试 `pm-sigcheck` | `polymarket_client_sdk_v2` =0.9.1（只开 clob） | 签名对照 | |
 | 测试和模糊 | `proptest`、`cargo-fuzz`（固定的 nightly 工具链，只用于模糊测试）、`trybuild`（[v4]，只在开发依赖，编译失败测试，2.2） | | |
