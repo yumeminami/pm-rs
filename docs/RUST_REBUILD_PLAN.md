@@ -1,6 +1,6 @@
 <!-- Seeded from plan v6.1 (2026-11-27, Asia/Shanghai). Scrub pass: removed or searched for wallet and contract addresses (40-hex), keys and IPv4 addresses (incl. the Tailscale CGNAT range) and Tailscale MagicDNS names; none were present, so nothing was removed. Internal host and service names (rd001, /opt/polybot, live-probe-btc5.service, polybot-manager) and home paths (~/live-probe-go/logs) are kept on purpose: they are not secrets. The two 8-hex 0x values in 2.7 are public balanceOf function selectors. Text otherwise unchanged. -->
 
-# Polymarket 交易系统 Rust 重构方案（第 6.1 版，待批准）
+# Polymarket 交易系统 Rust 重构方案（第 6.2 版，待批准）
 
 写作时间（北京时间）：第 1 版 2026-11-26 23:56 前，第 2 版约 2026-11-27 00:06，第 3 版约 00:25，第 4 版 2026-11-27 01:00 前后，第 5 版 2026-11-27 凌晨，第 6 版 2026-11-27 凌晨稍后，第 6.1 版 2026-11-27 凌晨（以文件修改时间为准；前三个时间是按备份和回应文件的修改时间倒推的，早先版本里写的时间有误，已更正）。
 
@@ -9,6 +9,8 @@
 第 6 版吸收第 5 轮审查（没有 P0；F62、F63、F71 是 P1，其余是 P2），逐条对应见 `/workspace/antirez/plan_response_r5.md`；第 5 版备份在 `/workspace/antirez/plan_round5_backup.md`。三个 P1：F62，首次出现的成交只有在"超量"或"撮合时间晚于撤单确认"时才可能是活证据，而且要先过稳定窗口和两次直查，普通成交不会引起暂停或 P0；F63，POST 回复里交易所给的 `orderID` 进入"能证明是我们的"集合，计算哈希只有在哈希门通过之后才能用于撤单，哈希对照在 M1b 对现有 Python 探针日志做（只规划，不在这一版运行），并进入实盘门槛 E；F71，`pm-kill` 撤单之前先拦住引擎（停止文件加 SIGSTOP），并有测试。便宜的 P2 已改（F64 到 F68、F70、F72 到 F75 的一行修改、F77、F79）；其余 P2 移到第 8.5 节"M0 backlog (reviewer P2, tracked)"，每条有负责人和里程碑。
 
 第 6.1 版吸收第 6 轮审查（没有 P0；唯一需要改的 P1 是 F80），逐条对应见 `/workspace/antirez/plan_response_r6.md`；第 6 版备份在 `/workspace/antirez/plan_round6_backup.md`。F80：停止文件从 `/run/pm/STOP`（tmpfs，重启即消失）改到持久路径 `/var/lib/pm/STOP`（与日志同一文件系统）；引擎启动时文件存在就拒绝启动，只有 `pm-ctl clear-stop` 带批准编号的明确操作才能清除；EX-2 加了重启变体。F81 到 F85 作为第 6 轮 P2 登入第 8.5 节 backlog，不重新设计。
+
+[v6.2] 2026-11-27（Asia/Shanghai），pm-rs#6 复审：明确持久化下界 L、ZeroTail 的字节上限和截断前备份规则，创建目录项后 fsync 父目录；通过带类型的 Pending 令牌将 SendPermit 绑定到写入时的请求；R5 覆盖备用撤单，备用文件 fdatasync 失败时由带外 pm-kill 继续撤单。
 第 5 版吸收第 4 轮审查（没有 P0；F53 到 F55 是 P1，F56 到 F61 是 P2，F48 的剩余部分一并关闭），逐条对应见 `/workspace/antirez/plan_response_r4.md`；第 4 版备份在 `/workspace/antirez/plan_round4_backup.md`。同时做了几处更正：Nautilus 的行数（src 114,750、src+tests+examples 合计 163,603（加 benches 和 bin 共 166,404），原来写的"约 11.7 万行含测试"是错的）；链上撤单的前提（V2 没有 `cancelOrder` 和 `incrementNonce`，只有 `pauseUser()`）；新增可移植性原则和两条决定记录 DR-1、DR-2（第 9.5 节）。
 
 第 4 版做两件事。一，吸收第 3 轮审查：没有 P0；新意见 F43 到 F52，这一版处理 F43 到 F49 和便宜的 F50 到 F52，逐条对应见 `/workspace/antirez/plan_response_r3.md`。二，吸收先例调研（你要求"不要闭门造车，尤其 GitHub"）：新增第 9 节"外部参考与借鉴"，笔记全文在 `/workspace/antirez/prior_art_r3.md`；第 3 版的备份在 `/workspace/antirez/plan_round3_backup.md`。先例调研没有推翻自写薄客户端、自写日志、状态机三个大决定，但推翻了一个前提（"截止后不再撮合"）并改了余额来源。
@@ -322,7 +324,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
   - `Found(order)`：HTTP 200 且回复体是能解析的订单对象，必填字段齐全。
   - `NotFoundCandidate`：HTTP 200 且回复体去掉空白后恰好是字面 `null`。**只是候选，不是证明**：它只能算作 Void 的第 3 个条件"按哈希查询不在簿上"的一次读数，而且还要满足：围栏已过；连续两次直查（间隔 ≥ 2 秒）都是 `NotFoundCandidate`；这张单从未在任何列表、WS 或成交里出现过；五个条件里其余四个也都成立。任何一条不成立，就保持 Quarantined，不 Void。曾经见过这张单（列表、WS、回复里有过），现在直查返回 `null`：这不是"从未存在"，是"从交易所存储里消失了"，不能 Void，走 Unknown 路径并报 P1。
   - `NotFoundCandidate`（404 版）：如果 M0 实测显示不存在的订单返回 404（官方文档没有写这一条），同样归为候选类，规则一样；两种形态都出现过的话，两种都按候选处理，不放宽。**M0 实测之前，404 按 Unknown**（F74）。
-  - `Unknown`：HTTP 200 但回复体是**零长度**（Nautilus 把它也当"不存在"；我们更保守，因为代理或截断会产生空体，所以零长度先归 Unknown，M0 确认交易所不会这样回复之后才可以并入候选类）；HTTP 200 但回复体不是合法 JSON，或是合法 JSON 但不是订单对象（比如数组、字符串、缺必填字段）；回复体里 `status` 不认识。统一计数 `lookup_unparseable`，**原始字节原样存到旁路文件**，不重试同一条回复，但允许按正常节奏再查。超时、断线、5xx、429 也是 Unknown。
+  - `Unknown`：HTTP 200 但回复体是**零长度**（Nautilus 把它也当"不存在"；我们更保守，因为代理或截断会产生空体，所以零长度先归 Unknown，M0 确认交易所不会这样回复之后才可以并入候选类）；HTTP 200 但回复体不是合法 JSON，或是合法 JSON 但不是订单对象（比如数组、字符串、缺必填字段）；回复体里 `status` 不认识。统一计数 `lookup_unparseable`，**原始字节先脱敏再存旁路文件；带鉴权且解析不了的回复只存长度、SHA-256 和首字节类别，不存原文（F76，见 `LOG_FORMAT.md` 第 8 节）**，不重试同一条回复，但允许按正常节奏再查。超时、断线、5xx、429 也是 Unknown。
   - 为什么两类要分开：`null` 是一个**明确的**形状，对应交易所存储里没有这个键；解析不了的回复是**我们不知道**。把前者当成 Unknown（Python 探针的做法）会让一个从未到达的请求永远 Quarantined；把后者当成"不存在"会把一张可能还在簿上的单 Void 掉。两个方向都是错的，所以解析器返回的是枚举，不是 `Option`，也不是异常。
   - 对"我们刚下的单，回复丢了"这类 Prepared→Unknown 的订单，`null` 是预期形状之一，但仍然是候选，并且仍然要等围栏；[v6] 围栏之前，**负面**直查结果（`null`、404、状态不在簿上）只更新观察，不改状态；`Found` 且在簿上的照常按稳定窗口的规则转 Open（F74）。
 - 时间上限（F31，数字是我们定的）：
@@ -445,18 +447,21 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 点 A（签名前对 OrderBuilt 做 fsync）已删除（F40）。它不保护任何东西：在点 B 之前崩溃，结论都一样，签名从未离开进程。
 
 - 提交令牌（F32），由类型系统强制：
-  - `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回 `Committed { first_seq, last_seq }`。`Committed` 没有公开的构造函数。
-  - `SendPermit<T>` 只能由 `outbox.release(&Committed)` 产生，而且只放行 seq 落在已提交范围内的请求。
+  - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
+  - [v6.2] 每个 writer 对每种请求类型只签发一个 outbox，唯一入口是 `Writer::outbox<T>(&self) -> Outbox<T>` (ours)。`Writer::id()` 仅限 crate 内使用。弃用公开的 id() 加 Outbox::new(WriterId)，以免重复创建。
+  - [v6.2] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 meta: &[u8]（其余 key=value 字段）。writer 解析唯一的 request 缓冲区，从中推导 order_hash 和未签名身份字段（meta 无法覆盖），并从同一缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），将这些字段写入对应记录的 payload，再把同一缓冲区移入 Pending.request，成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
+  - [v6.2] `Outbox<T>::queue(&mut self, p: Pending<T>) -> Result<(), QueueError>` 按值消费令牌，其他 writer 的令牌返回 WrongWriter (ours)。弃用 queue(seq, Vec<u8>)，以免替换请求字节。
+  - [v6.2] `release(&Committed)` 遇到其他 writer 的凭据返回 WrongWriter；验证通过后只放行已提交范围内的请求，并移除已放行的条目。 (pm-rs#6 复审)
+  - [v6.2] `SendPermit<T>` 拥有请求字节，不实现 Clone 或 Copy。pm-venue 按值消费 permit，只发送其中的字节。 (pm-rs#3 复审 F1/F2/F3)
   - `pm-venue` 的 `submit_order`、`cancel` 都要求传入 `SendPermit`。
   - 这些写进 `pm-oms` 和 `pm-venue` 文件开头的 `//!` 设计注释。
 - [v4] 类型放在哪个 crate（F52 a）：`Committed` 和 `SendPermit<T>` 都定义在 `pm-journal`（std I/O 层）。纯核心（`pm-oms` 等）不碰令牌：它只产生 Prepared 等记录；持有 `Committed` 并调用 `outbox.release` 的是 `pm-engine` 的主循环（边缘层）。`pm-venue`（边缘层）依赖 `pm-journal`，方向合法（边缘 → std I/O → 纯核心）。请求类型的标记类型（`T`）定义在 `pm-types`。
 - [v4] 编译失败测试：用 `trybuild`（只在开发依赖，列进 DEPS.md 的测试行）证明"在 `outbox.release` 之外构造不出 `SendPermit`"和"没有 `SendPermit` 就调用不了 `submit_order` / `cancel`"，各至少 3 个反例。
 - R5 的范围：
-  - 需要先持久化记录的：下单，以及正常模式下的撤单（Cancel 记录提交后才能发）。
+  - [v6.2] 下单、正常撤单和降风险备用撤单都受 R5 约束。每次备用撤单先向备用文件追加 Cancel 并 fdatasync，再发送，以便恢复时查到已尝试的撤单。 (pm-rs#3 复审 F1/F2/F3)
   - 不需要的，及理由：
     - 心跳：不改变仓位，HeartbeatSent 记在运行类；
     - 只读查询：没有副作用；
-    - 日志故障时的降风险撤单：只会降低风险，按 2.4 记到备用文件。
 - 任何 fsync 或 write 错误都是致命的，不管来自哪个线程（引擎日志、旁路文件、检查点、manifest）：
   - 同一个文件描述符不重试，也不再继续写；
   - 直接进入 2.4 的停机流程。
@@ -532,14 +537,22 @@ CRC 现在也覆盖 `len`（第 2 版只从偏移 12 开始），这样 `len` �
    - 第 2 步什么都没找到；
    - 从 D 到文件末尾的字节数，不超过"一条记录的最大可能长度"：如果 D 处的头完整且 `len` ≤ 1 MiB，就是 44 + `len`；否则是 44。
    
-   满足时截掉 D 之后的内容并告警。
+   [v6.2] 还须通过下述持久化下界和全零尾部检查，才能自动截断。 (pm-rs#3 复审 F1/F2/F3)
 4. 其他情况一律判为中间损坏，拒绝启动。
-- [v4] 常见的断电形态（F50）：文件系统可能留下全零的尾部，或过长的尾部。规则 3 的补充：如果 D 之后到文件末尾**全部是 0x00**，D 又在最后一个段，并且第 2 步没有找到任何有效记录，就判为尾部残缺（全零不可能藏着有效记录），不受"≤ 一条记录最大长度"的限制：截掉并告警。[v6]（F77）**但只有全零区域的起点不早于最新检查点或 manifest 里记录的"最后一次已 fsync 的位置"时才截**；起点早于它，说明已经落盘的记录被抹成了零，拒绝启动并保留原字节；测试：把两条已 fsync 的记录抹成零，期望拒绝启动。**非零的过长尾部**：仍然拒绝启动（安全方向）；运维步骤：`pm-ctl check` 报告 D 的偏移和尾部长度，人确认后用 `check --fix`（先备份）。两种情况各一个黄金样本，写明期望结果；这不是数据丢失风险。
+- [v6.2] 持久化下界 L 是最新检查点或 manifest 记录的最后一次 fsync 位置（M0 由调用方提供）。检查点每 10 分钟或 10 万条记录写一次，L 只是可能滞后的下界；D ≥ L 不能证明后续字节从未落盘。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 按（段号，偏移）比较。若 D、拟截断位置或 Clean.end 早于已知 L，判为 MidCorruption（DurableDamage），拒绝启动并保留原字节。文件在记录边界被缩短也适用。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 第 2 步从 D+1 开始，未检查 D 本身。D 处完整且 CRC 正确的帧不能判为 TornTail；seq 不符即判为 MidCorruption（SeqGap）。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 每轮编码后最多 MAX_ROUND_BYTES = 4 MiB。追加将超限时返回 RoundFull，调用方先提交当前轮。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 全零尾部仅在最后一段、第 2 步未找到有效记录、L 已知、D ≥ L 且零字节数不超过一轮时才可截断。否则保留字节，由运维决定。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 落在最后一条记录长度界限内的损坏，可能来自 L 之后已同步的记录，无法与写入中断区分。自动截断前把待删字节复制到 backup/，依次 fsync 备份文件和 backup/ 目录。备份失败则拒绝打开。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 任何截断都触发 P1 告警。live 启动须先完成 §2.4、§3.3 的交易场所查询对账，才可再次下单。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] **非零的过长尾部**：仍然拒绝启动（安全方向）；运维步骤：`pm-ctl check` 报告 D 的偏移和尾部长度，人确认后用 `check --fix`（先备份）。两种情况各一个黄金样本，写明期望结果。 (pm-rs#3 复审 F1/F2/F3)
 - 负载里如果碰巧出现 `PMJ1` 字样，它不可能同时通过 CRC32C 校验和 seq 检查，所以不会被误认成记录。误判概率约为 2^-32 乘以 seq 恰好命中的概率；这个数字写进 LOG_FORMAT.md。
 - 字节翻转测试：50 条记录，在第 k 条（k = 1、25、49、50）的每个字段（魔数、`len`、CRC、`seq`、负载）逐个翻转字节。只有损坏完全落在最后一条记录里时，才允许判为尾部残缺；其余全部必须拒绝。测试结果放进黄金样本。
 - 一次组提交里写了多条记录，断电后可能只有一部分落盘。规则同上：后面再也没有有效记录，就是尾部残缺（这些记录从没拿到 `Committed`，所以对应的请求一定没发出）；后面还有有效记录，就判为中间损坏（FP33）。
 - `pm-ctl check --fix` 必须先把原段复制到 `backup/` 并 fsync，写好 SHA，才会截断；不备份就拒绝执行（FP29）。
 - 分段：每段第一条是 `SegmentStart{format_ver, schema_ver, run_id, first_seq, prev_segment_sha256}`。
+- [v6.2] 创建任何新段或备用撤单文件时，先创建文件并写 SegmentStart，再 fdatasync 文件，最后 fsync 父目录。全部成功后才能签发首个 Committed 或 SendPermit；目录同步失败使 writer 进入故障状态。 (pm-rs#3 复审 F1/F2/F3)
 - 换段 5 步：
   1. 对旧段 fdatasync；
   2. 算旧段的 SHA-256；
@@ -572,7 +585,7 @@ CRC 现在也覆盖 `len`（第 2 版只从偏移 12 开始），这样 `len` �
 - 任何 `POLY_*` 鉴权头都不记。
 - 下单记录 = Prepared 里的未签名字段 + `order_hash` + `sha256(signature)`。签名本身从不落盘。
 - `owner` 字段只记 `owner_ref`，即 key 的 SHA-256 的前 8 个十六进制字符。
-- 回复体原样记录，上限 64 KiB；超出部分只记 SHA-256。
+- 回复体按字段脱敏后记录（F76：`owner` 等字段先脱敏；解析不了的带鉴权回复只存长度、SHA-256 和首字节类别），上限 64 KiB；超出部分只记 SHA-256。
 - 客户端里没有任何 `/auth` 路径，由端点白名单的类型保证（3.1）。
 - 金丝雀测试：用金丝雀凭证完整跑一遍测试，之后在日志、崩溃报告、`pm-ctl` 输出、夹具里搜金丝雀字符串，一个都不能有。CI 还扫描夹具。从 Python 日志转换夹具必须经过 `pm-ctl scrub`。
 
@@ -1233,7 +1246,7 @@ R16 诚实：「进行中」附证据；你自己重跑全部测试；实现 PR 
 
 | 编号 | 剩下的内容 | 负责人 | 里程碑 | 完成的标志 |
 |---|---|---|---|---|
-| F69（2、3） | 每张订单的 `ever_seen`（是否在任何列表、WS、成交里出现过）标志进检查点和摘要；`Decision{Void}` 带上两次直查的证据 id；每次直查的归一化记录（枚举、原始回复 SHA、解析器版本）进日志；加 `reparse` 黄金测试：改解析器不能改变已恢复的 `Void` | Forge · Builder（设计），Antirez · Reviewer（测试） | M0 设计 PR（LOG_FORMAT.md、STATE_TABLE.md），测试在 M2 | 设计 PR 里有字段；`reparse` 测试在 M2 通过 |
+| F69（2、3） | 每张订单的 `ever_seen`（只要观测到订单键就置位，包括带 orderID 的 POST 回复（a0）、结果为 Found 的直查，以及列表、WS 或成交中的观测）标志进检查点和摘要；`Decision{Void}` 带上两次直查的证据 id；每次直查的归一化记录（枚举、原始回复 SHA、解析器版本）进日志；加 `reparse` 黄金测试：改解析器不能改变已恢复的 `Void` | Forge · Builder（设计），Antirez · Reviewer（测试） | M0 设计 PR（LOG_FORMAT.md、STATE_TABLE.md），测试在 M2 | 设计 PR 里有字段；`reparse` 测试在 M2 通过 |
 | F72（d） | 把绝对的发送截止时刻带到分发点；测试在 `pm-venue` 的 `endDate` 闸之后卡住（虚拟时钟）仍不发出 | Forge · Builder，Antirez · Reviewer（测试） | M2（`pm-venue`） | EX-1 加一个"闸之后卡住"的变体通过 |
 | F75（a、b） | （a）两个 RPC 提供者的块高度可能不一致：读两边的 `finalized` 头取较小者，校验哈希，两个 `eth_call` 都用块号或哈希（EIP-1898）固定到这个高度；2.7 现在写的"块参数用十六进制块号"和 3.1 的"只用 `finalized`"要对齐；（b）账本里的临时成交和 `finalized` 块之后才确认的成交，和链上余额对不上：定义比较的账本子集（到该块为止已结算的分录），待结算的增量单列；加一个临时成交跨多轮 RPC 的测试 | Forge · Builder（`pm-reconcile` 和 `PolygonCall`），Antirez · Reviewer（测试） | 规格在 M0 设计 PR（RECONCILE 部分），实现在 M2 | RPC-10（提供者高度不一致）和一个"长寿临时成交"场景通过 |
 | F76 | 原始回复体里可能带 `owner`（API key 的 id，不是密钥），字段级脱敏盖不住整个回复体、旁路文件和探针摘录：每个持久化出口之前都脱敏；解析不了的带鉴权的回复体，只存摘要和安全的元数据（长度、SHA、前几个字节的类别），不原样存；测试：回显一个假的 key（canary）在合法回复和畸形回复里都不出现在任何持久化文件里。注意：这会改变 2.1 里"原始字节原样存旁路文件"的说法，M0 设计 PR 里一起改 | Forge · Builder（`pm-codec`、`pm-ctl scrub`），Antirez · Reviewer（canary 测试） | M1c | canary 测试通过；2.1 的相关文字在设计 PR 里改掉 |
