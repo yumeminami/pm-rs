@@ -150,9 +150,9 @@ Pending<T> (ours). Its fields and constructor
 are private. It implements neither Clone nor Copy. Only this token names a
 queueable request. Its writer, seq, kind and bytes come from that append.
 Prepared records pm-sign's EIP-712 order_hash (§2.2). Cancel records the caller's target
-(order_hash or orderID). Only venue-reply orderIDs (a0) and Prepared order_hash values (a)
-can authorise pm-kill or class-2 orphan cancel-by-id. Prepared order_hash
-authorises only while the hash gate is open. Venue-reply orderIDs remain
+(order_hash or orderID). For an orphan with owner present and unknown to the OMS, class 2 requires
+an id matching a venue-reply orderID (a0), or a Prepared order_hash (a) while the hash gate is open.
+The same proofs authorise pm-kill cancel-by-id. Venue-reply orderIDs remain
 valid after the gate closes. A Cancel target records intent and never enters
 the provable set.
 For set (a), pm-kill requires created_at >= the matching Prepared time, as for
@@ -161,7 +161,10 @@ establish the gate. F81(c) re-verifies it on every live order POST and on replay
 the reply orderID with the Prepared claim. Before releasing any further send after closure, commit and
 fsync GateClosed (fact 17), then persist hash_gate_closed in the manifest.
 On restart pm-kill reads the last GateClosed record and the manifest field.
-Either indication of closure keeps the gate closed. One failure closes the gate, demotes every claim
+Either indication of closure keeps the gate closed. Closure persists across restarts and new runs until new
+`hash_gate_evidence` and approval are recorded (plan gate E).
+If pm-kill cannot read either the journal or the manifest, it treats the gate as closed and must not use set (a).
+One failure closes the gate, demotes every claim
 to non-authorising, stops new orders and raises P0. Recovery identifies the sent bytes by
 request_sha256 + request_len, never by the claim. request_sha256 digests the outbound body,
 not the signature. A digest of a body containing a signature does not expose it (R15).
@@ -436,6 +439,7 @@ interrupts after backup so a retry must preserve evidence and reach the same res
 
 ## 10. Interface signatures
 
+P9 and P10 will tighten these sketches, which still use `Option` and free-string `unsigned_fields` and leave `Digest` and `Claim<T>` undefined here.
 Design notation only. Private fields confine the durability proof to its issuer.
 
 ```rust
