@@ -10,7 +10,7 @@ pm-sim-storage. Their disk contracts belong here so M1c can read M0 bytes.
 
 The sources are plan v6.1 §§2.2, 2.3 and 4.3, and the round-six review.
 References such as L541 use plan numbering (file line minus two).
-[Plan](docs/RUST_REBUILD_PLAN.md) · [Review](docs/review/plan_review_r6_final.md) · [Workspace design](DESIGN.md)
+[Plan](docs/RUST_REBUILD_PLAN.md) · [Review](docs/reviews/plan_review_r6_final.md) · [Workspace design](DESIGN.md)
 
 ## 2. Record layout
 
