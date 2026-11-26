@@ -1,5 +1,8 @@
 # pm-rs
 
-Private Rust rebuild of the Polymarket trading system. The authoritative plan is
- (arrives in the first M0 PR). The Python reference
-implementation stays in the separate repository .
+Private Rust rebuild of the Polymarket trading system.
+
+- Authoritative plan: [docs/RUST_REBUILD_PLAN.md](docs/RUST_REBUILD_PLAN.md) (v6.1).
+- Final plan review: [docs/review/plan_review_r6_final.md](docs/review/plan_review_r6_final.md).
+- The Python reference implementation stays in the separate repository
+  `yumeminami/polymarket`.
