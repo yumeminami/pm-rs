@@ -1,0 +1,6 @@
+# The dev host has 1.93.0, which meets plan 3.2's minimum of 1.88.
+# The fuzz-target PR will pin a nightly when it has a target to run.
+[toolchain]
+channel = "1.93.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

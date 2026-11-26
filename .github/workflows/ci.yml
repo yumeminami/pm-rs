@@ -1,0 +1,37 @@
+# Lean on purpose: this is a private repository on the free tier, so minutes
+# are a budget. Pull requests only (no push trigger, no duplicate runs), docs-only
+# changes skip the run, a newer push cancels the older run, and the cargo
+# registry and the cargo-deny binary are cached. scripts/ci.sh is the single
+# entry point; the rd001 run of it is the evidence of record.
+name: ci
+on:
+  pull_request:
+    paths-ignore: ["**/*.md", "docs/**"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+          key: cargo-${{ runner.os }}-deny-0.22.1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-deny-0.22.1-
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Install cargo-deny (needs a newer rustc than the pin, so use stable)
+        run: command -v cargo-deny >/dev/null || cargo +stable install --locked cargo-deny --version 0.22.1
+      - run: scripts/ci.sh
