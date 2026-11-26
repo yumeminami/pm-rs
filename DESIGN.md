@@ -1,0 +1,325 @@
+# Rust rebuild design
+
+## 1. Purpose and status
+
+M0 design PR P2 sets the boundaries for the Rust rebuild. This PR contains
+design text only. The authority is plan v6.1 and its final round-six review.
+L-numbers below are plan lines, two less than physical file lines.
+
+Under R16 each implementation PR cites this PR after approval, attaches its
+own evidence and leaves enough information for the reviewer to rerun the tests.
+A design decision settles what to build. A passing test settles whether it works.
+
+Sources: [plan](docs/RUST_REBUILD_PLAN.md) and [final review](docs/reviews/plan_review_r6_final.md).
+
+## 2. Workspace layout
+
+The Cargo workspace lives at the repository root (this repository is
+dedicated to the Rust rebuild). Each package lives in `crates/<name>/`. CI
+scripts live in `scripts/`. The workflow `.github/workflows/ci.yml` calls
+`scripts/ci.sh`
+so a developer can reproduce the CI run on the host.
+
+Plan 2.0.1 defines the following inventory. Only the three rows marked M0
+enter the workspace in M0. Later packages appear with their implementation.
+
+| Layer or role | Crate | Responsibility | Arrival |
+|---|---|---|---|
+| Pure core | pm-types | Fixed-point price, size, order keys and time | M0 |
+| Pure core | pm-config | Parse and validate directive/value text, reject unknown directives | Later |
+| Pure core | pm-clock | Compute clock-offset intervals from whole-second readings and round trips | Later |
+| Pure core | pm-strategy | Compute strategy output from explicit inputs | Later |
+| Pure core | pm-oms | Apply order state transitions | Later |
+| Pure core | pm-risk | Decide risk from explicit state | Later |
+| Pure core | pm-ledger | Account for provisional and confirmed fills | Later |
+| Pure core | pm-sim | Conservative and optimistic matching calibrated against fills | Later |
+| Pure core | pm-codec | Encode and decode journal payloads by hand | M0 |
+| Pure core | pm-reconcile | Compare account observations with local state | Later |
+| Pure signing | pm-sign | EIP-712 hashes, secp256k1, Poly1271 wrapping and L2 HMAC | Later |
+| Std I/O | pm-journal | Segments, manifest, checkpoints, check and commit tokens | M0 |
+| Std I/O | pm-config-load | Read and hash configuration, pass text to pm-config | Later |
+| Edge | pm-feeds | WS/HTTP input, normalization, gap detection, Gamma MarketMeta and redacted private user channel | Later |
+| Edge | pm-venue | HTTP transport, timeouts, endpoint allowlist and calls to pm-sign | Later |
+| Edge | pm-control | Unix control socket | Later |
+| Program | pm-engine | paper, live, recover-check and resimulate modes | Later |
+| Program | pm-ctl | Operator commands | Later |
+| Program | pm-kill | Independent emergency stop | Later |
+| Program | pm-recorder | Record market input | Later |
+| Test | pm-fakevenue | Reviewer's independent exchange model | Later |
+| Test | pm-sigcheck | Signature oracle using Python 1.0.2 vectors and the official SDK | Later |
+
+This repository has its own root `.gitignore` (added with the skeleton). It
+ignores only `target/`, so no file name is hidden here. We still avoid the names
+that the original Python repository ignores (directories journal/, data/, logs/,
+output/, control/ or capture/, and files matching *.log, *.gz or *.db) for
+modules and fixtures. Why: fixtures and code may be copied between the two
+repositories, and a silently ignored file is a bad way to lose a golden sample.
+Use distinct names such as the crate name pm-journal. Avoid negation rules
+because each new exception would make fixture discovery depend on its path.
+Check: `git check-ignore -v <path>` must print nothing for every fixture.
+
+## 3. Four layers and their checks
+
+Dependencies point inward. Programs compose the layers. Test packages may
+exercise the product without becoming release dependencies (plan 2.0.1, 4.2).
+
+- Pure core depends only on pure core. All inputs, including time, arrive as
+  values so replay can reproduce the result.
+- Pure signing may use pure core and k256, sha3, sha2 and hmac. The caller
+  supplies bytes and keys so signing needs no I/O or async runtime.
+- Std I/O may depend on core. It uses only std for I/O and starts no threads.
+  For example, pm-journal calls pm-codec so storage cannot enter the decoder.
+- Edge packages own network I/O with tokio. They translate venue records into
+  core inputs so transport choices cannot change the state machine.
+
+Each layer gets a clippy.toml with disallowed_types and disallowed_methods
+appropriate to its permitted operations. The pure-core lists exclude HashMap,
+HashSet, hashbrown, SystemTime, Instant, std::thread, std::env, std::fs,
+std::net and any rand. Deny clippy::float_arithmetic. Iterate using BTreeMap
+and Vec so order and arithmetic stay deterministic.
+
+Pure signing bans I/O, threads and clocks because signatures must be reproducible.
+Std I/O bans std::net and std::thread. Confine std::fs to this layer so file
+access can be audited in one place. Apply `#![forbid(unsafe_code)]` everywhere
+through inherited `[workspace.lints]` so each workspace crate enforces R4.
+
+The skeleton PR (P4) delivers scripts/check_layer_probes.sh, a permanent CI
+check: for each M0 crate it copies the workspace to a temp directory, injects
+one forbidden construct at a time (HashMap, float arithmetic, Instant::now,
+std::fs, std::net, thread::spawn, env::var as the layer demands) and asserts
+that clippy fails with the expected diagnostic, plus a clean control that must
+pass. So a later clippy.toml edit cannot silently disable a layer rule.
+P5/P6 deliver the other M0 enforcement scripts. check_layers.sh reads cargo metadata
+and checks the dependency edges above. check_core_purity.sh scans banned paths
+and f32/f64, catching uses that type and method lints alone can miss.
+Both scripts live under scripts/.
+
+The venue-word check scans pure-core src/, including strings and comments.
+Exclude tests/ and fixtures because real venue samples belong there.
+Split whole identifiers at snake_case and camelCase boundaries before matching.
+
+- Match polymarket, clob and pusd case-insensitively, and the word sequences
+  condition_id, asset_id and token_id.
+- Match gamma only when followed immediately by api, market, client or response.
+  This catches GammaApi and leaves a strategy parameter named gamma usable.
+- Match MATCHED, MINED, RETRYING, CONFIRMED and FAILED as whole uppercase
+  words because these spellings carry venue settlement semantics.
+
+On a hit, print file, line and word and exit 1. Under scripts/, an entry
+in venue_words_allow.txt has the form file:line:word:reason:reviewer-approval-id.
+Only the reviewer approves exceptions so each surviving match has an explanation.
+Run the script self-test before scanning core. fixtures/venue_words_bad/ under
+the script directory must fail with 1 and a clean fixture must pass with 0.
+
+What we get / mechanical detection of common leaks.
+What we pay / separate layer configs and reviewed exceptions.
+Why enough / R3 review checks meaning, and recover and resimulate compare digests
+across optimization levels, environments and edge thread counts.
+Rejected alternative / treating a clean word scan as proof of portability.
+
+## 4. Toolchain and release profile
+
+The workspace rust-toolchain.toml pins stable 1.93.0 (ours), already installed
+on the dev host. It meets the plan 3.2 minimum of 1.88. A dated nightly is
+open, decided in the fuzz-target PR, when there is a target to run.
+
+Set release overflow-checks = true so arithmetic bugs fail in production too.
+Keep the default panic strategy, unwind. The panic hook writes crash evidence
+at the point of failure (plan 0.5, principle 5).
+
+## 5. CI and evidence
+
+scripts/ci.sh runs the following checks from the workspace. A failure
+stays visible so the reviewer's independent run tests the same claim.
+
+1. `cargo fmt --check` detects formatting drift.
+2. `cargo clippy --all-targets -- -D warnings` checks tests and other targets too.
+3. `cargo test` exercises the workspace.
+4. `cargo deny check` covers licenses, bans and sources. Include advisories
+   when the network allows the database check. State when it was unavailable.
+5. Check R2 against ≤16 direct and ≤100 transitive (ours). The release count
+   uses the plan 3.2 command verbatim.
+
+```sh
+cargo tree -p pm-engine -p pm-ctl -p pm-kill -p pm-recorder -e normal --target x86_64-unknown-linux-gnu --prefix none | sed 's/ (\*)//' | sort -u | wc -l
+```
+
+6. Require empty output from `cargo tree -i aws-lc-rs` because ring must be
+   the sole TLS provider. A failure to resolve the workspace cannot prove absence.
+
+The four-root measurement becomes executable when those packages exist.
+Report missing roots explicitly. See [the ledger](DEPS.md) for the direct
+definition, count interpretation and exception process.
+
+GitHub Actions uses free-tier ubuntu-latest and invokes only ci.sh after
+checkout. One entry point prevents local and hosted checks from drifting.
+Attach dev-host ci.sh output to each PR once the script exists.
+CI never auto-retries. R13 treats an intermittent failure as P1 (ours)
+because a green retry discards the evidence of the first failure.
+
+## 6. Errors, invariants and panic
+
+Use Result for external input because a bad reply is an expected failure mode.
+Where the order outcome is ambiguous, preserve Unknown for reconciliation.
+Outside tests, never unwrap, expect or index external data. Check the shape
+and range before use so malformed input cannot take down the writer.
+
+Assert our own invariants with a message that identifies the broken assumption.
+Keeping the two paths distinct makes an assertion actionable as a program bug.
+The panic hook records the SHAs, last sequence, nonterminal orders and state
+digest. Exclude secrets because reports persist after the process exits.
+
+Any journal write or fsync error is fatal (2.2). Never retry on the same fd.
+A failed commit cannot mint Committed or a SendPermit because its durability
+is unknown. Recovery treats nonterminal orders as Unknown, looks them up,
+cancels and permits only risk reduction until approved to resume.
+
+## 7. Size and comments
+
+Every .rs file starts with a //! comment giving its job, why it exists, its
+guarantees, failure behaviour and rejected alternatives. R1 makes the design
+reviewable at the point of change. Remove commented-out code and number TODOs
+so unfinished work can be traced.
+
+R12 counts net code lines, excluding //! and // comments and blank lines.
+Split a PR above 400 net added code lines (ours) or justify keeping it together.
+Explain files above 1,000 code lines or functions above 100 (both ours) in
+their design comments so a reviewer can judge the cost of keeping them whole.
+
+Require two real implementations (ours) before adding a trait or generic.
+The recorded exception is SendPermit<T> with PlaceOrder and CancelOrder markers.
+The type distinction prevents spending a committed permit on the wrong operation.
+
+## 8. Persistent host paths
+
+| Host path | Use and reason |
+|---|---|
+| /var/lib/pm/ | Persistent state root so emergency state survives a reboot. |
+| /var/lib/pm/journal/ | Engine segments and manifest. Naming the directory makes the mount check testable. |
+| /var/lib/pm/STOP | Durable latch, in the same filesystem as the journal. |
+
+pm-ctl check compares st_dev for STOP's parent directory and the journal
+directory. Refuse if they differ. Checking the parent works before STOP exists.
+Tests use a temporary directory instead of /var/lib/pm/ to isolate host state.
+The ignored names in section 2 apply only inside the repository.
+
+## 9. Emergency-stop latch
+
+Write the latch through a temporary file, rename and fsync its directory so
+restart observes the stop. Before opening the journal, loading credentials or
+binding the socket, pm-engine checks STOP. PostOrder checks again after taking
+its permit and before writing to the socket to fence an already prepared send.
+Only pm-ctl clear-stop with an approval ID clears the latch.
+
+If a full filesystem prevents writing STOP, pm-kill still cancels orders.
+Take the exit-2 / INCOMPLETE STOP branch (plan 2.4 step 4) because the fence
+cannot be certified. F84 hardening and its failure tests belong to M2.
+
+Deployment note alongside WatchdogSec: leave WatchdogSec unset so SIGSTOP
+does not trigger a watchdog restart. When STOP exists at startup, pm-engine
+exits with dedicated status 78 (ours, EX_CONFIG-like). Pair Restart=on-failure
+with RestartPreventExitStatus=78 so the persistent latch cannot cause a loop.
+P13 CONTROL.md specifies the full control protocol and deployment behaviour.
+
+## 10. Clock bounds
+
+Use the upper bound from pm-clock by default (L500). For FencePassed, use
+the lower bound (2.1 F72a, L296). Apply that exception to any safety check
+that needs proof time is already past a threshold. If the earliest possible
+time is past it, uncertainty cannot invalidate the decision.
+
+Every Decision carries a bound field, upper or lower, identifying the bound
+used so replay and review can explain the comparison. P3 LOG_FORMAT.md owns
+the record field. The cancel-ack comparison in condition A(ii) uses the upper bound (section 11).
+
+## 11. Review backlog and acceptance
+
+### Terminal orders (F82)
+
+Book a first-seen trade once. For Void it proves the order existed. Apply
+L260 immediately: move to Unknown and raise P1. Return to Open only on gate
+G positive lookup evidence. An off-book lookup yields Filled if size_matched
+equals original_size, otherwise Cancelled with fills. L413 points to 8.5 F82
+so the generic terminal row cannot hide the exception.
+
+For Rejected, condition A holds (L257); the rule "any trade on a Rejected or
+Void order satisfies A" is ours, not the exchange's. This PR adopts the
+review's required change (round 6, F82) instead of the interim 8.5 text:
+Rejected or Void plus a first-seen trade moves to Unknown and raises P1. The
+unresolved remainder reserves risk until a lookup resolves it (ours), because
+a partial fill proves exposure we cannot yet bound. Reopening still needs
+gate G positive evidence (L258), and the observation alone never pauses.
+The separate overfill P0 and market pause still apply if the ledger shows excess.
+
+Gate G waits for the stability window, then requires both spaced direct reads
+to show an on-book remainder before reopening. A failed read leaves the order
+Unknown and retries; escalation stays as in L258. For A(ii), compare match
+time to the UPPER bound of cancel-ack time (ours, review F82): a legitimate
+race where the fill was matched just before the cancel took effect must never
+read as live evidence. What we pay: a fill matched within the clock
+uncertainty after the ack is not treated as A(ii); it is still booked at once
+and still caught by overfill (A(i)) and by reconcile. Unreadable match time
+satisfies A.
+
+P12 STATE_TABLE.md adds the row "Rejected/Void + first trade -> Unknown, P1,
+reserve unresolved remainder until lookup; gate G to reopen; no pause" and
+the T-7 variants (Void, Rejected, partial fill with lookups failing). T-7
+tests each path in M2. This changes the interim governing text for Rejected
+in plan 8.5 (pending, state unchanged); flagged for the reviewer.
+
+### Proving ownership (F83)
+
+Reconcile class 2 accepts (a0) any persisted reply orderID or (a) a Prepared
+order_hash after the hash gate passed. A reply ID proves ownership even while
+that gate is closed. FP40 requires a reply-ID-only orphan to be cancelled
+exactly once by ID with the gate closed. Apply this to partial-fill matched
+replies too because their remaining quantity can still be on the book.
+
+### Balances and simulation (F75, F78)
+
+Read finalized heads from both RPC providers and choose the lower height.
+Check that the providers agree on the hash at that height. Pin both eth_call
+reads there by block number or hash (EIP-1898). This reconciles 2.7's hex block
+number with 3.1's finalized-only rule. Hash disagreement fails the round.
+
+Compare only ledger entries settled through that block. List provisional
+fills and post-block settlements as a pending delta so different settlement
+times cannot masquerade as cash discrepancies. M2 covers unequal provider
+heights (RPC-10) and a provisional fill spanning several RPC rounds.
+
+Resimulate never consumes Reconcile. Simulate available balance from starting
+balance and pm-sim fills because a new simulation must run without chain reads.
+
+### Disposition
+
+A done-mark is acceptance evidence still owed unless the row names a delivered
+text change. F86 comes from the final review, which supplements plan 8.5.
+
+| Item | Design destination | Done-mark |
+|---|---|---|
+| F69(2,3) | P3 LOG_FORMAT.md and P12 STATE_TABLE.md | ever_seen in checkpoint and digest, Decision{Void} cites both lookup evidence IDs, normalized lookup stores enum, raw reply SHA and parser version. M2 reparse golden test preserves recovered Void across parser changes. |
+| F75(a) | Section 11 | RPC-10 passes with unequal finalized heights in M2. |
+| F75(b) | Section 11 | Long-lived provisional fill stays pending across RPC rounds in M2. |
+| F76 | P3 LOG_FORMAT.md | Replace 2.1's blanket raw-sidecar rule at every persistence exit. Unparseable authenticated bodies retain only digest and safe metadata. Valid and malformed canary replies leave no fake key in any persisted file in M1c. |
+| F78(2) | P3 LOG_FORMAT.md | Document settlement-delay start/end records so the prolonged Provisional alert survives merging MINED and RETRYING. |
+| F78(3) | Section 11 | Document simulated balance availability and its inputs. |
+| F82 | Section 11 and P12 STATE_TABLE.md | Table agrees with prose and M2 T-7 variants pass, including Rejected and lookup failure after a partial fill. |
+| F83 | Section 11, tabulated in P12 | Class 2 and FP40 agree with (a0), including partial-fill replies. |
+| F85(1) | Section 10 and P3 LOG_FORMAT.md | Clock rule lists exceptions and each Decision records its bound. |
+| F85(2) | P13 CONTROL.md and docs/RUNBOOK_PAUSEUSER.md, pending | Last step requires every affected order confirmed cancelled or expired before unpause. Read getters at the same block. Unpause then pause restarts the delay. |
+| F86(a) | Section 11 and plan L413 | Terminal row points to 8.5 F82. |
+| F86(b) | Section 8 | Host journal path specified and same-device refusal defined. |
+| F86(c) | Section 9, carried into P13 CONTROL.md | Full filesystem selects exit 2 and cancellation continues. |
+| F86(d) | Section 9, carried into P13 CONTROL.md | Deployment note pairs dedicated startup status with systemd restart prevention beside WatchdogSec. |
+
+## 12. Open decisions
+
+- Record encodings and redaction details are open, decided in P3 by Forge.
+  The reviewer owns the M1c canary and M2 reparse acceptance tests.
+- State table presentation is open, decided in P12 by Forge using section 11.
+  The reviewer owns the T-7 variants so the executable cases check the table.
+- Full control-plane and pauseUser runbook text is open, decided in P13 by
+  Forge. F84 process fencing and systemd stop-transaction tests follow in M2.
+- F81 hash-gate evidence is open, decided in M1b and M2 by Forge with reviewer
+  tests. Provider selection and cost are open, decided at gate E by Operations
+  and the user because the release depends on independent finalized reads.
