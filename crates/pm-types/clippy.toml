@@ -1,1 +1,21 @@
 disallowed-types = ["f32", "f64"]
+
+disallowed-methods = [
+    "slice::split_at", "str::split_at", "slice::copy_from_slice", "slice::swap", "slice::chunks",
+    "alloc::vec::Vec::remove", "alloc::vec::Vec::insert", "alloc::vec::Vec::drain", "alloc::vec::Vec::swap_remove",
+    "core::iter::Iterator::step_by", "core::iter::Iterator::sum", "core::iter::Iterator::product",
+    "i8::pow", "i8::div_euclid", "i8::rem_euclid", "i8::wrapping_div", "i8::wrapping_rem", "i8::abs",
+    "u8::pow", "u8::div_euclid", "u8::rem_euclid", "u8::wrapping_div", "u8::wrapping_rem",
+    "i16::pow", "i16::div_euclid", "i16::rem_euclid", "i16::wrapping_div", "i16::wrapping_rem", "i16::abs",
+    "u16::pow", "u16::div_euclid", "u16::rem_euclid", "u16::wrapping_div", "u16::wrapping_rem",
+    "i32::pow", "i32::div_euclid", "i32::rem_euclid", "i32::wrapping_div", "i32::wrapping_rem", "i32::abs",
+    "u32::pow", "u32::div_euclid", "u32::rem_euclid", "u32::wrapping_div", "u32::wrapping_rem",
+    "i64::pow", "i64::div_euclid", "i64::rem_euclid", "i64::wrapping_div", "i64::wrapping_rem", "i64::abs",
+    "u64::pow", "u64::div_euclid", "u64::rem_euclid", "u64::wrapping_div", "u64::wrapping_rem",
+    "i128::pow", "i128::div_euclid", "i128::rem_euclid", "i128::wrapping_div", "i128::wrapping_rem", "i128::abs",
+    "u128::pow", "u128::div_euclid", "u128::rem_euclid", "u128::wrapping_div", "u128::wrapping_rem",
+    "isize::pow", "isize::div_euclid", "isize::rem_euclid", "isize::wrapping_div", "isize::wrapping_rem", "isize::abs",
+    "usize::pow", "usize::div_euclid", "usize::rem_euclid", "usize::wrapping_div", "usize::wrapping_rem",
+]
+
+disallowed-macros = ["core::assert", "core::assert_eq", "core::assert_ne", "core::debug_assert"]

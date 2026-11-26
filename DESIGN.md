@@ -165,16 +165,20 @@ Use Result for external input because a bad reply is an expected failure mode.
 Where the order outcome is ambiguous, preserve Unknown for reconciliation.
 Check input shape and range before use so malformed input cannot take down the writer.
 
-The pure-core crates (pm-types and pm-codec) and pm-journal inherit the workspace
-no-panic Clippy set: `unwrap_used`, `expect_used`, `indexing_slicing`, `panic`,
-`unreachable`, `todo`, `unimplemented`, `arithmetic_side_effects`,
-`cast_possible_truncation`, `as_conversions` and `string_slice`. Tests may allow
-these lints locally. CI runs a permanent layer probe for each lint in all three
-crates and requires its specific error, so edits to clippy.toml or the workspace
-lints cannot silently drop a check.
+Every workspace member inherits the workspace lints. CI checks each member manifest.
+In pm-types, pm-codec and pm-journal, the S1 Clippy rules cover unwrap, expect,
+indexing, string slicing, explicit panics, unreachable and unfinished code,
+arithmetic side effects and lossy conversions. The method bans also cover
+unchecked splits, copies, swaps, vector edits, chunks, iterator steps and
+reductions, and integer powers, absolute values, Euclidean and wrapping division
+and remainder. The journal also bans process abort and resuming an unwind.
+Use checked access and checked shifts for variable counts.
 
-Assert our own invariants with a message that identifies the broken assumption.
-Keeping the two paths distinct makes an assertion actionable as a program bug.
+Production code must return errors for malformed input and invalid frame lengths.
+The three crates ban `assert!`, `assert_eq!`, `assert_ne!` and `debug_assert!`
+in production, and deny `panic_in_result_fn`. CI forbids local overrides of these
+protections in production builds. Tests may allow the lints locally.
+
 The panic hook records the SHAs, last sequence, nonterminal orders and state
 digest. Exclude secrets because reports persist after the process exits.
 

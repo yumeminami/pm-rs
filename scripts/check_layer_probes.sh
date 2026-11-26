@@ -32,6 +32,10 @@ probe() {
     local out rc=0
     if [[ $checker == purity ]]; then
         out=$("$tmp/scripts/check_core_purity.sh" 2>&1) || rc=$?
+    elif [[ $checker == production ]]; then
+        out=$(python3 "$tmp/scripts/check_production.py" "$crate" 2>&1) || rc=$?
+    elif [[ $checker == all-targets ]]; then
+        out=$(cd "$tmp" && cargo clippy -p "$crate" --all-targets --locked -- -D warnings 2>&1) || rc=$?
     else
         out=$(cd "$tmp" && cargo clippy -p "$crate" --locked -- -D warnings 2>&1) || rc=$?
     fi
@@ -68,6 +72,66 @@ method_probe() {
 }
 
 for crate in pm-types pm-codec pm-journal; do
+    vec=alloc::vec::Vec
+    if [[ $crate == pm-journal ]]; then vec=Vec; fi
+    while IFS="|" read -r path params expr; do
+        probe "$crate" "disallowed method \`$path\`" "$path" "pub fn f($params) { let _ = $expr; }"
+    done <<METHODS
+slice::split_at|a:&[u8],n:usize|a.split_at(n)
+str::split_at|a:&str,n:usize|a.split_at(n)
+slice::copy_from_slice|a:&mut[u8],b:&[u8]|a.copy_from_slice(b)
+slice::swap|a:&mut[u8],n:usize|a.swap(0,n)
+slice::chunks|a:&[u8],n:usize|a.chunks(n)
+alloc::vec::Vec::remove|a:&mut $vec<u8>,n:usize|a.remove(n)
+alloc::vec::Vec::insert|a:&mut $vec<u8>,n:usize|a.insert(n,0)
+alloc::vec::Vec::drain|a:&mut $vec<u8>,n:usize|a.drain(..n)
+alloc::vec::Vec::swap_remove|a:&mut $vec<u8>,n:usize|a.swap_remove(n)
+core::iter::Iterator::step_by|n:usize|(0..9).step_by(n)
+core::iter::Iterator::sum|a:&[u32]|a.iter().sum::<u32>()
+core::iter::Iterator::product|a:&[u32]|a.iter().product::<u32>()
+METHODS
+    # clippy.toml lists every integer width; probe a signed, an unsigned and usize.
+    for ty in i32 u32 usize; do
+        for op in pow div_euclid rem_euclid wrapping_div wrapping_rem abs; do
+            args=n
+            param=",n:$ty"
+            if [[ $op == pow ]]; then param=",n:u32"; fi
+            if [[ $op == abs ]]; then
+                [[ $ty == i* ]] || continue
+                args=''
+                param=''
+            fi
+            probe "$crate" "disallowed method \`$ty::$op\`" "$ty::$op" \
+                "pub fn f(a:$ty$param) -> $ty { a.$op($args) }"
+        done
+    done
+    method_probe std::process::abort ''
+    method_probe std::panic::resume_unwind 'Box::new(0u8)'
+    for mac in assert assert_eq assert_ne debug_assert; do
+        args=x
+        if [[ $mac == assert_* ]]; then args='x,false'; fi
+        probe "$crate" "disallowed macro \`core::$mac\`" "$mac" "pub fn f(x:bool) { $mac!($args); }"
+    done
+    probe "$crate" 'assertion in a function that returns `Result`' panic_in_result_fn \
+        'pub fn f(x:bool)->Result<(),u8> { assert!(x); Ok(()) }'
+    for op in '<<' '>>'; do
+        probe "$crate" 'variable shift' "$op" "pub fn f(a:u32,n:u32)->u32 { a $op n }" production
+    done
+    probe "$crate" 'variable shift' borrowed-shift 'pub fn f(a:u32,n:&u32)->u32 { a << n }' production
+    probe "$crate" PASS safe-operations 'pub fn f(a:&[u8],x:u32,n:u32,k:usize) {
+        const BITS:u32 = 2;
+        let _ = (a.split_at_checked(k), a.first_chunk::<4>(), a.get(..k), a.chunks_exact(4),
+                 x.checked_add(n), x.wrapping_add(n), x.rotate_right(n), x.saturating_sub(n),
+                 x.checked_div(n), x.checked_shl(n), x.checked_shr(n), x << 3, x >> 3, x >> BITS);
+    }' production
+    attr='#![allow(clippy::indexing_slicing)]'
+    indexing='pub fn f(a:&[u8],i:usize)->u8 { a[i] }'
+    printf '%s\n%s\n' "$attr" "$indexing" > "$tmp/crates/$crate/src/sub.rs"
+    probe "$crate" 'incompatible with previous forbid' module-allow 'pub mod sub;' production
+    rm "$tmp/crates/$crate/src/sub.rs"
+    probe "$crate" PASS test-allow "#[cfg(test)] mod tests { $attr
+        #[allow(clippy::disallowed_macros)] #[test] fn check() { assert_eq!(f(&[1],0),1); }
+        $indexing }" all-targets
     probe "$crate" PASS clean 'pub fn probe_clean() -> u8 { 1 }'
     probe "$crate" 'used `unwrap()` on an `Option` value' unwrap_used \
         'pub fn probe(x: Option<u8>) -> u8 { x.unwrap() }'
