@@ -157,6 +157,9 @@ Neither claim authorises recovery to identify the sent bytes or establish owners
 F81 (plan §8.5) compares every live order POST reply's orderID with the signer's claim.
 One mismatch closes the hash gate, stops new orders and is P0.
 
+The in-tree SHA-256 in pm-codec is crypto code. Its M0 implementation PR MUST pass
+both SHA-256 tests listed below.
+
 The signer/engine builder supplies the unsigned fields and sig_sha256. It may instead
 hand the writer a raw signature slice to hash. Only the digest is journaled (§8).
 pm-journal calls pm-codec for SHA-256 on raw slices. It does no Keccak, EIP-712 or
@@ -510,6 +513,8 @@ journal client with real record classes, release and a counting stub venue.
 | `crash_before_round_write` | Reopen returns previous prefix, zero sends. | FP1/R5 |
 | `crash_after_write_before_sync` | Drop unsynced write, trim and warn if a partial tail survives. | FP2/R5 |
 | `segment_create_dir_fsync_failure` | Fail parent fsync after syncing SegmentStart. Writer poisoned, no Committed, stub venue count 0. | M0/R5 |
+| `sha256_nist_cavp_shortmsg_longmsg` | Load the full official NIST CAVP SHA-256 response files `SHA256ShortMsg.rsp` and `SHA256LongMsg.rsp`. Assert that the in-tree digest matches the expected digest for every message in both files. | M0 pm-codec SHA-256 implementation PR |
+| `sha256_diff_python_hashlib` | Compare the in-tree digest with Python’s independent `hashlib.sha256` digest on identical inputs, including empty, short and at least one long buffer. Run as a dev-only test with no release dependency. | M0 pm-codec SHA-256 implementation PR |
 | `append_prepared_record_matches_request` | Call `append_prepared`, queue the token, commit, and release the permit. Decode the committed Prepared record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
 | `append_cancel_record_matches_request` | Call `append_cancel`, queue the token, commit, and release the permit. Decode the committed Cancel record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
 | `append_prepared_records_signer_claim` | Append request B with a distinct order_hash claim C. Commit and decode Prepared. Assert order_hash equals C and recovery identifies the sent request by B's request_sha256. | M0 runtime/R5 |

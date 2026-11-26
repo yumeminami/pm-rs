@@ -44,6 +44,12 @@ hmac and base64 rejects implementing SHA-256 in the signing stack. Keccak (sha3)
 stays in pm-sign. If M1b requires a single SHA-256 implementation, it may adopt
 sha2 across layers through the DEPS exception process.
 
+The in-tree SHA-256 in pm-codec is crypto code. Its M0 implementation PR MUST assert
+every message/digest pair in the full official NIST CAVP SHA-256 response files
+`SHA256ShortMsg.rsp` and `SHA256LongMsg.rsp`, not only the three FIPS 180-4 examples. The PR MUST also include a dev-only
+differential test against Python’s independent `hashlib.sha256` on identical inputs,
+including empty, short and long buffers. Python adds no release dependency.
+
 ## Plan 3.2 inventory, not yet added
 
 The plan projects 14 direct dependencies. The table separates intended
