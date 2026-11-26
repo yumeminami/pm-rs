@@ -37,7 +37,9 @@ a superset of the release graph, and prints that it did so.
 | Host tool | cargo-deny | Installed in user space on the dev host. CI checks policy without linking the tool. |
 
 M0 needs SHA-256 before pm-sign exists for request_sha256 (paired with request_len)
-and sig_sha256, and later for segment SHA-256. pm-journal calls pm-codec on raw slices.
+and later for segment SHA-256. The engine builder computes sig_sha256 with
+pm-codec and supplies it for diagnostics. It never authorises cancellation.
+pm-sign must not call pm-codec's hasher. pm-journal calls pm-codec on raw slices.
 Adding sha2 to either crate in M0 would spend dependency budget early and violate the
 “Pure core and std I/O | None” inventory entry. The M1b+ sign/venue entry for sha2,
 hmac and base64 rejects implementing SHA-256 in the signing stack. Keccak (sha3)
@@ -57,7 +59,10 @@ Copy the full official NIST CAVP SHA256ShortMsg.rsp, SHA256LongMsg.rsp and SHA25
 copy date. Preserve the originals without regeneration and assert every pair. The three
 FIPS 180-4 examples alone are insufficient. Cover 0, 1, 55, 56, 57, 63, 64, 65, 119,
 120 and 128 bytes, 1 MiB (journal maximum payload), and one million 'a' bytes.
-Test update/finalize on every vector split at every byte offset.
+For messages up to 1 KiB, check update/finalize at every byte split. For larger
+messages, test in-range splits at each block boundary −1/0/+1 and at offsets
+55/56/63/64/65 from the starts of the first and last blocks. Also feed each
+large message in fixed chunks of 1, 7, 63, 64, 65 and 4096 bytes.
 
 Require two dev/test-only differentials on identical inputs: Python hashlib.sha256
 (including empty, short and long buffers), and committed sha256sum/openssl dgst
