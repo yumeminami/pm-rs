@@ -10,7 +10,7 @@ Under R16 each implementation PR cites this PR after approval, attaches its
 own evidence and leaves enough information for the reviewer to rerun the tests.
 A design decision settles what to build. A passing test settles whether it works.
 
-Sources: [plan](docs/RUST_REBUILD_PLAN.md) and [final review](docs/review/plan_review_r6_final.md).
+Sources: [plan](docs/RUST_REBUILD_PLAN.md) and [final review](docs/reviews/plan_review_r6_final.md).
 
 ## 2. Workspace layout
 
@@ -48,11 +48,15 @@ enter the workspace in M0. Later packages appear with their implementation.
 | Test | pm-fakevenue | Reviewer's independent exchange model | Later |
 | Test | pm-sigcheck | Signature oracle using Python 1.0.2 vectors and the official SDK | Later |
 
-The root .gitignore ignores directories named journal/, data/, logs/, output/,
-control/ or capture/ anywhere, and files matching *.log, *.gz or *.db anywhere.
-Avoid these names for modules and fixtures so Git sees the files.
+This repository has its own root `.gitignore` (added with the skeleton). It
+ignores only `target/`, so no file name is hidden here. We still avoid the names
+that the original Python repository ignores (directories journal/, data/, logs/,
+output/, control/ or capture/, and files matching *.log, *.gz or *.db) for
+modules and fixtures. Why: fixtures and code may be copied between the two
+repositories, and a silently ignored file is a bad way to lose a golden sample.
 Use distinct names such as the crate name pm-journal. Avoid negation rules
 because each new exception would make fixture discovery depend on its path.
+Check: `git check-ignore -v <path>` must print nothing for every fixture.
 
 ## 3. Four layers and their checks
 
@@ -79,7 +83,13 @@ Std I/O bans std::net and std::thread. Confine std::fs to this layer so file
 access can be audited in one place. Apply `#![forbid(unsafe_code)]` everywhere
 through inherited `[workspace.lints]` so each workspace crate enforces R4.
 
-P5/P6 deliver the M0 enforcement scripts. check_layers.sh reads cargo metadata
+The skeleton PR (P4) delivers scripts/check_layer_probes.sh, a permanent CI
+check: for each M0 crate it copies the workspace to a temp directory, injects
+one forbidden construct at a time (HashMap, float arithmetic, Instant::now,
+std::fs, std::net, thread::spawn, env::var as the layer demands) and asserts
+that clippy fails with the expected diagnostic, plus a clean control that must
+pass. So a later clippy.toml edit cannot silently disable a layer rule.
+P5/P6 deliver the other M0 enforcement scripts. check_layers.sh reads cargo metadata
 and checks the dependency edges above. check_core_purity.sh scans banned paths
 and f32/f64, catching uses that type and method lints alone can miss.
 Both scripts live under scripts/.

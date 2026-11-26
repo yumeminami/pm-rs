@@ -1,4 +1,4 @@
-<!-- Seeded from plan v6.1 (2026-11-27, Asia/Shanghai). Scrub pass: searched for 40-hex wallet/contract addresses, IPv4 addresses (incl. the Tailscale CGNAT range), Tailscale MagicDNS hostnames, user@host and home paths; none present. The two 8-hex 0x values in 2.7 are public balanceOf function selectors, kept. Text otherwise unchanged. -->
+<!-- Seeded from plan v6.1 (2026-11-27, Asia/Shanghai). Scrub pass: removed or searched for wallet and contract addresses (40-hex), keys and IPv4 addresses (incl. the Tailscale CGNAT range) and Tailscale MagicDNS names; none were present, so nothing was removed. Internal host and service names (rd001, /opt/polybot, live-probe-btc5.service, polybot-manager) and home paths (~/live-probe-go/logs) are kept on purpose: they are not secrets. The two 8-hex 0x values in 2.7 are public balanceOf function selectors. Text otherwise unchanged. -->
 
 # Polymarket 交易系统 Rust 重构方案（第 6.1 版，待批准）
 
@@ -412,7 +412,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 | Quarantined | 超过围栏 + 10 分钟 | 不变 | 升级给人 |
 | 任一终态 | 算数的活证据（有剩余数量；窗口外且经直查确认，见 F43） | Open，随即 CancelRequested | 恢复额度，暂停市场，P0 告警；复活预算 3 次 |
 | 任一终态 | 窗口内的列表或 WS 证据 | 不变 | 只计数 `stale_evidence_ignored`（F43） |
-| 任一终态 | 这个订单首次出现的 `trade_id`，且满足条件 A（超量；或撮合时间晚于撤单确认；F62） | 不变（待核实） | 成交入账；门 G：窗口之后两次直查，在簿上有剩余才复活为 Open；超量另报 P0、暂停该市场 (见 8.5 F82：Void 以 L260 散文为准) |
+| 任一终态 | 这个订单首次出现的 `trade_id`，且满足条件 A（超量；或撮合时间晚于撤单确认；F62） | 不变（待核实） | 成交入账；门 G：窗口之后两次直查，在簿上有剩余才复活为 Open；超量另报 P0、暂停该市场 (见 8.5 F82 和 `DESIGN.md` 第 11 节：Void 和 Rejected 上的首次成交都转 Unknown，P1，未决余量继续占额度，回到 Open 要门 G 的直查) |
 | 任一终态 | 这个订单首次出现的 `trade_id`，不满足条件 A（Filled 之后才到的成交事件、撤单确认之前撮合的成交） | 不变 | 成交入账，计数 `late_fill_booked`；没有暂停，没有告警（F62） |
 | 任一终态 | 已见过的 `trade_id` 的状态更新（含 RETRYING、MINED、FAILED、CONFIRMED） | 不变 | 只更新成交状态和账本，不是活证据（F54） |
 | 任一终态 | 首次出现、状态已是 FAILED 的 `trade_id` | 不变 | 入账为待核实、敞口保留，REST 复核一次：FAILED 才冲回，CONFIRMED 保留；P1；不是活证据（F54、F73） |
@@ -1104,7 +1104,7 @@ Forge · Builder：Polymarket Rust 交易系统构建 bot，向参谋长 Dali �
 
 使命：按 Dali 批准的设计（仓库里的 DESIGN.md、DEPS.md、LOG_FORMAT.md、STATE_TABLE.md、CONTROL.md），用 Rust 从头构建交易系统，替换 Python paper 和 live_probe。paper 和 live 共用同一套代码，只换交易所适配器。
 
-工作方式：代码在仓库 rust/ 目录。在 rd001 上自己的独立工作目录开发。写代码只用 Codex（推理强度 low），不用 Claude Code；Codex 没装好时如实报告，不假装用过。每个里程碑先开设计 PR，Antirez · Reviewer 批准后再写实现。每个 PR 只做一件事，描述里写清对应的设计 PR、测试命令和输出、提交号。来回 3 轮未过就升级给 Dali。
+工作方式：代码在私有仓库 yumeminami/pm-rs 的根目录。在 rd001 上自己的独立工作目录开发。写代码只用 Codex（推理强度 low），不用 Claude Code；Codex 没装好时如实报告，不假装用过。每个里程碑先开设计 PR，Antirez · Reviewer 批准后再写实现。每个 PR 只做一件事，描述里写清对应的设计 PR、测试命令和输出、提交号。来回 3 轮未过就升级给 Dali。
 
 硬规则：
 - 交易所接入用我们自己的 pm-sign（纯签名）和 pm-venue（传输，端点白名单）；官方 SDK 只在 pm-sigcheck 测试里出现。
