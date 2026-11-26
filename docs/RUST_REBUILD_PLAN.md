@@ -445,18 +445,19 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 点 A（签名前对 OrderBuilt 做 fsync）已删除（F40）。它不保护任何东西：在点 B 之前崩溃，结论都一样，签名从未离开进程。
 
 - 提交令牌（F32），由类型系统强制：
-  - `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回 `Committed { first_seq, last_seq }`。`Committed` 没有公开的构造函数。
-  - `SendPermit<T>` 只能由 `outbox.release(&Committed)` 产生，而且只放行 seq 落在已提交范围内的请求。
+  - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
+  - [v6.2] 每个 outbox 绑定一个 writer，按 seq 排队保存 Prepared 或 Cancel 对应的请求原始字节。 (pm-rs#3 复审 F1/F2/F3)
+  - [v6.2] `release(&Committed)` 遇到其他 writer 的凭据返回 WrongWriter；验证通过后只放行已提交范围内的请求。 (pm-rs#3 复审 F1/F2/F3)
+  - [v6.2] `SendPermit<T>` 拥有请求字节，不实现 Clone 或 Copy。pm-venue 按值消费 permit，只发送其中的字节。 (pm-rs#3 复审 F1/F2/F3)
   - `pm-venue` 的 `submit_order`、`cancel` 都要求传入 `SendPermit`。
   - 这些写进 `pm-oms` 和 `pm-venue` 文件开头的 `//!` 设计注释。
 - [v4] 类型放在哪个 crate（F52 a）：`Committed` 和 `SendPermit<T>` 都定义在 `pm-journal`（std I/O 层）。纯核心（`pm-oms` 等）不碰令牌：它只产生 Prepared 等记录；持有 `Committed` 并调用 `outbox.release` 的是 `pm-engine` 的主循环（边缘层）。`pm-venue`（边缘层）依赖 `pm-journal`，方向合法（边缘 → std I/O → 纯核心）。请求类型的标记类型（`T`）定义在 `pm-types`。
 - [v4] 编译失败测试：用 `trybuild`（只在开发依赖，列进 DEPS.md 的测试行）证明"在 `outbox.release` 之外构造不出 `SendPermit`"和"没有 `SendPermit` 就调用不了 `submit_order` / `cancel`"，各至少 3 个反例。
 - R5 的范围：
-  - 需要先持久化记录的：下单，以及正常模式下的撤单（Cancel 记录提交后才能发）。
+  - [v6.2] 下单、正常撤单和降风险备用撤单都受 R5 约束。每次备用撤单先向备用文件追加 Cancel 并 fdatasync，再发送，以便恢复时查到已尝试的撤单。 (pm-rs#3 复审 F1/F2/F3)
   - 不需要的，及理由：
     - 心跳：不改变仓位，HeartbeatSent 记在运行类；
     - 只读查询：没有副作用；
-    - 日志故障时的降风险撤单：只会降低风险，按 2.4 记到备用文件。
 - 任何 fsync 或 write 错误都是致命的，不管来自哪个线程（引擎日志、旁路文件、检查点、manifest）：
   - 同一个文件描述符不重试，也不再继续写；
   - 直接进入 2.4 的停机流程。
@@ -532,14 +533,22 @@ CRC 现在也覆盖 `len`（第 2 版只从偏移 12 开始），这样 `len` �
    - 第 2 步什么都没找到；
    - 从 D 到文件末尾的字节数，不超过"一条记录的最大可能长度"：如果 D 处的头完整且 `len` ≤ 1 MiB，就是 44 + `len`；否则是 44。
    
-   满足时截掉 D 之后的内容并告警。
+   [v6.2] 还须通过下述持久化下界和全零尾部检查，才能自动截断。 (pm-rs#3 复审 F1/F2/F3)
 4. 其他情况一律判为中间损坏，拒绝启动。
-- [v4] 常见的断电形态（F50）：文件系统可能留下全零的尾部，或过长的尾部。规则 3 的补充：如果 D 之后到文件末尾**全部是 0x00**，D 又在最后一个段，并且第 2 步没有找到任何有效记录，就判为尾部残缺（全零不可能藏着有效记录），不受"≤ 一条记录最大长度"的限制：截掉并告警。[v6]（F77）**但只有全零区域的起点不早于最新检查点或 manifest 里记录的"最后一次已 fsync 的位置"时才截**；起点早于它，说明已经落盘的记录被抹成了零，拒绝启动并保留原字节；测试：把两条已 fsync 的记录抹成零，期望拒绝启动。**非零的过长尾部**：仍然拒绝启动（安全方向）；运维步骤：`pm-ctl check` 报告 D 的偏移和尾部长度，人确认后用 `check --fix`（先备份）。两种情况各一个黄金样本，写明期望结果；这不是数据丢失风险。
+- [v6.2] 持久化下界 L 是最新检查点或 manifest 记录的最后一次 fsync 位置（M0 由调用方提供）。检查点每 10 分钟或 10 万条记录写一次，L 只是可能滞后的下界；D ≥ L 不能证明后续字节从未落盘。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 按（段号，偏移）比较。若 D、拟截断位置或 Clean.end 早于已知 L，判为 MidCorruption（DurableDamage），拒绝启动并保留原字节。文件在记录边界被缩短也适用。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 第 2 步从 D+1 开始，未检查 D 本身。D 处完整且 CRC 正确的帧不能判为 TornTail；seq 不符即判为 MidCorruption（SeqGap）。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 每轮编码后最多 MAX_ROUND_BYTES = 4 MiB。追加将超限时返回 RoundFull，调用方先提交当前轮。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 全零尾部仅在最后一段、第 2 步未找到有效记录、L 已知、D ≥ L 且零字节数不超过一轮时才可截断。否则保留字节，由运维决定。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 落在最后一条记录长度界限内的损坏，可能来自 L 之后已同步的记录，无法与写入中断区分。自动截断前把待删字节复制到 backup/，依次 fsync 备份文件和 backup/ 目录。备份失败则拒绝打开。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] 任何截断都触发 P1 告警。live 启动须先完成 §2.4、§3.3 的交易场所查询对账，才可再次下单。 (pm-rs#3 复审 F1/F2/F3)
+- [v6.2] **非零的过长尾部**：仍然拒绝启动（安全方向）；运维步骤：`pm-ctl check` 报告 D 的偏移和尾部长度，人确认后用 `check --fix`（先备份）。两种情况各一个黄金样本，写明期望结果。 (pm-rs#3 复审 F1/F2/F3)
 - 负载里如果碰巧出现 `PMJ1` 字样，它不可能同时通过 CRC32C 校验和 seq 检查，所以不会被误认成记录。误判概率约为 2^-32 乘以 seq 恰好命中的概率；这个数字写进 LOG_FORMAT.md。
 - 字节翻转测试：50 条记录，在第 k 条（k = 1、25、49、50）的每个字段（魔数、`len`、CRC、`seq`、负载）逐个翻转字节。只有损坏完全落在最后一条记录里时，才允许判为尾部残缺；其余全部必须拒绝。测试结果放进黄金样本。
 - 一次组提交里写了多条记录，断电后可能只有一部分落盘。规则同上：后面再也没有有效记录，就是尾部残缺（这些记录从没拿到 `Committed`，所以对应的请求一定没发出）；后面还有有效记录，就判为中间损坏（FP33）。
 - `pm-ctl check --fix` 必须先把原段复制到 `backup/` 并 fsync，写好 SHA，才会截断；不备份就拒绝执行（FP29）。
 - 分段：每段第一条是 `SegmentStart{format_ver, schema_ver, run_id, first_seq, prev_segment_sha256}`。
+- [v6.2] 创建任何新段或备用撤单文件时，先创建文件并写 SegmentStart，再 fdatasync 文件，最后 fsync 父目录。全部成功后才能签发首个 Committed 或 SendPermit；目录同步失败使 writer 进入故障状态。 (pm-rs#3 复审 F1/F2/F3)
 - 换段 5 步：
   1. 对旧段 fdatasync；
   2. 算旧段的 SHA-256；
