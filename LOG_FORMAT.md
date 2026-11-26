@@ -89,14 +89,24 @@ Rejected (ours): an exact durable end in a side mark file fsynced every
 round. It doubles fsyncs per round on the latency path. Revisit if M0
 latency measurements allow.
 
-Media damage to a record synced after L within the final one-record
-bound is indistinguishable from a torn write. Before either automatic
-cut, Writer::open copies the cut bytes to backup/ (ours). The copy is at
-most 4 MiB for ZeroTail or 1 MiB + 44 bytes for TornTail. Fsync the
-backup file and backup/ directory before truncating. Refuse to open if
-backup fails. Rejected: truncating first would destroy the evidence.
+A non-zero TornTail spans at most one record (≤ 1 MiB + 44 bytes).
+ZeroTail is bounded by bytes (MAX_ROUND_BYTES = 4 MiB). It may cover
+several already-synced records or rounds. R5 still fdatasyncs money-path
+records before send. The residual risk is post-sync tail damage after a
+stale L with no later valid record. This is enough: the money path still
+fsyncs before send, a later valid record turns the same damage into
+MidCorruption, the cut is backed up and fsynced, and placements stay held.
+
+Before either automatic cut, Writer::open backs up the cut bytes (ours).
+If open creates backup/, fsync its parent directory first. Then copy the
+cut bytes, fsync the backup file and fsync backup/ before truncating.
+Refuse to open if backup fails. Rejected: truncating first would destroy the evidence.
 Report each truncation as a P1 alarm. After any cut, live startup must
 finish venue reconciliation (plan §§2.4 and 3.3 lookups) before any new placement.
+Hold new placements while the venue has orders or fills whose ownership
+the shortened journal cannot prove (ours). The operator must clear them.
+F63 (a0) may need a cut HttpExchange. pm-ctl must decode backup/ to
+recover that proof. Rejected: resuming with unresolved venue activity.
 
 For a nonzero over-long tail, refuse. `pm-ctl check` reports D and tail
 length so the operator can assess the loss and run `check --fix` after backup.
@@ -126,17 +136,26 @@ before the first Committed or SendPermit. This applies to every new M1c
 segment and the fallback cancel file. A directory fsync failure poisons
 the writer. Rejected: fdatasync alone cannot persist a new directory entry.
 
-The engine creates one Outbox<T> for one writer with `Outbox::new(writer: WriterId)`.
+Only `Writer::outbox<T>(&self) -> Outbox<T>` constructs an outbox (ours).
+The writer issues each request type's outbox only once. Writer::id() is
+crate-private. Rejected: Outbox::new(WriterId) plus a public id() allows
+a second outbox for the same writer.
 Writer IDs come from a process-wide counter (ours).
-`queue(seq, request: Vec<u8>)` stores the exact request bytes described
-by Prepared or Cancel at that seq. Committed carries its issuer's private
+Generic append accepts only non-request kinds. For Prepared or Cancel,
+append_prepared or append_cancel takes the payload and exact request bytes
+and returns the corresponding Pending<T> (ours). Its fields and constructor
+are private. It implements neither Clone nor Copy. Only this token names a
+queueable request. Its writer, seq, kind and bytes come from that append.
+Outbox<T>::queue consumes Pending<T> by value. A foreign token returns
+QueueError::WrongWriter. Rejected: queue(seq, Vec<u8>) let any bytes sit
+under any seq. Committed carries its issuer's private
 WriterId field. `release(&Committed)` checks the issuer before touching
 the queue. A mismatch returns ReleaseError::WrongWriter. Release never panics.
 Rejected: a seq range alone can match records from another writer.
 For each queued seq in range, release moves the bytes into a typed permit.
 Remove each released entry so a
 second release cannot send it twice. Only release can mint `SendPermit<T>`.
-The pure core emits records. pm-journal owns both tokens. pm-types owns
+The pure core emits records. pm-journal owns Pending, Committed and SendPermit. pm-types owns
 the PlaceOrder and CancelOrder markers (F52a). At M2 pm-venue consumes a
 place permit in `submit_order` and a cancel permit in `cancel`.
 SendPermit implements neither Clone nor Copy. Its `into_request(self)`
@@ -165,6 +184,11 @@ cannot open a position. R5 covers all state-changing requests: place, cancel and
 fallback cancel. Append and fdatasync each fallback Cancel before sending
 (ours). Recovery must see which cancels were attempted. Rejected: sending
 a risk-reducing cancel without its durable record.
+Keep the fallback file in the journal directory on the same filesystem (ours).
+A full journal filesystem can fail its fdatasync with ENOSPC. If that sync
+fails, the engine fails closed and sends no risk-reducing cancel. The
+out-of-band pm-kill keeps cancelling when the disk is full (DESIGN.md §9,
+F86c). Rejected: relying on a second on-disk path for emergency cancels.
 
 Use dev-only trybuild, at least three counterexamples per guarantee (ours).
 Test external permit construction by struct literal, a nonexistent public
@@ -384,23 +408,28 @@ impl Writer {
     /// Back up allowed tails under §3 before cutting. Report each cut as P1.
     /// Refuse MidCorruption untouched.
     pub fn open(dir: &Path, run_id: u32, durable_lower_bound: Option<SyncPoint>) -> Result<(Writer, OpenReport), OpenError>;
-    pub fn id(&self) -> WriterId;
-    /// Buffer a record and return its seq for outbox correlation.
+    pub fn outbox<T>(&self) -> Outbox<T>;
+    /// Buffer a non-request record. Reject Prepared and Cancel.
     pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64,
                   payload: &[u8]) -> Result<u64 /*seq*/, JournalError>;
+    pub fn append_prepared(&mut self, utc_ns: u64, mono_ns: u64, payload: &[u8],
+                           request: Vec<u8>) -> Result<Pending<PlaceOrder>, JournalError>;
+    pub fn append_cancel(&mut self, utc_ns: u64, mono_ns: u64, payload: &[u8],
+                         request: Vec<u8>) -> Result<Pending<CancelOrder>, JournalError>;
     /// None when the round has no fact and no flush is due.
     pub fn commit(&mut self) -> Result<Option<Committed>, JournalError>;
 }
 /// Private range, issued after fdatasync.
 pub struct Committed { writer: WriterId, first_seq: u64, last_seq: u64 }
 impl Committed { pub fn first_seq(&self) -> u64; pub fn last_seq(&self) -> u64; }
+pub struct Pending<T> { writer: WriterId, seq: u64, kind: u16, request: Vec<u8>, _t: PhantomData<T> }
 /// Release only queued requests covered by the proof.
 pub struct Outbox<T> { .. }
 impl<T> Outbox<T> {
-    pub fn new(writer: WriterId) -> Self;
-    pub fn queue(&mut self, seq: u64, request: Vec<u8>);
+    pub fn queue(&mut self, p: Pending<T>) -> Result<(), QueueError>;
     pub fn release(&mut self, c: &Committed) -> Result<Vec<SendPermit<T>>, ReleaseError>;
 }
+pub enum QueueError { WrongWriter }
 pub enum ReleaseError { WrongWriter }
 /// Single-use capability for the matching operation.
 pub struct SendPermit<T> { seq: u64, request: Vec<u8>, _t: PhantomData<T> }
@@ -423,7 +452,8 @@ leaves random tail garbage at the remembered sync boundary (plan §4.3).
 The dev-only R5 compile-fail fixtures are `permit_literal`, `permit_constructor`,
 `permit_struct_update`, `submit_missing_permit`, `cancel_missing_permit` and
 `cancel_with_place_permit`. Add `permit_clone` and `permit_reuse` to check single use.
-Each must fail for the access or type error in §4.
+Add `queue_raw_seq`, `queue_cancel_into_place_outbox` and `queue_token_twice`.
+Each must fail for the access, type or move error in §4.
 
 These are required test names. Milestones: the codec and writer tests
 (`crc32c_*` through `seq_continues_across_reopen`, except `side_file_io_failure`)
