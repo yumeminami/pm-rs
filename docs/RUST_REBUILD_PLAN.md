@@ -1,4 +1,4 @@
-<!-- Seeded from plan v6.1 (2026-11-27, Asia/Shanghai). Scrub pass: searched for 40-hex wallet/contract addresses, IPv4 addresses (incl. the Tailscale CGNAT range), Tailscale MagicDNS hostnames, user@host and home paths; none present. The two 8-hex 0x values in 2.7 are public balanceOf function selectors, kept. Text otherwise unchanged. -->
+<!-- Seeded from plan v6.1 (2026-11-27, Asia/Shanghai). Scrub pass: removed or searched for wallet and contract addresses (40-hex), keys and IPv4 addresses (incl. the Tailscale CGNAT range) and Tailscale MagicDNS names; none were present, so nothing was removed. Internal host and service names (rd001, /opt/polybot, live-probe-btc5.service, polybot-manager) and home paths (~/live-probe-go/logs) are kept on purpose: they are not secrets. The two 8-hex 0x values in 2.7 are public balanceOf function selectors. Text otherwise unchanged. -->
 
 # Polymarket 交易系统 Rust 重构方案（第 6.1 版，待批准）
 
