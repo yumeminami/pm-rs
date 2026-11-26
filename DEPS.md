@@ -50,8 +50,8 @@ features and consumers so a later PR can explain the cost of a graph change.
 | Edge parsing | serde, serde_json | Venue JSON / edge dependencies / raw evidence survives parsing subject to F76 / hand-written JSON parsing. |
 | sign, venue (combined inventory) | sha2, hmac, base64 | Auth headers, digests and manifest SHA / small primitives / signing keeps the narrower allowlist in DESIGN / implementing SHA-256. |
 | sign | k256 (ecdsa), sha3 | secp256k1 and Keccak-256 / crypto dependencies / SigningKey already uses transitive zeroize / alloy, a separate zeroize dependency and implementing curve arithmetic. |
-| Test sigcheck | polymarket_client_sdk_v2 =0.9.1 (clob only) | Independent signature comparison / SDK graph in tests / vectors cover the boundary / no alternative specified. |
-| Tests and fuzzing | proptest, cargo-fuzz (pinned nightly), trybuild (dev only) | Property, fuzz and compile-fail checks / separate test tools / release graph stays small / no alternative specified. |
+| Test sigcheck | polymarket_client_sdk_v2 =0.9.1 (clob only) | Independent signature comparison / SDK graph in tests (about 243 crates, never in the release graph) / vectors cover the boundary / rejected: Python 1.0.2 vectors alone (one implementation family only, no second opinion) and a hand-written second signer (we would be testing our own reading of the spec twice). |
+| Tests and fuzzing | proptest, cargo-fuzz (pinned nightly), trybuild (dev only) | Property, fuzz and compile-fail checks / separate test tools, a nightly toolchain for fuzz, dev-only graph growth / release graph stays small / rejected: proptest -> our own seeded xorshift loops against an inline slow reference (M0 uses these, no dependency); cargo-fuzz -> the same seeded loops until the nightly PR; trybuild -> hand-run `rustc` compile-fail scripts and `compile_fail` doctests, which cannot check the diagnostic or run in the one CI entry point. |
 
 ## Release bundle
 
