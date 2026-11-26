@@ -72,11 +72,11 @@ exercise the product without becoming release dependencies (plan 2.0.1, 4.2).
 - Edge packages own network I/O with tokio. They translate venue records into
   core inputs so transport choices cannot change the state machine.
 
-Each layer gets a clippy.toml with disallowed_types and disallowed_methods
-appropriate to its permitted operations. The pure-core lists exclude HashMap,
-HashSet, hashbrown, SystemTime, Instant, std::thread, std::env, std::fs,
-std::net and any rand. Deny clippy::float_arithmetic. Iterate using BTreeMap
-and Vec so order and arithmetic stay deterministic.
+pm-types and pm-codec use `#![no_std]` with `extern crate alloc`. The compiler
+rejects std filesystem, network, process, thread, environment, I/O and clock
+APIs in these crates. Use alloc's BTreeMap and Vec for deterministic iteration.
+Keep hashbrown and rand out of the pure-core dependency graph.
+Core Clippy configurations deny f32 and f64, and both crates deny float arithmetic.
 
 Pure signing bans I/O, threads and clocks because signatures must be reproducible.
 Std I/O bans std::net and std::thread. Confine std::fs to this layer so file
@@ -87,14 +87,14 @@ CI first rejects tracked paths under `target/`. In a temporary workspace,
 scripts/check_layer_probes.sh checks each layer against filesystem, process,
 thread, environment, network, random hashing, clock and float probes. Each
 rejection must match an error line. Clippy checks float types and arithmetic,
-and scripts/check_core_purity.sh checks explicit UNIX_EPOCH uses. Controls
-accept clean code, BTreeMap in pm-codec and filesystem reads in pm-journal.
-Removing the unsafe rules or the pm-codec Clippy configuration must let the
-corresponding unsafe or HashMap probe compile in the mutation self-test.
-P5/P6 deliver the other M0 enforcement scripts. check_layers.sh reads cargo metadata
-and checks the dependency edges above. check_core_purity.sh scans banned paths
-and f32/f64, catching uses that type and method lints alone can miss.
-Both scripts live under scripts/.
+and scripts/check_core_purity.sh scans core source for float literals, explicit
+UNIX_EPOCH references and explicit std crate imports. Controls accept clean
+code, BTreeMap in pm-codec and filesystem reads in pm-journal.
+Mutation controls verify that removing the unsafe rules permits unsafe code,
+restoring std in pm-codec permits HashMap, and removing the pm-journal Clippy
+configuration permits HashMap in that layer.
+The planned check_layers.sh reads Cargo metadata and checks the dependency
+edges above.
 
 The venue-word check scans pure-core src/, including strings and comments.
 Exclude tests/ and fixtures because real venue samples belong there.

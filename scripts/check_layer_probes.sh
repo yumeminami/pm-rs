@@ -3,7 +3,7 @@
 # something notices when they stop biting, e.g. after a config edit. For each M0
 # crate this copies the workspace to a temp dir (the working tree is never
 # touched), appends ONE forbidden construct at a time to the crate's lib.rs and
-# asserts that clippy fails with the expected diagnostic. A rejection with a
+# asserts that compilation, Clippy or the purity scan fails with the expected diagnostic. A rejection with a
 # different message (say a typo in the snippet) fails the check too. Controls
 # must pass: a clean snippet everywhere, and std::fs in pm-journal (the one
 # layer allowed to use it).
@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-tar --exclude=./target --exclude=./.git -cf - . | tar -xf - -C "$tmp"
+tar -cf - Cargo.toml Cargo.lock rust-toolchain.toml crates scripts | tar -xf - -C "$tmp"
 export CARGO_TARGET_DIR="$tmp/target"
 
 rejected=0
@@ -22,6 +22,10 @@ fail=0
 # probe <crate> <expect: PASS | substring of the clippy diagnostic> <label> <snippet>
 probe() {
     local crate=$1 expect=$2 label=$3 snippet=$4 checker=${5:-clippy}
+    # The same std snippet reaches Clippy only in the journal.
+    if [[ $crate != pm-journal && $expect == 'disallowed '*' `std::'* ]]; then
+        expect=$missing_std
+    fi
     local lib="$tmp/crates/$crate/src/lib.rs"
     cp "$lib" "$tmp/lib.orig"
     printf '\n%s\n' "$snippet" >>"$lib"
@@ -41,16 +45,17 @@ probe() {
             echo "FAIL $crate  $label: control was rejected" >&2
             echo "$out" >&2
         fi
-    elif ((rc != 0)) && grep -F -- "$expect" <<<"$(grep '^error:' <<<"$out")" >/dev/null; then
+    elif ((rc != 0)) && grep -F -- "$expect" <<<"$(grep -E '^error(\[E[0-9]+\])?:' <<<"$out")" >/dev/null; then
         rejected=$((rejected + 1))
         echo "ok   $crate  $label: rejected"
     else
         fail=1
-        echo "FAIL $crate  $label: expected clippy to fail with '$expect' (rc=$rc)" >&2
+        echo "FAIL $crate  $label: expected $checker to fail with '$expect' (rc=$rc)" >&2
         echo "$out" >&2
     fi
 }
 
+missing_std='use of unresolved module or unlinked crate `std`'
 unsafe_probe='pub fn probe(x: bool) { if x { unsafe { core::hint::unreachable_unchecked() } } }'
 hash_probe='pub fn probe() -> usize { std::collections::HashMap::<u8, u8>::new().len() }'
 
@@ -116,9 +121,21 @@ done
 for crate in pm-types pm-codec; do
     for ty in f32 f64; do type_probe "$ty"; done
     probe "$crate" 'disallowed type `f64`' parse-float 'pub fn probe() { let _ = "1.5".parse::<f64>(); }'
-    for method in read_dir metadata remove_dir_all create_dir symlink_metadata; do method_probe "std::fs::$method" '"x"'; done
-    for method in copy rename; do method_probe "std::fs::$method" '"x", "y"'; done
-    for method in exists metadata; do method_probe "std::path::Path::$method" 'std::path::Path::new("x")'; done
+    for method in read_dir metadata remove_dir_all create_dir symlink_metadata remove_dir canonicalize read_link; do method_probe "std::fs::$method" '"x"'; done
+    for method in copy rename hard_link; do method_probe "std::fs::$method" '"x", "y"'; done
+    for method in exists metadata is_file read_dir; do method_probe "std::path::Path::$method" 'std::path::Path::new("x")'; done
+    type_probe std::fs::DirBuilder
+    probe "$crate" "$missing_std" set_permissions 'pub fn probe() { let _ = std::fs::set_permissions::<&str>; }'
+    probe "$crate" "$missing_std" stdin-read-line 'pub fn probe() { let _ = std::io::stdin().read_line(&mut alloc::string::String::new()); }'
+    for method in env::temp_dir env::current_exe process::id thread::current process::abort; do
+        method_probe "std::$method" ''
+    done
+    method_probe std::thread::park_timeout 'Default::default()'
+    probe "$crate" 'cannot find macro `println` in this scope' println 'pub fn probe() { println!("x"); }'
+    probe "$crate" 'disallowed float literal' float-comparison 'pub fn probe() -> bool { 1.5 > 0.5 }' purity
+    probe "$crate" 'disallowed float literal' float-cast 'pub fn probe() -> u64 { let x = 2.5; x as u64 }' purity
+    probe "$crate" 'explicit std import' extern-std 'extern /* layer */ crate std as host;' purity
+    probe "$crate" 'could not find `HashMap` in `collections`' alloc-hashmap 'pub fn probe() { let _ = alloc::collections::HashMap::<u8, u8>::new(); }'
     probe "$crate" 'disallowed constant UNIX_EPOCH' epoch 'pub fn probe() { let _ = std::time::UNIX_EPOCH; }' purity
     probe "$crate" 'disallowed method `std::time::SystemTime::elapsed`' epoch-elapsed 'pub fn probe() { let _ = std::time::UNIX_EPOCH.elapsed(); }'
     probe "$crate" 'disallowed method `std::time::Instant::elapsed`' instant-elapsed 'pub fn probe(t: std::time::Instant) { let _ = t.elapsed(); }'
@@ -131,7 +148,8 @@ for crate in pm-types pm-codec; do
 done
 probe pm-journal PASS fs-read-allowed 'pub fn probe() { let _ = std::fs::read("x"); }'
 
-probe pm-codec PASS BTreeMap 'pub struct P(pub std::collections::BTreeMap<u8, u8>);'
+probe pm-codec PASS purity-tokens 'pub fn probe(t: ((u8, u8),)) { let _ = (0..2, t.0.1, 1_u8.count_ones(), r#"1.5"#); /* 2.5 */ }' purity
+probe pm-codec PASS BTreeMap 'pub struct P(pub alloc::collections::BTreeMap<u8, u8>);'
 
 # Require successful compilation after mutation so an unrelated error cannot
 # masquerade as evidence that the removed rule caused the original rejection.
@@ -143,10 +161,14 @@ done
 probe pm-codec PASS unsafe-without-rule "$unsafe_probe"
 mv Cargo.toml.bak Cargo.toml
 for lib in crates/pm-{types,codec,journal}/src/lib.rs; do mv "$lib.bak" "$lib"; done
-config=crates/pm-codec/clippy.toml
+lib=crates/pm-codec/src/lib.rs
+sed -i.bak '/^#!\[no_std\]$/d' "$lib"
+probe pm-codec PASS HashMap-with-std "$hash_probe"
+mv "$lib.bak" "$lib"
+config=crates/pm-journal/clippy.toml
 mv "$config" "$config.bak"
 : >"$config"
-probe pm-codec PASS HashMap-without-rule "$hash_probe"
+probe pm-journal PASS HashMap-without-rule "$hash_probe"
 mv "$config.bak" "$config"
 if ((fail == 0)); then echo "self-test: probes depend on the rules"; fi
 

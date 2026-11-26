@@ -6,5 +6,8 @@
 //!
 //! M0 skeleton: implementation arrives in the PRs listed in DESIGN.md / LOG_FORMAT.md
 
+#![no_std]
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
+
+extern crate alloc;
