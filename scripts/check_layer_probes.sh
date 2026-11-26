@@ -64,6 +64,28 @@ method_probe() {
 
 for crate in pm-types pm-codec pm-journal; do
     probe "$crate" PASS clean 'pub fn probe_clean() -> u8 { 1 }'
+    probe "$crate" 'used `unwrap()` on an `Option` value' unwrap_used \
+        'pub fn probe(x: Option<u8>) -> u8 { x.unwrap() }'
+    probe "$crate" 'used `expect()` on an `Option` value' expect_used \
+        'pub fn probe(x: Option<u8>) -> u8 { x.expect("missing") }'
+    probe "$crate" 'indexing may panic' indexing_slicing \
+        'pub fn probe(xs: &[u8]) -> u8 { xs[0] }'
+    probe "$crate" '`panic` should not be present in production code' panic \
+        'pub fn probe() { panic!("x"); }'
+    probe "$crate" 'usage of the `unreachable!` macro' unreachable \
+        'pub fn probe() -> u8 { unreachable!() }'
+    probe "$crate" '`todo` should not be present in production code' todo \
+        'pub fn probe() { todo!() }'
+    probe "$crate" '`unimplemented` should not be present in production code' unimplemented \
+        'pub fn probe() { unimplemented!() }'
+    probe "$crate" 'arithmetic operation that can potentially result in unexpected side-effects' arithmetic_side_effects \
+        'pub fn probe(x: u32, y: u32) -> u32 { x + y }'
+    probe "$crate" 'casting `u64` to `u32` may truncate the value' cast_possible_truncation \
+        'pub fn probe(x: u64) -> u32 { x as u32 }'
+    probe "$crate" 'using a potentially dangerous silent `as` conversion' as_conversions \
+        'pub fn probe(x: u64) -> u32 { x as u32 }'
+    probe "$crate" 'indexing into a string may panic if the index is within a UTF-8 character' string_slice \
+        'pub fn probe(s: &str) -> &str { &s[1..] }'
     probe "$crate" "disallowed type \`std::collections::HashMap\`" HashMap \
         "$hash_probe"
     probe "$crate" "disallowed type \`std::collections::HashSet\`" HashSet \
