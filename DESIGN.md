@@ -88,7 +88,9 @@ scripts/check_layer_probes.sh checks each layer against filesystem, process,
 thread, environment, network, random hashing, clock and float probes. Each
 rejection must match an error line. Clippy checks float types and arithmetic,
 and scripts/check_core_purity.sh scans core source for float literals, explicit
-UNIX_EPOCH references and explicit std crate imports. Controls accept clean
+UNIX_EPOCH references, and `extern crate` declarations other than `alloc`. It also
+rejects `include!`, `include_str!`, `include_bytes!`, and `#[path]` / `#![path]`
+in core `src/`. Tests may use std. Controls accept clean
 code, BTreeMap in pm-codec and filesystem reads in pm-journal.
 Mutation controls verify that removing the unsafe rules permits unsafe code,
 restoring std in pm-codec permits HashMap, and removing the pm-journal Clippy

@@ -26,6 +26,10 @@ probe() {
     if [[ $crate != pm-journal && $expect == 'disallowed '*' `std::'* ]]; then
         expect=$missing_std
     fi
+    if [[ $expect == "$missing_std" ]]; then
+        # Separate modules let the original probe functions and types keep their names.
+        printf 'pub mod case_%d { %s }\n' "$rejected" "$snippet" >>"$tmp/$crate.std.rs"
+    fi
     local lib="$tmp/crates/$crate/src/lib.rs"
     cp "$lib" "$tmp/lib.orig"
     printf '\n%s\n' "$snippet" >>"$lib"
@@ -34,6 +38,8 @@ probe() {
         out=$("$tmp/scripts/check_core_purity.sh" 2>&1) || rc=$?
     elif [[ $checker == production ]]; then
         out=$(python3 "$tmp/scripts/check_production.py" "$crate" 2>&1) || rc=$?
+    elif [[ $checker == compile ]]; then
+        out=$(cd "$tmp" && cargo check -p "$crate" --lib --locked 2>&1) || rc=$?
     elif [[ $checker == all-targets ]]; then
         out=$(cd "$tmp" && cargo clippy -p "$crate" --all-targets --locked -- -D warnings 2>&1) || rc=$?
     else
@@ -105,8 +111,10 @@ METHODS
                 "pub fn f(a:$ty$param) -> $ty { a.$op($args) }"
         done
     done
-    method_probe std::process::abort ''
-    method_probe std::panic::resume_unwind 'Box::new(0u8)'
+    if [[ $crate == pm-journal ]]; then
+        method_probe std::process::abort ''
+        method_probe std::panic::resume_unwind 'Box::new(0u8)'
+    fi
     for mac in assert assert_eq assert_ne debug_assert; do
         args=x
         if [[ $mac == assert_* ]]; then args='x,false'; fi
@@ -198,7 +206,10 @@ for crate in pm-types pm-codec; do
     probe "$crate" 'cannot find macro `println` in this scope' println 'pub fn probe() { println!("x"); }'
     probe "$crate" 'disallowed float literal' float-comparison 'pub fn probe() -> bool { 1.5 > 0.5 }' purity
     probe "$crate" 'disallowed float literal' float-cast 'pub fn probe() -> u64 { let x = 2.5; x as u64 }' purity
-    probe "$crate" 'explicit std import' extern-std 'extern /* layer */ crate std as host;' purity
+    probe "$crate" 'disallowed extern crate' extern-std 'extern /* layer */ crate std as host;' purity
+    probe "$crate" 'disallowed extern crate' extern-macro 'macro_rules! imp { ($c:ident) => { extern crate $c as host; } } imp!(std);' purity
+    probe "$crate" 'disallowed include macro' include 'include!("helper.inc");' purity
+    probe "$crate" 'disallowed path attribute' path '#[path = "foo.rs"] pub mod foo;' purity
     probe "$crate" 'could not find `HashMap` in `collections`' alloc-hashmap 'pub fn probe() { let _ = alloc::collections::HashMap::<u8, u8>::new(); }'
     probe "$crate" 'disallowed constant UNIX_EPOCH' epoch 'pub fn probe() { let _ = std::time::UNIX_EPOCH; }' purity
     probe "$crate" 'disallowed method `std::time::SystemTime::elapsed`' epoch-elapsed 'pub fn probe() { let _ = std::time::UNIX_EPOCH.elapsed(); }'
@@ -209,6 +220,8 @@ for crate in pm-types pm-codec; do
         'pub fn probe() { let _ = std::time::Instant::now(); }'
     probe "$crate" "disallowed method \`std::fs::read\`" fs-read \
         'pub fn probe() { let _ = std::fs::read("x"); }'
+    probe "$crate" PASS std-presence-control "extern crate std;
+$(cat "$tmp/$crate.std.rs")" compile
 done
 probe pm-journal PASS fs-read-allowed 'pub fn probe() { let _ = std::fs::read("x"); }'
 
