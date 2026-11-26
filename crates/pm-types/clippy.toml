@@ -1,6 +1,11 @@
 disallowed-types = ["f32", "f64"]
 
 disallowed-methods = [
+    "slice::split_at_mut", "str::split_at_mut", "slice::chunks_mut", "slice::chunks_exact",
+    "slice::chunks_exact_mut", "slice::rchunks", "slice::rchunks_mut", "slice::rchunks_exact",
+    "slice::rchunks_exact_mut", "slice::windows", "slice::copy_within", "slice::clone_from_slice",
+    "slice::swap_with_slice", "slice::rotate_left", "slice::rotate_right",
+    "alloc::vec::Vec::split_off", "alloc::vec::Vec::splice",
     "slice::split_at", "str::split_at", "slice::copy_from_slice", "slice::swap", "slice::chunks",
     "alloc::vec::Vec::remove", "alloc::vec::Vec::insert", "alloc::vec::Vec::drain", "alloc::vec::Vec::swap_remove",
     "core::iter::Iterator::step_by", "core::iter::Iterator::sum", "core::iter::Iterator::product",

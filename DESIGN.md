@@ -171,10 +171,17 @@ Every workspace member inherits the workspace lints. CI checks each member manif
 In pm-types, pm-codec and pm-journal, the S1 Clippy rules cover unwrap, expect,
 indexing, string slicing, explicit panics, unreachable and unfinished code,
 arithmetic side effects and lossy conversions. The method bans also cover
-unchecked splits, copies, swaps, vector edits, chunks, iterator steps and
+unchecked splits, copies, swaps, slice rotations, vector splits and splices, other vector edits,
+forward and reverse chunks, windows, iterator steps and
 reductions, and integer powers, absolute values, Euclidean and wrapping division
 and remainder. The journal also bans process abort and resuming an unwind.
-Use checked access and checked shifts for variable counts.
+The list is best-effort. Reviewers should ask “new panicking std API?”
+Use checked access and checked shifts for variable counts (`checked_shl` and
+`checked_shr`). Use `wrapping_shl` to mask the count without panicking, integer
+`rotate_*` for rotations, or `to_be_bytes` for big-endian encoding. The ban on
+`slice::rotate_*` applies to slice rotations. CI rejects variable shifts even
+inside loops or with a mask such as `a << (n & 31)`. There is no local allow.
+An exception requires a reviewer-approved edit of `check_production.py`.
 
 Production code must return errors for malformed input and invalid frame lengths.
 The three crates ban `assert!`, `assert_eq!`, `assert_ne!` and `debug_assert!`

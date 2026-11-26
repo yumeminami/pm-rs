@@ -33,6 +33,30 @@ shift = re.compile(
     r'^\s*[^"=]+ = (?:Sh[lr]\(|<.* as (?:[\w:]+::)?Sh[lr](?:Assign)?'
     r"(?:<.*>)?>::sh[lr](?:_assign)?\().*?, (?:move|copy) "
 )
+shift_item = re.compile(r"as (?:[\w:]+::)?Sh[lr](?:Assign)?(?:<[^>]*>)?>::sh[lr](?:_assign)?\b")
+
+
+def check_sources(crate, mir):
+    # Select the dependency rule for this build's unique MIR output.
+    deps = Path(metadata["target_directory"]) / "debug" / "deps"
+    crate_dir = root / "crates" / crate
+    config = {root / "Cargo.toml", crate_dir / "clippy.toml"}
+    prefix = f"{mir}: "
+    for dep_info in deps.glob(crate.replace("-", "_") + "-*.d"):
+        for line in dep_info.read_text().splitlines():
+            if not line.startswith(prefix):
+                continue
+            for name in re.split(r"(?<!\\) ", line[len(prefix):]):
+                source = (root / name.replace(r"\ ", " ")).resolve()
+                if source in config or source.is_relative_to(sysroot):
+                    continue
+                if not source.is_relative_to(crate_dir / "src"):
+                    sys.exit(f"error: compiled source outside src in {crate}: {source}")
+            return
+    sys.exit(f"error: missing dep-info for {crate} MIR")
+
+
+sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], cwd=root, text=True).strip()).resolve()
 
 # Forbid overrides only in the production build. Test modules inherit deny.
 for crate in sys.argv[1:] or ["pm-types", "pm-codec", "pm-journal"]:
@@ -45,9 +69,11 @@ for crate in sys.argv[1:] or ["pm-types", "pm-codec", "pm-journal"]:
         ], cwd=root)
         if result.returncode:
             sys.exit(result.returncode)
+        if crate in ("pm-types", "pm-codec"):
+            check_sources(crate, mir)
         function = "constant initializer"
         for line in mir.read_text().splitlines():
             if line.startswith("fn "):
                 function = line.split("(", 1)[0]
-            if shift.search(line):
+            if shift.search(line) or shift_item.search(line):
                 sys.exit(f"error: variable shift in {crate} {function}: {line.strip()}")

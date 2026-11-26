@@ -2,7 +2,7 @@
 # Permanent layer-rule check (R3). clippy.toml bans are only worth something if
 # something notices when they stop biting, e.g. after a config edit. For each M0
 # crate this copies the workspace to a temp dir (the working tree is never
-# touched), appends ONE forbidden construct at a time to the crate's lib.rs and
+# touched), appends probe snippets to the crate's lib.rs and
 # asserts that compilation, Clippy or the purity scan fails with the expected diagnostic. A rejection with a
 # different message (say a typo in the snippet) fails the check too. Controls
 # must pass: a clean snippet everywhere, and std::fs in pm-journal (the one
@@ -46,6 +46,14 @@ probe() {
         out=$(cd "$tmp" && cargo clippy -p "$crate" --locked -- -D warnings 2>&1) || rc=$?
     fi
     cp "$tmp/lib.orig" "$lib"
+    local errors diagnostic missing=''
+    errors=$(grep -E '^error(\[E[0-9]+\])?:' <<<"$out" || true)
+    while IFS= read -r diagnostic; do
+        if [[ $errors != *"$diagnostic"* ]]; then
+            missing=$diagnostic
+            break
+        fi
+    done <<<"$expect"
     if [[ $expect == PASS ]]; then
         if ((rc == 0)); then
             controls=$((controls + 1))
@@ -55,12 +63,12 @@ probe() {
             echo "FAIL $crate  $label: control was rejected" >&2
             echo "$out" >&2
         fi
-    elif ((rc != 0)) && grep -F -- "$expect" <<<"$(grep -E '^error(\[E[0-9]+\])?:' <<<"$out")" >/dev/null; then
+    elif ((rc != 0)) && [[ -z $missing ]]; then
         rejected=$((rejected + 1))
         echo "ok   $crate  $label: rejected"
     else
         fail=1
-        echo "FAIL $crate  $label: expected $checker to fail with '$expect' (rc=$rc)" >&2
+        echo "FAIL $crate  $label: expected $checker to fail with '${missing:-$expect}' (rc=$rc)" >&2
         echo "$out" >&2
     fi
 }
@@ -96,21 +104,43 @@ core::iter::Iterator::step_by|n:usize|(0..9).step_by(n)
 core::iter::Iterator::sum|a:&[u32]|a.iter().sum::<u32>()
 core::iter::Iterator::product|a:&[u32]|a.iter().product::<u32>()
 METHODS
-    # clippy.toml lists every integer width; probe a signed, an unsigned and usize.
-    for ty in i32 u32 usize; do
+    batch='pub fn slices(a:&mut [u8], b:&mut [u8], n:usize) {'
+    expected=''
+    for method in split_at_mut chunks_mut chunks_exact chunks_exact_mut rchunks rchunks_mut \
+        rchunks_exact rchunks_exact_mut windows copy_within clone_from_slice swap_with_slice rotate_left rotate_right; do
+        args=n
+        case $method in
+            copy_within) args='..n,n' ;;
+            clone_from_slice|swap_with_slice) args=b ;;
+        esac
+        batch+="let _ = a.$method($args);"$'\n'
+        expected+="disallowed method \`slice::$method\`"$'\n'
+    done
+    batch+="}
+        pub fn split(s:&mut str,n:usize) { let _ = s.split_at_mut(n); }
+        pub fn edit(v:&mut $vec<u8>,n:usize) { let _ = v.split_off(n); let _ = v.splice(..n, []); }"
+    expected+='disallowed method `str::split_at_mut`
+disallowed method `alloc::vec::Vec::split_off`
+disallowed method `alloc::vec::Vec::splice`'
+    probe "$crate" "$expected" sibling-methods "$batch"
+
+    batch=''
+    expected=''
+    for ty in i8 u8 i16 u16 i32 u32 i64 u64 i128 u128 isize usize; do
+        batch+="pub fn f_$ty(a:$ty,n:$ty,p:u32) {"
         for op in pow div_euclid rem_euclid wrapping_div wrapping_rem abs; do
             args=n
-            param=",n:$ty"
-            if [[ $op == pow ]]; then param=",n:u32"; fi
+            if [[ $op == pow ]]; then args=p; fi
             if [[ $op == abs ]]; then
                 [[ $ty == i* ]] || continue
                 args=''
-                param=''
             fi
-            probe "$crate" "disallowed method \`$ty::$op\`" "$ty::$op" \
-                "pub fn f(a:$ty$param) -> $ty { a.$op($args) }"
+            batch+="let _ = a.$op($args);"$'\n'
+            expected+="disallowed method \`$ty::$op\`"$'\n'
         done
+        batch+='}'
     done
+    probe "$crate" "${expected%$'\n'}" integer-methods "$batch"
     if [[ $crate == pm-journal ]]; then
         method_probe std::process::abort ''
         method_probe std::panic::resume_unwind 'Box::new(0u8)'
@@ -126,17 +156,27 @@ METHODS
         probe "$crate" 'variable shift' "$op" "pub fn f(a:u32,n:u32)->u32 { a $op n }" production
     done
     probe "$crate" 'variable shift' borrowed-shift 'pub fn f(a:u32,n:&u32)->u32 { a << n }' production
+    probe "$crate" 'variable shift' shift-pointer 'pub fn f(a:u32,n:u32)->u32 {
+        let f:fn(u32,u32)->u32 = core::ops::Shl::shl; f(a,n) }' production
+    probe "$crate" 'variable shift' shift-item 'fn call(f:fn(u32,u32)->u32,a:u32,n:u32)->u32 { f(a,n) }
+        pub fn f(a:u32,n:u32)->u32 { call(core::ops::Shr::shr,a,n) }' production
     probe "$crate" PASS safe-operations 'pub fn f(a:&[u8],x:u32,n:u32,k:usize) {
         const BITS:u32 = 2;
-        let _ = (a.split_at_checked(k), a.first_chunk::<4>(), a.get(..k), a.chunks_exact(4),
+        let _ = (a.split_at_checked(k), a.first_chunk::<4>(), a.get(..k),
                  x.checked_add(n), x.wrapping_add(n), x.rotate_right(n), x.saturating_sub(n),
-                 x.checked_div(n), x.checked_shl(n), x.checked_shr(n), x << 3, x >> 3, x >> BITS);
+                 x.wrapping_shl(n), x.rotate_left(n), x.checked_div(n), x.checked_shl(n), x.checked_shr(n), x << 3, x >> 3, x >> BITS);
     }' production
     attr='#![allow(clippy::indexing_slicing)]'
     indexing='pub fn f(a:&[u8],i:usize)->u8 { a[i] }'
     printf '%s\n%s\n' "$attr" "$indexing" > "$tmp/crates/$crate/src/sub.rs"
     probe "$crate" 'incompatible with previous forbid' module-allow 'pub mod sub;' production
+    printf '%s\n' '#![allow(clippy::disallowed_methods)]' 'pub fn f(s:&str,n:usize) { let _ = s.split_at(n); }' > "$tmp/crates/$crate/src/sub.rs"
+    probe "$crate" 'incompatible with previous forbid' module-allow-methods 'pub mod sub;' production
     rm "$tmp/crates/$crate/src/sub.rs"
+    manifest="$tmp/crates/$crate/Cargo.toml"
+    sed -i.bak '/^\[lints\]$/{N;d;}' "$manifest"
+    probe "$crate" 'must inherit workspace lints' lint-inheritance '' production
+    mv "$manifest.bak" "$manifest"
     probe "$crate" PASS test-allow "#[cfg(test)] mod tests { $attr
         #[allow(clippy::disallowed_macros)] #[test] fn check() { assert_eq!(f(&[1],0),1); }
         $indexing }" all-targets
@@ -191,6 +231,13 @@ done
 # Establish a clean scan before injecting any constant so only the snippet can fail.
 "$tmp/scripts/check_core_purity.sh"
 for crate in pm-types pm-codec; do
+    for ext in rs inc; do
+        printf '%s\n' 'pub struct Outside;' > "$tmp/crates/$crate/x.$ext"
+        snippet='#[cfg_attr(all(), path = "../x.rs")] pub mod x;'
+        if [[ $ext == inc ]]; then snippet='macro_rules! m { ($i:ident) => { $i!("../x.inc"); } } m!(include);'; fi
+        probe "$crate" 'compiled source outside src' "outside-$ext" "$snippet" production
+        rm "$tmp/crates/$crate/x.$ext"
+    done
     for ty in f32 f64; do type_probe "$ty"; done
     probe "$crate" 'disallowed type `f64`' parse-float 'pub fn probe() { let _ = "1.5".parse::<f64>(); }'
     for method in read_dir metadata remove_dir_all create_dir symlink_metadata remove_dir canonicalize read_link; do method_probe "std::fs::$method" '"x"'; done
