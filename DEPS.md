@@ -32,8 +32,17 @@ a superset of the release graph, and prints that it did so.
 | Scope | Entry | Reason |
 |---|---|---|
 | Release third-party | 0 | The M0 crates need only std and workspace crates. |
+| SHA-256 | In-tree in pm-codec | Follow FIPS 180-4 and verify against official test vectors. Keep the implementation suitable for later `#![no_std]` + alloc. |
 | Dev only, planned | trybuild | The journal PR tests that invalid SendPermit use fails to compile (2.2). |
 | Host tool | cargo-deny | Installed in user space on the dev host. CI checks policy without linking the tool. |
+
+M0 needs SHA-256 before pm-sign exists for request_sha256 (paired with request_len)
+and sig_sha256, and later for segment SHA-256. pm-journal calls pm-codec on raw slices.
+Adding sha2 to either crate in M0 would spend dependency budget early and violate the
+“Pure core and std I/O | None” inventory entry. The M1b+ sign/venue entry for sha2,
+hmac and base64 rejects implementing SHA-256 in the signing stack. Keccak (sha3)
+stays in pm-sign. If M1b requires a single SHA-256 implementation, it may adopt
+sha2 across layers through the DEPS exception process.
 
 ## Plan 3.2 inventory, not yet added
 

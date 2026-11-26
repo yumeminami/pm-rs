@@ -1,6 +1,6 @@
 <!-- Seeded from plan v6.1 (2026-11-27, Asia/Shanghai). Scrub pass: removed or searched for wallet and contract addresses (40-hex), keys and IPv4 addresses (incl. the Tailscale CGNAT range) and Tailscale MagicDNS names; none were present, so nothing was removed. Internal host and service names (rd001, /opt/polybot, live-probe-btc5.service, polybot-manager) and home paths (~/live-probe-go/logs) are kept on purpose: they are not secrets. The two 8-hex 0x values in 2.7 are public balanceOf function selectors. Text otherwise unchanged. -->
 
-# Polymarket 交易系统 Rust 重构方案（第 6.2 版，待批准）
+# Polymarket 交易系统 Rust 重构方案（第 6.3 版，待批准）
 
 写作时间（北京时间）：第 1 版 2026-11-26 23:56 前，第 2 版约 2026-11-27 00:06，第 3 版约 00:25，第 4 版 2026-11-27 01:00 前后，第 5 版 2026-11-27 凌晨，第 6 版 2026-11-27 凌晨稍后，第 6.1 版 2026-11-27 凌晨（以文件修改时间为准；前三个时间是按备份和回应文件的修改时间倒推的，早先版本里写的时间有误，已更正）。
 
@@ -11,6 +11,8 @@
 第 6.1 版吸收第 6 轮审查（没有 P0；唯一需要改的 P1 是 F80），逐条对应见 `/workspace/antirez/plan_response_r6.md`；第 6 版备份在 `/workspace/antirez/plan_round6_backup.md`。F80：停止文件从 `/run/pm/STOP`（tmpfs，重启即消失）改到持久路径 `/var/lib/pm/STOP`（与日志同一文件系统）；引擎启动时文件存在就拒绝启动，只有 `pm-ctl clear-stop` 带批准编号的明确操作才能清除；EX-2 加了重启变体。F81 到 F85 作为第 6 轮 P2 登入第 8.5 节 backlog，不重新设计。
 
 [v6.2] 2026-11-27（Asia/Shanghai），pm-rs#6 复审：明确持久化下界 L、ZeroTail 的字节上限和截断前备份规则，创建目录项后 fsync 父目录；通过带类型的 Pending 令牌将 SendPermit 绑定到写入时的请求；R5 覆盖备用撤单，备用文件 fdatasync 失败时由带外 pm-kill 继续撤单。
+
+[v6.3] 2026-11-27（Asia/Shanghai），S2 复审：明确出站请求字节的绑定规则、签名方声明的核验方式，以及 M0 的 SHA-256 实现归属。
 第 5 版吸收第 4 轮审查（没有 P0；F53 到 F55 是 P1，F56 到 F61 是 P2，F48 的剩余部分一并关闭），逐条对应见 `/workspace/antirez/plan_response_r4.md`；第 4 版备份在 `/workspace/antirez/plan_round4_backup.md`。同时做了几处更正：Nautilus 的行数（src 114,750、src+tests+examples 合计 163,603（加 benches 和 bin 共 166,404），原来写的"约 11.7 万行含测试"是错的）；链上撤单的前提（V2 没有 `cancelOrder` 和 `incrementNonce`，只有 `pauseUser()`）；新增可移植性原则和两条决定记录 DR-1、DR-2（第 9.5 节）。
 
 第 4 版做两件事。一，吸收第 3 轮审查：没有 P0；新意见 F43 到 F52，这一版处理 F43 到 F49 和便宜的 F50 到 F52，逐条对应见 `/workspace/antirez/plan_response_r3.md`。二，吸收先例调研（你要求"不要闭门造车，尤其 GitHub"）：新增第 9 节"外部参考与借鉴"，笔记全文在 `/workspace/antirez/prior_art_r3.md`；第 3 版的备份在 `/workspace/antirez/plan_round3_backup.md`。先例调研没有推翻自写薄客户端、自写日志、状态机三个大决定，但推翻了一个前提（"截止后不再撮合"）并改了余额来源。
@@ -449,7 +451,8 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 - 提交令牌（F32），由类型系统强制：
   - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
   - [v6.2] 每个 writer 对每种请求类型只签发一个 outbox，唯一入口是 `Writer::outbox<T>(&self) -> Outbox<T>` (ours)。`Writer::id()` 仅限 crate 内使用。弃用公开的 id() 加 Outbox::new(WriterId)，以免重复创建。
-  - [v6.2] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 meta: &[u8]（其余 key=value 字段）。writer 解析唯一的 request 缓冲区，从中推导 order_hash 和未签名身份字段（meta 无法覆盖），并从同一缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），将这些字段写入对应记录的 payload，再把同一缓冲区移入 Pending.request，成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
+  - [v6.3] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 meta: &[u8]。writer 从唯一的 request 缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），写入记录后将同一缓冲区移入 Pending.request。meta 无法覆盖这两个字段。成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
+  - [v6.3] Prepared 记录 pm-sign 在 §2.2 算出的 EIP-712 order_hash，Cancel 记录调用方提供的撤单目标（order_hash 或 orderID）。两者都是声明。恢复时以 request_sha256 识别已发送的请求，不能凭声明认定线上订单归属。每次实盘下单 POST 都按 §8.5 F81(c) 比较回复中的 orderID 与签名方声明，一次不符即关闭哈希门禁、停止新单并按 P0 处理。未签名字段和 sig_sha256 由签名方或引擎的请求构造器提供。pm-journal 可调用 pm-codec 对原始请求或单独传入的签名切片计算 SHA-256，只记录签名摘要。pm-journal 不计算 Keccak 或 EIP-712 哈希，也不解析 JSON 或从 HTTP 正文提取字段。
   - [v6.2] `Outbox<T>::queue(&mut self, p: Pending<T>) -> Result<(), QueueError>` 按值消费令牌，其他 writer 的令牌返回 WrongWriter (ours)。弃用 queue(seq, Vec<u8>)，以免替换请求字节。
   - [v6.2] `release(&Committed)` 遇到其他 writer 的凭据返回 WrongWriter；验证通过后只放行已提交范围内的请求，并移除已放行的条目。 (pm-rs#6 复审)
   - [v6.2] `SendPermit<T>` 拥有请求字节，不实现 Clone 或 Copy。pm-venue 按值消费 permit，只发送其中的字节。 (pm-rs#3 复审 F1/F2/F3)
