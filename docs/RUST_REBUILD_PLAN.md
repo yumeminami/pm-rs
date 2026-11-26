@@ -1,6 +1,6 @@
 <!-- Seeded from plan v6.1 (2026-11-27, Asia/Shanghai). Scrub pass: removed or searched for wallet and contract addresses (40-hex), keys and IPv4 addresses (incl. the Tailscale CGNAT range) and Tailscale MagicDNS names; none were present, so nothing was removed. Internal host and service names (rd001, /opt/polybot, live-probe-btc5.service, polybot-manager) and home paths (~/live-probe-go/logs) are kept on purpose: they are not secrets. The two 8-hex 0x values in 2.7 are public balanceOf function selectors. Text otherwise unchanged. -->
 
-# Polymarket 交易系统 Rust 重构方案（第 6.2 版，待批准）
+# Polymarket 交易系统 Rust 重构方案（第 6.3 版，待批准）
 
 写作时间（北京时间）：第 1 版 2026-11-26 23:56 前，第 2 版约 2026-11-27 00:06，第 3 版约 00:25，第 4 版 2026-11-27 01:00 前后，第 5 版 2026-11-27 凌晨，第 6 版 2026-11-27 凌晨稍后，第 6.1 版 2026-11-27 凌晨（以文件修改时间为准；前三个时间是按备份和回应文件的修改时间倒推的，早先版本里写的时间有误，已更正）。
 
@@ -11,6 +11,11 @@
 第 6.1 版吸收第 6 轮审查（没有 P0；唯一需要改的 P1 是 F80），逐条对应见 `/workspace/antirez/plan_response_r6.md`；第 6 版备份在 `/workspace/antirez/plan_round6_backup.md`。F80：停止文件从 `/run/pm/STOP`（tmpfs，重启即消失）改到持久路径 `/var/lib/pm/STOP`（与日志同一文件系统）；引擎启动时文件存在就拒绝启动，只有 `pm-ctl clear-stop` 带批准编号的明确操作才能清除；EX-2 加了重启变体。F81 到 F85 作为第 6 轮 P2 登入第 8.5 节 backlog，不重新设计。
 
 [v6.2] 2026-11-27（Asia/Shanghai），pm-rs#6 复审：明确持久化下界 L、ZeroTail 的字节上限和截断前备份规则，创建目录项后 fsync 父目录；通过带类型的 Pending 令牌将 SendPermit 绑定到写入时的请求；R5 覆盖备用撤单，备用文件 fdatasync 失败时由带外 pm-kill 继续撤单。
+
+[v6.3] 2026-11-27（Asia/Shanghai），S2 复审：明确出站请求字节的绑定规则、签名方声明的核验方式，以及 M0 的 SHA-256 实现归属。本版推翻 #6 已合并的 v6.2 表述：writer 不再从请求推导 order_hash，而是记录签名方的声明。
+
+[v6.4] 2026-11-27（Asia/Shanghai），Cancel 目标不能授权撤单。发送前同时核对 unsigned_fields 和 sig_sha256。增量 SHA-256 仅对短消息穷举分割点。关门时 fsync GateClosed 并写入 manifest 字段。pm-kill 对集合（a）检查 created_at。
+
 第 5 版吸收第 4 轮审查（没有 P0；F53 到 F55 是 P1，F56 到 F61 是 P2，F48 的剩余部分一并关闭），逐条对应见 `/workspace/antirez/plan_response_r4.md`；第 4 版备份在 `/workspace/antirez/plan_round4_backup.md`。同时做了几处更正：Nautilus 的行数（src 114,750、src+tests+examples 合计 163,603（加 benches 和 bin 共 166,404），原来写的"约 11.7 万行含测试"是错的）；链上撤单的前提（V2 没有 `cancelOrder` 和 `incrementNonce`，只有 `pauseUser()`）；新增可移植性原则和两条决定记录 DR-1、DR-2（第 9.5 节）。
 
 第 4 版做两件事。一，吸收第 3 轮审查：没有 P0；新意见 F43 到 F52，这一版处理 F43 到 F49 和便宜的 F50 到 F52，逐条对应见 `/workspace/antirez/plan_response_r3.md`。二，吸收先例调研（你要求"不要闭门造车，尤其 GitHub"）：新增第 9 节"外部参考与借鉴"，笔记全文在 `/workspace/antirez/prior_art_r3.md`；第 3 版的备份在 `/workspace/antirez/plan_round3_backup.md`。先例调研没有推翻自写薄客户端、自写日志、状态机三个大决定，但推翻了一个前提（"截止后不再撮合"）并改了余额来源。
@@ -439,7 +444,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
   -> 主循环第 k+1 轮：Prepared{未签名字段, order_hash, sig_sha256}
              write + fdatasync 成功 -> 拿到 Committed(seq 范围)        <- 点 B
   -> outbox.release(Committed) -> SendPermit<下单请求>
-  -> venue 线程：submit(SendPermit, 签名)（超时 5 秒；从不自动重试）
+  -> venue 线程：submit(SendPermit)（超时 5 秒；从不自动重试）
   -> 回复或超时 -> 主循环：HttpExchange + OrderUpdate；write + fdatasync <- 点 C
   -> apply，状态转移
 ```
@@ -449,7 +454,15 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 - 提交令牌（F32），由类型系统强制：
   - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
   - [v6.2] 每个 writer 对每种请求类型只签发一个 outbox，唯一入口是 `Writer::outbox<T>(&self) -> Outbox<T>` (ours)。`Writer::id()` 仅限 crate 内使用。弃用公开的 id() 加 Outbox::new(WriterId)，以免重复创建。
-  - [v6.2] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 meta: &[u8]（其余 key=value 字段）。writer 解析唯一的 request 缓冲区，从中推导 order_hash 和未签名身份字段（meta 无法覆盖），并从同一缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），将这些字段写入对应记录的 payload，再把同一缓冲区移入 Pending.request，成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
+  - [v6.3] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 各自的类型化 PreparedMeta 或 CancelMeta。writer 从唯一的 request 缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），写入记录后将同一缓冲区移入 Pending.request。meta 无法覆盖这两个字段。成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
+  - [v6.3] pm-codec 的 SHA-256 属于密码学代码，单独的 `m0-codec-sha256` PR 在 P6b 之后、P9 之前落地，从一开始使用 `#![no_std]` + alloc。实现最多 120 行代码（不计测试和 fixtures），禁止 unsafe、索引或算术 panic，使用 chunks_exact、迭代器、wrapping_* 和 rotate_right。分段摘要需要增量 update/finalize，优先在追加记录时更新，避免主循环重读整段。
+    - 从 NIST 官方归档原样复制完整 CAVP SHA256ShortMsg.rsp、SHA256LongMsg.rsp 和 SHA256Monte.rsp（Monte Carlo）的十六进制文本到 fixtures，注明 URL 和复制日期，不重新生成，逐对断言，不能只测三个 FIPS 180-4 示例。覆盖 0、1、55、56、57、63、64、65、119、120、128 字节、1 MiB（日志最大载荷）和一百万个 'a'。sha256_incremental_every_split 对不超过 1 KiB 的消息穷举字节分割点。更长消息测试每个块边界 −1/0/+1 及首块、末块起点加 55/56/63/64/65 的有效偏移，并分别以 1、7、63、64、65、4096 字节定长分块验证增量摘要。
+    - 两组差分仅用于开发和测试，不链接到发布版本。用 Python hashlib.sha256 核对相同输入（含空、短、长缓冲区）；另用 sha256sum/openssl dgst 生成并提交 fixtures，由类似 scripts/check_*.sh 的 CI 脚本重新生成并比较。从 M1b 起再用 sha2 作开发依赖，在进程内比较，与 trybuild 一样不计入 R2 发布依赖。pm-codec 测试禁止启动子进程，禁用 std::process::Command。
+  - [v6.3] Prepared 记录 pm-sign 的 EIP-712 order_hash，Cancel 记录调用方的目标（order_hash 或 orderID）。仅在哈希门开启时，Prepared 的 order_hash 才可授权 pm-kill 按 ID 撤单和类别 2 孤儿按 ID 撤单。交易所回复的 orderID（a0）不受哈希门约束，始终可作授权。Cancel 目标只记录意图，永不进入可证明集合。M1b 向量和 M2 探针共同建立门禁。每次实盘下单 POST 和每次回放都执行 F81(c)：HttpExchange 携带 Prepared 的 seq 和 request_sha256，将回复绑定到已提交的请求字节，再核对回复 orderID 与声明。一次失败即关闭门禁，所有声明失去授权效力，停止新单并报 P0。关闭后，放行任何后续发送前必须先提交并 fsync GateClosed（事实编号 17），再持久化 manifest 的 hash_gate_closed 字段。pm-kill 重启时读取最后一条 GateClosed 和该字段，任一指示关闭即维持关闭。恢复以 request_sha256 + request_len 标识已发送的字节，不使用声明。request_sha256 是出站正文的摘要；对含签名的正文取摘要不会暴露签名（R15）。
+    - 构造器必须通过 PreparedMeta 提供 unsigned_fields、order_hash 和 sig_sha256（只传摘要），或通过 CancelMeta 提供目标。pm-journal 不解析正文，不计算 Keccak 或 EIP-712。paper/resimulate 的 order_hash 留空，省略 sig_sha256；恢复 paper 日志从不查询交易所（paper_prepared_has_no_claim）。
+    - P10 的 SendPermit 携带记录的声明和 request_sha256。S7 增补（M2，venue_refuses_claim_mismatch）：写套接字前，pm-venue 将 permit 字节的 SHA-256 与 request_sha256 核对，并只解码一次正文。下单时将恢复所用的全部字段（含价格、数量、方向、token、到期时间）逐项与 unsigned_fields 核对，将 salt 与 OrderKey 核对，将正文签名的 SHA-256 与 sig_sha256 核对，再用 pm-sign 从解码的订单重算 EIP-712 order_hash 并核对 Prepared 声明，撤单则逐字符串比较正文目标和记录目标，不算 Keccak。任一不符均不发送，关闭门禁、停止新单并报 P0。
+    - presend_rejects_unsigned_field_mismatch 分别错填一个未签名字段或签名摘要；presend_rejects_size_a_record_size_b_body 在记录中写数量 A，正文数量为 B，摘要和声明均与 B 相符。两项都断言套接字写入次数为零、P0、门禁关闭。
+    - M2 / fakevenue 测试 recover_wrong_claim_does_not_void_live_order：Prepared 声明 C，交易所已接受 B（挂单或已成交），回复丢失后崩溃。C 的 NotFound 仅是候选；对账发现类别 3 的 B 时，断言不记 Void、报 P0、暂停市场、保留预留且不越权撤单。
   - [v6.2] `Outbox<T>::queue(&mut self, p: Pending<T>) -> Result<(), QueueError>` 按值消费令牌，其他 writer 的令牌返回 WrongWriter (ours)。弃用 queue(seq, Vec<u8>)，以免替换请求字节。
   - [v6.2] `release(&Committed)` 遇到其他 writer 的凭据返回 WrongWriter；验证通过后只放行已提交范围内的请求，并移除已放行的条目。 (pm-rs#6 复审)
   - [v6.2] `SendPermit<T>` 拥有请求字节，不实现 Clone 或 Copy。pm-venue 按值消费 permit，只发送其中的字节。 (pm-rs#3 复审 F1/F2/F3)
@@ -488,6 +501,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 | 点 B 之后、请求发出之前 | 有 Prepared，没有回复 | Unknown → 查询 → Quarantined → Void，或复活 |
 | 请求在路上 | 同上 | Unknown → 查询 |
 | 交易所已处理，回复未记录 | 同上 | Unknown → 查到 → 对应状态 |
+| GateClosed 已 fsync，manifest 尚未更新 | GateClosed，manifest 仍为旧值 | 恢复关闭状态。gate_closed_survives_restart 在更新 manifest 前后分别重启，断言 pm-kill 均维持关闭。 |
 | 点 C 之后、apply 之前 | 有回复记录 | 恢复时 apply，结果一致 |
 
 ### 2.3 引擎日志：两种重放、记录格式、损坏判定、脱敏（P1：F41、F44；P2：F50）
@@ -606,7 +620,7 @@ CRC 现在也覆盖 `len`（第 2 版只从偏移 12 开始），这样 `len` �
   - 编译时不包含任何下单代码，只用 `pm-venue` 里撤单和查询的那部分端点；
   - [v6] 只做三件事：先拦住引擎（F71），再撤能证明是我们的单，然后查挂单直到没有可证明的单，最长 60 秒（含在途请求的等待）；
   - [v4] 撤全部的做法：先用 `GET /data/wallet-open-orders` 列出我们 key 名下的挂单（`owner` 字段非空的那些），再用 `DELETE /orders` 按 id 分批撤（每批 ≤ 1000 个 id，且不超过当前撤单令牌数）；`DELETE /cancel-all` 只作最后手段，因为它会按实际撤掉的数量把撤单桶扣成负数，之后自己被锁（PA-3）；不用 `cancel-wallet-orders`（跨 key，只有钱包所有者能调用；[v5] 官方文档（2026-11-27 读）还写着这条路由"目前返回 nginx 404，直到负载均衡路由启用，生产环境的功能开关也必须打开"，所以它可能根本不可用，我们的方案不依赖它，F59）。别的 key 名下的单撤不了，只报告，不算失败；
-  - [v5] **默认只撤"能证明是我们的"订单**（F53）：`pm-kill` 带一个只读的日志扫描器（`pm-codec` 加不到 100 行的读取代码，没有写路径，不含下单代码），从 manifest 记录的日志里取出可证明集合：（a0）所有已落盘的回复 `orderID`，加上（a）哈希门通过之后的、所有 `Prepared` 记录的 `order_hash`；只对挂单列表里 `id` 在这个集合里的订单发 `DELETE /orders`。同一个 key 下的别的订单（比如 Python 探针同时挂着的单）不在集合里，**不撤**，只报告。`--all-on-key` 开关只有在配置里有 `exclusive_account = true` 并且给出批准编号时才有效（2.7）；
+  - [v5] **默认只撤"能证明是我们的"订单**（F53）：`pm-kill` 带一个只读的日志扫描器（`pm-codec` 加不到 100 行的读取代码，没有写路径，不含下单代码），从 manifest 记录的日志里取出可证明集合：（a0）已落盘的交易所回复 `orderID`（不受哈希门约束），加上（a）哈希门开启时所有 `Prepared` 记录的 `order_hash`；对（a）还要求 created_at ≥ 对应 Prepared 的时间，否则不撤并报 P0（kill_set_a_rejects_earlier_created_at）。cancel_target_never_enters_provable_set 在开门时让 CancelMeta 和正文同时指向外来 ID，断言该 ID 仍在 pm-kill 集合之外。只对挂单列表里 `id` 在这个集合里的订单发 `DELETE /orders`。同一个 key 下的别的订单（比如 Python 探针同时挂着的单）不在集合里，**不撤**，只报告。`--all-on-key` 开关只有在配置里有 `exclusive_account = true` 并且给出批准编号时才有效（2.7）；
   - [v5] 认为"撤不掉我们的单"的心理预期要清楚：如果日志没了，`pm-kill` 能撤的集合是空的，它会报告"有 N 张无法证明归属的单"，然后停下；要全撤，由你批准 `exclusive_account` 后再运行；
   - [v6] **先拦住引擎**（F71）。目的：`pm-kill` 撤单期间，引擎不能再发出新的 POST。按顺序做，每一步写进 `pm-kill` 自己的日志（`kill.log`，fsync）：
     1. [v6.1] 写停止文件 `/var/lib/pm/STOP`（[v6] 原写 `/run/pm/STOP`，但 `/run` 在标准 systemd 主机上是 tmpfs，重启即清空，所以"持久"不成立，F80）。路径和文件系统写在这里：文件放在**持久存储**上，与引擎日志同一文件系统（目录 `/var/lib/pm/`，不是 `/run`，不是任何 tmpfs）。写法仍是临时文件加 `rename`，再 fsync 目录。内容是 `kill_id`、时间、原因。`pm-venue::PostOrder` 在**把字节写进套接字之前**（`SendPermit` 已经拿到之后）`stat` 这个文件，存在就返回错误、不发出（第三道闸，和 GTC、`endDate` 两道闸并列）。**引擎启动时必须拒绝**：`pm-engine` 在打开日志、加载凭证、绑定套接字之前检查这个文件，存在就以非 0 退出、不下单、不发心跳（手工启动二进制也一样，不只靠 systemd）。systemd 的 `ExecStartPre` 是第二道检查，存在就不启动。停止文件跨崩溃和重启仍然在；启动、崩溃、重启都**不得**自动删除它。只有人用 `pm-ctl clear-stop`、带批准编号的**明确操作**才能清除（与 `RESUME` 同一套批准编号）。
@@ -682,7 +696,7 @@ CRC 现在也覆盖 `len`（第 2 版只从偏移 12 开始），这样 `len` �
   - [v5] 日志保留：manifest 里列出的 run 日志保留 30 天（我们定的）；更早的单没有证明，落在"不撤"。据此分四类：
   1. 我们的、OMS 认识的：正常。
   2. `owner` 在、OMS 不认识，但 `id` 在我们**更早的某个日志**的 `Prepared` 记录里（上面的证明（a））：**我们自己的孤儿**（崩溃后恢复没接上、或 bug）。按 id 撤、暂停该市场、P0。`created_at` 早于那条 `Prepared` 的时间：异常，不撤，P0（哈希对得上但时间对不上，说明我们的假设有错）。
-  3. `owner` 在、`id` **不在**我们任何日志里（无法证明是我们的）：**同 key 的未归属单**（例如同一把 key 下的 Python live_probe，或我们的日志和 manifest 丢了）。只告警、暂停该市场，**绝不撤**；唯一例外是配置里有明确的 `exclusive_account = true`（进 config SHA，要批准编号才能打开；它是你的声明"这把 key 和这个签名者只有 Rust 引擎在用，Python 探针已停"，所以和下面"Python live_probe 必须停止"一致）。**一个和 Rust 同时运行的 Python 探针的单，在没有 `exclusive_account` 时一定落在这一类，永远不会被撤，不管它的 `created_at` 在哪**。
+  3. `owner` 在、`id` **不在**可证明集合里（无法证明是我们的）：**同 key 的未归属单**（例如同一把 key 下的 Python live_probe，或我们的日志和 manifest 丢了）。只告警、暂停该市场，**绝不撤**；唯一例外是配置里有明确的 `exclusive_account = true`（进 config SHA，要批准编号才能打开；它是你的声明"这把 key 和这个签名者只有 Rust 引擎在用，Python 探针已停"，所以和下面"Python live_probe 必须停止"一致）。**一个和 Rust 同时运行的 Python 探针的单，在没有 `exclusive_account` 时一定落在这一类，永远不会被撤，不管它的 `created_at` 在哪**。
   4. `owner` 不在，或 `signer_address` 不是我们的签名者：**别的 key 或签名者的单**。只告警并暂停该市场；撤也撤不了。
   - manifest 或日志整个丢失时，我们自己的旧单会落在第 3 类：不撤，要人批准后用 `exclusive_account` 清理（安全方向）。
   - [v5] M0 到 M2 的两个门（带明确的后备）：（1）[v6] 哈希门（上面）：M1b 现有日志比较加 M2 活体确认，后备：计算哈希不能用于授权，只用回复 `orderID`，live 不发新单；（2）确认 `GET /data/order/{hash}` 和挂单列表是否返回 `salt`；如果不返回，不影响上面的规则（规则本来就不依赖 salt）；如果返回，加一条 salt 检查。
@@ -796,7 +810,7 @@ SDK 能帮上的地方：
 | 同上 | `tokio-rustls`（ring、tls12）、`webpki-roots` | TLS；根证书随构建固定 | aws-lc-rs（要 C 和 cmake 构建）、openssl、系统证书库（随主机变化） |
 | `pm-feeds`、`pm-recorder` | `tokio-tungstenite`（connect、rustls-tls-webpki-roots） | WebSocket | 自己写 WS 帧解析 |
 | 边缘解析 | `serde`、`serde_json` | 解析交易所 JSON，只在边缘，原始字节先落盘 | 手写 JSON 解析 |
-| `pm-sign`、`pm-venue` | `sha2`、`hmac`、`base64` | L2 鉴权头、签名摘要、manifest SHA | 自己实现 SHA-256（不值） |
+| `pm-sign`、`pm-venue` | `sha2`、`hmac`、`base64` | L2 鉴权头、签名摘要、manifest SHA | 在签名栈自行实现 SHA-256；pm-sign 必须使用 sha2，不调用 pm-codec 的实现 |
 | `pm-sign` | `k256`（ecdsa）、`sha3` | secp256k1 签名、keccak256。k256 的 `SigningKey` 释放时自动清零（依赖里已有 zeroize），所以不单独加 zeroize | alloy（依赖面大）；自己实现椭圆曲线（绝不） |
 | 测试 `pm-sigcheck` | `polymarket_client_sdk_v2` =0.9.1（只开 clob） | 签名对照 | |
 | 测试和模糊 | `proptest`、`cargo-fuzz`（固定的 nightly 工具链，只用于模糊测试）、`trybuild`（[v4]，只在开发依赖，编译失败测试，2.2） | | |

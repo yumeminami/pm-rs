@@ -142,17 +142,69 @@ crate-private. Rejected: Outbox::new(WriterId) plus a public id() allows
 a second outbox for the same writer.
 Writer IDs come from a process-wide counter (ours).
 Generic append accepts only non-request kinds. For Prepared or Cancel,
-append_prepared or append_cancel takes one owned request buffer and meta
-for non-conflicting fields such as timestamps, local_counter and run IDs already in the header.
-The writer parses the outbound request bytes and derives order_hash and the unsigned
-identity fields from them. For Prepared it also derives sig_sha256 from the signature in the request.
-It writes the derived fields, request_sha256 (lowercase hex SHA-256 of the exact outbound bytes)
-and request_len (byte count) into the record payload. The writer ignores any meta keys
-naming these fields and writes the derived values. It moves that same buffer into Pending.request and returns the corresponding
+append_prepared or append_cancel takes one owned request buffer and operation-specific typed meta.
+The writer records request_sha256 (lowercase hex SHA-256 of the exact outbound bytes)
+and request_len (byte count) from the owned request buffer. Meta cannot override either
+field. The writer moves the same buffer into Pending.request and returns the corresponding
 Pending<T> (ours). Its fields and constructor
 are private. It implements neither Clone nor Copy. Only this token names a
 queueable request. Its writer, seq, kind and bytes come from that append.
-On recovery, request_sha256 is the identity of what was sent; recovery must never trust a disagreeing order_hash, and deriving order_hash and the unsigned identity fields from the same request buffer makes such disagreement unrepresentable in a committed record.
+Prepared records pm-sign's EIP-712 order_hash (§2.2). Cancel records the caller's target
+(order_hash or orderID). Only venue-reply orderIDs (a0) and Prepared order_hash values (a)
+can authorise pm-kill or class-2 orphan cancel-by-id. Prepared order_hash
+authorises only while the hash gate is open. Venue-reply orderIDs remain
+valid after the gate closes. A Cancel target records intent and never enters
+the provable set.
+For set (a), pm-kill requires created_at >= the matching Prepared time, as for
+class 2. An earlier created_at means no cancel and P0. M1b vectors plus M2 probes
+establish the gate. F81(c) re-verifies it on every live order POST and on replay by comparing
+the reply orderID with the Prepared claim. Before releasing any further send after closure, commit and
+fsync GateClosed (fact 17), then persist hash_gate_closed in the manifest.
+On restart pm-kill reads the last GateClosed record and the manifest field.
+Either indication of closure keeps the gate closed. One failure closes the gate, demotes every claim
+to non-authorising, stops new orders and raises P0. Recovery identifies the sent bytes by
+request_sha256 + request_len, never by the claim. request_sha256 digests the outbound body,
+not the signature. A digest of a body containing a signature does not expose it (R15).
+
+If Prepared names C but the permit contains order B and the process crashes before a reply,
+recovery can look up only C: the venue accepts hash queries, never request_sha256.
+NotFound on C is only a candidate. Void requires all five conditions in plan §2.1:
+the fence has passed, market cancellation is clean, the hash lookup meets the candidate
+or off-book conditions, the full-window trade query is empty, and positions and balances reconcile.
+B surfaces as an unknown ID (ownership class 3). Raise P0, pause the market and keep the
+reservation. The 10 s heartbeat expiry and GTD are the backstops. pm-kill's provable set
+contains C, so it cancels nothing real and reports unprovable orders. This path must never
+Void and release the reservation or authorise a cancel of B.
+
+The separate `m0-codec-sha256` PR lands after P6b and before P9. Treat the in-tree
+digest as crypto code. pm-codec uses `#![no_std]` + alloc from the start. Limit the
+implementation to 120 code lines excluding tests and fixtures. Use no unsafe code
+and allow no indexing or arithmetic panics (use chunks_exact, iterators, `wrapping_*`
+and rotate_right). Provide incremental update/finalize for segment hashing. Prefer
+updating the digest as records are appended to avoid a whole-segment reread on the main loop.
+
+Copy the full official NIST CAVP SHA256ShortMsg.rsp, SHA256LongMsg.rsp and SHA256Monte.rsp
+(Monte Carlo) from the NIST archive into fixtures as hex text with the archive URL and
+copy date. Preserve the originals without regeneration and assert every pair. The three
+FIPS 180-4 examples alone are insufficient. Cover 0, 1, 55, 56, 57, 63, 64, 65, 119,
+120 and 128 bytes, 1 MiB (journal maximum payload), and one million 'a' bytes.
+For messages up to 1 KiB, check update/finalize at every byte split. For larger
+messages, test in-range splits at each block boundary −1/0/+1 and at offsets
+55/56/63/64/65 from the starts of the first and last blocks. Also feed each
+large message in fixed chunks of 1, 7, 63, 64, 65 and 4096 bytes.
+
+Require two dev/test-only differentials on identical inputs: Python hashlib.sha256
+(including empty, short and long buffers), and committed sha256sum/openssl dgst
+fixtures regenerated and compared by a CI script like `scripts/check_*.sh`. From M1b,
+also compare in-process against sha2 as a dev-dependency outside the R2 release count,
+like trybuild. Keep the oracle tooling out of release builds. Run external tools in
+the harness or CI only: pm-codec tests must never spawn a process (`std::process::Command` is banned).
+
+The signer/engine builder supplies typed PreparedMeta with required unsigned_fields,
+order_hash and sig_sha256 (digest only, never a raw signature). CancelMeta requires
+the supplied target. Paper and resimulate use the same append path, leave order_hash
+empty and omit sig_sha256. Recovery of a paper journal never performs a venue lookup.
+pm-journal hashes raw request bytes via pm-codec and does no Keccak, EIP-712 or JSON parsing.
 Dropping a Pending without queueing leaves the Prepared or Cancel durable once committed but never sent; recovery treats “Prepared, no reply” as Unknown.
 Outbox<T>::queue consumes Pending<T> by value. A foreign token returns
 QueueError::WrongWriter. Rejected: queue(seq, Vec<u8>) let any bytes sit
@@ -167,8 +219,16 @@ The pure core emits records. pm-journal owns Pending, Committed and SendPermit. 
 the PlaceOrder and CancelOrder markers (F52a). At M2 pm-venue consumes a
 place permit in `submit_order` and a cancel permit in `cancel`.
 SendPermit implements neither Clone nor Copy. Its `into_request(self)`
-consumes it and returns its seq and owned bytes. pm-venue sends only those
-bytes. Rejected (ours): a caller-supplied payload at append or a second request argument could bind the record to one order and send another, and accepting identity fields from meta could journal one order's order_hash and unsigned fields alongside another order's request bytes.
+consumes it and returns its seq, committed request_sha256, claim and owned bytes. pm-venue sends only those
+bytes. P10 carries the recorded digest and claim through Pending into SendPermit.
+Before the socket write (S7, M2), pm-venue checks SHA-256 of the permit bytes
+against request_sha256 and decodes the body once. For place it compares every
+decoded recovery field (including price, size, side, token and expiration) with
+unsigned_fields, the salt with OrderKey, and SHA-256 of the body's signature
+with sig_sha256. It recomputes the EIP-712 order_hash with pm-sign from the
+decoded order and compares it with the Prepared claim. For Cancel it compares
+the body's target ID with the recorded target as strings, without Keccak. Any mismatch
+means no send, gate closed, new orders stopped and P0. Rejected (ours): a caller-supplied payload at append or a second request argument could bind the record to one order and send another.
 
 | Crash boundary | Durable evidence | Recovery action and reason |
 |---|---|---|
@@ -177,6 +237,7 @@ bytes. Rejected (ours): a caller-supplied payload at append or a second request 
 | B through request in flight | Prepared, no reply | Enter Unknown and query. The same prefix covers both outcomes. |
 | Venue processed, before C | Prepared, no reply | Reconcile by lookup. Resending could duplicate the order. |
 | After C, partial group | HttpExchange without OrderUpdate | Apply the recorded reply once; its orderID proves ownership under (a0). |
+| GateClosed fsynced, before manifest update | GateClosed, stale manifest | Restore the closed gate. pm-kill drops set (a); reply orderIDs (a0) remain valid. |
 | After C, before apply | HttpExchange and OrderUpdate | Apply the recorded reply once. |
 
 Point B commits Prepared. Point C commits the reply or timeout. F40 removed
@@ -208,7 +269,7 @@ these against the real M2 signatures so the call sites enforce R5.
 
 | Class | Plan §2.3 records | Flush rule and reason |
 |---|---|---|
-| Fact | Intent, RiskDecision, Prepared, HttpExchange, OrderUpdate, Decision, Trade, Cancel, Control, Checkpoint, Redeem, Recovery, Reconcile, OrderLookup, SettlementDelayStart, SettlementDelayEnd | fdatasync at round end because recovery applies these facts. |
+| Fact | Intent, RiskDecision, Prepared, HttpExchange, OrderUpdate, Decision, Trade, Cancel, Control, Checkpoint, Redeem, Recovery, Reconcile, OrderLookup, SettlementDelayStart, SettlementDelayEnd, GateClosed (fsync before further sends) | fdatasync at round end because recovery applies these facts. |
 | Input | MarketMeta, MktEvent, ClockSample, FeedGap | Sync with facts or on the main loop's 1 s flush (ours) to bound input loss. |
 | Run | RunStart, HeartbeatSent, HeartbeatAck, Alarm | Same as input so operational history follows the run. |
 | Diagnostic | LatencySample | Never forces a sync because recovery does not depend on timing samples. |
@@ -230,7 +291,7 @@ per kind so tools can identify a record without parsing its payload.
 1. Intent
 2. RiskDecision
 3. Prepared
-4. HttpExchange
+4. HttpExchange (order POST replies carry the Prepared seq and request_sha256 to bind the reply to the committed bytes and cross-check orderID against the claim on replay)
 5. OrderUpdate
 6. Decision
 7. Trade
@@ -243,8 +304,9 @@ per kind so tools can identify a record without parsing its payload.
 14. OrderLookup
 15. SettlementDelayStart
 16. SettlementDelayEnd
+17. GateClosed
 
-Facts use 1–16. Reserve 17–255 for additional facts and 0 as unassigned.
+Facts use 1–17. Reserve 18–255 for additional facts and 0 as unassigned.
 
 256. MarketMeta
 257. MktEvent
@@ -353,7 +415,8 @@ Rotate in this order (L540–L548). Each step establishes the next one's input.
 4. Rename it over the manifest to publish the inventory atomically.
 5. fsync the directory to persist the rename.
 
-The manifest is authoritative. Admit an unlisted segment only if its seq
+The manifest field hash_gate_closed persists closure alongside GateClosed (§4).
+The manifest is authoritative for segment inventory. Admit an unlisted segment only if its seq
 continues the chain and prev_segment_sha256 matches the previous segment.
 If two segments compete to continue the chain, refuse admission (ours).
 Rejected: seq alone cannot distinguish competing histories.
@@ -421,17 +484,23 @@ impl Writer {
     pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64,
                   payload: &[u8]) -> Result<u64 /*seq*/, JournalError>;
     pub fn append_prepared(&mut self, utc_ns: u64, mono_ns: u64, request: Vec<u8>,
-                           meta: &[u8]) -> Result<Pending<PlaceOrder>, JournalError>;
+                           meta: PreparedMeta) -> Result<Pending<PlaceOrder>, JournalError>;
     pub fn append_cancel(&mut self, utc_ns: u64, mono_ns: u64, request: Vec<u8>,
-                         meta: &[u8]) -> Result<Pending<CancelOrder>, JournalError>;
+                         meta: CancelMeta) -> Result<Pending<CancelOrder>, JournalError>;
     /// None when the round has no fact and no flush is due.
     pub fn commit(&mut self) -> Result<Option<Committed>, JournalError>;
 }
+/// Live place requires unsigned_fields, order_hash and sig_sha256 (digest only).
+/// Paper leaves order_hash empty and omits sig_sha256. Meta cannot name
+/// request_sha256 or request_len.
+pub struct PreparedMeta { unsigned_fields: Vec<(String, String)>, order_hash: Option<[u8; 32]>, sig_sha256: Option<[u8; 32]> }
+/// Live cancel requires the target claim (order_hash or orderID).
+pub struct CancelMeta { target: String }
 /// Private range, issued after fdatasync.
 pub struct Committed { writer: WriterId, first_seq: u64, last_seq: u64 }
 impl Committed { pub fn first_seq(&self) -> u64; pub fn last_seq(&self) -> u64; }
 #[must_use]
-pub struct Pending<T> { writer: WriterId, seq: u64, kind: u16, request: Vec<u8>, _t: PhantomData<T> }
+pub struct Pending<T> { writer: WriterId, seq: u64, kind: u16, request: Vec<u8>, request_sha256: Digest, claim: Claim<T>, _t: PhantomData<T> }
 /// Release only queued requests covered by the proof.
 pub struct Outbox<T> { .. }
 impl<T> Outbox<T> {
@@ -441,8 +510,8 @@ impl<T> Outbox<T> {
 pub enum QueueError { WrongWriter }
 pub enum ReleaseError { WrongWriter }
 /// Single-use capability for the matching operation.
-pub struct SendPermit<T> { seq: u64, request: Vec<u8>, _t: PhantomData<T> }
-impl<T> SendPermit<T> { pub fn into_request(self) -> (u64, Vec<u8>); }
+pub struct SendPermit<T> { seq: u64, request: Vec<u8>, request_sha256: Digest, claim: Claim<T>, _t: PhantomData<T> }
+impl<T> SendPermit<T> { pub fn into_request(self) -> (u64, Digest, Claim<T>, Vec<u8>); }
 /// First I/O failure reports Io. Later calls report Poisoned.
 pub enum JournalError { Poisoned, Io(io::ErrorKind), RoundFull, UnknownKind }
 
@@ -501,10 +570,25 @@ journal client with real record classes, release and a counting stub venue.
 | `crash_before_round_write` | Reopen returns previous prefix, zero sends. | FP1/R5 |
 | `crash_after_write_before_sync` | Drop unsynced write, trim and warn if a partial tail survives. | FP2/R5 |
 | `segment_create_dir_fsync_failure` | Fail parent fsync after syncing SegmentStart. Writer poisoned, no Committed, stub venue count 0. | M0/R5 |
+| `sha256_cavp_short` | Assert every ShortMsg pair. | M0 m0-codec-sha256 |
+| `sha256_cavp_long` | Assert every LongMsg pair. | M0 m0-codec-sha256 |
+| `sha256_cavp_monte` | Assert every Monte Carlo result using the supplied seed and NIST iteration procedure. | M0 m0-codec-sha256 |
+| `sha256_boundary_lengths` | Check every boundary and both large inputs in §4. | M0 m0-codec-sha256 |
+| `sha256_incremental_every_split` | Compare update/finalize with the expected digest at every byte split through 1 KiB. For larger vectors use the block-boundary and first/last-block offsets above and fixed chunks of 1, 7, 63, 64, 65 and 4096 bytes. | M0 m0-codec-sha256 |
+| `sha256_vs_oracle` | Compare with committed command-line oracle fixtures verified by CI, and with sha2 in-process from M1b. | M0 m0-codec-sha256 |
+| `sha256_diff_python_hashlib` | Compare identical empty, short and long inputs against Python hashlib.sha256 in the external harness. | M0 m0-codec-sha256 |
 | `append_prepared_record_matches_request` | Call `append_prepared`, queue the token, commit, and release the permit. Decode the committed Prepared record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
 | `append_cancel_record_matches_request` | Call `append_cancel`, queue the token, commit, and release the permit. Decode the committed Cancel record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
-| `append_prepared_identity_derived_from_request` | Call `append_prepared` with request bytes for order B and meta naming order A's order_hash and unsigned identity fields. Queue, commit, and release. Decode the committed Prepared record and assert its order_hash and unsigned identity fields equal B's values derived from the permit bytes and differ from A's values in meta. | M0 runtime/R5 |
-| `append_cancel_identity_derived_from_request` | Call `append_cancel` with request bytes for order B and meta naming order A's order_hash and unsigned identity fields. Queue, commit, and release. Decode the committed Cancel record and assert its order_hash and unsigned identity fields equal B's values derived from the permit bytes and differ from A's values in meta. | M0 runtime/R5 |
+| `append_prepared_records_signer_claim` | Append request B with a distinct order_hash claim C. Commit and decode Prepared. Assert order_hash equals C and recovery identifies the sent request by B's request_sha256. | M0 runtime/R5 |
+| `append_cancel_records_target_claim` | Append a cancel request whose body targets B with a supplied target claim C distinct from B and no unsigned place fields. Commit and decode Cancel. Assert the recorded target equals the supplied C despite B in the body and recovery identifies the sent request by the cancel request_sha256. | M0 runtime/R5 |
+| `presend_rejects_unsigned_field_mismatch` | Vary one unsigned field or the recorded signature digest. Each case produces zero socket writes, P0 and a closed gate. | M2 pm-venue |
+| `presend_rejects_size_a_record_size_b_body` | Record size A with the correct digest and claim for a size B body. Assert zero socket writes, P0 and gate closed. | M2 pm-venue |
+| `cancel_target_never_enters_provable_set` | With the gate open, name a foreign ID in both CancelMeta and the Cancel body. Assert pm-kill excludes it. | pm-kill |
+| `gate_closed_survives_restart` | Crash after GateClosed fsync, before the manifest update. Restart with the stale manifest and verify pm-kill honours closure. Repeat after the manifest update. | Recovery / pm-kill |
+| `kill_set_a_rejects_earlier_created_at` | With the gate open and only a matching Prepared hash, an earlier created_at produces zero cancels and P0. | pm-kill |
+| `venue_refuses_claim_mismatch` | Exercise the §4 pre-write checks with a wrong digest, a wrong Prepared hash and a mismatching Cancel target. Assert zero socket writes, P0 and gate closed in each case. | M2 pm-venue |
+| `recover_wrong_claim_does_not_void_live_order` | Seed Prepared C with request B accepted, resting or filled. Lose the reply and crash. Return NotFound for C and expose B via reconciliation. Assert no Void, P0, market paused, reservation kept and no unauthorised cancel. | M2 / fakevenue |
+| `paper_prepared_has_no_claim` | Decode a paper Prepared: order_hash empty, sig_sha256 absent. Recover and assert zero venue lookups. | Paper journal recovery |
 | `release_wrong_writer_refused` | A foreign Committed covers the queued seq. Return WrongWriter and leave the request queued. | M0/R5 |
 | `prepared_commit_io_failure` | Inject each failure at B. | FP17h/R5 |
 | `reply_commit_io_failure` | Inject each failure at C. | FP18h/R5 |
