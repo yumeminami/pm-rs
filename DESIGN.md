@@ -163,8 +163,15 @@ because a green retry discards the evidence of the first failure.
 
 Use Result for external input because a bad reply is an expected failure mode.
 Where the order outcome is ambiguous, preserve Unknown for reconciliation.
-Outside tests, never unwrap, expect or index external data. Check the shape
-and range before use so malformed input cannot take down the writer.
+Check input shape and range before use so malformed input cannot take down the writer.
+
+The pure-core crates (pm-types and pm-codec) and pm-journal inherit the workspace
+no-panic Clippy set: `unwrap_used`, `expect_used`, `indexing_slicing`, `panic`,
+`unreachable`, `todo`, `unimplemented`, `arithmetic_side_effects`,
+`cast_possible_truncation`, `as_conversions` and `string_slice`. Tests may allow
+these lints locally. CI runs a permanent layer probe for each lint in all three
+crates and requires its specific error, so edits to clippy.toml or the workspace
+lints cannot silently drop a check.
 
 Assert our own invariants with a message that identifies the broken assumption.
 Keeping the two paths distinct makes an assertion actionable as a program bug.
