@@ -96,9 +96,13 @@ follow in separate PRs.
 
 ### Corruption classification in pm-codec (P8)
 
-`classify(segments: &[&[u8]], expected_first_seq: u64, durable_lower_bound: Option<SyncPoint>) -> Verdict`
+`classify(segments: &[&[u8]], expected_first_seq: u64, bound: DurableBound) -> Verdict`
 reads caller-supplied bytes and never reads or writes files. It orders
 `SyncPoint { segment, offset }` by segment, then by local byte offset.
+Fresh requires every segment to be empty. Known(L) protects the synced prefix.
+UnknownOperatorAcked permits torn tails when the operator acknowledges the missing bound.
+At the end of segment L.segment, refuse DurableDamage if its length is below L.offset.
+Refusal reasons take precedence in this order: FreshNotEmpty, SeqGap, DurableDamage, LaterValidRecord, NotLastSegment, then ZeroTailUnproven or TailTooLong.
 Decode consecutive frames. A CRC-valid frame at the first bad start D with
 an unexpected sequence gives `MidCorruption(SeqGap)`. If D or the clean end
 precedes the durable lower bound L, return `MidCorruption(DurableDamage)`.

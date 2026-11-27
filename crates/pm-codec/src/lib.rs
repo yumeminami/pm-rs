@@ -15,7 +15,7 @@ mod classify;
 mod crc;
 mod frame;
 
-pub use classify::{classify, CorruptReason, SyncPoint, Verdict};
+pub use classify::{classify, CorruptReason, DurableBound, SyncPoint, Verdict};
 pub use crc::crc32c;
 pub use frame::{
     decode_at, encode_record, header_len_at, DecodeError, EncodeError, Header, HeaderFields,

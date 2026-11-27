@@ -161,7 +161,7 @@ fn golden_corruption_and_truncation() {
     for byte in 0..original.len() {
         assert_eq!(decode_at(&original[..byte], 0).unwrap_err(), Short);
         if (4..8).contains(&byte) {
-            continue; // Length mutations are covered by flip_each_len_byte_bad_crc.
+            continue; // The check-order test exercises length mutations.
         }
         for bit in 0..if byte < 4 { 8 } else { 1 } {
             let mut frame = original.clone();
@@ -173,7 +173,7 @@ fn golden_corruption_and_truncation() {
 }
 
 #[test]
-fn flip_each_len_byte_bad_crc() {
+fn changed_length_checks_limit_before_crc() {
     let original = fixture(GOLDEN);
     for byte in 4..8 {
         for bit in 0..8 {
