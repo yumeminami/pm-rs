@@ -534,6 +534,9 @@ fn prepared_fields_must_match_signed_bytes() {
     for (body, kind, seconds) in [
         (fok.replace("FOK", "GTC"), OrderType::Fak, 0),
         (fok.clone(), OrderType::Gtd, 123),
+        // Only orderType differs (FOK vs FAK).
+        (fok.clone(), OrderType::Fak, 0),
+        // Only expiration differs (123 vs 124).
         (gtd.clone(), OrderType::Gtd, 124),
         ("garbage".into(), OrderType::Fok, 0),
         (r#"{"orderType":"FOK"}"#.into(), OrderType::Fok, 0),

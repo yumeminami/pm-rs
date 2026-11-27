@@ -405,7 +405,9 @@ Slice B does not cross-check the signed body against the separate fields. In D2,
 the caller builds signed_order, order_type and expiration from one Intent.
 A mismatch is rejected before a Pending or SendPermit can be issued
 (`prepared_fields_must_match_signed_bytes`). Recomputing the order hash from the
-stored bytes is deferred to pm-sign.
+stored bytes is deferred to pm-sign. The test's GTD happy path rewrites
+`orderType` and `expiration` in the public FOK envelope until pm-sign can
+supply a real signed GTD vector.
 Paper Prepared with empty order_hash and omitted sig_sha256 stays later.
 Rejected: embedding a full `Intent` or parsing Price, Qty or Side from `signed_order` in slice B.
 Rejected: checking uniqueness only in-process. The check must survive reopen.
