@@ -383,12 +383,34 @@ Port zero requests an ephemeral port. Print the actual `127.0.0.1:PORT` on one
 stdout line for tests and demo_crash.sh. Use std::net::TcpListener, a minimal
 HTTP/1.1 parser and a JSON codec for the specified shapes.
 
-Before replying to an accepted POST or cancel, write a temporary snapshot in
-the state directory, fsync the file, rename it over the state file and fsync
-the parent directory. Append and fsync one tab-separated request log line per
-request, including errors: method, path, intent, hash, HTTP status. Record the
-optional X-Pm-Intent header and the order hash when known. Use `-` for either
-missing value. The demo counts POST /order lines grouped by intent.
+Set `--idle-timeout-ms` and `--read-timeout-ms` on every accepted connection.
+Both default to 2000. Idle bounds the complete header and read bounds the body.
+Log a timeout, drop the connection and continue the serial accept loop.
+
+Use `--init` for first creation. Write a valid empty v2 snapshot with the magic
+header, zero posts and the trailer. A sibling `.initialized` marker prevents a second initialization if the snapshot disappears.
+Refuse startup if initialized state is missing.
+Write replacements to a temporary file, fsync it, rename it over the snapshot
+and fsync the parent directory before replying.
+
+The TSV snapshot starts with `pm-mock-exchange-v2`. The `posts` count includes
+every POST /order attempt, including rejected requests. Order rows hold accepted
+orders keyed by the mock's digest. Book rows count accepted orders by
+(asset, side, price, size), including terminal orders. The
+`end <order_count> <checksum>` trailer covers every preceding byte with Keccak-256.
+Reload recomputes each digest using the process domain and checks the book counts.
+Refuse a bad header, truncation, count or checksum mismatch, duplicate row,
+unknown status, changed salt or amount, or a status bit flip with a stale trailer.
+
+Append and fsync a TSV `ATTEMPT` (method, path, intent) before `api::handle`.
+Append and fsync an `OUTCOME` (method, path, intent, hash, HTTP status) before
+the HTTP reply. Build each line in one buffer, call `write_all` once, then
+`sync_all` so a SIGKILL between formatting operations cannot join partial lines.
+Use `-` for missing values. `X-Pm-Intent` is a debug label only. The demo
+asserts total POST attempts per scenario from venue state, independent of trader
+headers. It asserts zero POST ATTEMPT or OUTCOME lines with intent `-` to check
+that the trader sent the label. It compares accepted snapshot hashes with
+successful POST OUTCOME lines grouped by hash, one 200 per accepted hash.
 
 **E1 HTTP contract.** All routes require `POLY-API-KEY: pm-mock-test-credential`.
 A missing or incorrect credential returns 401. E1 uses no L2 HMAC.
@@ -398,7 +420,10 @@ The routes follow py-clob-client-v2 endpoints.py and order_to_json_v2.
   persist expiration with the order. Return 200 with
   `{"success":true,"orderID":"<hash>","status":"live"}`. Repeated signed bytes
   return 400 with `order {id} is invalid. Duplicated.`. Malformed requests and
-  signatureType other than 0 (EOA) return 400.
+  signatureType other than 0 (EOA) return 400. The mock requires a string
+  `signature` and accepts a dummy value. It does not verify signatures or check
+  maker == signer for sigType 0. These omissions suit the double-send oracle.
+  Signing the wrong digest remains a live trading risk.
 
   ```json
   {"order":{"salt":479249096354,"maker":"0x...","signer":"0x...","tokenId":"1234","makerAmount":"100000000","takerAmount":"50000000","side":"BUY","expiration":"0","signatureType":0,"timestamp":"1710000000000","metadata":"0x...","builder":"0x...","signature":"0x..."},"owner":"...","orderType":"GTC"}
@@ -413,7 +438,10 @@ The routes follow py-clob-client-v2 endpoints.py and order_to_json_v2.
 - `GET /data/orders` returns exactly the LIVE orders in
   `{"data":[...],"next_cursor":"LTE="}`.
 - `DELETE /order` accepts `{"orderID":"<hash>"}`. Change LIVE to CANCELED and
-  sync the snapshot before the response. Preserve MATCHED. An absent order
+  sync the snapshot before returning 200 with `{"canceled":["<hash>"],"not_canceled":{}}`.
+  A repeat cancel, MATCHED or other non-LIVE order returns 200 with
+  `{"canceled":[],"not_canceled":{"<hash>":"already canceled or matched"}}`.
+  See Cancel (L2) in [the protocol samples](docs/evidence/m0/protocol_samples.md). An absent order
   returns 404 with `{"error":"Order not found"}`.
 
 **Independent V2 hash.** The V2 signed type has been live since 2026-04-28.
@@ -431,8 +459,8 @@ accepts other signatureType values for vector checks. The mock owns the
 EIP-712 encoding independently of future pm-sign. Both order and domain use
 Ethereum Keccak-256. The domain type is
 `EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)`.
-Use name `Polymarket CTF Exchange` and version `2`. Default to Amoy chainId
-80002 and exchange_v2 `0xE111180000d2663C0091e4f400237545B87B996B`. Polygon 137 uses the same contract.
+Use name `Polymarket CTF Exchange` and version `2`. Default to Polygon chainId
+137 and exchange_v2 `0xE111180000d2663C0091e4f400237545B87B996B`. Select Amoy with `--chain-id 80002`.
 
 The hash test reads the [official M0 signing vectors](docs/evidence/m0/signing_hmac_vectors.json)
 at runtime. Antirez independently reproduced all eight V2 vectors from
@@ -445,7 +473,9 @@ chain 137 and select the binary's domain with `--chain-id 137`.
 client hash has no live verification. The mock returns orderID = hash. A live
 check requires explicit user approval and is outside this slice.
 
-**Later, not in E1.** E2 adds fault knobs through configuration or a control
+**Later, not in E1.** Add `GET /data/orders?next_cursor=…` (query strings return 404 today)
+and OpenOrder fields `maker_address`, `market`, `outcome`, `order_type` and `created_at`.
+E2 adds fault knobs through configuration or a control
 endpoint. Drop the reply, lag the list by configurable seconds, fill during
 cancel, or return GET 200 with a null body. S5c returns 404 or null on the
 first GET and exposes the order later. S5d persists the pending POST in the
