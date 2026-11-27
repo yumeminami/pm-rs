@@ -4,6 +4,7 @@ pub mod auth;
 pub mod hash;
 pub mod http;
 mod json;
+pub mod knobs;
 pub mod log;
 mod numbers;
 pub mod state;
@@ -16,6 +17,7 @@ pub enum Error {
     Io(std::io::Error),
     Snapshot(String, Box<Error>),
     Auth,
+    StateLocked,
     Framing(String, String, Option<String>),
     BadRequest,
     Duplicate(String),

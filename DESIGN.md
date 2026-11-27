@@ -561,6 +561,7 @@ Set `--idle-timeout-ms` and `--read-timeout-ms` on every accepted connection.
 Both default to 2000. Idle bounds the complete header and read bounds the body.
 Log a timeout, drop the connection and continue the serial accept loop.
 
+Before binding, take a non-blocking exclusive flock on the sibling `<state>.lock` file and hold it until exit.
 Use `--init` for first creation. Write a valid empty v2 snapshot with the magic
 header, zero posts and the trailer. A sibling `.initialized` marker prevents a second initialization if the snapshot disappears.
 Refuse startup if initialized state is missing.
@@ -569,9 +570,12 @@ and fsync the parent directory before replying.
 
 The TSV snapshot starts with `pm-mock-exchange-v2`. The `posts` count includes
 every POST /order attempt, including rejected requests. Order rows hold accepted
-orders keyed by the mock's digest. Book rows count accepted orders by
-(asset, side, price, size), including terminal orders. The
+orders keyed by the mock's digest. Book rows count LIVE, CANCELED and MATCHED orders by
+(asset, side, price, size). Price and size use six decimal places.
+Values that differ beyond this precision can share a key and raise a false duplicate alarm.
+The
 `end <order_count> <checksum>` trailer covers every preceding byte with Keccak-256.
+The trailer is a checksum, not a MAC. A deliberately recomputed trailer can admit a consistent forgery.
 Reload recomputes each digest using the process domain and checks the book counts.
 Refuse a bad header, truncation, count or checksum mismatch, duplicate row,
 unknown status, changed salt or amount, or a status bit flip with a stale trailer.
@@ -584,7 +588,9 @@ Use `-` for missing values. `X-Pm-Intent` is a debug label only. The demo
 asserts total POST attempts per scenario from venue state, independent of trader
 headers. It asserts zero POST ATTEMPT or OUTCOME lines with intent `-` to check
 that the trader sent the label. It compares accepted snapshot hashes with
-successful POST OUTCOME lines grouped by hash, one 200 per accepted hash.
+successful POST OUTCOME lines grouped by hash in the default scenario.
+On Linux, run `scripts/trace_mock_fsync.sh` to check the POST and DELETE syscall
+sequence from ATTEMPT through snapshot replacement and OUTCOME to the first send.
 
 **E1 HTTP contract.** All routes require `POLY-API-KEY: pm-mock-test-credential`.
 A missing or incorrect credential returns 401. E1 uses no L2 HMAC.
@@ -647,15 +653,78 @@ chain 137 and select the binary's domain with `--chain-id 137`.
 client hash has no live verification. The mock returns orderID = hash. A live
 check requires explicit user approval and is outside this slice.
 
+**E2 fault knobs.** The existing mock process provides one behaviour for the
+crash-recovery demo: deterministic faults for S5/S3/S4 and the delayed-visibility,
+user-scoped and INVALID rows. Select knobs with CLI flags on `pm-mock-exchange`.
+All flags default to off or unset. E1 tests must pass without new flags.
+
+- `--drop-reply` drops only a 200 from POST or DELETE /order. After persistence,
+  fsync a DROPPED record with the same fields as OUTCOME and close the socket.
+  The status field records the handler result. Errors reach the client.
+- `--list-lag SECS` takes an unsigned count of seconds from configuration.
+  `GET /data/orders` omits LIVE orders accepted less than SECS ago.
+  `GET /data/order/{hash}` already shows them. Persist the accept time so lag
+  survives a mock restart. `POST /pm-control/catch-up` makes every currently
+  lagged order visible immediately. Tests use this route without wall-clock sleeps.
+- `--fill-during-cancel` fully matches a LIVE order on `DELETE /order`.
+  Set the status to MATCHED and `size_matched` to the full order size (taker amount for BUY, maker amount for SELL), then persist.
+  Follow the existing MATCHED cancel path, leaving MATCHED and returning 200.
+  GET-by-hash shows MATCHED and the full matched size. An already MATCHED order
+  receives no second fill.
+- `--fill-during-cancel-partial` fills half the same integer size, rounded down,
+  and cancels the remainder. Persist CANCELED and the matched size before
+  returning the ID in `canceled`. Subsequent cancels leave the row unchanged.
+  The full and partial fill flags are mutually exclusive.
+- `--get-null` returns HTTP 200 with a JSON `null` body on GET-by-hash for an
+  existing order. Absent IDs still return 404.
+- `--s5c 404` or `--s5c null` hides an accepted order on the first GET-by-hash.
+  Return 404 or HTTP 200 with JSON `null`, respectively. The next GET for that
+  hash returns the real OpenOrder. Track the first GET per hash in memory.
+  A mock restart may hide the order once more. List lag is independent.
+- `--s5d` persists the accepted POST as PENDING before the client is done.
+  PENDING survives a mock restart. GET-by-hash returns 404 and the list omits
+  the order. Only `POST /pm-control/apply-pending` promotes PENDING rows to LIVE.
+  The harness calls it after the trader restarts. The initial POST returns
+  `{"success":true,"status":"pending"}` and its log includes the hash.
+- `--user-scoped-404` checks `X-Pm-Owner` against the stored `owner` after
+  authenticating the fixed credential. A missing or mismatched owner header
+  gets 404 `{"error":"Order not found"}` on GET-by-hash and DELETE /order. The list omits that
+  order. The order stays in the snapshot. A wrong `POLY-API-KEY` still gets 401.
+- `--invalid-status` persists an INVALID row and returns HTTP 400 with
+  `{"errorMsg":"MARKET_NOT_READY"}`. The rejection
+  follows the classified HTTP 400 outcome in `docs/evidence/m0/order_state_table.md`
+  §1.3, referenced by `protocol_samples.md`. The rejection table in
+  `docs/RUST_REBUILD_PLAN.md` classifies `MARKET_NOT_READY` as rejected.
+  GET-by-hash returns 200 with `"status":"INVALID"`. The LIVE list omits them.
+  Cancel follows the MATCHED no-op path, leaving INVALID and returning 200.
+- `--hold-until PATH` holds only a 200 from POST or DELETE /order. The accept
+  loop processes requests serially, so a control call queues behind the
+  mutation and its durable OUTCOME. Once that work finishes, a separate writer
+  waits for PATH while the accept loop serves reads and control calls. Only
+  creating the gate releases the held reply. `--drop-reply` takes precedence.
+
+**Control routes.** `POST /pm-control/*` routes exist only on the mock's
+loopback listener and require the same `POLY-API-KEY`. Success returns 200
+with `{}`. Unknown control paths return 404. Control routes are never held,
+dropped or lagged.
+
+**Snapshot and implementation bounds.** The `pm-mock-exchange-v2` snapshot includes the PENDING status token and an optional trailing
+accept-time column for list lag. New rows append quoted order type and market after accept-time.
+Older rows read back with empty strings for the new fields. Exact and list reads return the maker
+address, order type and market, using the signed tokenId as market when a new POST omits the envelope market. The checksum covers these columns. Order rows record acceptance, including PENDING and INVALID. The book represents visible economics and excludes both statuses. The posts counter includes every POST /order attempt. A missing or empty accept-time means the order is already
+visible. A corrupt or unknown status still refuses to open the snapshot.
+The mock never starts empty on that error.
+
+Keep added production lines well under roughly 600. Aim much smaller with a
+knobs module, a little state, CLI flags and hooks in the API and binary. If the
+implementation would clearly exceed that bound, stop and report the count.
+Keep E2 as one behaviour. Add no crate or third-party dependency. Use no serde,
+hyper or tokio. Keep the default panic strategy and workspace clippy denies.
+The implementation commit adds one test for each knob. OI-1 stays open. S6 Void
+policy remains undecided and out of scope. WS stalls (S9) are also out of scope.
+
 **Later, not in E1.** Add `GET /data/orders?next_cursor=…` (query strings return 404 today)
-and OpenOrder fields `maker_address`, `market`, `outcome`, `order_type` and `created_at`.
-E2 adds fault knobs through configuration or a control
-endpoint. Drop the reply, lag the list by configurable seconds, fill during
-cancel, or return GET 200 with a null body. S5c returns 404 or null on the
-first GET and exposes the order later. S5d persists the pending POST in the
-state file and applies it only after the trader restarts. P3-3 returns a
-user-scoped 404 for a real order with the wrong key, or exposes INVALID status.
-Holding the connection makes kill points K1–K2 reachable.
+and OpenOrder fields `outcome` and `created_at`.
 
 ## 4. Toolchain and release profile
 
