@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 pub(crate) const GENESIS: &str = "seg-00000000000000000001.pmj";
 const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 
+/// Known uses the in-process RecordedSync. Slice A specifies an argument-free
+/// KnownOnDisk bound for clean cross-process reopen.
+///
 /// live_bound_default
 /// ```compile_fail,E0599
 /// use pm_journal::LiveBound;
@@ -16,7 +19,7 @@ const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 /// ```
 /// ```
 /// use pm_journal::LiveBound;
-/// let _ = LiveBound::Fresh;
+/// let _ = (LiveBound::Fresh, LiveBound::KnownOnDisk);
 /// ```
 /// durable_bound_default
 /// ```compile_fail,E0599
@@ -57,6 +60,7 @@ const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 pub enum LiveBound {
     Fresh,
     Known(RecordedSync),
+    KnownOnDisk,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum CutKind {
@@ -239,17 +243,33 @@ impl Writer {
     }
     pub fn open_live(dir: &Path, run_id: u32, bound: LiveBound) -> OpenResult {
         let lock = lock(dir)?;
-        if let LiveBound::Known(point) = bound {
-            return reopen(
-                dir,
-                lock,
-                run_id,
-                DurableBound::Known(SyncPoint {
-                    segment: point.segment,
-                    offset: point.offset,
-                }),
-                None,
-            );
+        match bound {
+            LiveBound::Known(point) => {
+                return reopen(
+                    dir,
+                    lock,
+                    run_id,
+                    DurableBound::Known(SyncPoint {
+                        segment: point.segment,
+                        offset: point.offset,
+                    }),
+                    None,
+                );
+            }
+            LiveBound::KnownOnDisk => {
+                let bytes = segment(dir)?;
+                let offset = u64::try_from(bytes.len())
+                    .map_err(|_| OpenError::Io(ErrorKind::InvalidData))?;
+                return reopen_bytes(
+                    dir,
+                    lock,
+                    run_id,
+                    DurableBound::Known(SyncPoint { segment: 0, offset }),
+                    None,
+                    bytes,
+                );
+            }
+            LiveBound::Fresh => {}
         }
         for entry in fs::read_dir(dir)? {
             let name = entry?.file_name();
@@ -340,7 +360,16 @@ fn reopen(
     bound: DurableBound,
     ack: Option<OperatorAck>,
 ) -> OpenResult {
-    let bytes = segment(dir)?;
+    reopen_bytes(dir, lock, run_id, bound, ack, segment(dir)?)
+}
+fn reopen_bytes(
+    dir: &Path,
+    lock: File,
+    run_id: u32,
+    bound: DurableBound,
+    ack: Option<OperatorAck>,
+    bytes: Vec<u8>,
+) -> OpenResult {
     use Verdict::*;
     let (file, seq, end, cut) = match classify(&[&bytes], 1, bound) {
         Clean {
