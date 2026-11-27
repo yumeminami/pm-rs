@@ -286,3 +286,13 @@ fn frame_differential_vs_reference() {
     }
     assert_eq!(seen, [true; 5]);
 }
+
+#[test]
+fn crc_covers_len_field() {
+    let orig = fixture(GOLDEN);
+    let stored = u32::from_le_bytes(orig[8..12].try_into().unwrap());
+    let rest = &orig[12..];
+    assert_eq!(stored, crc32c(0, &[&orig[4..8], &[0; 4], rest].concat()));
+    assert_ne!(stored, crc32c(0, &[&[0; 4][..], rest].concat()));
+    assert_ne!(stored, crc32c(0, rest));
+}
