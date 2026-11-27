@@ -69,6 +69,14 @@ fn open_refuses_symlinked_lock() {
         assert_eq!(fs::read_link(&lock).unwrap(), target);
         assert_eq!(fs::read_dir(&d.0).unwrap().count(), 1);
     }
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    for bound in [LiveBound::Fresh, LiveBound::Known(p)] {
+        let error = Writer::open_live(&d.0, 7, bound).err();
+        assert_eq!(error, Some(UnknownEntry("LOCK".into())));
+        assert_eq!(fs::read_dir(&lock).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&d.0).unwrap().count(), 1);
+    }
 }
 #[test]
 fn kind_table_boundaries() {
@@ -130,7 +138,13 @@ fn open_discards_orphan_segment_tmp() {
     let tmp = d.0.join(format!("{SEG}.tmp"));
     fs::write(&tmp, b"bad").unwrap();
     let (_, report) = open(&d).unwrap();
-    assert_eq!(report, OpenReport { last_seq: Some(1) });
+    assert_eq!(
+        report,
+        OpenReport {
+            last_seq: Some(1),
+            cut: None,
+        }
+    );
     assert!(!tmp.exists());
     let bytes = fs::read(d.0.join(SEG)).unwrap();
     let r = decode_at(&bytes, 0).unwrap();
@@ -195,7 +209,7 @@ fn open_p9a_refuses_tail_untouched() {
         );
     }
 }
-fn frame(seq: u64, kind: u16, first: u64, hash: u8) -> Vec<u8> {
+fn frame(seq: u64, kind: u16, first: u64, hash: u8, payload_run: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
     let h = HeaderFields {
         seq,
@@ -206,7 +220,7 @@ fn frame(seq: u64, kind: u16, first: u64, hash: u8) -> Vec<u8> {
         mono_ns: 0,
     };
     let payload = format!(
-        "format_ver=1\tschema_ver=1\trun_id=7\tfirst_seq={first}\tprev_segment_sha256={hash:064x}"
+        "format_ver=1\tschema_ver=1\trun_id={payload_run}\tfirst_seq={first}\tprev_segment_sha256={hash:064x}"
     );
     encode_record(&h, payload.as_bytes(), &mut bytes).unwrap();
     bytes
@@ -214,11 +228,11 @@ fn frame(seq: u64, kind: u16, first: u64, hash: u8) -> Vec<u8> {
 #[test]
 fn open_lone_nongenesis_segment_refused() {
     for (name, bytes) in [
-        (TWO, frame(1, 1024, 1, 0)),
-        (SEG, frame(1, 6, 1, 0)),
-        (SEG, frame(1, 1024, 2, 0)),
-        (SEG, frame(2, 1024, 1, 0)),
-        (SEG, frame(1, 1024, 1, 1)),
+        (TWO, frame(1, 1024, 1, 0, 7)),
+        (SEG, frame(1, 6, 1, 0, 7)),
+        (SEG, frame(1, 1024, 2, 0, 7)),
+        (SEG, frame(2, 1024, 1, 0, 7)),
+        (SEG, frame(1, 1024, 1, 1, 7)),
         (SEG, vec![]),
         (SEG, b"PMJ1".to_vec()),
     ] {
@@ -255,7 +269,7 @@ fn open_unknown_entry_refused_impostors() {
 #[test]
 fn open_refuses_multi_segment_until_chain() {
     let (d, p) = recorded("multi");
-    let mut bytes = frame(2, 1024, 2, 0);
+    let mut bytes = frame(2, 1024, 2, 0, 7);
     bytes.extend(b"torn");
     fs::write(d.0.join(TWO), bytes).unwrap();
     fs::write(d.0.join(TMP), b"keep").unwrap();
@@ -351,4 +365,40 @@ fn known_cleans_segment_temporaries_before_tail_refusal() {
     ));
     assert!(temps.iter().all(|path| !path.exists()));
     assert_eq!(fs::read(evidence).unwrap(), b"preserve");
+}
+
+#[test]
+fn open_genesis_payload_run_id_mismatch() {
+    let (d, p) = recorded("payload-run");
+    fs::write(d.0.join(SEG), frame(1, 1024, 1, 0, 8)).unwrap();
+    refused(&d, p, NonGenesisSegment);
+    let d = dir("payload-run-match");
+    let (w, _) = Writer::open_live(&d.0, 8, LiveBound::Fresh).unwrap();
+    let p = w.synced_point().unwrap();
+    drop(w);
+    assert!(Writer::open_live(&d.0, 8, LiveBound::Known(p)).is_ok());
+}
+#[test]
+fn known_refused_passthrough_seqgap_tailtoolong() {
+    use pm_codec::CorruptReason::{SeqGap, TailTooLong};
+    for (bytes, reason) in [
+        (frame(99, 6, 1, 0, 7), SeqGap),
+        (
+            vec![0; usize::try_from(MAX_ROUND_BYTES + 1).unwrap()],
+            TailTooLong,
+        ),
+    ] {
+        let (d, p) = recorded("classify-refusal");
+        let offset = d.0.join(SEG).metadata().unwrap().len();
+        tail(&d, &bytes);
+        refused(
+            &d,
+            p,
+            Refused {
+                segment: 0,
+                offset,
+                reason,
+            },
+        );
+    }
 }

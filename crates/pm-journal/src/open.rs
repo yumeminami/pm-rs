@@ -1,11 +1,11 @@
 //! Publish a synced genesis with a hard link to avoid exposing a partial frame.
-use crate::{kinds::SEGMENT_START, writer::header, RecordedSync, Writer};
+use crate::{backup::cut, kinds::SEGMENT_START, writer::header, RecordedSync, Writer};
 use pm_codec::{
     classify, decode_at, encode_record, CorruptReason, DurableBound, SyncPoint, Verdict,
 };
 use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 pub(crate) const GENESIS: &str = "seg-00000000000000000001.pmj";
 const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 
@@ -64,7 +64,17 @@ pub enum CutKind {
     Zero,
 }
 #[derive(Debug, PartialEq, Eq)]
+pub struct Cut {
+    pub kind: CutKind,
+    pub segment: usize,
+    pub at: u64,
+    pub len: u64,
+    pub backup: PathBuf,
+    pub backup_sha256: [u8; 32],
+}
+#[derive(Debug, PartialEq, Eq)]
 pub struct OpenReport {
+    pub cut: Option<Cut>,
     pub last_seq: Option<u64>,
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -85,9 +95,23 @@ pub enum OpenError {
     },
     NonGenesisSegment,
     UnknownEntry(String),
+    BackupExists {
+        path: PathBuf,
+    },
+    BackupFailed(ErrorKind),
     EmptyOperatorNote,
     BadOperatorNote,
 }
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BackupExists { path } if path.extension().is_some_and(|e| e == "note") => write!(f, "{}: holds a different note; retry with the original note (the exact text stored there)", path.display()),
+            Self::BackupExists { path } => write!(f, "{}: exists with different bytes", path.display()),
+            _ => write!(f, "{self:?}"),
+        }
+    }
+}
+impl std::error::Error for OpenError {}
 impl From<io::Error> for OpenError {
     fn from(e: io::Error) -> Self {
         Self::Io(e.kind())
@@ -150,7 +174,6 @@ impl From<io::Error> for OpenError {
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct OperatorAck {
-    #[expect(dead_code, reason = "P9b open_acknowledged reads the note")]
     note: String,
 }
 impl OperatorAck {
@@ -189,22 +212,44 @@ fn create(dir: &Path, run_id: u32) -> io::Result<u64> {
     Ok(file.metadata()?.len())
 }
 type OpenResult = Result<(Writer, OpenReport), OpenError>;
+fn lock(dir: &Path) -> Result<File, OpenError> {
+    let path = dir.join("LOCK");
+    match fs::symlink_metadata(&path) {
+        Ok(m) if !m.is_file() => return Err(OpenError::UnknownEntry("LOCK".into())),
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let lock = File::options().append(true).create(true).open(path)?;
+    lock.try_lock().map_err(|e| match e {
+        TryLockError::WouldBlock => OpenError::Locked,
+        TryLockError::Error(e) => e.into(),
+    })?;
+    Ok(lock)
+}
 impl Writer {
+    pub fn open_acknowledged(dir: &Path, run_id: u32, ack: OperatorAck) -> OpenResult {
+        reopen(
+            dir,
+            lock(dir)?,
+            run_id,
+            DurableBound::UnknownOperatorAcked,
+            Some(ack),
+        )
+    }
     pub fn open_live(dir: &Path, run_id: u32, bound: LiveBound) -> OpenResult {
-        let path = dir.join("LOCK");
-        match fs::symlink_metadata(&path) {
-            Ok(m) if !m.is_file() => return Err(OpenError::UnknownEntry("LOCK".into())),
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-        let lock = File::options().append(true).create(true).open(path)?;
-        lock.try_lock().map_err(|e| match e {
-            TryLockError::WouldBlock => OpenError::Locked,
-            TryLockError::Error(e) => e.into(),
-        })?;
+        let lock = lock(dir)?;
         if let LiveBound::Known(point) = bound {
-            return reopen(dir, lock, run_id, point);
+            return reopen(
+                dir,
+                lock,
+                run_id,
+                DurableBound::Known(SyncPoint {
+                    segment: point.segment,
+                    offset: point.offset,
+                }),
+                None,
+            );
         }
         for entry in fs::read_dir(dir)? {
             let name = entry?.file_name();
@@ -224,7 +269,13 @@ impl Writer {
         let end = create(dir, run_id)?;
         let file = File::options().append(true).open(dir.join(GENESIS))?;
         let writer = Self::new(lock, file, run_id, 1, end);
-        Ok((writer, OpenReport { last_seq: Some(1) }))
+        Ok((
+            writer,
+            OpenReport {
+                last_seq: Some(1),
+                cut: None,
+            },
+        ))
     }
 }
 fn segment(dir: &Path) -> Result<Vec<u8>, OpenError> {
@@ -282,18 +333,25 @@ fn segment(dir: &Path) -> Result<Vec<u8>, OpenError> {
     }
     Ok(bytes)
 }
-fn reopen(dir: &Path, lock: File, run_id: u32, point: RecordedSync) -> OpenResult {
+fn reopen(
+    dir: &Path,
+    lock: File,
+    run_id: u32,
+    bound: DurableBound,
+    ack: Option<OperatorAck>,
+) -> OpenResult {
     let bytes = segment(dir)?;
-    let bound = DurableBound::Known(SyncPoint {
-        segment: point.segment,
-        offset: point.offset,
-    });
     use Verdict::*;
-    let (seq, end) = match classify(&[&bytes], 1, bound) {
+    let (file, seq, end, cut) = match classify(&[&bytes], 1, bound) {
         Clean {
             last_seq: Some(seq),
             end,
-        } => (seq, end),
+        } => {
+            let file = File::options().append(true).open(dir.join(GENESIS))?;
+            file.sync_data()?;
+            File::open(dir)?.sync_all()?;
+            (file, seq, end, None)
+        }
         Clean { last_seq: None, .. } => return Err(OpenError::NonGenesisSegment),
         MidCorruption {
             segment,
@@ -321,21 +379,56 @@ fn reopen(dir: &Path, lock: File, run_id: u32, point: RecordedSync) -> OpenResul
             } else {
                 CutKind::Zero
             };
-            return Err(OpenError::TailNeedsRecovery {
-                kind,
-                segment,
-                at,
-                len,
-            });
+            let Some(ack) = ack else {
+                return Err(OpenError::TailNeedsRecovery {
+                    kind,
+                    segment,
+                    at,
+                    len,
+                });
+            };
+            let prefix = usize::try_from(at)
+                .ok()
+                .and_then(|n| bytes.get(..n))
+                .ok_or(OpenError::BackupFailed(ErrorKind::InvalidData))?;
+            let Clean {
+                last_seq: Some(seq),
+                ..
+            } = classify(&[prefix], 1, DurableBound::UnknownOperatorAcked)
+            else {
+                return Err(OpenError::BackupFailed(ErrorKind::InvalidData));
+            };
+            let (file, cut) = cut(dir, &bytes, kind, at, len, &ack.note)?;
+            (file, seq, at, Some(cut))
         }
     };
-    let file = File::options().append(true).open(dir.join(GENESIS))?;
-    file.sync_data()?;
-    File::open(dir)?.sync_all()?;
     Ok((
         Writer::new(lock, file, run_id, seq, end),
         OpenReport {
             last_seq: Some(seq),
+            cut,
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[allow(clippy::unwrap_used, clippy::disallowed_macros)]
+    fn cut_zero_backs_up_whole_segment() {
+        let (d, w) = crate::common::fresh("zero-cut");
+        drop(w);
+        let _lock = lock(&d.0).unwrap();
+        let path = d.0.join(GENESIS);
+        let mut bytes = fs::read(&path).unwrap();
+        let at = path.metadata().unwrap().len();
+        bytes.extend([0; 32]);
+        fs::write(path, &bytes).unwrap();
+        let (_, report) = cut(&d.0, &bytes, CutKind::Zero, at, 32, "zero").unwrap();
+        assert_eq!(report.kind, CutKind::Zero);
+        assert_eq!(report.len, 32);
+        assert_eq!(report.at, at);
+        assert_eq!(fs::read(report.backup).unwrap(), bytes);
+    }
 }
