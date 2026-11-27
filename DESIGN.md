@@ -360,32 +360,37 @@ no seq (S5). Return RoundFull if the encoded round would exceed pm-codec's MAX_R
 
 Only `append_prepared` and `append_cancel` write these kinds (slice B, ours).
 Each takes a typed, owned input, buffers a tab-separated key=value payload and returns the new seq.
-Prepared keeps the full caller-supplied signed V2 order bytes in `signed_order` (Antirez item 4).
-These are the exact bytes the engine will POST. Store `expiration` separately as decimal u64.
-Store `order_type` from the POST envelope and `intent_id` separately. All three byte fields are opaque and length-checked.
+Prepared keeps the full caller-supplied signed V2 POST bytes in `signed_order` as lowercase hex.
+The separate fields use `pm_types::UnixSeconds`, `pm_types::OrderType` and `pm_types::IntentId`.
+Encode `expiration` as decimal u64 from `UnixSeconds::seconds()`.
+Encode `order_type` as ASCII `Gtd`, `Fak` or `Fok`. Encode `intent_id` as decimal u64 from `IntentId::get()`.
 Store `order_hash` and `sig_sha256` as lowercase hex. Both are 32-byte digests.
 The latter hashes only the signature bytes. Never add a separate raw signature field.
 Expiration is outside the V2 EIP-712 hash (Helm: `v2_expiration_signed` is false).
 Slice B preserves a golden vector's public fields bit-for-bit on replay. It does no parsing of the signed bytes.
 Golden-vector hash recomputation follows when pm-sign exists.
 
-Allow one Prepared per intent_id (ours). Fresh starts with an empty BTreeSet.
-Known, KnownOnDisk and acknowledged opens load the set from durable Prepared records in the sole segment.
+Allow one Prepared per `IntentId` (ours). Fresh starts with an empty `BTreeSet<IntentId>`.
+Known, KnownOnDisk and acknowledged opens load the set from durable kind-3 records in the sole segment.
 Include buffered intents in the duplicate check. A repeat returns DuplicateIntent even in the same
 unsynced round or in a new process after KnownOnDisk reopen. Cancel has no uniqueness constraint.
 Cancel owns a Target, either OrderHash([u8; 32]) or OrderId (up to 128 UTF-8 bytes).
 Its optional owned `request` holds the exact cancel POST body. Empty is allowed.
 
-Constructors return MalformedRequest for empty intent_id, signed_order or order_type, overlong fields,
-invalid UTF-8 in OrderId, or an encoded payload over MAX_PAYLOAD.
+As in `Intent::new`, `Gtd` requires positive expiration. `Fak` and `Fok` require zero.
+`Prepared::new` returns `JournalError::MalformedRequest` for a mismatch, empty `signed_order`,
+or an encoded payload over `MAX_PAYLOAD`. Decode applies the same checks and error.
+Decode also rejects a non-decimal ID, a value that does not fit u64, or zero (rejected by `IntentId::new`).
+It rejects unknown order types and odd-length, uppercase or non-hex values in hex fields.
+Cancel rejects invalid UTF-8 or more than 128 bytes in OrderId, or an encoded payload over MAX_PAYLOAD.
 Every failed typed append consumes no seq and leaves the round unchanged.
 After commit, drop and KnownOnDisk or Known reopen, public `decode_prepared` and `decode_cancel`
 reconstruct the same owned fields from the payload. Replay never sends.
 PlaceOrder, CancelOrder, Pending, SendPermit, Outbox, queue and release stay in P10 (slice D).
 Paper Prepared with empty order_hash and omitted sig_sha256 stays later.
-Rejected: waiting for slice C pm-types (Price/Qty/Intent). Opaque bytes suffice here.
+Rejected: embedding a full `Intent` or parsing Price, Qty or Side from `signed_order` in slice B.
 Rejected: checking uniqueness only in-process. The check must survive reopen.
-Rejected: keeping only hashes. Rebuilding after restart gives a new salt or timestamp (Antirez 4).
+Rejected: replacing `signed_order` with digest-only metadata. Rebuilding after restart gives a new salt or timestamp (Antirez 4).
 
 Commit a round due for sync with one write followed by fdatasync. Only then
 issue Committed, which has no public constructor. The first I/O error returns

@@ -1,4 +1,5 @@
-//! Owned request records. Field values are hex except for the decimal expiration.
+//! In the slice B design, Prepared retains the full signed V2 POST bytes without parsing them.
+//! Expiration (UnixSeconds) and intent_id (IntentId) use decimal. OrderType uses its ASCII name.
 use crate::{kinds::PREPARED, JournalError, JournalError::MalformedRequest};
 use pm_codec::{decode_at, MAX_PAYLOAD};
 use std::collections::{BTreeMap, BTreeSet};

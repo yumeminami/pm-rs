@@ -1,3 +1,4 @@
+//! Slice B allows one Prepared per `IntentId` across buffered appends and reopen.
 //! Allocate sequences in buffered rounds. A short write or sync error
 //! poisons the file because a retry cannot establish which bytes are durable.
 //! WriterId is a process-local counter; ids restart at 1 per process, the issuer check is in-process only, and 2^64 opens are unreachable so wrap is ignored.

@@ -3,8 +3,8 @@
 //! A short write or sync failure poisons the writer because retrying cannot establish durability.
 //! In the slice B design, generic append rejects Prepared and Cancel. Only append_prepared
 //! and append_cancel write those kinds. They take owned inputs and return the new seq.
-//! One Prepared per intent_id holds across unsynced appends and reopen. Replay decodes
-//! both payloads into owned values. SendPermit and Outbox follow in P10.
+//! One Prepared per `IntentId` holds across unsynced appends and reopen. Replay decodes
+//! both payloads into owned values. Pending, SendPermit and Outbox follow in P10.
 //! Use std::fs for storage. Never open network connections or start worker threads.
 //! A background writer would separate sequence assignment from the commit decision.
 //!

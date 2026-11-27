@@ -221,19 +221,25 @@ Generic `Writer::append` rejects Prepared (3) and Cancel (8) with WrongKind and 
 Only `append_prepared` and `append_cancel` write these kinds (slice B, ours).
 Each takes a typed, owned input and returns its seq. Payloads use tab-separated key=value fields.
 Encode opaque byte values as lowercase hex so tabs and arbitrary bytes round-trip.
-Prepared requires `signed_order` (the full exact signed V2 POST bytes), `expiration` (decimal u64),
-`order_type` (POST envelope bytes), `intent_id`, `order_hash` and `sig_sha256`.
-Both digests encode 32 bytes as lowercase hex. sig_sha256 hashes only the signature bytes.
-Expiration is outside the V2 EIP-712 hash. Slice B neither parses signed_order nor recomputes order_hash.
+Prepared keeps the full caller-supplied signed V2 POST bytes in `signed_order` as lowercase hex.
+The separate fields use `pm_types::UnixSeconds`, `pm_types::OrderType` and `pm_types::IntentId`.
+Encode `expiration` as decimal u64 from `UnixSeconds::seconds()`.
+Encode `order_type` as ASCII `Gtd`, `Fak` or `Fok`. Encode `intent_id` as decimal u64 from `IntentId::get()`.
+Encode `order_hash` and `sig_sha256` (each `[u8; 32]`) as lowercase hex. The latter hashes only the signature bytes.
+Expiration is outside the V2 EIP-712 hash. Slice B neither parses signed_order nor recomputes order_hash. Golden-vector hash recomputation follows in pm-sign.
 Cancel uses one target key: `order_hash` (lowercase 0x hex) or `order_id` (hex of the UTF-8 bytes).
 The optional `request` holds the exact cancel POST body. Omit the key for None. An empty value is allowed.
 
-Constructors return MalformedRequest for empty intent_id, signed_order or order_type, overlong fields,
-an OrderId with invalid UTF-8 or over 128 bytes, or a complete encoded payload over MAX_PAYLOAD.
+As in `Intent::new`, `Gtd` requires positive expiration. `Fak` and `Fok` require zero.
+`Prepared::new` returns `JournalError::MalformedRequest` for a mismatch, empty `signed_order`,
+or an encoded payload over `MAX_PAYLOAD`. Decode applies the same checks and error.
+Decode also rejects a non-decimal ID, a value that does not fit u64, or zero (rejected by `IntentId::new`).
+It rejects unknown order types and odd-length, uppercase or non-hex values in hex fields.
+Cancel rejects invalid UTF-8 or more than 128 bytes in OrderId, or an encoded payload over MAX_PAYLOAD.
 Each failed typed append leaves the round and next seq unchanged.
-Fresh starts with an empty BTreeSet of intent_ids. Known, KnownOnDisk and acknowledged opens load it
-from durable Prepared records in the sole segment. Include unsynced appends in the set.
-A repeated intent_id returns DuplicateIntent. Cancel targets may repeat.
+Fresh starts with an empty `BTreeSet<IntentId>`. Known, KnownOnDisk and acknowledged opens load it
+from durable kind-3 records in the sole segment. Include unsynced appends in the set.
+A repeated `IntentId` returns DuplicateIntent. Cancel targets may repeat.
 After commit, drop and KnownOnDisk or Known reopen, decode_prepared and decode_cancel return
 the original owned fields, including the full signed bytes. Replay never sends.
 
@@ -678,10 +684,11 @@ impl Writer {
     /// None when the round has no fact and no flush is due.
     pub fn commit(&mut self) -> Result<Option<Committed>, JournalError>;
 }
-/// Slice B. Constructors check field lengths and the encoded payload size.
+/// Slice B. See the payload checks in §4.
 pub struct Prepared { .. }
 impl Prepared {
-    pub fn new(signed_order: Vec<u8>, expiration: u64, order_type: Vec<u8>, intent_id: Vec<u8>,
+    pub fn new(signed_order: Vec<u8>, expiration: pm_types::UnixSeconds, order_type: pm_types::OrderType,
+               intent_id: pm_types::IntentId,
                order_hash: [u8; 32], sig_sha256: [u8; 32]) -> Result<Prepared, JournalError>;
 }
 pub enum Target { OrderHash([u8; 32]), OrderId(String) }
@@ -774,11 +781,11 @@ journal client with real record classes, release and a counting stub venue.
 | `sha256_vs_oracle` | Compare with committed command-line oracle fixtures verified by CI, and with sha2 in-process from M1b. | M0 m0-codec-sha256 |
 | `sha256_diff_python_hashlib` | Compare identical empty, short and long inputs against Python hashlib.sha256 in the external harness. | M0 m0-codec-sha256 |
 | `generic_append_still_rejects_prepared_and_cancel` | append(3) and append(8) still return WrongKind, consume no seq, and leave the file unchanged. A later typed append still gets the next seq. | slice B |
-| `append_prepared_persists_signed_bytes_and_separate_fields` | append_prepared with a V2 golden vector's public fields (signed outbound bytes, expiration, orderType, a chosen intent_id, order_hash=digest, sig_sha256=SHA-256 of the signature bytes only). Commit, decode the record, and assert every field. Never read throwaway keys from the evidence pack. | slice B |
+| `append_prepared_persists_signed_bytes_and_separate_fields` | Use a V2 golden vector's public signed outbound bytes, a `UnixSeconds` expiration, an `OrderType`, a chosen nonzero `IntentId`, order_hash=digest and sig_sha256=SHA-256 of the signature bytes only. Append, commit, decode and assert every field including the full signed bytes. Never read throwaway keys from the evidence pack. | slice B |
 | `append_cancel_round_trips_target_and_request` | append_cancel with an OrderHash and with a 128-byte OrderId; reject 129-byte OrderId with MalformedRequest. Commit and decode. OrderHash renders as lowercase 0x hex on the payload. | slice B |
-| `append_prepared_rejects_duplicate_intent` | Two append_prepared calls with the same intent_id: the second returns DuplicateIntent, consumes no seq, and the first record is the only Prepared. Also after commit, drop, and KnownOnDisk reopen, a further append_prepared with that intent_id is refused the same way (the intent set is recovered from disk). A different intent_id succeeds. | slice B |
+| `append_prepared_rejects_duplicate_intent` | Two append_prepared calls with the same `IntentId`: the second returns DuplicateIntent, consumes no seq, and the first record is the only Prepared. Also after commit, drop, and KnownOnDisk reopen, a further append_prepared with that `IntentId` is refused the same way (the intent set is recovered from disk). A different `IntentId` succeeds. | slice B |
 | `replay_decodes_typed_owned_prepared_and_cancel` | After commit, drop, and KnownOnDisk reopen, walk the durable bytes, decode_prepared / decode_cancel, and assert the owned values equal the originals (field-by-field, including the full signed bytes). Replay does not send. | slice B |
-| `typed_append_malformed_consumes_no_seq` | Empty intent_id, empty signed_order, empty order_type, and an overlong signed_order that cannot fit MAX_PAYLOAD return MalformedRequest, consume no seq, and do not buffer a record. | slice B |
+| `typed_append_malformed_consumes_no_seq` | Try empty `signed_order`, Gtd with zero expiration, Fak or Fok with positive expiration, and a signed_order too long to fit MAX_PAYLOAD. Decode payloads with `intent_id=0` or an unknown `order_type`. Each returns MalformedRequest, consumes no seq, and buffers no record. | slice B |
 | `append_prepared_record_matches_request` | Call `append_prepared`, queue the token, commit, and release the permit. Decode the committed Prepared record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 (later) |
 | `append_cancel_record_matches_request` | Call `append_cancel`, queue the token, commit, and release the permit. Decode the committed Cancel record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 (later) |
 | `append_prepared_records_signer_claim` | Append request B with a distinct order_hash claim C. Commit and decode Prepared. Assert order_hash equals C and recovery identifies the sent request by B's request_sha256. | M0 runtime/R5 (later) |
