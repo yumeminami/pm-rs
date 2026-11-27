@@ -220,6 +220,10 @@ mod tests {
             builder: [0; 32],
         };
         let original = digest(&domain, &order)?;
+        assert_eq!(
+            hex(&original),
+            "0x5d0dbe9544ad9f6d5fbf72c0cd07b63c567afc6eba2b03be9fbc28fb50ec187d"
+        );
         std::mem::swap(&mut order.maker, &mut order.signer);
         assert_ne!(original, digest(&domain, &order)?);
         Ok(())
