@@ -198,4 +198,30 @@ mod tests {
         assert_eq!(Some(normal), hashes.get("v2_buy_normal_exp"));
         Ok(())
     }
+
+    #[allow(clippy::panic_in_result_fn)]
+    #[test]
+    fn swapping_maker_and_signer_changes_digest() -> Result<()> {
+        let domain = Domain {
+            chain_id: 137,
+            ..Domain::default()
+        };
+        let mut order = Order {
+            salt: word("1")?,
+            maker: [0x11; 20],
+            signer: [0x22; 20],
+            token_id: word("1")?,
+            maker_amount: word("1")?,
+            taker_amount: word("1")?,
+            side: 0,
+            signature_type: 0,
+            timestamp: word("1")?,
+            metadata: [0; 32],
+            builder: [0; 32],
+        };
+        let original = digest(&domain, &order)?;
+        std::mem::swap(&mut order.maker, &mut order.signer);
+        assert_ne!(original, digest(&domain, &order)?);
+        Ok(())
+    }
 }

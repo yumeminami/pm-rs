@@ -221,6 +221,19 @@ fn framed_requests_reload_and_failed_snapshot() -> TestResult {
             http::parse(&mut &b"POST /order HTTP/1.1\r\nContent-Length: 65537\r\n\r\n"[..])
                 .is_err()
         );
+        assert!(request("POST", "/order", &"a".repeat(65537)).is_err());
+        let chunked = b"POST /order HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
+        assert!(http::parse(&mut &chunked[..]).is_err());
+        let partial = b"POST /order HTTP/1.1\r\nContent-Length: 10\r\n\r\nabc";
+        assert!(http::parse(&mut &partial[..]).is_err());
+
+        let unknown = request("GET", "/no-such-route", "")?;
+        assert_eq!(api::handle(&unknown, &mut state, &domain)?.status, 404);
+
+        let corrupt = dir.0.join("corrupt");
+        fs::write(&corrupt, b"not-a-header\n")?;
+        assert!(State::open(&corrupt).is_err());
+        assert_eq!(fs::read(&corrupt)?, b"not-a-header\n");
         Ok(())
     };
     run().map_err(|e| format!("{e:?}").into())
