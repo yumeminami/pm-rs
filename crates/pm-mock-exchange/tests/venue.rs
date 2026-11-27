@@ -140,7 +140,7 @@ fn durable_order_lifecycle_and_request_log() -> TestResult {
     for field in [
         r#""maker_address":"0x53401b8a61e03c52c0122a50bcdeba8092af8fb1""#,
         r#""order_type":"GTC""#,
-        r#""market":"""#,
+        r#""market":"12345678900000000000000000000000000000000000000000000000000000000000000000001""#,
         r#""size_matched":"0.000000""#,
         r#""asset_id":"12345678900000000000000000000000000000000000000000000000000000000000000000001""#,
         r#""side":"BUY""#,
@@ -602,7 +602,10 @@ fn state_has_one_serving_process() -> TestResult {
     first.request("POST", "/order", &envelope(), Some(CREDENTIAL), 200)?;
     let snapshot = dir.0.join("snapshot");
     let before = fs::read(&snapshot)?;
-    refused_start(&dir.0, "200", "200", 1)?;
+    assert_eq!(
+        refused_start(&dir.0, "200", "200", 1)?,
+        "state locked by another mock\n"
+    );
     assert_eq!(fs::read(snapshot)?, before);
     assert!(first
         .request("GET", "/data/orders", "", Some(CREDENTIAL), 200)?
@@ -620,7 +623,7 @@ fn init_refuses_corrupt_snapshot() -> TestResult {
     Ok(())
 }
 
-fn refused_start(dir: &Path, idle: &str, read: &str, code: i32) -> TestResult {
+fn refused_start(dir: &Path, idle: &str, read: &str, code: i32) -> TestResult<String> {
     let mut child = binary()
         .args([
             "--init",
@@ -635,6 +638,7 @@ fn refused_start(dir: &Path, idle: &str, read: &str, code: i32) -> TestResult {
         .arg(dir.join("snapshot"))
         .arg("--log")
         .arg(dir.join("request-log.txt"))
+        .stderr(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
     let start = std::time::Instant::now();
@@ -649,7 +653,7 @@ fn refused_start(dir: &Path, idle: &str, read: &str, code: i32) -> TestResult {
     let output = child.wait_with_output()?;
     assert_eq!(output.status.code(), Some(code));
     assert!(output.stdout.is_empty(), "unexpected listener address");
-    Ok(())
+    Ok(String::from_utf8(output.stderr)?)
 }
 
 #[test]
@@ -700,10 +704,18 @@ fn sell_economics_and_envelope_survive_restart() -> TestResult {
     }
     let sell = envelope()
         .replace("BUY", "SELL")
+        .replace(r#""signer":"0x53401B8A"#, r#""signer":"0x13401B8A"#)
         .replace("GTC", "GTD")
         .replace("\"expiration\":\"0\"", "\"expiration\":\"123\"")
         .replace("\"owner\":", "\"market\":\"example\",\"owner\":");
-    s.request("POST", "/order", &sell, key, 200)?;
+    let ack = s.request("POST", "/order", &sell, key, 200)?;
+    let id = ack
+        .split('"')
+        .find(|s| s.starts_with("0x"))
+        .ok_or("missing SELL id")?;
+    assert!(s
+        .request("GET", &format!("/data/order/{id}"), "", key, 200)?
+        .contains(r#""maker_address":"0x53401b8a61e03c52c0122a50bcdeba8092af8fb1""#));
     assert!(fs::read_to_string(dir.0.join("snapshot"))?.contains("\tSELL\t1.818181\t5.500000\t1\n"));
     drop(s);
     let s = Server::start(&dir.0, false)?;
@@ -718,5 +730,114 @@ fn sell_economics_and_envelope_survive_restart() -> TestResult {
     ] {
         assert!(list.contains(field), "{list}");
     }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn trace_mock_fsync() -> TestResult {
+    if std::env::var_os("PM_MOCK_TRACE_CHILD").is_some() {
+        let dir = Temp::new("trace-fsync")?;
+        let s = Server::start(&dir.0, true)?;
+        s.request("POST", "/order", &envelope(), Some(CREDENTIAL), 200)?;
+        s.request(
+            "DELETE",
+            "/order",
+            &format!(r#"{{"orderID":"{ID}"}}"#),
+            Some(CREDENTIAL),
+            200,
+        )?;
+        return Ok(());
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/trace_mock_fsync.sh");
+    assert!(Command::new(script)
+        .arg(std::env::current_exe()?)
+        .status()?
+        .success());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_error_exits_after_500() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+    struct Restore<'a>(&'a Path, fs::Permissions);
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(self.0, self.1.clone());
+        }
+    }
+    let dir = Temp::new("snapshot-fatal")?;
+    let mut s = Server::start(&dir.0, true)?;
+    s.request("POST", "/order", &envelope(), Some(CREDENTIAL), 200)?;
+    let _restore = Restore(&dir.0, fs::metadata(&dir.0)?.permissions());
+    fs::set_permissions(&dir.0, fs::Permissions::from_mode(0o555))?;
+    s.request(
+        "POST",
+        "/order",
+        &envelope().replace("123456789012345,", "2,"),
+        Some(CREDENTIAL),
+        500,
+    )?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(status) = s.child.try_wait()? {
+            assert!(!status.success());
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "mock kept serving after snapshot failure"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn slow_list_reader_expires() -> TestResult {
+    let dir = Temp::new("slow-list")?;
+    let s = Server::start(&dir.0, true)?;
+    s.request("POST", "/order", &envelope(), Some(CREDENTIAL), 200)?;
+    drop(s);
+    // Seed a response larger than the TCP send queue in one snapshot replacement.
+    let mut state =
+        State::open(&dir.0.join("snapshot"), &Domain::default()).map_err(|e| format!("{e:?}"))?;
+    state
+        .orders
+        .values_mut()
+        .next()
+        .ok_or("missing seed order")?
+        .owner = "x".repeat(8 * 1024 * 1024);
+    state.persist().map_err(|e| format!("{e:?}"))?;
+    drop(state);
+    let s = Server::with_timeouts(&dir.0, false, binary(), "500", "500")?;
+    // Python exposes SO_RCVBUF before connect, so the tiny advertised window
+    // is in effect before the server sends its first byte.
+    let status = Command::new("python3")
+        .arg("-c")
+        .arg(
+            r#"
+import socket, sys, time
+addr = ("127.0.0.1", int(sys.argv[1]))
+def request(path):
+    return f"GET {path} HTTP/1.1\r\nPOLY-API-KEY: {sys.argv[2]}\r\n\r\n".encode()
+with socket.socket() as slow:
+    slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
+    slow.connect(addr)
+    slow.sendall(request("/data/orders"))
+    slow.settimeout(3)
+    assert slow.recv(128, socket.MSG_PEEK).startswith(b"HTTP")
+    time.sleep(1.2)
+    with socket.create_connection(addr, timeout=2) as probe:
+        probe.sendall(request("/data/order/0x" + "0" * 64))
+        assert probe.makefile("rb").readline().startswith(b"HTTP/1.1 404 ")
+"#,
+        )
+        .arg(s.addr.port().to_string())
+        .arg(CREDENTIAL)
+        .status()?;
+    assert!(status.success());
     Ok(())
 }

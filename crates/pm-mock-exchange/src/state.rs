@@ -19,7 +19,7 @@ pub enum Status {
     Canceled,
     /// Fully matched.
     Matched,
-    /// Awaiting application after disconnect.
+    /// Awaiting explicit application by the restart harness.
     Pending,
     /// Invalid order.
     Invalid,
@@ -35,7 +35,7 @@ pub struct StoredOrder {
     pub owner: String,
     /// Order type from the POST envelope (empty for older snapshots).
     pub order_type: String,
-    /// Market from the envelope when supplied.
+    /// Envelope market or signed token ID for new orders.
     pub market: String,
     /// Current lifecycle status.
     pub status: Status,
@@ -115,10 +115,13 @@ impl State {
         Ok(())
     }
     /// Price and size use six decimal places. A collision can raise a false duplicate
-    /// alarm, but each accepted order still increments the count for its key.
+    /// alarm, but each visible economic order still increments the count for its key.
     fn book(orders: &BTreeMap<Word, StoredOrder>) -> Result<BTreeMap<String, u64>> {
         let mut book = BTreeMap::new();
-        for stored in orders.values().filter(|s| s.status != Status::Pending) {
+        for stored in orders
+            .values()
+            .filter(|s| !matches!(s.status, Status::Pending | Status::Invalid))
+        {
             let o = &stored.order;
             let (side, cost, size) = if o.side == 0 {
                 ("BUY", o.maker_amount, o.taker_amount)

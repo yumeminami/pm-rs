@@ -126,7 +126,20 @@ fn drop_reply() -> TestResult {
     sock.read_to_end(&mut buf)?;
     assert!(buf.is_empty());
     assert!(dir.snapshot()?.contains(ID));
-    assert!(fs::read_to_string(dir.0.join("request-log.txt"))?.contains(ID));
+    let log = fs::read_to_string(dir.0.join("request-log.txt"))?;
+    assert!(log.contains(&format!("DROPPED\tPOST\t/order\t-\t{ID}\t200")));
+    assert!(!log.contains("OUTCOME\tPOST\t/order"));
+    s.request("POST", "/order", &envelope(), 400)?;
+    let mut cancel = s.send(
+        "DELETE",
+        "/order",
+        &format!(r#"{{"orderID":"{ID}"}}"#),
+        &auth(),
+    )?;
+    assert_eq!(cancel.read(&mut [0])?, 0);
+    let log = fs::read_to_string(dir.0.join("request-log.txt"))?;
+    assert!(log.contains(&format!("DROPPED\tDELETE\t/order\t-\t{ID}\t200")));
+    assert!(log.contains(&format!("OUTCOME\tPOST\t/order\t-\t{ID}\t400")));
     Ok(())
 }
 #[test]
@@ -145,6 +158,14 @@ fn hold_until() -> TestResult {
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
+    assert!(s.get()?.contains(ID));
+    assert!(s.list()?.contains(ID));
+    assert_eq!(s.request("POST", "/pm-control/catch-up", "", 200)?, "{}");
+    assert!(fs::read_to_string(dir.0.join("request-log.txt"))?
+        .contains(&format!("OUTCOME\tPOST\t/order\t-\t{ID}\t200")));
+    assert!(
+        matches!(sock.read(&mut [0]), Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock))
+    );
     fs::write(gate, [])?;
     sock.set_read_timeout(Some(Duration::from_secs(5)))?;
     assert!(read(sock, 200)?.contains(ID));
@@ -217,26 +238,40 @@ fn s5c() -> TestResult {
 }
 #[test]
 fn s5d() -> TestResult {
-    for restart in [false, true] {
-        let dir = Temp::new("s5d")?;
-        let s = dir.start(&["--s5d"])?;
-        assert!(!s.post()?.contains("live"));
+    let dir = Temp::new("s5d")?;
+    let s = dir.start(&["--s5d", "--idle-timeout-ms", "200"])?;
+    assert_eq!(s.post()?, r#"{"success":true,"status":"pending"}"#);
+    let check_pending = |s: &Server| -> TestResult {
+        s.request("GET", &by_hash(), "", 404)?;
+        assert!(!s.list()?.contains(ID));
         let pending = dir.snapshot()?;
         assert!(pending.contains("\tPENDING\t"));
         assert!(pending.lines().any(|line| line == "posts\t1"));
         assert!(!pending.lines().any(|line| line.starts_with("book\t")));
-        let s = if restart {
-            drop(s);
-            dir.start(&["--s5d"])?
-        } else {
-            s
-        };
-        let order = s.get()?;
-        assert!(order.contains(ID) && order.contains(r#""status":"LIVE""#));
-        let live = dir.snapshot()?;
-        assert!(live.contains("\tLIVE\t"));
-        assert!(live.lines().any(|line| line.starts_with("book\t")));
-    }
+        Ok(())
+    };
+    check_pending(&s)?;
+    drop(s);
+    let s = dir.start(&["--s5d", "--idle-timeout-ms", "200"])?;
+    check_pending(&s)?;
+    // A bare connection, a partial header timeout and another POST must leave it hidden.
+    drop(TcpStream::connect(s.addr)?);
+    let mut partial = TcpStream::connect(s.addr)?;
+    partial.set_read_timeout(Some(Duration::from_secs(5)))?;
+    partial.write_all(b"GET /data/orders HTTP/1.1\r\n")?;
+    read(partial, 400)?;
+    check_pending(&s)?;
+    s.request("POST", "/order", &envelope(), 400)?;
+    s.request("GET", &by_hash(), "", 404)?;
+    assert!(!s.list()?.contains(ID));
+    assert_eq!(
+        s.request("POST", "/pm-control/apply-pending", "", 200)?,
+        "{}"
+    );
+    assert!(s.get()?.contains(r#""status":"LIVE""#));
+    assert!(s.list()?.contains(ID));
+    let live = dir.snapshot()?;
+    assert!(live.contains("\tLIVE\t") && live.contains("\nbook\t"));
     Ok(())
 }
 #[test]
@@ -244,14 +279,29 @@ fn user_scoped_404() -> TestResult {
     let dir = Temp::new("owner")?;
     let s = dir.start(&["--user-scoped-404"])?;
     s.post()?;
+    let cancel = format!(r#"{{"orderID":"{ID}"}}"#);
     for owner in ["", "X-Pm-Owner: wrong\r\n"] {
         let headers = auth() + owner;
+        assert_eq!(
+            read(s.send("DELETE", "/order", &cancel, &headers)?, 404)?,
+            r#"{"error":"Order not found"}"#
+        );
         assert_eq!(
             read(s.send("GET", &by_hash(), "", &headers)?, 404)?,
             r#"{"error":"Order not found"}"#
         );
         assert!(!read(s.send("GET", "/data/orders", "", &headers)?, 200)?.contains(ID));
     }
+    let owner = "X-Pm-Owner: tester\r\n";
+    read(
+        s.send(
+            "DELETE",
+            "/order",
+            &cancel,
+            &format!("POLY-API-KEY: wrong\r\n{owner}"),
+        )?,
+        401,
+    )?;
     for path in [by_hash(), "/data/orders".into()] {
         let owner = "x-PM-owner: tester\r\n";
         read(
@@ -260,14 +310,23 @@ fn user_scoped_404() -> TestResult {
         )?;
         assert!(read(s.send("GET", &path, "", &(auth() + owner))?, 200)?.contains(ID));
     }
-    assert!(dir.snapshot()?.contains(ID));
+    assert!(
+        read(s.send("DELETE", "/order", &cancel, &(auth() + owner))?, 200)?
+            .contains(&format!(r#""canceled":["{ID}"]"#))
+    );
     Ok(())
 }
 #[test]
 fn invalid_status() -> TestResult {
     let dir = Temp::new("invalid")?;
     let s = dir.start(&["--invalid-status"])?;
-    s.post()?;
+    // protocol_samples.md points to order_state_table.md §1.3 for classified HTTP 400 rejections.
+    assert_eq!(
+        s.request("POST", "/order", &envelope(), 400)?,
+        r#"{"errorMsg":"MARKET_NOT_READY"}"#
+    );
+    assert!(dir.snapshot()?.contains("\nposts\t1\n"));
+    assert!(!dir.snapshot()?.contains("\nbook\t"));
     assert!(s.get()?.contains(r#""status":"INVALID""#));
     assert!(!s.list()?.contains(ID));
     assert_eq!(
@@ -275,5 +334,45 @@ fn invalid_status() -> TestResult {
         format!(r#"{{"canceled":[],"not_canceled":{{"{ID}":"already canceled or matched"}}}}"#)
     );
     assert!(dir.snapshot()?.contains("\tINVALID\t"));
+    Ok(())
+}
+
+#[test]
+fn partial_fill_during_cancel() -> TestResult {
+    let flags = ["--fill-during-cancel-partial"];
+    let dir = Temp::new("partial")?;
+    let s = dir.start(&flags)?;
+    let body = envelope().replace(r#""10000000""#, r#""10000001""#);
+    let reply = s.request("POST", "/order", &body, 200)?;
+    let id = reply
+        .split('"')
+        .find(|s| s.starts_with("0x"))
+        .ok_or("missing id")?;
+    let cancel = format!(r#"{{"orderID":"{id}"}}"#);
+    assert!(s
+        .request("DELETE", "/order", &cancel, 200)?
+        .contains(&format!(r#""canceled":["{id}"]"#)));
+    drop(s);
+    let s = dir.start(&flags)?;
+    let order = s.request("GET", &format!("/data/order/{id}"), "", 200)?;
+    assert!(
+        order.contains(r#""status":"CANCELED""#) && order.contains(r#""size_matched":"5.000000""#)
+    );
+    assert!(s
+        .request("DELETE", "/order", &cancel, 200)?
+        .contains(r#""canceled":[]"#));
+    let output = Command::new(env!("CARGO_BIN_EXE_pm-mock-exchange"))
+        .args([
+            "--bind",
+            "127.0.0.1:0",
+            "--state",
+            "unused",
+            "--log",
+            "unused",
+            "--fill-during-cancel",
+            flags[0],
+        ])
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
     Ok(())
 }

@@ -52,12 +52,13 @@ fn config() -> Option<Config> {
             }
             "--get-null" => knobs.get_null = true,
             "--fill-during-cancel" => knobs.fill_during_cancel = true,
+            "--fill-during-cancel-partial" => knobs.fill_during_cancel_partial = true,
             "--invalid-status" => knobs.invalid_status = true,
             "--user-scoped-404" => knobs.user_scoped_404 = true,
             _ => return None,
         }
     }
-    if idle == 0 || read == 0 {
+    if idle == 0 || read == 0 || (knobs.fill_during_cancel && knobs.fill_during_cancel_partial) {
         return None;
     }
     Some(Config {
@@ -71,6 +72,17 @@ fn config() -> Option<Config> {
         domain,
     })
 }
+fn write_after_gate(
+    gate: &std::path::Path,
+    stream: &mut std::net::TcpStream,
+    response: &http::Response,
+) -> Result<()> {
+    while !gate.try_exists()? {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    http::write(stream, response)
+}
+
 fn run(mut c: Config) -> Result<()> {
     let mut lock_path = c.state.as_os_str().to_owned();
     lock_path.push(".lock");
@@ -80,7 +92,11 @@ fn run(mut c: Config) -> Result<()> {
         .truncate(false)
         .open(lock_path)?;
     // On Unix this calls flock(LOCK_EX | LOCK_NB). Keep the fd across snapshot renames.
-    lock.try_lock().map_err(io::Error::from)?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Err(Error::StateLocked),
+        Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+    }
     let listener = http::listen(c.addr)?;
     let mut state = if c.init {
         State::init(&c.state, &c.domain)?
@@ -97,9 +113,7 @@ fn run(mut c: Config) -> Result<()> {
             match http::parse_socket(&stream, c.idle, c.read) {
                 Ok(req) => {
                     log::attempt(&c.log, &req.method, &req.path, req.intent.as_deref())?;
-                    let result = state
-                        .apply_pending()
-                        .and_then(|()| api::handle(&req, &mut state, &c.domain, &mut c.knobs));
+                    let result = api::handle(&req, &mut state, &c.domain, &mut c.knobs);
                     let (response, fatal) = match result {
                         Ok(r) => (r, None),
                         Err(e @ (Error::Snapshot(_, _) | Error::Io(_))) => (e.response(), Some(e)),
@@ -114,13 +128,16 @@ fn run(mut c: Config) -> Result<()> {
                         _ => ("-".into(), "-".into(), None),
                     };
                     log::attempt(&c.log, &method, &path, intent.as_deref())?;
-                    state.apply_pending()?;
                     if method == "POST" && path == "/order" {
                         state.record_post()?;
                     }
                     (method, path, intent, response, None)
                 }
             };
+        let mutation_reply = path == "/order"
+            && matches!(method.as_str(), "POST" | "DELETE")
+            && response.status == 200;
+        let dropped = mutation_reply && c.knobs.drop_reply;
         log::outcome(
             &c.log,
             &method,
@@ -128,19 +145,20 @@ fn run(mut c: Config) -> Result<()> {
             intent.as_deref(),
             response.hash.as_deref(),
             response.status,
+            dropped,
         )?;
-        if !path.starts_with("/pm-control/") {
-            if c.knobs.drop_reply
-                && path == "/order"
-                && matches!(method.as_str(), "POST" | "DELETE")
-                && response.status == 200
-            {
+        if dropped {
+            continue;
+        }
+        if let Some(gate) = c.knobs.hold_until.as_ref().filter(|_| mutation_reply) {
+            if !gate.try_exists()? {
+                let gate = gate.clone();
+                std::thread::Builder::new().spawn(move || {
+                    if let Err(e) = write_after_gate(&gate, &mut stream, &response) {
+                        eprintln!("held reply failed: {e:?}");
+                    }
+                })?;
                 continue;
-            }
-            if let Some(path) = &c.knobs.hold_until {
-                while !path.try_exists()? {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
             }
         }
         if let Err(e) = http::write(&mut stream, &response) {
@@ -154,11 +172,15 @@ fn run(mut c: Config) -> Result<()> {
 }
 fn main() -> ExitCode {
     let Some(c) = config() else {
-        eprintln!("Usage: pm-mock-exchange --bind 127.0.0.1:PORT --state PATH --log PATH [--init] [--idle-timeout-ms MS] [--read-timeout-ms MS] [--chain-id ID] [--exchange ADDRESS] [--drop-reply] [--hold-until PATH] [--list-lag SECS] [--s5c 404|null] [--s5d] [--get-null] [--fill-during-cancel] [--invalid-status] [--user-scoped-404]");
+        eprintln!("Usage: pm-mock-exchange --bind 127.0.0.1:PORT --state PATH --log PATH [--init] [--idle-timeout-ms MS] [--read-timeout-ms MS] [--chain-id ID] [--exchange ADDRESS] [--drop-reply] [--hold-until PATH] [--list-lag SECS] [--s5c 404|null] [--s5d] [--get-null] [--fill-during-cancel | --fill-during-cancel-partial] [--invalid-status] [--user-scoped-404]");
         return ExitCode::from(2);
     };
     match run(c) {
         Ok(()) => ExitCode::SUCCESS,
+        Err(Error::StateLocked) => {
+            eprintln!("state locked by another mock");
+            ExitCode::FAILURE
+        }
         Err(e) => {
             eprintln!("{e:?}");
             ExitCode::FAILURE

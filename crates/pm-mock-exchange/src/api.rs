@@ -33,6 +33,7 @@ fn order(v: &Value) -> Result<Order> {
         builder: bytes(v.field("builder")?.string()?)?,
     })
 }
+// The stored market comes from the envelope or, when omitted, the signed tokenId.
 fn open_order(id: &Word, s: &StoredOrder) -> Result<String> {
     let o = &s.order;
     let (side, cost, size) = if o.side == 0 {
@@ -152,17 +153,26 @@ pub fn handle(
             let s = state
                 .orders
                 .get_mut(&key)
+                .filter(|s| owned(s))
                 .ok_or_else(|| Error::NotFound(id.clone()))?;
             let canceled = if s.status == Status::Live {
                 let matched = s.size_matched;
+                let full_size = if s.order.side == 0 {
+                    s.order.taker_amount
+                } else {
+                    s.order.maker_amount
+                };
                 let status = if knobs.fill_during_cancel {
-                    s.size_matched = if s.order.side == 0 {
-                        s.order.taker_amount
-                    } else {
-                        s.order.maker_amount
-                    };
+                    s.size_matched = full_size;
                     Status::Matched
                 } else {
+                    if knobs.fill_during_cancel_partial {
+                        let mut carry = 0;
+                        for (out, byte) in s.size_matched.iter_mut().zip(full_size) {
+                            *out = carry | (byte >> 1);
+                            carry = byte << 7;
+                        }
+                    }
                     Status::Canceled
                 };
                 s.status = status;
@@ -208,8 +218,7 @@ fn post_order(
         .ok()
         .map(Value::string)
         .transpose()?
-        .unwrap_or_default()
-        .into();
+        .map_or_else(|| decimal(order.token_id), str::to_owned);
     v.field("signature")?.string()?;
     let expiration = v.field("expiration")?.number()?;
     word(expiration)?;
@@ -242,6 +251,13 @@ fn post_order(
     if let Err(e) = state.persist() {
         state.orders.remove(&key);
         return Err(Error::Snapshot(id, Box::new(e)));
+    }
+    if status == Status::Invalid {
+        return Ok(response(
+            400,
+            r#"{"errorMsg":"MARKET_NOT_READY"}"#.into(),
+            Some(id),
+        ));
     }
     Ok(response(
         200,

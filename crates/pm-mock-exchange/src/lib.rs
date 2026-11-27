@@ -17,6 +17,7 @@ pub enum Error {
     Io(std::io::Error),
     Snapshot(String, Box<Error>),
     Auth,
+    StateLocked,
     Framing(String, String, Option<String>),
     BadRequest,
     Duplicate(String),

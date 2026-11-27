@@ -11,6 +11,7 @@ pub struct Knobs {
     pub drop_reply: bool,
     pub list_lag: u64,
     pub fill_during_cancel: bool,
+    pub fill_during_cancel_partial: bool,
     pub get_null: bool,
     pub s5c: Option<FirstRead>,
     pub s5d: bool,

@@ -37,4 +37,6 @@ jobs:
         run: rustup toolchain install && rustup show active-toolchain
       - name: Install cargo-deny (needs a newer rustc than the pin, so use stable)
         run: command -v cargo-deny >/dev/null || cargo +stable install --locked cargo-deny --version 0.22.1
+      - name: Install strace for mock durability tests
+        run: sudo apt-get update && sudo apt-get install -y strace
       - run: scripts/ci.sh

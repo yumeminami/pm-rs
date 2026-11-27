@@ -509,10 +509,10 @@ and fsync the parent directory before replying.
 
 The TSV snapshot starts with `pm-mock-exchange-v2`. The `posts` count includes
 every POST /order attempt, including rejected requests. Order rows hold accepted
-orders keyed by the mock's digest. Book rows count accepted orders by
-(asset, side, price, size), including terminal orders. Price and size use six decimal places.
+orders keyed by the mock's digest. Book rows count LIVE, CANCELED and MATCHED orders by
+(asset, side, price, size). Price and size use six decimal places.
 Values that differ beyond this precision can share a key and raise a false duplicate alarm.
-Every accepted order still contributes to the count. The
+The
 `end <order_count> <checksum>` trailer covers every preceding byte with Keccak-256.
 The trailer is a checksum, not a MAC. A deliberately recomputed trailer can admit a consistent forgery.
 Reload recomputes each digest using the process domain and checks the book counts.
@@ -527,7 +527,9 @@ Use `-` for missing values. `X-Pm-Intent` is a debug label only. The demo
 asserts total POST attempts per scenario from venue state, independent of trader
 headers. It asserts zero POST ATTEMPT or OUTCOME lines with intent `-` to check
 that the trader sent the label. It compares accepted snapshot hashes with
-successful POST OUTCOME lines grouped by hash, one 200 per accepted hash.
+successful POST OUTCOME lines grouped by hash in the default scenario.
+On Linux, run `scripts/trace_mock_fsync.sh` to check the POST and DELETE syscall
+sequence from ATTEMPT through snapshot replacement and OUTCOME to the first send.
 
 **E1 HTTP contract.** All routes require `POLY-API-KEY: pm-mock-test-credential`.
 A missing or incorrect credential returns 401. E1 uses no L2 HMAC.
@@ -595,8 +597,9 @@ crash-recovery demo: deterministic faults for S5/S3/S4 and the delayed-visibilit
 user-scoped and INVALID rows. Select knobs with CLI flags on `pm-mock-exchange`.
 All flags default to off or unset. E1 tests must pass without new flags.
 
-- `--drop-reply` persists the accepted mutation, appends the request log, then
-  closes the socket without writing an HTTP response.
+- `--drop-reply` drops only a 200 from POST or DELETE /order. After persistence,
+  fsync a DROPPED record with the same fields as OUTCOME and close the socket.
+  The status field records the handler result. Errors reach the client.
 - `--list-lag SECS` takes an unsigned count of seconds from configuration.
   `GET /data/orders` omits LIVE orders accepted less than SECS ago.
   `GET /data/order/{hash}` already shows them. Persist the accept time so lag
@@ -607,6 +610,10 @@ All flags default to off or unset. E1 tests must pass without new flags.
   Follow the existing MATCHED cancel path, leaving MATCHED and returning 200.
   GET-by-hash shows MATCHED and the full matched size. An already MATCHED order
   receives no second fill.
+- `--fill-during-cancel-partial` fills half the same integer size, rounded down,
+  and cancels the remainder. Persist CANCELED and the matched size before
+  returning the ID in `canceled`. Subsequent cancels leave the row unchanged.
+  The full and partial fill flags are mutually exclusive.
 - `--get-null` returns HTTP 200 with a JSON `null` body on GET-by-hash for an
   existing order. Absent IDs still return 404.
 - `--s5c 404` or `--s5c null` hides an accepted order on the first GET-by-hash.
@@ -615,27 +622,25 @@ All flags default to off or unset. E1 tests must pass without new flags.
   A mock restart may hide the order once more. List lag is independent.
 - `--s5d` persists the accepted POST as PENDING before the client is done.
   PENDING survives a mock restart. GET-by-hash returns 404 and the list omits
-  the order. At the start of the first request received after the POST's client
-  connection closes, apply every PENDING order to LIVE and persist before
-  serving the request. This is the trader restart hook. The new process's first
-  call applies the order and can see it. `POST /pm-control/apply-pending` also
-  applies all PENDING orders immediately. Return `orderID` as LIVE only after
-  application, except as needed for that POST's dropped or held reply. The log
-  may record the hash. The reply remains subject to `--drop-reply` and
-  `--hold-until`.
+  the order. Only `POST /pm-control/apply-pending` promotes PENDING rows to LIVE.
+  The harness calls it after the trader restarts. The initial POST returns
+  `{"success":true,"status":"pending"}` and its log includes the hash.
 - `--user-scoped-404` checks `X-Pm-Owner` against the stored `owner` after
   authenticating the fixed credential. A missing or mismatched owner header
-  gets 404 `{"error":"Order not found"}` on GET-by-hash. The list omits that
+  gets 404 `{"error":"Order not found"}` on GET-by-hash and DELETE /order. The list omits that
   order. The order stays in the snapshot. A wrong `POLY-API-KEY` still gets 401.
-- `--invalid-status` stores accepted POSTs with the reserved INVALID status.
+- `--invalid-status` persists an INVALID row and returns HTTP 400 with
+  `{"errorMsg":"MARKET_NOT_READY"}`. The rejection
+  follows the classified HTTP 400 outcome in `docs/evidence/m0/order_state_table.md`
+  §1.3, referenced by `protocol_samples.md`. The rejection table in
+  `docs/RUST_REBUILD_PLAN.md` classifies `MARKET_NOT_READY` as rejected.
   GET-by-hash returns 200 with `"status":"INVALID"`. The LIVE list omits them.
   Cancel follows the MATCHED no-op path, leaving INVALID and returning 200.
-- `--hold-until PATH` holds the HTTP body after the handler produces its
-  response and completes any required persistence. Poll PATH in the
-  single-threaded accept loop. Write the body when PATH exists. If PATH never
-  appears, the connection stays open. The demo can SIGKILL the mock while the
-  client is blocked. Use no second listener or thread. `--drop-reply` takes
-  precedence and closes the socket without a response or a wait.
+- `--hold-until PATH` holds only a 200 from POST or DELETE /order. The accept
+  loop processes requests serially, so a control call queues behind the
+  mutation and its durable OUTCOME. Once that work finishes, a separate writer
+  waits for PATH while the accept loop serves reads and control calls. Only
+  creating the gate releases the held reply. `--drop-reply` takes precedence.
 
 **Control routes.** `POST /pm-control/*` routes exist only on the mock's
 loopback listener and require the same `POLY-API-KEY`. Success returns 200
@@ -643,10 +648,9 @@ with `{}`. Unknown control paths return 404. Control routes are never held,
 dropped or lagged.
 
 **Snapshot and implementation bounds.** The `pm-mock-exchange-v2` snapshot includes the PENDING status token and an optional trailing
-accept-time column for list lag. New rows append quoted order type and market after accept-time (empty when absent).
+accept-time column for list lag. New rows append quoted order type and market after accept-time.
 Older rows read back with empty strings for the new fields. Exact and list reads return the maker
-address, order type and market, with an empty market when omitted from the POST. The checksum covers these columns. PENDING orders count toward POST attempts
-but enter the book only on application to LIVE. A missing or empty accept-time means the order is already
+address, order type and market, using the signed tokenId as market when a new POST omits the envelope market. The checksum covers these columns. Order rows record acceptance, including PENDING and INVALID. The book represents visible economics and excludes both statuses. The posts counter includes every POST /order attempt. A missing or empty accept-time means the order is already
 visible. A corrupt or unknown status still refuses to open the snapshot.
 The mock never starts empty on that error.
 
