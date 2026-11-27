@@ -62,7 +62,11 @@ fn open_refuses_symlinked_lock() {
     let d = dir("symlink-lock");
     let lock = d.0.join("LOCK");
     std::os::unix::fs::symlink(&target, &lock).unwrap();
-    for bound in [LiveBound::Fresh, LiveBound::Known(p)] {
+    for bound in [
+        LiveBound::Fresh,
+        LiveBound::Known(p),
+        LiveBound::KnownOnDisk,
+    ] {
         let error = Writer::open_live(&d.0, 7, bound).err();
         assert_eq!(error, Some(UnknownEntry("LOCK".into())));
         assert!(!target.exists());
@@ -71,7 +75,11 @@ fn open_refuses_symlinked_lock() {
     }
     fs::remove_file(&lock).unwrap();
     fs::create_dir(&lock).unwrap();
-    for bound in [LiveBound::Fresh, LiveBound::Known(p)] {
+    for bound in [
+        LiveBound::Fresh,
+        LiveBound::Known(p),
+        LiveBound::KnownOnDisk,
+    ] {
         let error = Writer::open_live(&d.0, 7, bound).err();
         assert_eq!(error, Some(UnknownEntry("LOCK".into())));
         assert_eq!(fs::read_dir(&lock).unwrap().count(), 0);
@@ -401,4 +409,105 @@ fn known_refused_passthrough_seqgap_tailtoolong() {
             },
         );
     }
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "Re-execute this integration test in a second process."
+)]
+fn run_child(test: &str, mode: &str, dir: &Dir) {
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env(mode, &dir.0)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Read the child directory and exit the re-executed test process."
+)]
+fn known_on_disk_second_process_reopens_and_appends() {
+    const MODE: &str = "PM_JOURNAL_TEST_CHILD_APPEND_DIR";
+    if let Some(dir) = std::env::var_os(MODE) {
+        let path = std::path::Path::new(&dir);
+        let (mut w, report) = Writer::open_live(path, 7, LiveBound::KnownOnDisk).unwrap();
+        assert_eq!(report.last_seq, Some(2));
+        let end = path.join(SEG).metadata().unwrap().len();
+        assert_eq!(
+            format!("{:?}", w.synced_point().unwrap()),
+            format!("RecordedSync {{ segment: 0, offset: {end} }}")
+        );
+        assert_eq!(w.append(6, 0, 0, b"child"), Ok(3));
+        assert_eq!(commit(&mut w), (3, 3));
+        std::process::exit(0);
+    }
+    let (d, mut w) = fresh("disk-append");
+    assert_eq!(w.append(6, 0, 0, b"parent"), Ok(2));
+    assert_eq!(commit(&mut w), (2, 2));
+    drop(w);
+    run_child("known_on_disk_second_process_reopens_and_appends", MODE, &d);
+    let (mut w, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+    assert_eq!(report.last_seq, Some(3));
+    assert_eq!(w.append(6, 0, 0, b"parent again"), Ok(4));
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Read the child directory and exit the re-executed test process."
+)]
+fn known_on_disk_lock_held_by_live_process_refused() {
+    const MODE: &str = "PM_JOURNAL_TEST_CHILD_LOCK_DIR";
+    if let Some(dir) = std::env::var_os(MODE) {
+        let result = Writer::open_live(std::path::Path::new(&dir), 7, LiveBound::KnownOnDisk);
+        assert_eq!(result.err(), Some(Locked));
+        std::process::exit(0);
+    }
+    let (d, w) = fresh("disk-lock");
+    let before = snapshot(&d);
+    run_child("known_on_disk_lock_held_by_live_process_refused", MODE, &d);
+    assert_eq!(snapshot(&d), before);
+    drop(w);
+}
+
+#[test]
+fn known_on_disk_refuses_torn_zero_and_crc_damage() {
+    fn check(d: &Dir, offset: u64) {
+        let before = snapshot(d);
+        let err = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).err();
+        assert_eq!(
+            err,
+            Some(Refused {
+                segment: 0,
+                offset,
+                reason: pm_codec::CorruptReason::DurableDamage
+            })
+        );
+        assert_eq!(snapshot(d), before);
+    }
+    for suffix in [b"bad", b"\0\0\0"] {
+        let (d, w) = fresh("disk-tail");
+        drop(w);
+        let at = d.0.join(SEG).metadata().unwrap().len();
+        tail(&d, suffix);
+        check(&d, at);
+    }
+    let (d, mut w) = fresh("disk-crc");
+    let path = d.0.join(SEG);
+    let at = path.metadata().unwrap().len();
+    assert_eq!(w.append(6, 0, 0, b"user"), Ok(2));
+    assert_eq!(commit(&mut w), (2, 2));
+    drop(w);
+    let mut bytes = fs::read(&path).unwrap();
+    let crc = usize::try_from(at.checked_add(8).unwrap()).unwrap();
+    *bytes.get_mut(crc).unwrap() ^= 1;
+    fs::write(&path, bytes).unwrap();
+    check(&d, at);
+
+    fs::remove_file(path).unwrap();
+    fs::write(d.0.join(TMP), b"orphan").unwrap();
+    check(&d, 0);
 }
