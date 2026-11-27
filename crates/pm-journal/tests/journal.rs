@@ -62,7 +62,11 @@ fn open_refuses_symlinked_lock() {
     let d = dir("symlink-lock");
     let lock = d.0.join("LOCK");
     std::os::unix::fs::symlink(&target, &lock).unwrap();
-    for bound in [LiveBound::Fresh, LiveBound::Known(p)] {
+    for bound in [
+        LiveBound::Fresh,
+        LiveBound::Known(p),
+        LiveBound::KnownOnDisk,
+    ] {
         let error = Writer::open_live(&d.0, 7, bound).err();
         assert_eq!(error, Some(UnknownEntry("LOCK".into())));
         assert!(!target.exists());
@@ -71,7 +75,11 @@ fn open_refuses_symlinked_lock() {
     }
     fs::remove_file(&lock).unwrap();
     fs::create_dir(&lock).unwrap();
-    for bound in [LiveBound::Fresh, LiveBound::Known(p)] {
+    for bound in [
+        LiveBound::Fresh,
+        LiveBound::Known(p),
+        LiveBound::KnownOnDisk,
+    ] {
         let error = Writer::open_live(&d.0, 7, bound).err();
         assert_eq!(error, Some(UnknownEntry("LOCK".into())));
         assert_eq!(fs::read_dir(&lock).unwrap().count(), 0);
@@ -401,4 +409,43 @@ fn known_refused_passthrough_seqgap_tailtoolong() {
             },
         );
     }
+}
+
+#[test]
+fn known_on_disk_refuses_torn_zero_and_crc_damage() {
+    fn check(d: &Dir, offset: u64) {
+        let before = snapshot(d);
+        let err = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).err();
+        assert_eq!(
+            err,
+            Some(Refused {
+                segment: 0,
+                offset,
+                reason: pm_codec::CorruptReason::DurableDamage
+            })
+        );
+        assert_eq!(snapshot(d), before);
+    }
+    for suffix in [b"bad", b"\0\0\0"] {
+        let (d, w) = fresh("disk-tail");
+        drop(w);
+        let at = d.0.join(SEG).metadata().unwrap().len();
+        tail(&d, suffix);
+        check(&d, at);
+    }
+    let (d, mut w) = fresh("disk-crc");
+    let path = d.0.join(SEG);
+    let at = path.metadata().unwrap().len();
+    assert_eq!(w.append(6, 0, 0, b"user"), Ok(2));
+    assert_eq!(commit(&mut w), (2, 2));
+    drop(w);
+    let mut bytes = fs::read(&path).unwrap();
+    let crc = usize::try_from(at.checked_add(8).unwrap()).unwrap();
+    *bytes.get_mut(crc).unwrap() ^= 1;
+    fs::write(&path, bytes).unwrap();
+    check(&d, at);
+
+    fs::remove_file(path).unwrap();
+    fs::write(d.0.join(TMP), b"orphan").unwrap();
+    check(&d, 0);
 }

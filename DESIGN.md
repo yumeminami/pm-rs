@@ -252,7 +252,7 @@ Open in this order:
 4. Return `OpenError::Refused` on `MidCorruption{reason}`. Leave the bytes untouched for inspection.
 5. Before M1c, open_live refuses TornTail and ZeroTail with TailNeedsRecovery { kind, segment, at, len }.
    Leave bytes unchanged without truncating or creating backup/. From P9b1, only open_acknowledged may cut (d8b).
-   Before M1c no public entry point cuts a ZeroTail. open_live refuses it with TailNeedsRecovery.
+   Before M1c no public entry point cuts a ZeroTail. open_live with a recorded L refuses a ZeroTail verdict with TailNeedsRecovery.
    open_acknowledged maps to UnknownOperatorAcked, which classify refuses as ZeroTailUnproven.
    From M1c a ZeroTail cut requires Known L, from pm-ctl check --fix with a recorded L
    or open_live with a RecordedSync. Zero-tail restarts need an operator before M1c (ours).
@@ -307,18 +307,36 @@ Open in this order:
    final, remove stale temporaries and fsync the directory before issuing a proof.
    Rejected: creating under the final name leaves partial segments indistinguishable from damage.
 
-The engine uses Writer::open_live with LiveBound::Fresh or LiveBound::Known(RecordedSync)
+Writer::open_live takes LiveBound::Fresh, LiveBound::Known(RecordedSync) or LiveBound::KnownOnDisk
 (ours). RecordedSync has private fields and no constructor. Only Writer::synced_point
 returns it before M1c. The point advances only after successful fdatasync and returns Poisoned
 on a poisoned writer. pm-journal converts it internally to pm-codec's plain SyncPoint.
-M0 tests reopen with Known in the process that obtained it. A new process has no recorded L
-before M1c and can use only Fresh on an empty directory. Fresh on an intact nonempty
-directory yields FreshNotEmpty. The M1c manifest/checkpoint reader constructs RecordedSync
-for cross-process live restart.
-OpenError carries no unacked_cuts. Until M1c a new live process gets FreshNotEmpty on a nonempty journal.
+KnownOnDisk takes no argument. In M0 a new OS process given only the journal directory
+uses KnownOnDisk to derive L by classify from disk alone (ours).
+KnownOnDisk trusts the bytes present: losing a whole durable record or restoring an older directory
+copy can silently reissue sequence numbers and cause a lost Prepared to be re-prepared.
+M1c closes this gap with a recorded L or an identity check.
+The Writer holds LOCK for its life. Any second open returns Locked and touches nothing.
+Under LOCK, KnownOnDisk uses the Known segment name grammar and the same UnknownEntry,
+MultiSegment and NonGenesisSegment refusals. Either open may create an empty LOCK before refusal.
+With no final segment, both return Refused{segment: 0, offset: 0, reason: DurableDamage}
+before removing any tmp. Both clean up the orphan tmp only after finding a valid genesis.
+Read the sole genesis segment. Map KnownOnDisk to DurableBound::Known(SyncPoint { segment: 0,
+offset: <exclusive end of those bytes> }) and call classify. On Clean, L is Clean.end.
+Rejected: inferring UnknownOperatorAcked on live restart. LiveBound has no such variant.
+Without a recorded L, a new process cannot prove the suffix is cuttable. A bad-CRC
+fsynced last record could otherwise look like TornTail.
+With L at the end of the bytes present, torn tails, zero tails and CRC or mid-file damage
+return OpenError::Refused. The reason is DurableDamage when D precedes L, or another
+MidCorruption reason such as SeqGap or TailTooLong. The bytes stay untouched.
+KnownOnDisk returns no TailNeedsRecovery and makes no cut.
+Fresh on an intact nonempty directory yields FreshNotEmpty. M1c adds the manifest/checkpoint
+reader that constructs RecordedSync for cross-process live restart.
+OpenError carries no unacked_cuts.
+Slice A keeps open_acknowledged pm-ctl only, with zero production callers. Repair, backup and ack behaviour stay frozen.
 A new pm-ctl process uses open_acknowledged to report unacked cuts after restart.
 On clean reopen, open_live fdatasyncs the segment and fsyncs the journal directory before returning.
-Only then does synced_point() start at Clean.end. Bytes read from the page cache lack durability proof until then.
+Only then does synced_point() start at Clean.end and the new process may append. Bytes read from the page cache lack durability proof until then.
 The M1c manifest and checkpoint writers live in pm-journal and read RecordedSync through pub(crate) fields.
 There is no public accessor. M0 uses RecordedSync only in the process that obtained it (ours).
 Rejected for now: a directory identity check. RecordedSync stays Clone + Copy. In M1c open_live checks the segment index, the SHA-256 of the genesis SegmentStart frame and the SHA-256 of the last frame ending at L under LOCK. This distinguishes copies that share a genesis but diverge by L.
