@@ -217,7 +217,7 @@ only under `std::env::temp_dir()`. Avoid the ignored directory name `journal/`.
 
 Open in this order:
 
-1. Take `dir/LOCK` with `std::fs::File::try_lock` (S4). Hold it for the
+1. Check LOCK with `symlink_metadata` before opening it. An existing LOCK must be a regular file. O_NOFOLLOW was rejected because it requires libc. Take `dir/LOCK` with `std::fs::File::try_lock` (S4). Hold it for the
    Writer's life so two writers cannot allocate the same seq.
    The caller creates the journal directory and fsyncs its parent before Fresh. Open never creates it.
    LOCK is advisory. Every reader or repair tool, including pm-ctl check --fix, takes the same
@@ -235,7 +235,7 @@ Open in this order:
    With a valid genesis, remove segment temporaries and fsync the changed directory before classify, even on tail refusal.
    P9b adds backup/ name validation, tmp cleanup and fsync of the changed backup directory.
    The orphan/ directory arrives with M1c. More than one segment returns MultiSegment from P9a2 through P9c.
-   From P9a2, Known with no final segment returns Io(NotFound). P9a-c requires no manifest. A sole segment
+   With no final segment Known refuses before any tmp removal and returns Refused{segment: 0, offset: 0, reason: DurableDamage}. A lost segment under a Known bound is lost durable evidence. The typed refusal prevents a Fresh fallback. P9a-c requires no manifest. A sole segment
    must be seg-00000000000000000001.pmj with SegmentStart.first_seq and frame seq both 1
    and all-zero prev_segment_sha256. The filename and header must match expected_first_seq,
    the genesis constant 1 supplied to classify. Refuse other singletons with NonGenesisSegment,

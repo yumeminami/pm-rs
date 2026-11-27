@@ -1,5 +1,6 @@
 //! Allocate sequences in buffered rounds. A short write or sync error
 //! poisons the file because a retry cannot establish which bytes are durable.
+//! WriterId is a process-local counter; ids restart at 1 per process, the issuer check is in-process only, and 2^64 opens are unreachable so wrap is ignored.
 use crate::kinds::*;
 use pm_codec::{encode_record, HeaderFields, MAX_ROUND_BYTES};
 use std::fs::File;
@@ -36,7 +37,7 @@ impl Committed {
     }
 }
 /// recorded_sync_literal
-/// ```compile_fail
+/// ```compile_fail,E0451
 /// use pm_journal::{RecordedSync, Writer};
 /// let _ = RecordedSync { segment: 0, offset: 0 };
 /// ```
@@ -45,7 +46,7 @@ impl Committed {
 /// let point = |w: &Writer| -> RecordedSync { w.synced_point().unwrap() };
 /// ```
 /// recorded_sync_literal (constructor)
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// use pm_journal::{RecordedSync, Writer};
 /// let _ = RecordedSync::new(0);
 /// ```
@@ -54,7 +55,7 @@ impl Committed {
 /// let point = |w: &Writer| -> RecordedSync { w.synced_point().unwrap() };
 /// ```
 /// recorded_sync_default
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// use pm_journal::{RecordedSync, Writer};
 /// let _ = RecordedSync::default();
 /// ```

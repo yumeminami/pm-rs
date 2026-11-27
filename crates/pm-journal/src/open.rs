@@ -10,7 +10,7 @@ pub(crate) const GENESIS: &str = "seg-00000000000000000001.pmj";
 const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 
 /// live_bound_default
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// use pm_journal::LiveBound;
 /// let _ = LiveBound::default();
 /// ```
@@ -19,7 +19,7 @@ const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 /// let _ = LiveBound::Fresh;
 /// ```
 /// durable_bound_default
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// use pm_codec::DurableBound;
 /// let _ = DurableBound::default();
 /// ```
@@ -45,7 +45,7 @@ const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 /// let f = |dir| Writer::open_live(dir, 1, pm_journal::LiveBound::Fresh);
 /// ```
 /// live_open_rejects_fabricated_known
-/// ```compile_fail
+/// ```compile_fail,E0308
 /// use pm_journal::LiveBound; use pm_codec::SyncPoint;
 /// let _ = LiveBound::Known(SyncPoint { segment: 0, offset: 0 });
 /// ```
@@ -94,7 +94,7 @@ impl From<io::Error> for OpenError {
     }
 }
 /// operator_ack_literal
-/// ```compile_fail
+/// ```compile_fail,E0639
 /// use pm_journal::OperatorAck;
 /// let _ = OperatorAck { note: "x".into() };
 /// ```
@@ -103,7 +103,7 @@ impl From<io::Error> for OpenError {
 /// assert!(OperatorAck::new("x").is_ok());
 /// ```
 /// operator_ack_default
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// use pm_journal::OperatorAck;
 /// let _ = OperatorAck::default();
 /// ```
@@ -112,7 +112,7 @@ impl From<io::Error> for OpenError {
 /// assert!(OperatorAck::new("x").is_ok());
 /// ```
 /// operator_ack_from_str
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// use pm_journal::OperatorAck;
 /// let _ = "x".parse::<OperatorAck>();
 /// ```
@@ -121,9 +121,27 @@ impl From<io::Error> for OpenError {
 /// assert!(OperatorAck::new("x").is_ok());
 /// ```
 /// operator_ack_clone
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// use pm_journal::OperatorAck;
 /// let _ = OperatorAck::new("x").unwrap().clone();
+/// ```
+/// ```
+/// use pm_journal::OperatorAck;
+/// assert!(OperatorAck::new("x").is_ok());
+/// ```
+/// operator_ack_private_note
+/// ```compile_fail,E0616
+/// use pm_journal::OperatorAck;
+/// let _ = OperatorAck::new("x").unwrap().note;
+/// ```
+/// ```
+/// use pm_journal::OperatorAck;
+/// assert!(OperatorAck::new("x").is_ok());
+/// ```
+/// operator_ack_no_from
+/// ```compile_fail,E0277
+/// use pm_journal::OperatorAck;
+/// let _: OperatorAck = "x".into();
 /// ```
 /// ```
 /// use pm_journal::OperatorAck;
@@ -174,6 +192,12 @@ type OpenResult = Result<(Writer, OpenReport), OpenError>;
 impl Writer {
     pub fn open_live(dir: &Path, run_id: u32, bound: LiveBound) -> OpenResult {
         let path = dir.join("LOCK");
+        match fs::symlink_metadata(&path) {
+            Ok(m) if !m.is_file() => return Err(OpenError::UnknownEntry("LOCK".into())),
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
         let lock = File::options().append(true).create(true).open(path)?;
         lock.try_lock().map_err(|e| match e {
             TryLockError::WouldBlock => OpenError::Locked,
@@ -229,7 +253,13 @@ fn segment(dir: &Path) -> Result<Vec<u8>, OpenError> {
         }
     }
     let bytes = match finals.as_slice() {
-        [] => None,
+        [] => {
+            return Err(OpenError::Refused {
+                segment: 0,
+                offset: 0,
+                reason: CorruptReason::DurableDamage,
+            })
+        }
         [path] if *path == dir.join(GENESIS) => {
             let bytes = fs::read(path)?;
             let record = decode_at(&bytes, 0).map_err(|_| OpenError::NonGenesisSegment)?;
@@ -239,7 +269,7 @@ fn segment(dir: &Path) -> Result<Vec<u8>, OpenError> {
             {
                 return Err(OpenError::NonGenesisSegment);
             }
-            Some(bytes)
+            bytes
         }
         [_] => return Err(OpenError::NonGenesisSegment),
         _ => return Err(OpenError::MultiSegment),
@@ -250,7 +280,7 @@ fn segment(dir: &Path) -> Result<Vec<u8>, OpenError> {
         }
         File::open(dir)?.sync_all()?;
     }
-    bytes.ok_or(OpenError::Io(ErrorKind::NotFound))
+    Ok(bytes)
 }
 fn reopen(dir: &Path, lock: File, run_id: u32, point: RecordedSync) -> OpenResult {
     let bytes = segment(dir)?;

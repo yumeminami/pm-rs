@@ -56,6 +56,21 @@ fn open_fresh_refuses_nonempty_dir() {
     }
 }
 #[test]
+fn open_refuses_symlinked_lock() {
+    let (outside, p) = recorded("lock-outside");
+    let target = outside.0.join("target");
+    let d = dir("symlink-lock");
+    let lock = d.0.join("LOCK");
+    std::os::unix::fs::symlink(&target, &lock).unwrap();
+    for bound in [LiveBound::Fresh, LiveBound::Known(p)] {
+        let error = Writer::open_live(&d.0, 7, bound).err();
+        assert_eq!(error, Some(UnknownEntry("LOCK".into())));
+        assert!(!target.exists());
+        assert_eq!(fs::read_link(&lock).unwrap(), target);
+        assert_eq!(fs::read_dir(&d.0).unwrap().count(), 1);
+    }
+}
+#[test]
 fn kind_table_boundaries() {
     let (_dir, mut w) = fresh("kinds");
     for (seq, kind) in (2..).zip([1, 2, 17, 256, 259, 512, 515]) {
@@ -224,6 +239,20 @@ fn open_unknown_entry_refused() {
     }
 }
 #[test]
+fn open_unknown_entry_refused_impostors() {
+    let outside = dir("backup-target");
+    for name in ["backup", TWO, TMP] {
+        let (d, p) = recorded("impostor");
+        let path = d.0.join(name);
+        if name == "backup" {
+            std::os::unix::fs::symlink(&outside.0, path).unwrap();
+        } else {
+            fs::create_dir(path).unwrap();
+        }
+        refused(&d, p, UnknownEntry(name.into()));
+    }
+}
+#[test]
 fn open_refuses_multi_segment_until_chain() {
     let (d, p) = recorded("multi");
     let mut bytes = frame(2, 1024, 2, 0);
@@ -282,10 +311,23 @@ fn synced_point_after_reopen_is_clean_end() {
     );
 }
 #[test]
-fn known_without_segment_returns_not_found() {
+fn known_without_segment_refuses_durable_damage() {
     let (d, p) = recorded("missing");
     fs::remove_file(d.0.join(SEG)).unwrap();
-    refused(&d, p, Io(std::io::ErrorKind::NotFound));
+    let check = || {
+        refused(
+            &d,
+            p,
+            Refused {
+                segment: 0,
+                offset: 0,
+                reason: pm_codec::CorruptReason::DurableDamage,
+            },
+        )
+    };
+    check();
+    fs::write(d.0.join(TMP), b"keep").unwrap();
+    check();
 }
 
 #[test]
