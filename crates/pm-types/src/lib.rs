@@ -10,4 +10,160 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
-extern crate alloc;
+mod decimal;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TypesError {
+    Format,
+    Precision,
+    Overflow,
+    Zero,
+    BadExpiration,
+    BufferTooSmall,
+}
+
+pub enum PlaceOrder {}
+pub enum CancelOrder {}
+
+macro_rules! value {
+    ($name:ident, $inner:ty, $getter:ident) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+        pub struct $name($inner);
+        impl $name {
+            pub fn $getter(self) -> $inner {
+                self.0
+            }
+        }
+    };
+}
+value!(Price, u32, pips);
+value!(Qty, i64, micros);
+value!(Micros, i64, micros);
+value!(UnixSeconds, u64, seconds);
+value!(InstrumentId, [u8; 32], bytes);
+value!(RunId, u64, get);
+value!(IntentId, u64, get);
+
+impl Price {
+    pub fn new(pips: u32) -> Self {
+        Self(pips)
+    }
+}
+impl Micros {
+    pub fn new(micros: i64) -> Self {
+        Self(micros)
+    }
+}
+impl UnixSeconds {
+    pub fn new(seconds: u64) -> Self {
+        Self(seconds)
+    }
+}
+
+macro_rules! positive {
+    ($name:ident, $inner:ty) => {
+        impl $name {
+            pub fn new(value: $inner) -> Result<Self, TypesError> {
+                if value > 0 {
+                    Ok(Self(value))
+                } else {
+                    Err(TypesError::Zero)
+                }
+            }
+        }
+    };
+}
+positive!(Qty, i64);
+positive!(RunId, u64);
+positive!(IntentId, u64);
+
+pub fn notional(price: Price, qty: Qty) -> Result<Micros, TypesError> {
+    let product = i128::from(price.pips())
+        .checked_mul(i128::from(qty.micros()))
+        .ok_or(TypesError::Overflow)?;
+    if product % 10_000 != 0 {
+        return Err(TypesError::Precision);
+    }
+    i64::try_from(product / 10_000)
+        .map(Micros)
+        .map_err(|_| TypesError::Overflow)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct OrderKey(RunId, u64);
+impl OrderKey {
+    pub fn new(run: RunId, local_counter: u64) -> Result<Self, TypesError> {
+        if local_counter == 0 {
+            return Err(TypesError::Zero);
+        }
+        Ok(Self(run, local_counter))
+    }
+    pub fn run(self) -> RunId {
+        self.0
+    }
+    pub fn local_counter(self) -> u64 {
+        self.1
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Side {
+    Buy,
+    Sell,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum OrderType {
+    Gtd,
+    Fak,
+    Fok,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct Intent {
+    id: IntentId,
+    instrument: InstrumentId,
+    side: Side,
+    price: Price,
+    size: Qty,
+    order_type: OrderType,
+    expiration: UnixSeconds,
+}
+macro_rules! getter {
+    ($field:ident, $ty:ty) => {
+        pub fn $field(self) -> $ty {
+            self.$field
+        }
+    };
+}
+impl Intent {
+    pub fn new(
+        id: IntentId,
+        instrument: InstrumentId,
+        side: Side,
+        price: Price,
+        size: Qty,
+        order_type: OrderType,
+        expiration: UnixSeconds,
+    ) -> Result<Self, TypesError> {
+        if price.pips() == 0 {
+            return Err(TypesError::Zero);
+        }
+        if (order_type == OrderType::Gtd) != (expiration.seconds() > 0) {
+            return Err(TypesError::BadExpiration);
+        }
+        Ok(Self {
+            id,
+            instrument,
+            side,
+            price,
+            size,
+            order_type,
+            expiration,
+        })
+    }
+    getter!(id, IntentId);
+    getter!(instrument, InstrumentId);
+    getter!(side, Side);
+    getter!(price, Price);
+    getter!(size, Qty);
+    getter!(order_type, OrderType);
+    getter!(expiration, UnixSeconds);
+}
