@@ -7,6 +7,7 @@ scripts/check_venue_words.sh --self-test
 scripts/check_venue_words.sh
 scripts/check_design_comments.sh --self-test
 scripts/check_design_comments.sh
+scripts/count_lines.sh --self-test
 scripts/count_lines.sh
 rustc --version
 cargo --version
