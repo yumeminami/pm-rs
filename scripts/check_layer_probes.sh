@@ -291,6 +291,21 @@ for crate in pm-types pm-codec; do
     probe "$crate" PASS std-presence-control "extern crate std;
 $(cat "$tmp/$crate.std.rs")" compile
 done
+for crate in pm-types pm-codec; do
+    lib="$tmp/crates/$crate/src/lib.rs"
+    sed -i.bak '/^#!\[no_std\]$/d' "$lib"
+    for snippet in '/* #![no_std] */' '//! #![no_std]' 'const S: &str = "#![no_std]";' \
+        'const S: &str = r#"#![no_std]"#;' 'macro_rules! m { () => { #![no_std] } }'; do
+        probe "$crate" 'core src/lib.rs requires #![no_std]' "$snippet" "$snippet" purity
+    done
+    mv "$lib.bak" "$lib"
+done
+table="$tmp/scripts/layers.txt"
+for suffix in '#c' $'\r'; do
+    sed -i.bak "s/^pm-codec core$/&$suffix/" "$table"
+    probe pm-codec 'invalid layer entry' malformed-layer 'extern crate std as host;' purity
+    mv "$table.bak" "$table"
+done
 release_shift='#[cfg(not(debug_assertions))] pub fn f(a:u32,n:u32)->u32 { a << n }'
 probe pm-codec PASS release-shift-in-debug "$release_shift" production
 probe pm-codec 'variable shift' release-shift "$release_shift" production-release

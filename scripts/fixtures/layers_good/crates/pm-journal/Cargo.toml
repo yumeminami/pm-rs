@@ -2,3 +2,7 @@
 name = "pm-journal"
 version = "0.1.0"
 edition = "2021"
+
+[dependencies]
+pm-codec = { path = "../pm-codec" }
+pm-types = { path = "../pm-types" }

@@ -16,15 +16,18 @@ def manifest(path):
         return tomllib.load(source)
 
 
-metadata = json.loads(subprocess.check_output(
-    ["cargo", "metadata", "--no-deps", "--format-version=1", "--locked"], cwd=root
-))
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--release", action="store_true")
 parser.add_argument("crates", nargs="*")
 args = parser.parse_args()
-core = {line.split()[0] for line in (root / "scripts/layers.txt").read_text().splitlines()
-        if line.partition("#")[0].split()[1:] == ["core"]}
+try:
+    paths = subprocess.check_output([root / "scripts/check_layers.sh", "--print-core"], text=True)
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--no-deps", "--format-version=1", "--locked"], cwd=root
+    ))
+except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    sys.exit(f"error: {error}")
+core = {Path(path).parent.name for path in paths.splitlines()}
 members = []
 for package in metadata["packages"]:
     if package["id"] in metadata["workspace_members"]:

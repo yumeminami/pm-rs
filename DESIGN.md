@@ -84,7 +84,7 @@ access can be audited in one place. Apply `#![forbid(unsafe_code)]` everywhere
 through inherited `[workspace.lints]` so each workspace crate enforces R4.
 
 CI first rejects tracked paths under `target/`. In a temporary workspace,
-scripts/check_layer_probes.sh checks each layer against filesystem, process,
+scripts/check_layer_probes.sh checks the current three crates against filesystem, process,
 thread, environment, network, random hashing, clock and float probes. Each
 rejection must match an error line. Clippy checks float types and arithmetic,
 and scripts/check_core_purity.sh scans core source for float literals, explicit
@@ -96,8 +96,9 @@ Mutation controls verify that removing the unsafe rules permits unsafe code,
 restoring std in pm-codec permits HashMap, and removing the pm-journal Clippy
 configuration permits HashMap in that layer.
 
-`scripts/layers.txt` classifies every workspace member and supplies the core
-set for purity, production and no_std checks. `scripts/check_layers.sh` checks
+`scripts/layers.txt` classifies every workspace member using one strict parser.
+Purity and production obtain core source directories from
+`scripts/check_layers.sh --print-core`. `scripts/check_layers.sh` checks
 declared Cargo metadata dependencies, including optional and target-specific
 edges. Core may depend only on core. Signing may use core and third-party
 k256, sha3, sha2 and hmac. Standard I/O may use core and standard I/O. Core,
@@ -106,13 +107,22 @@ Edge may use third parties and all workspace layers except program and test.
 Program and test may compose freely. The layer self-test checks a good
 workspace and rejects individual mutations with rule-specific diagnostics.
 
-Core libraries require `#![no_std]` and have no `build.rs`,
+The allowlist checks k256, sha3, sha2, hmac and trybuild by name. Before the
+first sign crate, verify their source (registry plus checksum) and make
+`dep_count.sh` count any non-member path package as third-party (d13-f3).
+
+Core crates live at `crates/<name>` and require exactly one lib target at
+`src/lib.rs`. Core forbids bin, example, proc-macro, cdylib, dylib, staticlib
+and build-script targets. The purity scanner requires a real `#![no_std]`
+crate attribute by matching its tokens at depth zero. Core libraries have no
 `[build-dependencies]` or `[features]` (d12-f6). Core tests that use std live
 in `tests/` because Cargo compiles them separately from the library. The purity
 scan rejects `extern crate std` even inside a `#[cfg(test)]` module under `src/`.
 
 `check_production.py` checks both dev and release profiles (d12-f8). Core
-crates have no features, so feature-gated code cannot be enabled. Until a
+crates have no features, so feature-gated code cannot be enabled. Dead cfg code such as `cfg(any())` and `cfg(windows)`
+is never compiled on the Linux host and stays unscanned by the production
+checker, like `#[cfg(test)]` code in `src/`. Until a
 `-Z` or Miri/fuzz layer exists, the denylist accepts residual panic risks in
 `BTreeMap`/`VecDeque` `Index`, `RefCell`, `char::from_digit`, the radix in
 `from_str_radix`, `String::{remove, insert, insert_str, split_off, drain, replace_range}`,

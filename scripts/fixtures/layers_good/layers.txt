@@ -4,3 +4,5 @@ pm-sign sign
 pm-journal stdio
 pm-venue edge
 pm-engine program
+pm-io2 stdio
+pm-itest test

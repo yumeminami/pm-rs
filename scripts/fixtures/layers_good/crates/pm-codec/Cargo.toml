@@ -5,3 +5,6 @@ edition = "2021"
 
 [dev-dependencies]
 sha2 = { path = "../../vendor/sha2" }
+
+[dependencies]
+pm-types = { path = "../pm-types" }
