@@ -103,6 +103,7 @@ pub struct OpenReport {
 #[derive(Debug, PartialEq, Eq)]
 pub enum OpenError {
     Locked,
+    UnknownHeld,
     Io(ErrorKind),
     Refused {
         segment: usize,
@@ -428,23 +429,25 @@ fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
         .ok()
         .and_then(|n| bytes.get(..n))
         .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
-    let intents = crate::records::durable_intents(kept).map_err(OpenError::Io)?;
-    let (file, dropped_torn, placement_hold) = if let Some(kind) = decision {
+    let mut intents = crate::records::durable_intents(kept).map_err(OpenError::Io)?;
+    let (file, dropped_torn, new_cut) = if let Some(kind) = decision {
         let len = u64::try_from(tail.len()).map_err(|_| OpenError::Io(ErrorKind::InvalidData))?;
         let note = format!("auto:\tP1 offset={at} len={len} kind={kind:?} last_seq={seq}");
         let (file, cut) = cut(dir, &bytes, kind, at, len, &note)?;
-        (
-            file,
-            Some(DroppedTorn { at, len }),
-            Some(PlacementHold { cut, last_seq: seq }),
-        )
+        (file, Some(DroppedTorn { at, len }), Some(cut))
     } else {
         let file = File::options().append(true).open(dir.join(GENESIS))?;
         file.sync_data()?;
         File::open(dir)?.sync_all()?;
-        (file, None, crate::query_placement_hold(dir)?)
+        (file, None, None)
     };
-    if let Some(PlacementHold { cut, last_seq }) = &placement_hold {
+    let placement_hold = crate::query_placement_hold(dir)?;
+    intents.extend(crate::held::intent_ids(dir)?);
+    if let Some((cut, last_seq)) = new_cut
+        .as_ref()
+        .map(|cut| (cut, seq))
+        .or_else(|| placement_hold.as_ref().map(|h| (&h.cut, h.last_seq)))
+    {
         eprintln!(
             "pm-journal: P1 auto-cut offset={} len={} kind={:?} last_seq={last_seq}",
             cut.at, cut.len, cut.kind
@@ -454,7 +457,7 @@ fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
         Writer::new(lock, file, run_id, seq, at, intents),
         OpenReport {
             last_seq: Some(seq),
-            cut: placement_hold.as_ref().map(|hold| hold.cut.clone()),
+            cut: new_cut.or_else(|| placement_hold.as_ref().map(|hold| hold.cut.clone())),
             placement_hold,
             dropped_torn,
         },
@@ -480,7 +483,7 @@ fn reopen_bytes(
     bytes: Vec<u8>,
 ) -> OpenResult {
     use Verdict::*;
-    let (file, seq, end, cut, intents) = match classify(&[&bytes], 1, bound) {
+    let (file, seq, end, cut, mut intents) = match classify(&[&bytes], 1, bound) {
         Clean {
             last_seq: Some(seq),
             end,
@@ -546,13 +549,15 @@ fn reopen_bytes(
             (file, seq, at, Some(cut), intents)
         }
     };
+    let placement_hold = crate::query_placement_hold(dir)?;
+    intents.extend(crate::held::intent_ids(dir)?);
     Ok((
         Writer::new(lock, file, run_id, seq, end, intents),
         OpenReport {
             last_seq: Some(seq),
             dropped_torn: None,
-            placement_hold: None,
-            cut,
+            cut: cut.or_else(|| placement_hold.as_ref().map(|hold| hold.cut.clone())),
+            placement_hold,
         },
     ))
 }

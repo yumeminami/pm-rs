@@ -268,3 +268,49 @@ fn placement_hold_survives_sigkill_after_truncate() {
     let _guard = SERIAL.lock().unwrap();
     crash_and_recover("truncate");
 }
+
+#[test]
+fn second_tear_crash_keeps_original_hold() {
+    let _guard = SERIAL.lock().unwrap();
+    for step in ["backup", "note", "truncate"] {
+        let (d, w) = common::fresh(&format!("second-tear-kill-{step}"));
+        drop(w);
+        let path = d.0.join(SEG);
+        let prefix = fs::read(&path).unwrap();
+        reopen_helpers::tail(&d, b"P");
+        let first = fs::read(&path).unwrap();
+        let hold = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk)
+            .unwrap()
+            .1
+            .placement_hold
+            .unwrap();
+        reopen_helpers::tail(&d, b"PMJ");
+        let second = fs::read(&path).unwrap();
+        let killed = child("child_check", &d)
+            .env("PM_JOURNAL_TEST_CRASH_AFTER", step)
+            .output()
+            .unwrap();
+        assert_eq!(killed.status.signal(), Some(9));
+        let extra = hold.cut.backup.with_added_extension("again-1");
+        assert_eq!(fs::read(&extra).unwrap(), second);
+        assert_eq!(
+            extra.with_added_extension("extra").exists(),
+            step != "backup"
+        );
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            if step == "truncate" { &prefix } else { &second }.as_slice()
+        );
+        assert_eq!(
+            pm_journal::query_placement_hold(&d.0).unwrap().as_ref(),
+            Some(&hold)
+        );
+        let (_, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+        assert_eq!(report.placement_hold.as_ref(), Some(&hold));
+        assert_eq!(fs::read(path).unwrap(), prefix);
+        assert_eq!(fs::read(&hold.cut.backup).unwrap(), first);
+        assert_eq!(fs::read(&extra).unwrap(), second);
+        assert!(extra.with_added_extension("extra").is_file());
+        assert!(!hold.cut.backup.with_added_extension("again-2").exists());
+    }
+}

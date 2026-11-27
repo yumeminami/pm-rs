@@ -730,3 +730,243 @@ fn c11_page_boundary_tears() {
 
 #[path = "journal/typed_append.rs"]
 mod typed_append;
+
+fn release(d: &Dir, hold: &PlacementHold) -> Result<(), OpenError> {
+    release_placement_hold(&d.0, hold, OperatorAck::new("reviewed").unwrap())
+}
+
+#[test]
+fn second_tear_groups_immutable_evidence() {
+    let (d, point) = recorded("hold-followup-retear");
+    let path = d.0.join(SEG);
+    let prefix = fs::read(&path).unwrap();
+    tail(&d, b"P");
+    let original = check_auto(&d, u64::try_from(prefix.len()).unwrap(), 1, CutKind::Torn);
+    let first = fs::read(&original.cut.backup).unwrap();
+    let count = || fs::read_dir(d.0.join("backup")).unwrap().count();
+    let initial = count();
+    tail(&d, b"P");
+    assert_eq!(
+        check_auto(&d, u64::try_from(prefix.len()).unwrap(), 1, CutKind::Torn),
+        original
+    );
+    assert_eq!(count(), initial);
+    tail(&d, b"PM");
+    let second = fs::read(&path).unwrap();
+    let (_, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+    let backup = report.cut.unwrap().backup;
+    assert_ne!(backup, original.cut.backup);
+    assert_eq!(fs::read(&backup).unwrap(), second);
+    assert_eq!(fs::read(&original.cut.backup).unwrap(), first);
+    assert_eq!(fs::read(path).unwrap(), prefix);
+    assert_eq!(report.placement_hold.as_ref(), Some(&original));
+    let second_count = count();
+    tail(&d, b"PM");
+    assert_eq!(
+        Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk)
+            .unwrap()
+            .1
+            .cut
+            .unwrap()
+            .backup,
+        backup
+    );
+    assert_eq!(count(), second_count);
+    assert_eq!(
+        reopen(&d, point).unwrap().1.placement_hold.as_ref(),
+        Some(&original)
+    );
+    let (w, report) =
+        Writer::open_acknowledged(&d.0, 7, OperatorAck::new("checked").unwrap()).unwrap();
+    assert_eq!(report.placement_hold.as_ref(), Some(&original));
+    assert_eq!(report.cut.as_ref(), Some(&original.cut));
+    assert_eq!(release(&d, &original), Err(Locked));
+    drop(w);
+    release(&d, &original).unwrap();
+    assert_eq!(query_placement_hold(&d.0).unwrap(), None);
+}
+
+#[test]
+fn largest_hold_releases_first_and_checks_release_hash() {
+    let (d, _) = recorded("hold-followup-max");
+    let path = d.0.join(SEG);
+    let at = path.metadata().unwrap().len();
+    tail(&d, b"P");
+    let small = check_auto(&d, at, 1, CutKind::Torn);
+    let (mut w, _) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+    w.append(6, 0, 0, b"advance").unwrap();
+    w.commit().unwrap();
+    drop(w);
+    let at = path.metadata().unwrap().len();
+    tail(&d, b"P");
+    let large = check_auto(&d, at, 2, CutKind::Torn);
+    assert_eq!(
+        release(&d, &small),
+        Err(Io(std::io::ErrorKind::InvalidInput))
+    );
+    release(&d, &large).unwrap();
+    assert_eq!(query_placement_hold(&d.0).unwrap(), Some(small));
+    fs::write(
+        large.cut.backup.with_added_extension("release"),
+        format!("backup_sha256={}\tnote=reviewed\n", "00".repeat(32)),
+    )
+    .unwrap();
+    assert_eq!(
+        query_placement_hold(&d.0),
+        Err(Io(std::io::ErrorKind::InvalidData))
+    );
+    assert_eq!(
+        Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).err(),
+        Some(Io(std::io::ErrorKind::InvalidData))
+    );
+}
+
+#[test]
+fn disk_exact_zero_limit() {
+    let (d, _) = recorded("hold-followup-zero-limit");
+    let at = d.0.join(SEG).metadata().unwrap().len();
+    tail(&d, &vec![0; usize::try_from(MAX_ROUND_BYTES).unwrap()]);
+    check_auto(&d, at, 1, CutKind::Zero);
+    disk_refusal(
+        "hold-followup-zero-over",
+        &vec![0; usize::try_from(MAX_ROUND_BYTES + 1).unwrap()],
+        pm_codec::CorruptReason::TailTooLong,
+    );
+}
+
+#[test]
+fn held_prepared_requires_reconciliation() {
+    use std::cell::Cell;
+    struct Venue(ReconcileAnswer, Cell<u32>, Cell<bool>, Cell<u32>);
+    impl VenueReconcile for Venue {
+        fn get(&self, hash: &[u8; 32]) -> ReconcileAnswer {
+            self.3.set(self.3.get() + 1);
+            assert_eq!(hash, typed_append::prepared(2).order_hash());
+            self.0
+        }
+        fn adopt(&self, p: &Prepared, answer: ReconcileAnswer) -> Result<(), OpenError> {
+            if answer != self.0 || p != &typed_append::prepared(2) {
+                return Err(Io(std::io::ErrorKind::InvalidData));
+            }
+            if self.2.replace(false) {
+                return Err(Io(std::io::ErrorKind::Interrupted));
+            }
+            self.1.set(self.1.get() + 1);
+            Ok(())
+        }
+    }
+    for answer in [
+        ReconcileAnswer::Adopted,
+        ReconcileAnswer::Terminal,
+        ReconcileAnswer::Inconclusive,
+    ] {
+        let (d, mut w) = fresh(&format!("hold-followup-prepared-{answer:?}"));
+        w.append_prepared(0, 0, typed_append::prepared(1)).unwrap();
+        w.commit().unwrap();
+        let point = w.synced_point().unwrap();
+        let path = d.0.join(SEG);
+        let at = usize::try_from(path.metadata().unwrap().len()).unwrap();
+        w.append_prepared(0, 0, typed_append::prepared(2)).unwrap();
+        w.commit().unwrap();
+        drop(w);
+        let mut bytes = fs::read(&path).unwrap();
+        let len = bytes.len() - at - HEADER_LEN;
+        *bytes
+            .get_mut(at + 4..)
+            .unwrap()
+            .first_chunk_mut::<4>()
+            .unwrap() = u32::try_from(len + 50).unwrap().to_le_bytes();
+        // Exercise an inventoried second tear under an initially empty hold.
+        if answer == ReconcileAnswer::Terminal {
+            fs::write(&path, bytes.get(..at).unwrap()).unwrap();
+            tail(&d, b"P");
+            check_auto(&d, u64::try_from(at).unwrap(), 2, CutKind::Torn);
+        }
+        fs::write(&path, bytes).unwrap();
+        let (mut w, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+        let hold = report.placement_hold.unwrap();
+        assert_eq!(
+            w.append_prepared(0, 0, typed_append::prepared(1)),
+            Err(J::DuplicateIntent)
+        );
+        assert_eq!(
+            w.append_prepared(0, 0, typed_append::prepared(2)),
+            Err(J::DuplicateIntent)
+        );
+        drop(w);
+        assert_eq!(
+            reopen(&d, point)
+                .unwrap()
+                .0
+                .append_prepared(0, 0, typed_append::prepared(2)),
+            Err(J::DuplicateIntent)
+        );
+        assert_eq!(
+            Writer::open_acknowledged(&d.0, 7, OperatorAck::new("checked").unwrap())
+                .unwrap()
+                .0
+                .append_prepared(0, 0, typed_append::prepared(2)),
+            Err(J::DuplicateIntent)
+        );
+        assert_eq!(release(&d, &hold), Err(UnknownHeld));
+        let venue = Venue(
+            answer,
+            Cell::new(0),
+            Cell::new(answer == ReconcileAnswer::Terminal),
+            Cell::new(0),
+        );
+        if answer == ReconcileAnswer::Terminal {
+            assert_eq!(
+                reconcile_held_orders(&d.0, &venue),
+                Err(Io(std::io::ErrorKind::Interrupted))
+            );
+            assert_eq!(release(&d, &hold), Err(UnknownHeld));
+        }
+        let result = reconcile_held_orders(&d.0, &venue);
+        assert_eq!(venue.3.get(), 1);
+        if answer == ReconcileAnswer::Inconclusive {
+            assert_eq!(result, Err(UnknownHeld));
+            assert_eq!(venue.1.get(), 0);
+            assert_eq!(release(&d, &hold), Err(UnknownHeld));
+            assert_eq!(query_placement_hold(&d.0).unwrap(), Some(hold));
+        } else {
+            result.unwrap();
+            assert_eq!(venue.1.get(), 1);
+            release(&d, &hold).unwrap();
+            assert_eq!(query_placement_hold(&d.0).unwrap(), None);
+        }
+        assert_eq!(
+            Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk)
+                .unwrap()
+                .0
+                .append_prepared(0, 0, typed_append::prepared(2)),
+            Err(J::DuplicateIntent)
+        );
+    }
+}
+
+#[test]
+fn partial_prepared_is_not_inventoried() {
+    let (d, mut w) = fresh("hold-followup-partial-prepared");
+    w.append_prepared(0, 0, typed_append::prepared(1)).unwrap();
+    w.commit().unwrap();
+    let path = d.0.join(SEG);
+    let at = path.metadata().unwrap().len();
+    w.append_prepared(0, 0, typed_append::prepared(2)).unwrap();
+    w.commit().unwrap();
+    drop(w);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(at + 100)
+        .unwrap();
+    let (mut w, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+    assert_eq!(
+        w.append_prepared(0, 0, typed_append::prepared(1)),
+        Err(J::DuplicateIntent)
+    );
+    assert_eq!(w.append_prepared(0, 0, typed_append::prepared(2)), Ok(3));
+    drop(w);
+    release(&d, &report.placement_hold.unwrap()).unwrap();
+}

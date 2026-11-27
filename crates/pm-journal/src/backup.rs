@@ -13,7 +13,7 @@ use std::{
     path::Path,
 };
 
-fn hex(hash: [u8; 32]) -> String {
+pub(super) fn hex(hash: [u8; 32]) -> String {
     hash.map(|b| format!("{b:02x}")).concat()
 }
 fn failed(e: io::Error) -> OpenError {
@@ -22,7 +22,7 @@ fn failed(e: io::Error) -> OpenError {
 fn collision(path: &Path) -> OpenError {
     OpenError::BackupExists { path: path.into() }
 }
-fn publish(
+pub(super) fn publish(
     dir: &File,
     path: &Path,
     bytes: &[u8],
@@ -76,7 +76,7 @@ pub(super) fn cut(
     // needs fresh evidence, even when the damaged bytes are identical.
     let auto = note.starts_with("auto:\t");
     let mut generation = 1u64;
-    let backup = loop {
+    let root = loop {
         let path = folder.join(format!("{GENESIS}.cut-{at}.{generation}"));
         if !auto
             || !path
@@ -92,7 +92,29 @@ pub(super) fn cut(
     };
     let backup_sha256 = sha256(bytes);
     let matches = |b: &[u8]| b.len() == bytes.len() && sha256(b) == backup_sha256;
-    publish(&parent, &backup, bytes, matches)?;
+    let mut backup = root.clone();
+    let mut counter = 0u64;
+    loop {
+        match publish(&parent, &backup, bytes, matches) {
+            Err(OpenError::BackupExists { .. }) if auto => {
+                // Only a completed auto-cut owns a generation. Foreign files
+                // and operator backups retain the original collision behavior.
+                let evidence = if counter == 0 { "note" } else { "extra" };
+                match fs::read_to_string(backup.with_added_extension(evidence)) {
+                    Ok(record) if record.contains("\tnote=auto:\t") => {}
+                    _ => return Err(collision(&backup)),
+                }
+                counter = counter
+                    .checked_add(1)
+                    .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
+                backup = root.with_added_extension(format!("again-{counter}"));
+            }
+            result => {
+                result?;
+                break;
+            }
+        }
+    }
     if !matches(&fs::read(&backup).map_err(failed)?) {
         return Err(collision(&backup));
     }
@@ -100,10 +122,13 @@ pub(super) fn cut(
     if auto {
         crash_after("backup")?;
     }
+    if auto {
+        crate::held::publish_inventory(&parent, &backup, bytes, at)?;
+    }
     let content = format!("backup_sha256={}\tnote={note}\n", hex(backup_sha256));
     publish(
         &parent,
-        &backup.with_added_extension("note"),
+        &backup.with_added_extension(if counter == 0 { "note" } else { "extra" }),
         content.as_bytes(),
         |b| b == content.as_bytes(),
     )?;
@@ -255,6 +280,7 @@ pub fn release_placement_hold(
         return Err(OpenError::Io(ErrorKind::InvalidInput));
     }
     let parent = File::open(dir.join("backup"))?;
+    crate::held::require_answers(dir)?;
     let content = format!(
         "backup_sha256={}\tnote={}\n",
         hex(hold.cut.backup_sha256),
@@ -268,7 +294,7 @@ pub fn release_placement_hold(
     )
 }
 
-fn decode_hash(s: &str) -> Option<[u8; 32]> {
+pub(super) fn decode_hash(s: &str) -> Option<[u8; 32]> {
     if !s.is_ascii() || s.len() != 64 {
         return None;
     }

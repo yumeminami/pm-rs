@@ -35,7 +35,7 @@ fn bytes(s: &str) -> Vec<u8> {
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
-fn prepared(id: u64) -> Prepared {
+pub(super) fn prepared(id: u64) -> Prepared {
     typed_prepared(id, OrderType::Fok, 0).unwrap()
 }
 fn typed_prepared(id: u64, order_type: OrderType, expiration: u64) -> Result<Prepared, J> {
