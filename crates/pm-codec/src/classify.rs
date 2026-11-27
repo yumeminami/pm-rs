@@ -88,9 +88,9 @@ pub enum Verdict {
 
 /// Inspect ordered segments. The bytewise scan costs O(bytes * record size)
 /// in the worst case when many candidate headers require checksum validation.
-/// `classify` protects `L.segment` and later segments only. It cannot detect an earlier segment
-/// shortened exactly at a record boundary because it checks only `L.segment`'s length
-/// against `L.offset`. The P9 chain check covers that gap.
+/// `classify` protects `L.segment` and later segments only. It cannot, from L alone, verify
+/// the original length of an earlier segment shortened exactly at a record boundary.
+/// The P9 chain check covers that gap.
 /// The caller verifies sealed earlier segments against the §9 chain and manifest before calling
 /// `classify`, and passes the real, un-compacted segment list.
 pub fn classify(segments: &[&[u8]], expected_first_seq: u64, bound: DurableBound) -> Verdict {

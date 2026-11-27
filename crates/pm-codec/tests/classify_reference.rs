@@ -1,6 +1,8 @@
 //! Exercise PMJ1 recovery on reproducible damage. A surviving later record
 //! must prevent a cut. Compare complete verdicts with an independent parser
 //! across generated cases, including the reason for each refusal.
+//! The reference and `classify` share an author and structure, so both could
+//! misread the spec the same way.
 #![allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -217,7 +219,8 @@ fn exhaustive(stats: &mut Stats, bytes: &[u8], starts: &[usize], first: u64) {
         .iter()
         .copied()
         .chain([bytes.len() + 1])
-        .map(|x| Some((0, x)));
+        .map(|x| Some((0, x)))
+        .chain([Some((1, 0)), Some((2, 0))]);
     for bound in std::iter::once(None).chain(bounds) {
         let mut check = |b: &[u8], intact| stats.compare(&[b], first, bound, intact);
         check(bytes, false);
@@ -240,7 +243,14 @@ fn exhaustive(stats: &mut Stats, bytes: &[u8], starts: &[usize], first: u64) {
     }
     for &split in &starts[1..starts.len() - 1] {
         let (a, b) = bytes.split_at_checked(split).unwrap();
-        for bound in [None, Some((0, split)), Some((1, 0)), Some((1, b.len()))] {
+        for bound in [
+            None,
+            Some((0, split)),
+            Some((1, 0)),
+            Some((1, b.len())),
+            Some((2, 0)),
+            Some((3, 0)),
+        ] {
             for i in 0..bytes.len() {
                 let mut damaged = bytes.to_vec();
                 damaged[i] ^= 0x40;
@@ -249,6 +259,7 @@ fn exhaustive(stats: &mut Stats, bytes: &[u8], starts: &[usize], first: u64) {
             }
             for i in 0..=a.len() {
                 stats.compare(&[&a[..i], b], first, bound, false);
+                stats.compare(&[&a[..i], &[], b], first, bound, false);
             }
             for i in 0..=b.len() {
                 stats.compare(&[a, &b[..i]], first, bound, false);
@@ -314,6 +325,14 @@ fn reference_differential() {
         stats.compare(&[&[], &bytes], 0, Some((1, 1)), false);
         exhaustive(&mut stats, &bytes, &starts, first);
     }
+    let zeros = vec![0; 4_194_305];
+    for bound in [None, Some((0, 0))] {
+        stats.compare(&[&zeros], 1, bound, false);
+    }
+    let mut wrapped = Vec::new();
+    append(&mut wrapped, u64::MAX, &[]);
+    append(&mut wrapped, 0, &[]);
+    stats.compare(&[&wrapped], u64::MAX, None, true);
     let exhaustive = stats.cases;
     for _ in 0..4000 {
         random_case(&mut rng, &mut stats);

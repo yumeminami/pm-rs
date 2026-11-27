@@ -78,7 +78,7 @@ L is the exclusive end of the last fsynced
 prefix recorded in the newest checkpoint or manifest (M1c). M0 takes L
 from the caller. Compare positions as (segment, offset).
 A checkpoint or manifest records L = (n, offset) only after the segment file holding its SegmentStart has been fdatasynced and its parent directory fsynced, and offset lies within that synced prefix; never record L inside a segment whose start is not yet durable.
-classify protects L.segment and later segments only. It cannot detect an earlier segment shortened exactly at a record boundary because it checks only L.segment's length against L.offset. The P9 chain check covers that gap.
+classify protects L.segment and later segments only. It cannot, from L alone, verify the original length of an earlier segment shortened exactly at a record boundary. The P9 chain check covers that gap.
 The caller verifies sealed earlier segments against the §9 chain and manifest before calling classify, and passes the real, un-compacted segment list.
 L is a stale lower bound. Checkpoints run every 10 minutes or 100,000 records.
 D >= L does not prove that bytes after L were never synced.

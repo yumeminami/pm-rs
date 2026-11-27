@@ -286,3 +286,22 @@ fn frame_differential_vs_reference() {
     }
     assert_eq!(seen, [true; 5]);
 }
+
+#[test]
+fn crc_covers_len_field() {
+    let mut frame = Vec::new();
+    encode_record(&FIELDS, b"k=v", &mut frame).unwrap();
+    let stored = u32::from_le_bytes(frame[8..12].try_into().unwrap());
+    let rest = &frame[12..];
+    let with_len = crc32c(0, &[&frame[4..8], &[0; 4], rest].concat());
+    let no_len = crc32c(0, &[&[0; 4][..], rest].concat());
+    assert_eq!(stored, with_len);
+    assert_ne!(stored, no_len);
+    assert!(decode_at(&frame, 0).is_ok());
+
+    let mut damaged = frame.clone();
+    for (byte, replacement) in damaged[8..12].iter_mut().zip(no_len.to_le_bytes()) {
+        *byte = replacement;
+    }
+    assert_eq!(decode_at(&damaged, 0), Err(DecodeError::BadCrc));
+}
