@@ -10,7 +10,7 @@
 use pm_oms::{apply, maker_taker_amounts, OrderEvent as E, OrderState as S};
 use pm_types::{Micros, Price, Qty, Side, TypesError};
 
-// Each row lists every legal event. All other columns must return InvalidTransition.
+// Each row pins the exact result for every event.
 #[test]
 fn committed_evidence_matrix_including_inconclusive_404() {
     use S::*;
@@ -56,7 +56,7 @@ fn committed_evidence_matrix_including_inconclusive_404() {
             [
                 u,
                 err,
-                Ok(None),
+                Err(TypesError::UnknownOrder),
                 err,
                 err,
                 err,
@@ -178,8 +178,9 @@ fn raw_zero_price_cannot_supply_signing_amounts() {
 #[test]
 fn replay_journaled_reconcile_answers_never_err() {
     use S::*;
+    assert_eq!(apply(None, E::Adopted), Err(TypesError::UnknownOrder));
+    assert_eq!(apply(None, E::Inconclusive), Ok(None));
     for state in [
-        None,
         Some(Unknown),
         Some(UnknownHeld),
         Some(Ack),

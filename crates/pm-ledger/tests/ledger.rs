@@ -18,6 +18,11 @@ fn buy_then_sell_restores_opening_balances() {
     let mut ledger = opening;
     assert_eq!(ledger.inventory(), None);
     assert_eq!(
+        ledger.apply(Side::Buy, Micros::new(0), qty),
+        Err(TypesError::OutOfRange)
+    );
+    assert_eq!(ledger, opening);
+    assert_eq!(
         ledger.apply(Side::Sell, collateral, qty),
         Err(TypesError::OutOfRange)
     );

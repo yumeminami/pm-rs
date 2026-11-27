@@ -48,6 +48,7 @@ pub fn apply(
         (None, E::PreparedCommitted) => Unknown,
         (Some(Unknown), E::PlaceAccepted) => Ack,
         (Some(Unknown | UnknownHeld | CancelUnknown), E::Adopted) => Live,
+        (None, E::Adopted) => return Err(TypesError::UnknownOrder),
         (_, E::Adopted | E::Inconclusive) => return Ok(state),
         (Some(Released), E::PreparedCommitted) => return Err(TypesError::InvalidTransition),
         (Some(Released), _) => Released,

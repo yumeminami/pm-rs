@@ -103,3 +103,14 @@ fn sell_holds_and_returns_shares() {
         Ok(Hold::Shares(Some(Qty::new(3_000_000).unwrap())))
     );
 }
+
+#[test]
+fn fully_spent_sell_releases_no_shares_on_match() {
+    let order = intent(Side::Sell, "0.44", "5").unwrap();
+    let RiskDecision::Reserved(mut r) = reserve(&order) else {
+        panic!("expected reservation")
+    };
+    r.apply(Hold::Shares(Some(order.size()))).unwrap();
+    assert_eq!(r.held(), Hold::Shares(None));
+    assert_eq!(r.release(ReleaseReason::Matched), Ok(Hold::Shares(None)));
+}

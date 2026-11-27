@@ -22,6 +22,7 @@ pub enum TypesError {
     BadExpiration,
     BufferTooSmall,
     InvalidTransition,
+    UnknownOrder,
 }
 
 pub enum PlaceOrder {}
