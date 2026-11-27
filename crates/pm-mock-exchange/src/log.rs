@@ -16,11 +16,13 @@ pub fn outcome(
     intent: Option<&str>,
     hash: Option<&str>,
     status: u16,
+    dropped: bool,
 ) -> Result<()> {
+    let event = if dropped { "DROPPED" } else { "OUTCOME" };
     append(
         path,
         format!(
-            "OUTCOME\t{method}\t{target}\t{}\t{}\t{status}\n",
+            "{event}\t{method}\t{target}\t{}\t{}\t{status}\n",
             intent.unwrap_or("-"),
             hash.unwrap_or("-")
         ),
