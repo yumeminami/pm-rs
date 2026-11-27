@@ -1,6 +1,5 @@
 //! Publish a synced genesis with a hard link to avoid exposing a partial frame.
-//! KnownOnDisk can discard a nonzero short frame at EOF when no later frame validates.
-//! Acknowledgment follows sync of the whole frame, so the partial frame was never acked.
+//! A torn write and a damaged length field can both look short. Preserve the whole segment.
 //! [etcd WAL Repair](https://github.com/etcd-io/etcd/blob/v3.5.17/server/wal/repair.go)
 //! repairs unexpected EOF only in the last segment. Earlier-segment damage is fatal.
 //! [SQLite WAL recovery](https://sqlite.org/fileformat2.html#walformat) ignores an
@@ -69,12 +68,12 @@ pub enum LiveBound {
     Known(RecordedSync),
     KnownOnDisk,
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CutKind {
     Torn,
     Zero,
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cut {
     pub kind: CutKind,
     pub segment: usize,
@@ -83,6 +82,12 @@ pub struct Cut {
     pub backup: PathBuf,
     pub backup_sha256: [u8; 32],
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacementHold {
+    pub cut: Cut,
+    pub last_seq: u64,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct DroppedTorn {
     pub at: u64,
@@ -90,6 +95,7 @@ pub struct DroppedTorn {
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct OpenReport {
+    pub placement_hold: Option<PlacementHold>,
     pub dropped_torn: Option<DroppedTorn>,
     pub cut: Option<Cut>,
     pub last_seq: Option<u64>,
@@ -191,7 +197,7 @@ impl From<io::Error> for OpenError {
 #[non_exhaustive]
 #[derive(Debug)]
 pub struct OperatorAck {
-    note: String,
+    pub(crate) note: String,
 }
 impl OperatorAck {
     /// Accepts a nonblank, control-free note of at most 512 bytes.
@@ -229,7 +235,7 @@ fn create(dir: &Path, run_id: u32) -> io::Result<u64> {
     Ok(file.metadata()?.len())
 }
 type OpenResult = Result<(Writer, OpenReport), OpenError>;
-fn lock(dir: &Path) -> Result<File, OpenError> {
+pub(crate) fn lock(dir: &Path) -> Result<File, OpenError> {
     let path = dir.join("LOCK");
     match fs::symlink_metadata(&path) {
         Ok(m) if !m.is_file() => return Err(OpenError::UnknownEntry("LOCK".into())),
@@ -298,6 +304,7 @@ impl Writer {
                 last_seq: Some(1),
                 dropped_torn: None,
                 cut: None,
+                placement_hold: None,
             },
         ))
     }
@@ -360,13 +367,37 @@ fn clean_temps(dir: &Path, temps: Vec<PathBuf>) -> Result<(), OpenError> {
     }
     Ok(())
 }
+// Called only on the suffix starting at the first undecodable frame boundary.
+fn decide_tail(tail: &[u8], error: pm_codec::DecodeError) -> Result<CutKind, CorruptReason> {
+    let kind = if tail.iter().all(|&b| b == 0) {
+        if u64::try_from(tail.len()).unwrap_or(u64::MAX) > pm_codec::MAX_ROUND_BYTES {
+            return Err(CorruptReason::TailTooLong);
+        }
+        CutKind::Zero
+    } else if error == pm_codec::DecodeError::Short
+        && (tail.starts_with(&pm_codec::MAGIC) || pm_codec::MAGIC.starts_with(tail))
+    {
+        CutKind::Torn
+    } else {
+        return Err(CorruptReason::DurableDamage);
+    };
+    if tail
+        .iter()
+        .enumerate()
+        .skip(1)
+        .any(|(i, &b)| b == b'P' && decode_at(tail, i).is_ok())
+    {
+        return Err(CorruptReason::DurableDamage);
+    }
+    Ok(kind)
+}
 fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
     let (bytes, temps) = segment(dir)?;
     clean_temps(dir, temps)?;
     let mut tail = bytes.as_slice();
     let mut seq = 0u64;
     let mut at = 0u64;
-    let mut dropped_torn = None;
+    let mut decision = None;
     while !tail.is_empty() {
         let reason = match decode_at(tail, 0) {
             Ok(frame) if seq.checked_add(1) == Some(frame.header.seq) => {
@@ -379,18 +410,13 @@ fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
                 continue;
             }
             Ok(_) => CorruptReason::SeqGap,
-            Err(pm_codec::DecodeError::Short)
-                if tail.iter().any(|&b| b != 0)
-                    && !(1..tail.len()).any(|i| decode_at(tail, i).is_ok()) =>
-            {
-                dropped_torn = Some(DroppedTorn {
-                    at,
-                    len: u64::try_from(tail.len())
-                        .map_err(|_| OpenError::Io(ErrorKind::InvalidData))?,
-                });
-                break;
-            }
-            Err(_) => CorruptReason::DurableDamage,
+            Err(error) => match decide_tail(tail, error) {
+                Ok(kind) => {
+                    decision = Some(kind);
+                    break;
+                }
+                Err(reason) => reason,
+            },
         };
         return Err(OpenError::Refused {
             segment: 0,
@@ -403,20 +429,33 @@ fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
         .and_then(|n| bytes.get(..n))
         .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
     let intents = crate::records::durable_intents(kept).map_err(OpenError::Io)?;
-    let file = File::options().append(true).open(dir.join(GENESIS))?;
-    if dropped_torn.is_some() {
-        file.set_len(at)?;
-    }
-    file.sync_data()?;
-    File::open(dir)?.sync_all()?;
-    if let Some(DroppedTorn { at, len }) = dropped_torn {
-        eprintln!("pm-journal: dropping torn tail at offset={at} len={len}");
+    let (file, dropped_torn, placement_hold) = if let Some(kind) = decision {
+        let len = u64::try_from(tail.len()).map_err(|_| OpenError::Io(ErrorKind::InvalidData))?;
+        let note = format!("auto:\tP1 offset={at} len={len} kind={kind:?} last_seq={seq}");
+        let (file, cut) = cut(dir, &bytes, kind, at, len, &note)?;
+        (
+            file,
+            Some(DroppedTorn { at, len }),
+            Some(PlacementHold { cut, last_seq: seq }),
+        )
+    } else {
+        let file = File::options().append(true).open(dir.join(GENESIS))?;
+        file.sync_data()?;
+        File::open(dir)?.sync_all()?;
+        (file, None, crate::query_placement_hold(dir)?)
+    };
+    if let Some(PlacementHold { cut, last_seq }) = &placement_hold {
+        eprintln!(
+            "pm-journal: P1 auto-cut offset={} len={} kind={:?} last_seq={last_seq}",
+            cut.at, cut.len, cut.kind
+        );
     }
     Ok((
         Writer::new(lock, file, run_id, seq, at, intents),
         OpenReport {
             last_seq: Some(seq),
-            cut: None,
+            cut: placement_hold.as_ref().map(|hold| hold.cut.clone()),
+            placement_hold,
             dropped_torn,
         },
     ))
@@ -512,6 +551,7 @@ fn reopen_bytes(
         OpenReport {
             last_seq: Some(seq),
             dropped_torn: None,
+            placement_hold: None,
             cut,
         },
     ))

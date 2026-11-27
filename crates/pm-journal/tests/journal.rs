@@ -149,6 +149,7 @@ fn open_discards_orphan_segment_tmp() {
     assert_eq!(
         report,
         OpenReport {
+            placement_hold: None,
             last_seq: Some(1),
             cut: None,
             dropped_torn: None,
@@ -413,7 +414,7 @@ fn known_refused_passthrough_seqgap_tailtoolong() {
 }
 
 #[test]
-fn known_on_disk_refuses_zero_crc_and_missing_segment() {
+fn known_on_disk_refuses_crc_and_missing_segment() {
     fn check(d: &Dir, offset: u64) {
         let before = snapshot(d);
         let err = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).err();
@@ -426,13 +427,6 @@ fn known_on_disk_refuses_zero_crc_and_missing_segment() {
             })
         );
         assert_eq!(snapshot(d), before);
-    }
-    for suffix in [&[0; 3][..], &[0; 64][..]] {
-        let (d, w) = fresh("disk-tail");
-        drop(w);
-        let at = d.0.join(SEG).metadata().unwrap().len();
-        tail(&d, suffix);
-        check(&d, at);
     }
     let (d, mut w) = fresh("disk-crc");
     let path = d.0.join(SEG);
@@ -478,12 +472,16 @@ fn known_on_disk_drops_partial_frame() {
                 len: len.try_into().unwrap()
             })
         );
-        assert_eq!(report.cut, None);
+        assert_eq!(report.cut.as_ref().unwrap().kind, CutKind::Torn);
+        assert_eq!(report.placement_hold, query_placement_hold(&d.0).unwrap());
         assert_eq!(report.last_seq, Some(2));
         assert_eq!(w.synced_point(), Ok(point));
         assert!(!d.0.join(TMP).exists());
         assert_eq!(fs::read(path).unwrap(), kept);
-        assert!(!d.0.join("backup").exists());
+        assert_eq!(
+            fs::read(report.cut.unwrap().backup).unwrap(),
+            [kept.as_slice(), partial].concat()
+        );
         assert_eq!(w.append(6, 0, 0, b"next"), Ok(3));
         assert_eq!(commit(&mut w), (3, 3));
         drop(w);
@@ -499,24 +497,234 @@ fn known_on_disk_refuses_short_or_zero_region_before_valid_frame() {
     let mut short = frame(2, 6, 1, 0, 7);
     short.truncate(HEADER_LEN);
     *short.get_mut(5).unwrap() = 16; // Add 4096 to the little-endian payload length.
-    for region in [short, vec![0; 64]] {
-        let (d, w) = fresh("disk-mid");
-        drop(w);
-        tail(&d, &region);
-        // Even a checksum-valid frame with a stale sequence prevents a drop.
-        tail(&d, &frame(1, 6, 1, 0, 7));
-        fs::write(d.0.join(TMP), b"orphan").unwrap();
-        let path = d.0.join(SEG);
-        let before = fs::read(&path).unwrap();
-        assert!(matches!(
-            Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk),
-            Err(Refused {
-                reason: pm_codec::CorruptReason::DurableDamage,
-                ..
-            })
-        ));
-        assert!(!d.0.join(TMP).exists());
-        assert_eq!(fs::read(path).unwrap(), before);
+    region_before_valid("disk-short-valid", &short);
+}
+
+#[test]
+fn zero_then_valid_refuses() {
+    region_before_valid("disk-zero-valid", &[0; 64]);
+}
+
+fn region_before_valid(tag: &str, region: &[u8]) {
+    let (d, w) = fresh(tag);
+    drop(w);
+    tail(&d, region);
+    // Even a checksum-valid frame with a stale sequence prevents a drop.
+    tail(&d, &frame(1, 6, 1, 0, 7));
+    fs::write(d.0.join(TMP), b"orphan").unwrap();
+    let path = d.0.join(SEG);
+    let before = fs::read(&path).unwrap();
+    assert!(matches!(
+        Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk),
+        Err(Refused {
+            reason: pm_codec::CorruptReason::DurableDamage,
+            ..
+        })
+    ));
+    assert!(!d.0.join(TMP).exists());
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert!(!d.0.join("backup").exists());
+    assert_eq!(query_placement_hold(&d.0).unwrap(), None);
+}
+
+fn check_auto(d: &Dir, at: u64, seq: u64, kind: CutKind) -> PlacementHold {
+    let path = d.0.join(SEG);
+    let before = fs::read(&path).unwrap();
+    let len = u64::try_from(before.len())
+        .unwrap()
+        .checked_sub(at)
+        .unwrap();
+    let (_, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+    assert_eq!(report.dropped_torn, Some(DroppedTorn { at, len }));
+    assert_eq!(report.last_seq, Some(seq));
+    let hold = report.placement_hold.unwrap();
+    assert_eq!(hold.last_seq, seq);
+    assert_eq!((hold.cut.kind, hold.cut.at, hold.cut.len), (kind, at, len));
+    assert_eq!(report.cut.as_ref(), Some(&hold.cut));
+    assert_eq!(fs::read(&hold.cut.backup).unwrap(), before);
+    assert_eq!(
+        fs::read(path).unwrap(),
+        before.get(..usize::try_from(at).unwrap()).unwrap()
+    );
+    assert_eq!(query_placement_hold(&d.0).unwrap().as_ref(), Some(&hold));
+    hold
+}
+
+#[test]
+fn zero_tail_at_eof_recovers() {
+    for len in [1, 3, 64] {
+        let (d, _) = recorded("disk-zero-eof");
+        let at = d.0.join(SEG).metadata().unwrap().len();
+        tail(&d, &vec![0; len]);
+        check_auto(&d, at, 1, CutKind::Zero);
+    }
+}
+
+#[test]
+fn c07_synced_length_flip() {
+    let (d, mut w) = fresh("disk-length-flip");
+    w.append(6, 0, 0, &[7; 20]).unwrap();
+    assert_eq!(commit(&mut w), (2, 2));
+    let path = d.0.join(SEG);
+    let at = path.metadata().unwrap().len();
+    w.append(6, 0, 0, &[8; 20]).unwrap();
+    assert_eq!(commit(&mut w), (3, 3));
+    drop(w);
+    let mut bytes = fs::read(&path).unwrap();
+    let length = bytes
+        .get_mut(usize::try_from(at.checked_add(4).unwrap()).unwrap())
+        .unwrap();
+    assert_eq!(*length, 20);
+    *length = 64;
+    fs::write(path, bytes).unwrap();
+    check_auto(&d, at, 2, CutKind::Torn);
+}
+
+fn disk_refusal(tag: &str, suffix: &[u8], reason: pm_codec::CorruptReason) {
+    let (d, _) = recorded(tag);
+    let path = d.0.join(SEG);
+    let offset = path.metadata().unwrap().len();
+    tail(&d, suffix);
+    let before = fs::read(&path).unwrap();
+    fs::write(d.0.join(TMP), b"orphan").unwrap();
+    assert_eq!(
+        Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).err(),
+        Some(Refused {
+            segment: 0,
+            offset,
+            reason
+        })
+    );
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert!(!d.0.join(TMP).exists());
+    assert!(!d.0.join("backup").exists());
+    assert_eq!(query_placement_hold(&d.0).unwrap(), None);
+}
+
+#[test]
+fn disk_suffix_pins() {
+    use pm_codec::CorruptReason::*;
+    for suffix in [
+        b"b".as_slice(),
+        b"\0",
+        b"P",
+        &[0xff],
+        b"bad",
+        &[0xff; 43],
+        &[0xff; 44],
+        b"P\0",
+        b"\0x",
+        b"\0\0\0\0x",
+    ] {
+        if suffix == b"P" || suffix == b"\0" {
+            let (d, _) = recorded("disk-single-drop");
+            let at = d.0.join(SEG).metadata().unwrap().len();
+            tail(&d, suffix);
+            check_auto(
+                &d,
+                at,
+                1,
+                if suffix == b"P" {
+                    CutKind::Torn
+                } else {
+                    CutKind::Zero
+                },
+            );
+        } else {
+            disk_refusal("disk-pin-refusal", suffix, DurableDamage);
+        }
+    }
+    for len in [MAX_PAYLOAD + 1, u32::MAX] {
+        let mut header = frame(2, 6, 1, 0, 7);
+        *header
+            .get_mut(4..8)
+            .unwrap()
+            .first_chunk_mut::<4>()
+            .unwrap() = len.to_le_bytes();
+        disk_refusal("disk-length-limit", &header, DurableDamage);
+    }
+    disk_refusal("disk-large-zero", &vec![0; 5 << 20], TailTooLong);
+    disk_refusal("disk-seq-gap", &frame(3, 6, 1, 0, 7), SeqGap);
+}
+
+#[test]
+fn zero_in_middle_refuses() {
+    let mut bytes = frame(2, 6, 1, 0, 7);
+    bytes.get_mut(HEADER_LEN..HEADER_LEN + 8).unwrap().fill(0);
+    assert_eq!(
+        decode_at(&bytes, 0).unwrap_err(),
+        pm_codec::DecodeError::BadCrc
+    );
+    disk_refusal(
+        "disk-zero-payload",
+        &bytes,
+        pm_codec::CorruptReason::DurableDamage,
+    );
+}
+
+#[test]
+fn placement_hold_survives_until_release() {
+    let (d, _) = recorded("disk-hold-release");
+    let at = d.0.join(SEG).metadata().unwrap().len();
+    // Repeat at the same offset with identical bytes after releasing the first cut.
+    for _ in 0..2 {
+        tail(&d, b"P");
+        let hold = check_auto(&d, at, 1, CutKind::Torn);
+        let (_, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+        assert_eq!(report.cut.as_ref(), Some(&hold.cut));
+        assert_eq!(report.placement_hold.as_ref(), Some(&hold));
+        release_placement_hold(&d.0, &hold, OperatorAck::new("venue reconciled").unwrap()).unwrap();
+        assert_eq!(query_placement_hold(&d.0).unwrap(), None);
+        assert_eq!(
+            Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk)
+                .unwrap()
+                .1
+                .placement_hold,
+            None
+        );
+    }
+}
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Page stride is a nonzero constant"
+)]
+fn c11_page_boundary_tears() {
+    let (source, mut writer) = fresh("disk-c11-source");
+    writer.append(6, 0, 0, b"kept").unwrap();
+    let (_, ack) = commit(&mut writer);
+    let path = source.0.join(SEG);
+    let at = path.metadata().unwrap().len();
+    writer.append(6, 0, 0, &vec![7; 200 << 10]).unwrap();
+    commit(&mut writer);
+    drop(writer);
+    let end = path.metadata().unwrap().len();
+    for length in (at.next_multiple_of(4096)..end).step_by(4096).chain([
+        at + 1,
+        at + 43,
+        at + 44,
+        at + 45,
+        end - 1,
+    ]) {
+        let d = dir("disk-c11-copy");
+        let copy = d.0.join(SEG);
+        fs::copy(&path, &copy).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&copy)
+            .unwrap()
+            .set_len(length)
+            .unwrap();
+        check_auto(&d, at, ack, CutKind::Torn);
+        let kept = fs::read(copy).unwrap();
+        let mut offset = 0;
+        for seq in 1..=ack {
+            let frame = decode_at(&kept, offset).unwrap();
+            assert_eq!(frame.header.seq, seq);
+            offset += frame.total_len();
+        }
+        assert_eq!(offset, kept.len());
     }
 }
 

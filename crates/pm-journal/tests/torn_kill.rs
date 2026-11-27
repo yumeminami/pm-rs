@@ -1,4 +1,4 @@
-//! Re-execute writer and checker in isolated processes. Only the writer is killed.
+//! Re-execute writer and checker in isolated processes. Kill writers and recovering openers at controlled boundaries.
 #![allow(
     clippy::unwrap_used,
     clippy::disallowed_macros,
@@ -90,9 +90,10 @@ fn child_check() {
         .parse()
         .unwrap();
     println!(
-        "CHECK ok {} {walked} {} {offset} {end} {bad:?}",
+        "CHECK ok {} {walked} {} {offset} {end} {bad:?} dropped_torn={}",
         report.last_seq.unwrap(),
-        bytes.len()
+        bytes.len(),
+        report.dropped_torn.is_some()
     );
 }
 
@@ -120,6 +121,7 @@ fn matrix(rounds: [usize; 3]) {
         .zip(rounds)
     {
         let (mut ok, mut refused, mut violations, mut skipped) = (0, 0, 0, 0);
+        let mut dropped = 0;
         for round in 0..count {
             let d = common::dir(&format!("kill-{size}-{round}"));
             let mut writer = child("child_writer", &d)
@@ -164,12 +166,13 @@ fn matrix(rounds: [usize; 3]) {
                 .unwrap();
             let fields: Vec<_> = result.split_whitespace().collect();
             match fields.as_slice() {
-                ["ok", last, walked, len, offset, end, "[]"]
+                ["ok", last, walked, len, offset, end, "[]", drop_flag @ ("dropped_torn=true" | "dropped_torn=false")]
                     if last == walked
                         && len == offset
                         && len == end
                         && last.parse::<u64>().unwrap() >= max_ack =>
                 {
+                    dropped += usize::from(*drop_flag == "dropped_torn=true");
                     ok += 1
                 }
                 ["err", ..] => {
@@ -182,7 +185,7 @@ fn matrix(rounds: [usize; 3]) {
                 }
             }
         }
-        println!("RESULT size={size} per={per} kills={count} ok={ok} refused={refused} violations={violations} skipped={skipped}");
+        println!("RESULT size={size} per={per} kills={count} ok={ok} refused={refused} violations={violations} skipped={skipped} dropped={dropped}");
         assert!(ok > 0);
         assert_eq!((refused, violations), (0, 0));
     }
@@ -197,4 +200,71 @@ fn kill_smoke() {
 #[ignore]
 fn kill_full_matrix() {
     matrix([500, 300, 300]);
+}
+
+// SIGKILL exercises durable step boundaries. It cannot simulate a power loss
+// or detect an omitted file or directory fsync (a04/a05).
+fn crash_and_recover(step: &str) {
+    let (d, w) = common::fresh(&format!("crash-auto-{step}"));
+    drop(w);
+    let path = d.0.join(SEG);
+    let kept = fs::read(&path).unwrap();
+    reopen_helpers::tail(&d, b"PMJ");
+    let before = fs::read(&path).unwrap();
+    let killed = child("child_check", &d)
+        .env("PM_JOURNAL_TEST_CRASH_AFTER", step)
+        .output()
+        .unwrap();
+    assert_eq!(killed.status.signal(), Some(9));
+    let backup =
+        d.0.join("backup")
+            .join(format!("{SEG}.cut-{}.1", kept.len()));
+    assert_eq!(fs::read(&backup).unwrap(), before);
+    assert_eq!(
+        backup.with_added_extension("note").exists(),
+        step != "backup"
+    );
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        if step == "truncate" { &kept } else { &before }.as_slice()
+    );
+    assert_eq!(
+        pm_journal::query_placement_hold(&d.0).unwrap().is_some(),
+        step != "backup"
+    );
+    let recovered = child("child_check", &d)
+        .env_remove("PM_JOURNAL_TEST_CRASH_AFTER")
+        .output()
+        .unwrap();
+    assert!(recovered.status.success());
+    assert!(String::from_utf8(recovered.stderr)
+        .unwrap()
+        .contains(&format!(
+            "pm-journal: P1 auto-cut offset={} len=3 kind=Torn last_seq=1",
+            kept.len()
+        )));
+    let (_, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+    assert_eq!(report.last_seq, Some(1));
+    assert_eq!(
+        report.placement_hold,
+        pm_journal::query_placement_hold(&d.0).unwrap()
+    );
+    assert_eq!(report.cut.unwrap(), report.placement_hold.unwrap().cut);
+    assert_eq!(fs::read(path).unwrap(), kept);
+    assert_eq!(fs::read(&backup).unwrap(), before);
+    assert!(backup.with_added_extension("note").is_file());
+}
+
+#[test]
+fn crash_between_auto_cut_steps() {
+    let _guard = SERIAL.lock().unwrap();
+    for step in ["backup", "note"] {
+        crash_and_recover(step);
+    }
+}
+
+#[test]
+fn placement_hold_survives_sigkill_after_truncate() {
+    let _guard = SERIAL.lock().unwrap();
+    crash_and_recover("truncate");
 }

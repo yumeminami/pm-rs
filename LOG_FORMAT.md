@@ -163,12 +163,12 @@ Allow only finals and their companions in backup/: `<final>.tmp`, `<final>.note`
 `<final>.note.tmp`, `<final>.ack`, `<final>.ack.tmp` and `<final>.ack.bad-<k>`. Return UnknownEntry untouched for any other name.
 Known opens validate names under LOCK. P9a2 allows backup/ by name and leaves it untouched.
 MultiSegment and NonGenesisSegment precede tmp cleanup and touch nothing.
-After validating genesis, Known and KnownOnDisk remove segment temporaries and fsync the changed directory before examining the tail. This cleanup also applies when KnownOnDisk refuses mid-file damage, a zero suffix or a bad CRC, or drops a short EOF suffix.
+After validating genesis, Known and KnownOnDisk remove segment temporaries and fsync the changed directory before examining the tail. This cleanup also applies when KnownOnDisk refuses mid-file damage or a bad CRC, or cuts a qualifying EOF suffix.
 P9b2 validates regular files in backup/ before genesis validation and removes backup temporaries before classify. Fsync each directory changed by cleanup. The quarantine index k is a canonical positive u64.
 P9a1: LOCK, tmp-then-link segment create, orphan tmp discard, the kind table, append, commit, poison, synced_point, RecordedSync and LiveBound. open_live(Fresh) uses the empty-directory allow-list below.
 After LOCK and before cleanup, list the directory once. Only LOCK and seg-00000000000000000001.pmj.tmp may exist. Any other entry returns Refused{FreshNotEmpty} untouched.
 P9a2: WriterId and the Committed issuer field (`Committed.writer`) land before the P10 release check. Writer::new is infallible. It takes a WriterId from a process-wide atomic counter with fetch_add. P9a2 also adds OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests.
-P9b1 (this PR) adds `open_acknowledged`, whole-segment backup and cut, and a durable `.note` before truncation. Under LOCK, each publish replaces its own stale tmp, syncs the new tmp, publishes with `hard_link`, fsyncs backup/, removes the tmp and fsyncs backup/ again. On EEXIST, verify the existing evidence or return `BackupExists`. Generation is fixed at 1, so a second cut at the same offset collides and returns `BackupExists` for different evidence. The Antirez F3/F4/F6 merge gates are `known_refused_passthrough_seqgap_tailtoolong`, `open_genesis_payload_run_id_mismatch` and `known_offset_boundary_refuses_past_end`. Mutation s09b stays equivalent.
+P9b1 (this PR) adds `open_acknowledged`, whole-segment backup and cut, and a durable `.note` before truncation. Under LOCK, each publish replaces its own stale tmp, syncs the new tmp, publishes with `hard_link`, fsyncs backup/, removes the tmp and fsyncs backup/ again. On EEXIST, verify the existing evidence or return `BackupExists`. For open_acknowledged, generation is fixed at 1, so a second cut at the same offset collides and returns `BackupExists` for different evidence. The Antirez F3/F4/F6 merge gates are `known_refused_passthrough_seqgap_tailtoolong`, `open_genesis_payload_run_id_mismatch` and `known_offset_boundary_refuses_past_end`. Mutation s09b stays equivalent.
 
 P9b2 adds backup name grammar and listing (UnknownEntry for invalid entries in backup/), whole-directory orphan backup tmp cleanup, ack validity, OpenReport.unacked_cuts, ack-aware generation, the pm-ctl ack action (.ack publication and .ack.bad-<k> quarantine), and the check_layers OperatorAck rule.
 With no final segment Known refuses before any tmp removal and returns Refused{segment: 0, offset: 0, reason: DurableDamage}. A lost segment under a Known bound is lost durable evidence. The typed refusal prevents a Fresh fallback. P9a2 through P9c require no manifest and refuse
@@ -192,31 +192,53 @@ Under LOCK, KnownOnDisk uses the Known segment name grammar and the same Unknown
 MultiSegment and NonGenesisSegment refusals. Either open may create an empty LOCK before refusal.
 With no final segment, both return Refused{segment: 0, offset: 0, reason: DurableDamage}
 before removing any tmp. Both clean up the orphan tmp only after finding a valid genesis.
-Walk consecutive CRC-valid frames in the sole genesis segment. If the first decode error is
-`Short`, the remaining bytes extend to EOF, at least one byte is nonzero, and no later
-offset decodes as a CRC-valid frame, truncate to the start of the short frame.
-A frame is acknowledged only after the whole frame is synced, so a partial EOF frame was never acked.
-After fdatasync of the segment and fsync of the directory, warn with the offset and byte count
-and return them in `OpenReport.dropped_torn`. The writer resumes at the kept end and sequence.
-This drop creates no backup. Every other successful open reports `dropped_torn: None`.
+Walk consecutive CRC-valid, sequence-contiguous frames in the sole genesis segment.
+At the first failed frame boundary, check the entire suffix through EOF. A later
+CRC-valid frame at any offset rules out a cut, even if its sequence is stale.
 
-etcd repairs `io.ErrUnexpectedEOF` only in the last WAL segment. Unexpected EOF in an earlier
-segment is hard damage. SQLite recovery ignores an incomplete final WAL frame and checks the
-checksum of each complete frame. KnownOnDisk refuses a complete frame with a bad CRC, even at EOF.
-[etcd WAL Repair](https://github.com/etcd-io/etcd/blob/v3.5.17/server/wal/repair.go) · [SQLite WAL format](https://sqlite.org/fileformat2.html#walformat)
+- **Zero** qualifies when every remaining byte is zero and the suffix is at most
+  `MAX_ROUND_BYTES` (4 MiB). A longer zero suffix returns `TailTooLong`.
+- **Torn** requires `Short`, a nonzero byte and the available prefix of `PMJ1`
+  (all four magic bytes when available). A single `P` qualifies as Torn and a
+  single zero qualifies as Zero. A single `0xff`, `P` followed by zeros, or a
+  sub-44-byte zero run followed by nonzero bytes within a short header all refuse.
+- A sequence gap returns `SeqGap`. Other damage, including a complete-length
+  frame with a partially zeroed payload and bad CRC, returns `DurableDamage`.
+  etcd's `isTornEntry` recognizes a zero-filled sector in the last entry. Here
+  only a zero suffix starting at a frame boundary qualifies as Zero. Refusing
+  the complete bad-CRC frame is deliberate. etcd Repair handles unexpected EOF
+  in the final segment. SQLite recovery checks complete frames and ignores an
+  incomplete final frame. [etcd isTornEntry](https://github.com/etcd-io/etcd/blob/v3.5.17/server/wal/decoder.go) · [etcd Repair](https://github.com/etcd-io/etcd/blob/v3.5.17/server/wal/repair.go) · [SQLite WAL format](https://sqlite.org/fileformat2.html#walformat)
+
+A damaged length field on an acknowledged record can look short. Before any
+backup or truncation, decode the typed Prepared and Cancel records in the kept
+prefix and reject duplicate Prepared intent IDs. The four durable steps use `backup::cut`.
+
+1. Publish, fsync and verify a copy of the **whole pre-cut segment**.
+2. Publish and fsync the `auto:` note with P1, offset, byte count, kind and last sequence kept.
+3. Truncate at the frame boundary, fdatasync the segment and fsync the journal directory.
+4. Emit the P1 warning with those four fields and report the cut and placement hold.
+
+After a crash, retry reuses matching evidence. If truncation already completed,
+KnownOnDisk reads the note, reports the outstanding cut and emits the warning again.
+`dropped_torn` describes bytes removed by this open. An unreleased auto note
+holds placements across reopens. D2 must refuse to mint a new `SendPermit` while
+`query_placement_hold` returns a hold. GETs and reconciliation remain available.
+After reconciliation, close the writer and call `release_placement_hold` with
+the specific hold and an operator acknowledgment. It publishes and fsyncs a
+sibling `.release` under LOCK. Query again for other outstanding holds. A later
+auto-cut at a released offset uses a new generation.
 
 Rejected: inferring UnknownOperatorAcked on live restart. LiveBound has no such variant.
 Without a recorded L, a new process cannot prove a complete frame with a bad CRC is cuttable. A bad-CRC
 fsynced last record could otherwise look like TornTail.
-All-zero suffixes, mid-file damage, sequence gaps and other corruption return
+Mid-file damage, sequence gaps and other corruption return
 OpenError::Refused with the original bytes and mtimes intact.
 Before M1c open_live with a recorded L refuses TornTail or ZeroTail with OpenError::TailNeedsRecovery
-and leaves the segment untouched. From P9b1 only open_acknowledged may cut, following
-section 9.
-Before M1c no public entry point cuts a ZeroTail. open_live with a recorded L refuses a ZeroTail verdict with TailNeedsRecovery.
+and leaves the segment untouched.
 open_acknowledged maps to UnknownOperatorAcked, which classify refuses as ZeroTailUnproven.
-From M1c a ZeroTail cut requires Known L, from pm-ctl check --fix with a recorded L
-or open_live with a RecordedSync. Zero-tail restarts need an operator before M1c (ours).
+From M1c a classifier-based ZeroTail cut requires Known L, from pm-ctl check --fix with a recorded L
+or open_live with a RecordedSync. KnownOnDisk uses the separate auto-cut rule above.
 OpenError carries no unacked_cuts. Fresh on an intact nonempty directory yields FreshNotEmpty.
 M1c adds the manifest/checkpoint reader that constructs RecordedSync for cross-process live restart.
 Slice A keeps open_acknowledged pm-ctl only, with zero production callers. Repair, backup and ack behaviour stay frozen.
@@ -666,8 +688,8 @@ impl OperatorAck {
 pub struct RecordedSync { .. } // Private fields, no constructor.
 pub enum LiveBound { Fresh, Known(RecordedSync), KnownOnDisk }
 pub struct DroppedTorn { pub at: u64, pub len: u64 }
-/// P9b1 reports only this open’s cut. P9b2 adds unacked_cuts for outstanding cuts.
-pub struct OpenReport { pub dropped_torn: Option<DroppedTorn>, pub last_seq: Option<u64>, pub cut: Option<Cut> }
+/// KnownOnDisk also reports an outstanding auto-cut after restart.
+pub struct OpenReport { pub placement_hold: Option<PlacementHold>, pub dropped_torn: Option<DroppedTorn>, pub last_seq: Option<u64>, pub cut: Option<Cut> }
 /// backup is the final path: backup/<segment-file-name>.cut-<truncate_at>.<generation>.
 pub struct Cut { pub kind: CutKind, pub segment: usize, pub at: u64, pub len: u64,
                  pub backup: PathBuf, pub backup_sha256: [u8; 32] } // SHA-256 of the whole-segment backup
@@ -685,8 +707,8 @@ impl Writer {
     /// KnownOnDisk derives the append position from consecutive CRC-valid frames.
     /// With no final segment it returns Refused{0,0,DurableDamage}.
     /// A damaged genesis frame returns NonGenesisSegment. After a valid genesis,
-    /// it drops a short nonzero EOF suffix with no later valid frame and reports its offset and length.
-    /// Zero tails, complete-frame CRC errors and mid-file damage return Refused.
+    /// it backs up and cuts qualifying Torn and Zero suffixes and reports the placement hold.
+    /// Oversized zero tails, complete-frame CRC errors and mid-file damage return Refused.
     /// Before M1c a recoverable suffix after a recorded L returns TailNeedsRecovery.
     /// From P9a2 through P9c, refuse a second segment with MultiSegment.
     pub fn open_live(dir: &Path, run_id: u32, bound: LiveBound) -> Result<(Writer, OpenReport), OpenError>;
@@ -869,12 +891,18 @@ journal client with real record classes, release and a counting stub venue.
 | `open_cut_raises_p1_and_holds_placements` | Cut and unacked_cuts identify the backup. The caller harness raises P1 with the operator note and holds placements. | P9b2/d8b |
 | `restart_after_truncate_still_raises_p1` | Crash after truncate and before the alarm. A new pm-ctl process reopens with open_acknowledged. Its OpenReport.unacked_cuts lists the cut. The .note survives and the caller raises P1 with its text. | P9b2/R14 |
 | `open_unacked_cut_reported_every_open` | Reopen twice. With .note, an invalid .ack, .ack.bad-1 and a .tmp companion present before each open, assert exactly `[final]` every time. After operator ack, verify the note in .ack and reopen with an empty list. | P9b2/F4 |
-| `known_without_segment_refuses_durable_damage` | Remove the final segment. Known returns Refused{segment: 0, offset: 0, reason: DurableDamage}. An orphan tmp is preserved. KnownOnDisk uses the same refusal (see `known_on_disk_refuses_zero_crc_and_missing_segment`). | P9a2 |
+| `known_without_segment_refuses_durable_damage` | Remove the final segment. Known returns Refused{segment: 0, offset: 0, reason: DurableDamage}. An orphan tmp is preserved. KnownOnDisk uses the same refusal (see `known_on_disk_refuses_crc_and_missing_segment`). | P9a2 |
 | `known_on_disk_second_process_reopens_and_appends` | In `tests/process.rs`, the parent commits “parent” at seq 2 and drops the Writer. The child reopens with KnownOnDisk, checks last_seq and synced_point, commits “child” at seq 3 and exits 42. The parent checks the exit code, reopens at last_seq 3, decodes both payloads in order and appends at seq 4. | slice A |
-| `known_on_disk_refuses_zero_crc_and_missing_segment` | After a valid genesis, short and long zero suffixes and a complete final frame with a bad CRC give DurableDamage and preserve the segment bytes without a cut or backup. If an orphan segment tmp exists, open removes it and fsyncs the directory before examining the tail. With no final segment, open returns Refused{segment: 0, offset: 0, reason: DurableDamage} before tmp cleanup. Either path may create LOCK. | torn-tail follow-up |
-| `known_on_disk_drops_partial_frame` | A short header or payload at EOF is dropped with a warning. Open removes the orphan segment tmp, the report identifies the suffix, the synced prefix survives byte-for-byte, and append resumes at the next sequence. | torn-tail follow-up |
+| `known_on_disk_refuses_crc_and_missing_segment` | After a valid genesis, a complete final frame with a bad CRC gives DurableDamage and preserve the segment bytes without a cut or backup. If an orphan segment tmp exists, open removes it and fsyncs the directory before examining the tail. With no final segment, open returns Refused{segment: 0, offset: 0, reason: DurableDamage} before tmp cleanup. Either path may create LOCK. | torn-tail follow-up |
+| `known_on_disk_drops_partial_frame` | A short header or payload at EOF is dropped with a warning. Open removes the orphan segment tmp, the whole-segment backup and reported hold identify the suffix, the synced prefix survives byte-for-byte, and append resumes at the next sequence. | torn-tail follow-up |
 | `known_on_disk_refuses_short_or_zero_region_before_valid_frame` | A later CRC-valid frame after a short region or a zero run prevents truncation. Open removes the orphan segment tmp and preserves the segment bytes on refusal. | torn-tail follow-up |
-| `torn_kill` integration binary | Serialized SIGKILL and process reopen at 640 B, 200 KB and 3 MB per commit. Check every sequence, maximum observed ACK, decode end and synced offset. Five rounds per size run by default. The ignored full matrix runs 500/300/300 rounds. | torn-tail follow-up |
+| `zero_tail_at_eof_recovers`, `disk_suffix_pins` | Back up and hold aligned zero suffixes. Pin single bytes, mixed zeros, oversized tails, invalid magic, oversized payload lengths and SeqGap. | r2 |
+| `zero_then_valid_refuses`, `zero_in_middle_refuses` | Preserve later valid frames and complete frames with zeroed payload bytes. | r2 |
+| `c07_synced_length_flip` | Preserve the damaged acknowledged frame in the whole-segment backup and hold placements at seq 2. | r2 |
+| `c11_page_boundary_tears` | Force short writes across every 4 KiB boundary inside a 200 KiB frame and at header and EOF edges. Verify backup, hold and clean kept walk. | r2 |
+| `placement_hold_survives_until_release` | Reopen reports the hold until a durable release. A repeated tear at the same offset establishes a fresh hold. | r2 |
+| `crash_between_auto_cut_steps`, `placement_hold_survives_sigkill_after_truncate` | Kill after backup, note and truncate. Check durable evidence before retry, recovery warning and hold after another reopen. | r2 |
+| `torn_kill` integration binary | Serialized SIGKILL and process reopen at 640 B, 200 KB and 3 MB per commit. Count drops and check every sequence, maximum observed ACK, decode end and synced offset. Five rounds per size run by default. The ignored full matrix runs 500/300/300 rounds. | torn-tail follow-up |
 | `known_on_disk_lock_held_by_live_process_refused` | In `tests/process.rs`, the parent holds LOCK while the child opens the same directory with KnownOnDisk. The child checks for Locked and exits 42. The parent checks the exit code and verifies the directory snapshot is unchanged. | slice A |
 | `known_cleans_segment_temporaries_before_tail_refusal` | With a valid genesis and a torn tail, Known removes both segment temporaries and fsyncs the directory before classify returns a tail verdict. Open returns TailNeedsRecovery. backup/evidence.tmp stays unchanged. | P9a2 |
 | `open_p9a_refuses_tail_untouched` | Torn and Zero return TailNeedsRecovery with matching kind, segment, at and len. Bytes stay unchanged. No backup/ exists. | P9a2/F5 |
@@ -922,7 +950,7 @@ Neither case needs a later valid frame to prove damage.
 
 Test zero runs of exactly MAX_ROUND_BYTES and one byte more, starting at L.
 Repeat the short zero run with unknown L. Only the bounded case with
-known L classifies as ZeroTail. Before M1c no public entry point cuts it. Fill one encoded round exactly. Check that the
+known L classifies as ZeroTail. Before M1c a recorded-bound open returns TailNeedsRecovery for it. Fill one encoded round exactly. Check that the
 next append returns RoundFull and succeeds after commit.
 
 For Torn via open_acknowledged and Zero at the internal cut step with a known-bound verdict, compare the backup bytes with the whole original segment.
