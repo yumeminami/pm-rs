@@ -38,26 +38,53 @@ use std::io::{BufRead, BufReader, Read, Write};
 const LIMIT: usize = 64 * 1024;
 
 pub fn parse(stream: &mut impl Read) -> Result<Request> {
-    let mut reader = BufReader::new(stream);
-    let mut header = Vec::new();
-    loop {
-        let start = header.len();
-        let remaining = LIMIT.checked_sub(start).ok_or(Error::BadRequest)?;
-        let n = reader
-            .by_ref()
-            .take(remaining.try_into().map_err(|_| Error::BadRequest)?)
-            .read_until(b'\n', &mut header)?;
-        if n == 0 || !header.ends_with(b"\r\n") {
-            return Err(Error::BadRequest);
-        }
-        if n == 2 {
-            break;
-        }
+    parse_with(stream, |_| Ok(()))
+}
+
+// Recompute the remaining time on each socket read, including for trickling clients.
+struct TimedReader<'a> {
+    stream: &'a std::net::TcpStream,
+    start: std::time::Instant,
+    limit: std::time::Duration,
+}
+
+impl Read for TimedReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let remaining = self
+            .limit
+            .checked_sub(self.start.elapsed())
+            .filter(|t| !t.is_zero())
+            .ok_or(std::io::ErrorKind::TimedOut)?;
+        self.stream.set_read_timeout(Some(remaining))?;
+        self.stream.read(buf)
     }
-    let mut lines = std::str::from_utf8(&header)
-        .map_err(|_| Error::BadRequest)?
-        .split("\r\n");
-    let mut parts = lines.next().ok_or(Error::BadRequest)?.split(' ');
+}
+
+pub fn parse_socket(
+    stream: &std::net::TcpStream,
+    idle: std::time::Duration,
+    body: std::time::Duration,
+) -> Result<Request> {
+    let mut timed = TimedReader {
+        stream,
+        start: std::time::Instant::now(),
+        limit: idle,
+    };
+    parse_with(&mut timed, |reader| {
+        reader.limit = body;
+        reader.start = std::time::Instant::now();
+        reader.stream.set_read_timeout(Some(body))
+    })
+}
+
+fn parse_with<R: Read>(
+    stream: &mut R,
+    body_timeout: impl FnOnce(&mut R) -> std::io::Result<()>,
+) -> Result<Request> {
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    let mut remaining = LIMIT;
+    let mut parts = read_line(&mut reader, &mut line, &mut remaining)?.split(' ');
     let method = parts.next().ok_or(Error::BadRequest)?;
     let path = parts.next().ok_or(Error::BadRequest)?;
     if parts.next() != Some("HTTP/1.1")
@@ -79,17 +106,45 @@ pub fn parse(stream: &mut impl Read) -> Result<Request> {
         owner: None,
         body: Vec::new(),
     };
-    read_payload(lines, &mut reader, &mut req)
-        .map_err(|_| Error::Framing(req.method.clone(), req.path.clone(), req.intent.clone()))?;
+    read_payload(
+        &mut reader,
+        &mut req,
+        body_timeout,
+        &mut line,
+        &mut remaining,
+    )
+    .map_err(|_| Error::Framing(req.method.clone(), req.path.clone(), req.intent.clone()))?;
     Ok(req)
 }
-fn read_payload<'a>(
-    lines: impl Iterator<Item = &'a str>,
-    reader: &mut impl Read,
+fn read_line<'a>(
+    reader: &mut impl BufRead,
+    line: &'a mut Vec<u8>,
+    remaining: &mut usize,
+) -> Result<&'a str> {
+    line.clear();
+    let n = reader
+        .take((*remaining).try_into().map_err(|_| Error::BadRequest)?)
+        .read_until(b'\n', line)?;
+    *remaining = remaining.checked_sub(n).ok_or(Error::BadRequest)?;
+    std::str::from_utf8(line)
+        .ok()
+        .and_then(|s| s.strip_suffix("\r\n"))
+        .ok_or(Error::BadRequest)
+}
+
+fn read_payload<R: Read>(
+    reader: &mut BufReader<&mut R>,
     req: &mut Request,
+    body_timeout: impl FnOnce(&mut R) -> std::io::Result<()>,
+    line: &mut Vec<u8>,
+    remaining: &mut usize,
 ) -> Result<()> {
     let mut length = None;
-    for line in lines.take_while(|l| !l.is_empty()) {
+    loop {
+        let line = read_line(reader, line, remaining)?;
+        if line.is_empty() {
+            break;
+        }
         let (key, val) = line.split_once(':').ok_or(Error::BadRequest)?;
         let val = val.trim_matches([' ', '\t']);
         if val.chars().any(char::is_control)
@@ -122,6 +177,7 @@ fn read_payload<'a>(
     if len > LIMIT {
         return Err(Error::BadRequest);
     }
+    body_timeout(reader.get_mut())?;
     req.body.resize(len, 0);
     reader.read_exact(&mut req.body)?;
     Ok(())

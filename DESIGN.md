@@ -218,23 +218,23 @@ only under `std::env::temp_dir()`. Avoid the ignored directory name `journal/`.
 
 Open in this order:
 
-1. Check LOCK with `symlink_metadata` before opening it. An existing LOCK must be a regular file. O_NOFOLLOW was rejected because it requires libc. Take `dir/LOCK` with `std::fs::File::try_lock` (S4). Hold it for the
+1. Check LOCK with `symlink_metadata` before opening it. An existing LOCK must be a regular file. The journal directory is operator-owned, so the race between symlink_metadata and open is accepted. Closing that window requires O_NOFOLLOW and a libc dependency. Take `dir/LOCK` with `std::fs::File::try_lock` (S4). Hold it for the
    Writer's life so two writers cannot allocate the same seq.
-   The caller creates the journal directory and fsyncs its parent before Fresh. Open never creates it.
+   The caller creates the journal directory and fsyncs its parent before Fresh. A missing directory returns Io(NotFound) before open creates anything. A Known bound presupposes a journal. In an existing empty directory or one missing its segment, Known creates an empty LOCK if absent before refusing. This harmless side effect is accepted.
    LOCK is advisory. Every reader or repair tool, including pm-ctl check --fix, takes the same
    LOCK before reading. Never delete or recreate LOCK.
-2. For Known opens, accept segment names of the form `seg-<first_seq as 20 decimal digits>.pmj` (ours).
+2. For Known and acknowledged opens, accept segment names of the form `seg-<first_seq as 20 decimal digits>.pmj` (ours).
    Allow only LOCK, backup/ and segment temporaries `seg-<20 digits>.pmj.tmp` alongside them.
    Refuse any other entry with `OpenError::UnknownEntry(String)` and touch nothing.
    Use `backup/<segment-file-name>.cut-<truncate_at>.<generation>` as the final name (ours).
-   A final basename matches exactly `^seg-[0-9]{20}\.pmj\.cut-(0|[1-9][0-9]*)\.[1-9][0-9]*$`.
+   From P9b2, a final basename matches exactly `^seg-[0-9]{20}\.pmj\.cut-(0|[1-9][0-9]*)\.[1-9][0-9]*$`.
    Both truncate_at and generation must parse as u64. A noncanonical or overflowing number returns UnknownEntry untouched.
    Allow only finals and their companions in backup/: `<final>.tmp`, `<final>.note`,
    `<final>.note.tmp`, `<final>.ack`, `<final>.ack.tmp` and `<final>.ack.bad-<k>`. Return UnknownEntry untouched for any other name.
    Known opens validate names under LOCK. P9a2 allows backup/ by name and leaves it untouched.
    MultiSegment and NonGenesisSegment precede tmp cleanup and touch nothing.
    With a valid genesis, remove segment temporaries and fsync the changed directory before classify, even on tail refusal.
-   P9b adds backup/ name validation, tmp cleanup and fsync of the changed backup directory.
+   P9b2 validates regular files in backup/ before genesis validation and removes backup temporaries before classify. Fsync each directory changed by cleanup. The quarantine index k is a canonical positive u64.
    The orphan/ directory arrives with M1c. More than one segment returns MultiSegment from P9a2 through P9c.
    With no final segment Known refuses before any tmp removal and returns Refused{segment: 0, offset: 0, reason: DurableDamage}. A lost segment under a Known bound is lost durable evidence. The typed refusal prevents a Fresh fallback. P9a-c requires no manifest. A sole segment
    must be seg-00000000000000000001.pmj with SegmentStart.first_seq and frame seq both 1
@@ -251,13 +251,13 @@ Open in this order:
    distinguishes a recoverable suffix from damage that requires inspection.
 4. Return `OpenError::Refused` on `MidCorruption{reason}`. Leave the bytes untouched for inspection.
 5. Before M1c, open_live refuses TornTail and ZeroTail with TailNeedsRecovery { kind, segment, at, len }.
-   Leave bytes unchanged without truncating or creating backup/. From P9b, only open_acknowledged may cut (d8b).
+   Leave bytes unchanged without truncating or creating backup/. From P9b1, only open_acknowledged may cut (d8b).
    Before M1c no public entry point cuts a ZeroTail. open_live refuses it with TailNeedsRecovery.
    open_acknowledged maps to UnknownOperatorAcked, which classify refuses as ZeroTailUnproven.
    From M1c a ZeroTail cut requires Known L, from pm-ctl check --fix with a recorded L
    or open_live with a RecordedSync. Zero-tail restarts need an operator before M1c (ours).
    Read the whole segment once under LOCK. Hash and back up exactly the classified bytes.
-   For this segment and truncate_at, take the highest existing decimal generation.
+   In P9b2, for this segment and truncate_at, take the highest existing decimal generation.
    Start at 1 if none exists. Advance by one if that generation has a valid .ack.
    Otherwise retry the same generation. An old ack never covers a new cut.
    Ensure backup/ exists (mkdir if absent). Always fsync the journal directory on the first cut,
@@ -274,7 +274,7 @@ Open in this order:
    On AlreadyExists, re-read the final backup. Reuse it only if length and SHA-256 match the classified bytes.
    For a note or ack, reuse only byte-identical content. On a match remove our tmp and fsync backup/.
    On a mismatch return OpenError::BackupExists { path } with the colliding path. Nothing is replaced or truncated.
-   For a note mismatch the message names `<final>.note` and says: retry open_acknowledged with the exact note text stored in `<final>.note`.
+   For a note mismatch, Display prints `{path}: holds a different note; retry with the original note (the exact text stored there)`. Other collisions print `{path}: exists with different bytes`.
    That retry reuses the existing note and completes the cut.
    Any other link failure returns BackupFailed with the segment untouched.
 
@@ -292,7 +292,7 @@ Open in this order:
    rename it to `<final>.ack.bad-<k>`, preserving its bytes. Use the first unused decimal k starting at 1.
    Fsync backup/, then publish a valid ack with the same rule.
    Rejected: letting hard_link replace an invalid ack. The publish rule never replaces a final name.
-   OpenReport.unacked_cuts lists all final names without a valid ack.
+   From P9b2, OpenReport.unacked_cuts lists all final names without a valid ack.
    The caller includes the .note text in each P1 alarm and holds placements.
    Rejected: refusing every existing name makes an interrupted cut a permanent refusal (FP29).
    Rejected: backing up only the suffix loses the pre-cut prefix.
@@ -328,7 +328,7 @@ LiveBound and DurableBound have no Default impl.
 Writer::open_acknowledged consumes OperatorAck by value and maps to UnknownOperatorAcked.
 OperatorAck is #[non_exhaustive] with a private note and no Clone, Copy, Default, From,
 FromStr or Deserialize (the std layer takes no serde). OperatorAck::new rejects an empty
-or whitespace-only note with EmptyOperatorNote. Otherwise any char::is_control character or a note over 512 bytes returns BadOperatorNote. In P9b a check_layers.sh rule with a
+or whitespace-only note with EmptyOperatorNote. Otherwise any char::is_control character or a note over 512 bytes returns BadOperatorNote. In P9b2 a check_layers.sh rule with a
 self-test mutation allows only pm-ctl, pm-journal and its tests to name OperatorAck or
 open_acknowledged.
 
@@ -365,11 +365,124 @@ Rejected: a fault-injection trait would have only one implementation (R12).
 - P9a is delivered as two PRs because R12 caps each at 400 net lines.
   - P9a1: LOCK, tmp-then-link segment create, orphan tmp discard, the kind table, append, commit, poison, synced_point, RecordedSync and LiveBound. open_live(Fresh) uses the empty-directory allow-list below. Its paired compile-fail doctests cover RecordedSync and the bounds. Its in-crate poison test covers write and fdatasync failures. Fault hooks arrive in P9c. A recorded bound returns Io(Unsupported) until P9a2.
     After LOCK and before cleanup, list the directory once. Only LOCK and seg-00000000000000000001.pmj.tmp may exist. Any other entry returns Refused{FreshNotEmpty} untouched. This listing is the empty-directory check. In create(), hard_link EEXIST is the only race detector. It is unreachable under LOCK after the listing. Rejected: a separate exists() pre-check.
-  - P9a2: WriterId and the Committed issuer field (`Committed.writer`) land before the P10 release check. Writer::new is infallible. It takes a WriterId from a process-wide atomic counter with fetch_add. P9a2 also adds OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests. P9b is the first OperatorAck consumer.
-- P9b adds idempotent whole-segment backup, cut and post-truncate syncs, unacked cut reporting and open_acknowledged with the OperatorAck check_layers rule and hard_link publish.
+  - P9a2: WriterId and the Committed issuer field (`Committed.writer`) land before the P10 release check. Writer::new is infallible. It takes a WriterId from a process-wide atomic counter with fetch_add. P9a2 also adds OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests. P9b1 is the first OperatorAck consumer.
+- P9b1 (this PR) adds `open_acknowledged`, whole-segment backup and cut, and a durable `.note` before truncation. Under LOCK, each publish replaces its own stale tmp, syncs the new tmp, publishes with `hard_link`, fsyncs backup/, removes the tmp and fsyncs backup/ again. On EEXIST, verify the existing evidence or return `BackupExists`. On a non-collision publish error, `<final>.tmp` may remain until the next publish under LOCK replaces it or P9b2’s whole-directory cleanup removes it. Generation is fixed at 1, so a second cut at the same offset collides and returns `BackupExists` for different evidence. The Antirez F3/F4/F6 merge gates are `known_refused_passthrough_seqgap_tailtoolong`, `open_genesis_payload_run_id_mismatch` and `known_offset_boundary_refuses_past_end`. Mutation s09b stays equivalent. Gate: P9b2 merges before any crate depends on pm-journal; until then open_acknowledged has no production caller and an acked cut is reported only by OpenReport.cut.
+- P9b2 adds backup name grammar and listing (UnknownEntry for invalid entries in backup/), whole-directory orphan backup tmp cleanup, ack validity, OpenReport.unacked_cuts, ack-aware generation, the pm-ctl ack action (.ack publication and .ack.bad-<k> quarantine), and the check_layers OperatorAck rule.
 - P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison. open_reopen_fsync_trace checks sync ordering during Known reopen. poison_issues_no_further_io pins the no-further-I/O promise.
 - P9d verifies the manifest and segment chain with incremental SHA-256.
 - P9e adds typed Prepared and Cancel appends and rejects malformed requests before P10.
+
+### Fixed-point types in pm-types (slice C)
+
+pm-types owns the values that slices D, E and F persist and compare. It also owns
+the empty `PlaceOrder` and `CancelOrder` markers promised by LOG_FORMAT.md (F52a).
+The crate uses `#![no_std]`. It permits `extern crate alloc` and prefers stack
+buffers. It has no third-party dependencies.
+
+Units follow plan §2.5 (ours). `Price` counts pips in a u32 at 1e-4 (0.44 is
+4400). Valid prices span 1..=9999 pips, or [0.0001, 0.9999]. `Price::new`
+accepts raw pips. `Price::from_decimal_str`, `Intent::new` and `notional` each
+reject pips outside this interval with `TypesError::OutOfRange`. Tick-specific
+bounds stay in the venue layer. `Qty` counts positive share sizes in i64 micros at 1e-6 (5 is 5_000_000).
+`Micros` counts signed cash in i64 micros at 1e-6. Arithmetic uses i128
+intermediates. Workspace release overflow checks stay on.
+
+Venue decimals enter through `from_decimal_str` and leave through `write_decimal`.
+Later crates use the parsed values. For price and size, accept ASCII digits with
+at most one point and at least one integer digit. Reject empty input, a lone or
+leading point, multiple points, signs, exponents, whitespace and storage overflow.
+Beyond four fractional digits for price or six for size, accept only zeros (ours).
+Write into the caller's buffer and return the written str slice. A short buffer
+returns an error. Parsing the output recovers every accepted value. Use no plus
+sign or leading integer zeros. Keep one zero for a zero integer part. Drop
+trailing fractional zeros and an empty point. Valid prices render as `0.0001`, `0.9999` or
+`0.44`, for example. The demo size renders as `5`.
+
+Notional is `pips * qty_micros / 10_000` in i128. Reject a nonzero remainder
+(ours) or a quotient outside i64. Five shares at 0.44 cost 2_200_000 micros.
+At 0.39 they cost 1_950_000 micros.
+
+`RunId` and `IntentId` wrap nonzero u64 values. An `OrderKey` pairs a run with
+a nonzero local counter (ours). One intent ID identifies exactly one `Intent`
+and later exactly one `Prepared`. Later crates sign and persist it.
+`InstrumentId` stores a venue-neutral unsigned integer in 32 big-endian bytes.
+Adoption compares instrument, side, price and size. Parse instrument IDs as
+unsigned decimal integers and write them without leading zeros. Reject zero
+in every constructor and reject values above 2^256 − 1.
+
+`UnixSeconds` counts whole seconds in a caller-supplied u64. The crate never
+reads a clock or names `UNIX_EPOCH`. An intent requires an in-range price and a
+positive size. `Gtd` requires positive expiration. `Fak` and `Fok` require zero
+for their unused expiration (ours). The plan gates GTC on `allow_gtc`; slice C
+adds no such option.
+
+Fields are private. The signatures below show constructors, getters and decimal
+conversion. Each small value derives Clone, Copy, Debug, Eq, PartialEq, Ord and
+PartialOrd. TypesError needs only Clone, Copy, Debug, Eq and PartialEq. Return
+one error variant per rejection class. Library code never panics, calls unwrap
+or expect, or indexes external input.
+
+```rust
+pub struct Price(u32);
+pub struct Qty(i64);
+pub struct Micros(i64);
+pub struct UnixSeconds(u64);
+pub struct InstrumentId([u8; 32]);
+pub struct IntentId(u64);
+pub struct RunId(u64);
+pub struct OrderKey(RunId, u64);
+pub enum Side { Buy, Sell }
+pub enum OrderType { Gtd, Fak, Fok }
+pub struct Intent { /* private fields as in new */ }
+pub enum PlaceOrder {}
+pub enum CancelOrder {}
+pub enum TypesError { Format, Precision, Overflow, OutOfRange, Zero, BadExpiration, BufferTooSmall }
+
+// Associated signatures. Each method listed here is public.
+impl Price { fn new(pips: u32) -> Self; fn pips(self) -> u32; }
+impl Qty { fn new(micros: i64) -> Result<Self, TypesError>; fn micros(self) -> i64; }
+impl Micros { fn new(micros: i64) -> Self; fn micros(self) -> i64; }
+impl UnixSeconds { fn new(seconds: u64) -> Self; fn seconds(self) -> u64; }
+impl InstrumentId {
+    fn new(bytes: [u8; 32]) -> Result<Self, TypesError>;
+    fn bytes(self) -> [u8; 32];
+}
+// Price, Qty and InstrumentId each expose these two methods:
+pub fn from_decimal_str(input: &str) -> Result<Self, TypesError>;
+pub fn write_decimal(self, buf: &mut [u8]) -> Result<&str, TypesError>;
+
+impl RunId { fn new(id: u64) -> Result<Self, TypesError>; fn get(self) -> u64; }
+impl IntentId { fn new(id: u64) -> Result<Self, TypesError>; fn get(self) -> u64; }
+impl OrderKey {
+    fn new(run: RunId, local_counter: u64) -> Result<Self, TypesError>;
+    fn run(self) -> RunId; fn local_counter(self) -> u64;
+}
+impl Intent {
+    fn new(id: IntentId, instrument: InstrumentId, side: Side, price: Price,
+           size: Qty, order_type: OrderType, expiration: UnixSeconds) -> Result<Self, TypesError>;
+    fn id(self) -> IntentId; fn instrument(self) -> InstrumentId; fn side(self) -> Side;
+    fn price(self) -> Price; fn size(self) -> Qty; fn order_type(self) -> OrderType;
+    fn expiration(self) -> UnixSeconds;
+}
+pub fn notional(price: Price, qty: Qty) -> Result<Micros, TypesError>;
+```
+
+Rejected: parsing through f32 or f64, storing decimal strings as values, and
+venue identifiers (`token_id`, `asset_id`, `condition_id`). Rejected: a `Gtc`
+variant, clock reads and I/O. Signing, hashing, OMS state, risk reservations and
+permits belong to later crates.
+
+The implementation commit adds these tests.
+
+| Exact test name | Required observation |
+|---|---|
+| `price_qty_decimal_round_trip` | Accepted decimals write canonically, including inputs with only zeros beyond the scale. `0.44`, `5` and `0.39` round-trip. |
+| `price_qty_reject_invalid_decimal` | Empty input, `.`, `+1`, `-1`, `0.44.1`, whitespace, exponents, nonzero excess digits and storage overflow return Err. Price strings `0`, `000.`, `1`, `1.0`, `1.0000`, `10` and `429496.7295` return `OutOfRange`. |
+| `notional_demo_values_exact` | Five shares at 0.44 and 0.39 yield 2_200_000 and 1_950_000 micros respectively. |
+| `notional_checks_range_and_precision` | Raw out-of-range prices and inexact products return typed errors. An exact product near the quantity limit yields the expected cash. |
+| `intent_new_rejects_zero_and_bad_expiration` | `Price::new(0)`, `10000` and `u32::MAX` pips return `OutOfRange`. 1 and 9999 pips are accepted. Zero size, zero Gtd expiration and positive Fak or Fok expiration return Err. A Gtd Buy of 5 at 0.44 with positive expiration returns Ok. Its getters return the inputs. |
+| `instrument_id_decimal_round_trip` | A nonzero decimal yields the expected 32 big-endian bytes and canonical decimal. Zero and values above 2^256 − 1 return Err. |
+| `order_key_and_ids_reject_zero` | `RunId::new(0)`, `IntentId::new(0)` and `OrderKey::new(run, 0)` return Err. Nonzero inputs construct values equal to themselves. |
 
 ### Localhost mock exchange in pm-mock-exchange (slice E)
 
@@ -383,12 +496,34 @@ Port zero requests an ephemeral port. Print the actual `127.0.0.1:PORT` on one
 stdout line for tests and demo_crash.sh. Use std::net::TcpListener, a minimal
 HTTP/1.1 parser and a JSON codec for the specified shapes.
 
-Before replying to an accepted POST or cancel, write a temporary snapshot in
-the state directory, fsync the file, rename it over the state file and fsync
-the parent directory. Append and fsync one tab-separated request log line per
-request, including errors: method, path, intent, hash, HTTP status. Record the
-optional X-Pm-Intent header and the order hash when known. Use `-` for either
-missing value. The demo counts POST /order lines grouped by intent.
+Set `--idle-timeout-ms` and `--read-timeout-ms` on every accepted connection.
+Both default to 2000. Idle bounds the complete header and read bounds the body.
+Log a timeout, drop the connection and continue the serial accept loop.
+
+Use `--init` for first creation. Write a valid empty v2 snapshot with the magic
+header, zero posts and the trailer. A sibling `.initialized` marker prevents a second initialization if the snapshot disappears.
+Refuse startup if initialized state is missing.
+Write replacements to a temporary file, fsync it, rename it over the snapshot
+and fsync the parent directory before replying.
+
+The TSV snapshot starts with `pm-mock-exchange-v2`. The `posts` count includes
+every POST /order attempt, including rejected requests. Order rows hold accepted
+orders keyed by the mock's digest. Book rows count accepted orders by
+(asset, side, price, size), including terminal orders. The
+`end <order_count> <checksum>` trailer covers every preceding byte with Keccak-256.
+Reload recomputes each digest using the process domain and checks the book counts.
+Refuse a bad header, truncation, count or checksum mismatch, duplicate row,
+unknown status, changed salt or amount, or a status bit flip with a stale trailer.
+
+Append and fsync a TSV `ATTEMPT` (method, path, intent) before `api::handle`.
+Append and fsync an `OUTCOME` (method, path, intent, hash, HTTP status) before
+the HTTP reply. Build each line in one buffer, call `write_all` once, then
+`sync_all` so a SIGKILL between formatting operations cannot join partial lines.
+Use `-` for missing values. `X-Pm-Intent` is a debug label only. The demo
+asserts total POST attempts per scenario from venue state, independent of trader
+headers. It asserts zero POST ATTEMPT or OUTCOME lines with intent `-` to check
+that the trader sent the label. It compares accepted snapshot hashes with
+successful POST OUTCOME lines grouped by hash, one 200 per accepted hash.
 
 **E1 HTTP contract.** All routes require `POLY-API-KEY: pm-mock-test-credential`.
 A missing or incorrect credential returns 401. E1 uses no L2 HMAC.
@@ -398,7 +533,10 @@ The routes follow py-clob-client-v2 endpoints.py and order_to_json_v2.
   persist expiration with the order. Return 200 with
   `{"success":true,"orderID":"<hash>","status":"live"}`. Repeated signed bytes
   return 400 with `order {id} is invalid. Duplicated.`. Malformed requests and
-  signatureType other than 0 (EOA) return 400.
+  signatureType other than 0 (EOA) return 400. The mock requires a string
+  `signature` and accepts a dummy value. It does not verify signatures or check
+  maker == signer for sigType 0. These omissions suit the double-send oracle.
+  Signing the wrong digest remains a live trading risk.
 
   ```json
   {"order":{"salt":479249096354,"maker":"0x...","signer":"0x...","tokenId":"1234","makerAmount":"100000000","takerAmount":"50000000","side":"BUY","expiration":"0","signatureType":0,"timestamp":"1710000000000","metadata":"0x...","builder":"0x...","signature":"0x..."},"owner":"...","orderType":"GTC"}
@@ -413,7 +551,10 @@ The routes follow py-clob-client-v2 endpoints.py and order_to_json_v2.
 - `GET /data/orders` returns exactly the LIVE orders in
   `{"data":[...],"next_cursor":"LTE="}`.
 - `DELETE /order` accepts `{"orderID":"<hash>"}`. Change LIVE to CANCELED and
-  sync the snapshot before the response. Preserve MATCHED. An absent order
+  sync the snapshot before returning 200 with `{"canceled":["<hash>"],"not_canceled":{}}`.
+  A repeat cancel, MATCHED or other non-LIVE order returns 200 with
+  `{"canceled":[],"not_canceled":{"<hash>":"already canceled or matched"}}`.
+  See Cancel (L2) in [the protocol samples](docs/evidence/m0/protocol_samples.md). An absent order
   returns 404 with `{"error":"Order not found"}`.
 
 **Independent V2 hash.** The V2 signed type has been live since 2026-04-28.
@@ -431,8 +572,8 @@ accepts other signatureType values for vector checks. The mock owns the
 EIP-712 encoding independently of future pm-sign. Both order and domain use
 Ethereum Keccak-256. The domain type is
 `EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)`.
-Use name `Polymarket CTF Exchange` and version `2`. Default to Amoy chainId
-80002 and exchange_v2 `0xE111180000d2663C0091e4f400237545B87B996B`. Polygon 137 uses the same contract.
+Use name `Polymarket CTF Exchange` and version `2`. Default to Polygon chainId
+137 and exchange_v2 `0xE111180000d2663C0091e4f400237545B87B996B`. Select Amoy with `--chain-id 80002`.
 
 The hash test reads the [official M0 signing vectors](docs/evidence/m0/signing_hmac_vectors.json)
 at runtime. Antirez independently reproduced all eight V2 vectors from
@@ -458,7 +599,7 @@ All flags default to off or unset. E1 tests must pass without new flags.
   survives a mock restart. `POST /pm-control/catch-up` makes every currently
   lagged order visible immediately. Tests use this route without wall-clock sleeps.
 - `--fill-during-cancel` fully matches a LIVE order on `DELETE /order`.
-  Set the status to MATCHED and `size_matched = taker_amount`, then persist.
+  Set the status to MATCHED and `size_matched` to the full order size (taker amount for BUY, maker amount for SELL), then persist.
   Follow the existing MATCHED cancel path, leaving MATCHED and returning 200.
   GET-by-hash shows MATCHED and the full matched size. An already MATCHED order
   receives no second fill.
@@ -497,9 +638,9 @@ loopback listener and require the same `POLY-API-KEY`. Success returns 200
 with `{}`. Unknown control paths return 404. Control routes are never held,
 dropped or lagged.
 
-**Snapshot and implementation bounds.** The snapshot header can remain
-`pm-mock-exchange-v1`. Add the PENDING status token and an optional trailing
-accept-time column for list lag. A missing column means the order is already
+**Snapshot and implementation bounds.** The `pm-mock-exchange-v2` snapshot includes the PENDING status token and an optional trailing
+accept-time column for list lag. The checksum covers the optional column. PENDING orders count toward POST attempts
+but enter the book only on application to LIVE. A missing column means the order is already
 visible. A corrupt or unknown status still refuses to open the snapshot.
 The mock never starts empty on that error.
 
@@ -510,6 +651,9 @@ Keep E2 as one behaviour. Add no crate or third-party dependency. Use no serde,
 hyper or tokio. Keep the default panic strategy and workspace clippy denies.
 The implementation commit adds one test for each knob. OI-1 stays open. S6 Void
 policy remains undecided and out of scope. WS stalls (S9) are also out of scope.
+
+**Later, not in E1.** Add `GET /data/orders?next_cursor=…` (query strings return 404 today)
+and OpenOrder fields `maker_address`, `market`, `outcome`, `order_type` and `created_at`.
 
 ## 4. Toolchain and release profile
 

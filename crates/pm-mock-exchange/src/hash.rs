@@ -6,8 +6,8 @@
 //! makerAmount, takerAmount, side, signatureType, timestamp, metadata, builder)).
 //! expiration, nonce, feeRateBps and taker are excluded. Changing expiration preserves the hash.
 //! The domain uses `EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)`,
-//! name `Polymarket CTF Exchange`, version `2`, and defaults to Amoy (80002),
-//! exchange `0xE111180000d2663C0091e4f400237545B87B996B` (also deployed on Polygon 137).
+//! name `Polymarket CTF Exchange`, version `2`, and defaults to Polygon (137),
+//! exchange `0xE111180000d2663C0091e4f400237545B87B996B` (use --chain-id 80002 for Amoy).
 //! The digest is keccak256(0x19 || 0x01 || domainSeparator || structHash).
 //! Use Ethereum Keccak256. Only the HTTP layer restricts signatureType to EOA.
 
@@ -33,7 +33,7 @@ pub struct Domain {
 impl Default for Domain {
     fn default() -> Self {
         Self {
-            chain_id: 80002,
+            chain_id: 137,
             exchange: [
                 0xe1, 0x11, 0x18, 0x00, 0x00, 0xd2, 0x66, 0x3c, 0x00, 0x91, 0xe4, 0xf4, 0x00, 0x23,
                 0x75, 0x45, 0xb8, 0x7b, 0x99, 0x6b,
@@ -223,6 +223,16 @@ mod tests {
         assert_eq!(
             hex(&original),
             "0x5d0dbe9544ad9f6d5fbf72c0cd07b63c567afc6eba2b03be9fbc28fb50ec187d"
+        );
+        assert_ne!(
+            original,
+            digest(
+                &Domain {
+                    chain_id: 80002,
+                    ..domain
+                },
+                &order
+            )?
         );
         std::mem::swap(&mut order.maker, &mut order.signer);
         assert_ne!(original, digest(&domain, &order)?);

@@ -31,7 +31,8 @@ impl Drop for Server {
 impl Server {
     fn start(dir: &Path, flags: &[&str]) -> TestResult<Self> {
         let mut child = Command::new(env!("CARGO_BIN_EXE_pm-mock-exchange"))
-            .args(["--chain-id", "137", "--bind", "127.0.0.1:0", "--state"])
+            .args((!dir.join("snapshot.initialized").try_exists()?).then_some("--init"))
+            .args(["--bind", "127.0.0.1:0", "--state"])
             .arg(dir.join("snapshot"))
             .arg("--log")
             .arg(dir.join("request-log.txt"))
@@ -175,7 +176,10 @@ fn fill_during_cancel() -> TestResult {
     let dir = Temp::new("fill")?;
     let s = dir.start(&["--fill-during-cancel"])?;
     s.post()?;
-    assert!(s.cancel()?.contains("MATCHED"));
+    assert_eq!(
+        s.cancel()?,
+        format!(r#"{{"canceled":[],"not_canceled":{{"{ID}":"already canceled or matched"}}}}"#)
+    );
     drop(s);
     let s = dir.start(&["--fill-during-cancel"])?;
     let matched = s.get()?;
@@ -217,7 +221,10 @@ fn s5d() -> TestResult {
         let dir = Temp::new("s5d")?;
         let s = dir.start(&["--s5d"])?;
         assert!(!s.post()?.contains("live"));
-        assert!(dir.snapshot()?.contains("\tPENDING\t"));
+        let pending = dir.snapshot()?;
+        assert!(pending.contains("\tPENDING\t"));
+        assert!(pending.lines().any(|line| line == "posts\t1"));
+        assert!(!pending.lines().any(|line| line.starts_with("book\t")));
         let s = if restart {
             drop(s);
             dir.start(&["--s5d"])?
@@ -226,7 +233,9 @@ fn s5d() -> TestResult {
         };
         let order = s.get()?;
         assert!(order.contains(ID) && order.contains(r#""status":"LIVE""#));
-        assert!(dir.snapshot()?.contains("\tLIVE\t"));
+        let live = dir.snapshot()?;
+        assert!(live.contains("\tLIVE\t"));
+        assert!(live.lines().any(|line| line.starts_with("book\t")));
     }
     Ok(())
 }
@@ -261,7 +270,10 @@ fn invalid_status() -> TestResult {
     s.post()?;
     assert!(s.get()?.contains(r#""status":"INVALID""#));
     assert!(!s.list()?.contains(ID));
-    assert!(s.cancel()?.contains("INVALID"));
+    assert_eq!(
+        s.cancel()?,
+        format!(r#"{{"canceled":[],"not_canceled":{{"{ID}":"already canceled or matched"}}}}"#)
+    );
     assert!(dir.snapshot()?.contains("\tINVALID\t"));
     Ok(())
 }

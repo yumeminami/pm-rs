@@ -84,6 +84,9 @@ pub fn handle(
     domain: &Domain,
     knobs: &mut Knobs,
 ) -> Result<Response> {
+    if request.method == "POST" && request.path == "/order" {
+        state.record_post()?;
+    }
     crate::auth::check(request.credential.as_deref())?;
     let owned =
         |s: &StoredOrder| !knobs.user_scoped_404 || request.owner.as_deref() == Some(&s.owner);
@@ -147,10 +150,14 @@ pub fn handle(
                 .orders
                 .get_mut(&key)
                 .ok_or_else(|| Error::NotFound(id.clone()))?;
-            let status = if s.status == Status::Live {
+            let canceled = if s.status == Status::Live {
                 let matched = s.size_matched;
                 let status = if knobs.fill_during_cancel {
-                    s.size_matched = s.order.taker_amount;
+                    s.size_matched = if s.order.side == 0 {
+                        s.order.taker_amount
+                    } else {
+                        s.order.maker_amount
+                    };
                     Status::Matched
                 } else {
                     Status::Canceled
@@ -163,17 +170,18 @@ pub fn handle(
                     }
                     return Err(Error::Snapshot(id, Box::new(e)));
                 }
-                status
+                status == Status::Canceled
             } else {
-                s.status
+                false
             };
-            // Repeated cancel and matched orders report their current status.
-            let status = status.text();
-            Ok(response(
-                200,
-                format!(r#"{{"success":true,"status":"{status}"}}"#),
-                Some(id),
-            ))
+            let body = if canceled {
+                format!(r#"{{"canceled":["{id}"],"not_canceled":{{}}}}"#)
+            } else {
+                format!(
+                    r#"{{"canceled":[],"not_canceled":{{"{id}":"already canceled or matched"}}}}"#
+                )
+            };
+            Ok(response(200, body, Some(id)))
         }
         _ => Ok(response(404, r#"{"error":"Not found"}"#.into(), None)),
     }
