@@ -295,9 +295,11 @@ for crate in pm-types pm-codec; do
     lib="$tmp/crates/$crate/src/lib.rs"
     sed -i.bak '/^#!\[no_std\]$/d' "$lib"
     for snippet in '/* #![no_std] */' '//! #![no_std]' 'const S: &str = "#![no_std]";' \
-        'const S: &str = r#"#![no_std]"#;' 'macro_rules! m { () => { #![no_std] } }' 'mod m { #![no_std] }'; do
+        'const S: &str = r#"#![no_std]"#;' 'macro_rules! m { () => { #![no_std] } }'; do
         probe "$crate" 'core src/lib.rs requires #![no_std]' "$snippet" "$snippet" purity
     done
+    sed -i '1i mod m { #![no_std] }' "$lib"
+    probe "$crate" 'core src/lib.rs requires #![no_std]' 'mod m { #![no_std] }' '' purity
     mv "$lib.bak" "$lib"
 done
 table="$tmp/scripts/layers.txt"
