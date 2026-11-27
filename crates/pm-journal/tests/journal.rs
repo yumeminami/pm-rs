@@ -1,25 +1,17 @@
 //! Exercise live opens against real files and locks. Compare snapshots
 //! on refusal: checking only the error would miss destructive cleanup.
 #![allow(clippy::unwrap_used, clippy::disallowed_macros)]
-use pm_codec::{decode_at, CorruptReason::FreshNotEmpty, HEADER_LEN, MAX_PAYLOAD, MAX_ROUND_BYTES};
-use pm_journal::{self, JournalError as J, LiveBound::*, OpenError::*, *};
-use std::{collections::BTreeMap, fs, io::ErrorKind::Unsupported, path::PathBuf, time::SystemTime};
-const SEG: &str = "seg-00000000000000000001.pmj";
+use pm_codec::{
+    decode_at, encode_record, CorruptReason::FreshNotEmpty, HeaderFields, HEADER_LEN, MAX_PAYLOAD,
+    MAX_ROUND_BYTES,
+};
+use pm_journal::{self, JournalError as J, OpenError::*, *};
+use std::fs;
 mod common;
 use common::*;
-fn snapshot(dir: &Dir) -> BTreeMap<PathBuf, (Option<Vec<u8>>, SystemTime)> {
-    let mut entries = BTreeMap::new();
-    for entry in fs::read_dir(&dir.0).unwrap() {
-        let path = entry.unwrap().path();
-        let metadata = path.metadata().unwrap();
-        if metadata.is_dir() {
-            assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
-        }
-        let bytes = (!metadata.is_dir()).then(|| fs::read(&path).unwrap());
-        entries.insert(path, (bytes, metadata.modified().unwrap()));
-    }
-    entries
-}
+#[path = "common/reopen.rs"]
+mod reopen_helpers;
+use reopen_helpers::*;
 const REFUSED: OpenError = Refused {
     segment: 0,
     offset: 0,
@@ -31,9 +23,15 @@ fn writer_lock_refuses_second_open() {
     let before = snapshot(&d);
     assert_eq!(open(&d).err(), Some(Locked));
     assert_eq!(snapshot(&d), before);
+    let p = w.synced_point().unwrap();
+    refused(&d, p, Locked);
     drop(w);
     assert_eq!(open(&d).err(), Some(REFUSED));
     assert_eq!(snapshot(&d), before);
+    let (w, _) = reopen(&d, p).unwrap();
+    tail(&d, b"torn");
+    refused(&d, p, Locked);
+    drop(w);
 }
 #[test]
 fn open_fresh_refuses_nonempty_dir() {
@@ -58,6 +56,21 @@ fn open_fresh_refuses_nonempty_dir() {
     }
 }
 #[test]
+fn open_refuses_symlinked_lock() {
+    let (outside, p) = recorded("lock-outside");
+    let target = outside.0.join("target");
+    let d = dir("symlink-lock");
+    let lock = d.0.join("LOCK");
+    std::os::unix::fs::symlink(&target, &lock).unwrap();
+    for bound in [LiveBound::Fresh, LiveBound::Known(p)] {
+        let error = Writer::open_live(&d.0, 7, bound).err();
+        assert_eq!(error, Some(UnknownEntry("LOCK".into())));
+        assert!(!target.exists());
+        assert_eq!(fs::read_link(&lock).unwrap(), target);
+        assert_eq!(fs::read_dir(&d.0).unwrap().count(), 1);
+    }
+}
+#[test]
 fn kind_table_boundaries() {
     let (_dir, mut w) = fresh("kinds");
     for (seq, kind) in (2..).zip([1, 2, 17, 256, 259, 512, 515]) {
@@ -76,7 +89,7 @@ fn kind_table_boundaries() {
 }
 #[test]
 fn append_failure_consumes_no_seq() {
-    let (_dir, mut w) = fresh("seq");
+    let (d, mut w) = fresh("seq");
     assert_eq!(w.append(0, 0, 0, b""), Err(J::UnknownKind));
     assert_eq!(w.append(3, 0, 0, b""), Err(J::WrongKind));
     let oversized = vec![0; usize::try_from(MAX_PAYLOAD + 1).unwrap()];
@@ -90,7 +103,22 @@ fn append_failure_consumes_no_seq() {
     }
     assert_eq!(w.append(768, 0, 0, b""), Err(J::RoundFull));
     assert!(w.commit().unwrap().is_none());
-    assert_eq!(w.append(768, 0, 0, b""), Ok(7));
+    for seq in 7..=9 {
+        assert_eq!(w.append(768, 0, 0, &payload), Ok(seq));
+    }
+    let shorter = payload
+        .get(..payload.len().checked_sub(43).unwrap())
+        .unwrap();
+    assert_eq!(w.append(768, 0, 0, shorter), Ok(10));
+    assert_eq!(w.append(768, 0, 0, b""), Err(J::RoundFull));
+    assert!(w.commit().unwrap().is_none());
+    assert_eq!(w.append(768, 0, 0, b""), Ok(11));
+    assert!(w.commit().unwrap().is_none());
+    let p = w.synced_point().unwrap();
+    drop(w);
+    let (mut w, report) = reopen(&d, p).unwrap();
+    assert_eq!(report.last_seq, Some(11));
+    assert_eq!(w.append(6, 0, 0, b""), Ok(12));
 }
 fn commit(w: &mut Writer) -> (u64, u64) {
     let p = w.commit().unwrap().unwrap();
@@ -134,6 +162,193 @@ fn synced_point_only_after_sync() {
     }
     assert_eq!(offset, bytes.len());
     drop(w);
-    let err = Writer::open_live(&d.0, 7, Known(p)).err();
-    assert_eq!(err, Some(Io(Unsupported)));
+    let (w, report) = reopen(&d, p).unwrap();
+    assert_eq!(report.last_seq, Some(4));
+    assert_eq!(format!("{:?}", w.synced_point().unwrap()), expected());
+}
+#[test]
+fn operator_ack_rejects_blank_note() {
+    assert_eq!(OperatorAck::new("  \t ").err(), Some(EmptyOperatorNote));
+    for n in ["x\r", "\nx", "x\tx", "x\0", "x\u{1b}", "x\u{7f}", "x\u{85}"] {
+        assert_eq!(OperatorAck::new(n).err(), Some(BadOperatorNote));
+    }
+    let limit = "é".repeat(256);
+    assert!(OperatorAck::new(&limit).is_ok());
+    let over_limit = limit + "x";
+    assert_eq!(OperatorAck::new(&over_limit).err(), Some(BadOperatorNote));
+}
+#[test]
+fn open_p9a_refuses_tail_untouched() {
+    for (kind, bytes) in [(CutKind::Torn, b"bad"), (CutKind::Zero, b"\0\0\0")] {
+        let (d, p) = recorded("tail");
+        let at = d.0.join(SEG).metadata().unwrap().len();
+        tail(&d, bytes);
+        refused(
+            &d,
+            p,
+            TailNeedsRecovery {
+                kind,
+                segment: 0,
+                at,
+                len: 3,
+            },
+        );
+    }
+}
+fn frame(seq: u64, kind: u16, first: u64, hash: u8) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let h = HeaderFields {
+        seq,
+        kind,
+        schema_ver: 1,
+        run_id: 7,
+        utc_ns: 0,
+        mono_ns: 0,
+    };
+    let payload = format!(
+        "format_ver=1\tschema_ver=1\trun_id=7\tfirst_seq={first}\tprev_segment_sha256={hash:064x}"
+    );
+    encode_record(&h, payload.as_bytes(), &mut bytes).unwrap();
+    bytes
+}
+#[test]
+fn open_lone_nongenesis_segment_refused() {
+    for (name, bytes) in [
+        (TWO, frame(1, 1024, 1, 0)),
+        (SEG, frame(1, 6, 1, 0)),
+        (SEG, frame(1, 1024, 2, 0)),
+        (SEG, frame(2, 1024, 1, 0)),
+        (SEG, frame(1, 1024, 1, 1)),
+        (SEG, vec![]),
+        (SEG, b"PMJ1".to_vec()),
+    ] {
+        let (d, p) = recorded("genesis");
+        fs::remove_file(d.0.join(SEG)).unwrap();
+        fs::write(d.0.join(name), bytes).unwrap();
+        fs::write(d.0.join(TMP), b"keep").unwrap();
+        refused(&d, p, NonGenesisSegment);
+    }
+}
+#[test]
+fn open_unknown_entry_refused() {
+    for name in ["junk.txt", "seg-1.pmj", "backup"] {
+        let (d, p) = recorded("stray");
+        fs::write(d.0.join(TMP), b"keep").unwrap();
+        fs::write(d.0.join(name), []).unwrap();
+        refused(&d, p, UnknownEntry(name.into()));
+    }
+}
+#[test]
+fn open_unknown_entry_refused_impostors() {
+    let outside = dir("backup-target");
+    for name in ["backup", TWO, TMP] {
+        let (d, p) = recorded("impostor");
+        let path = d.0.join(name);
+        if name == "backup" {
+            std::os::unix::fs::symlink(&outside.0, path).unwrap();
+        } else {
+            fs::create_dir(path).unwrap();
+        }
+        refused(&d, p, UnknownEntry(name.into()));
+    }
+}
+#[test]
+fn open_refuses_multi_segment_until_chain() {
+    let (d, p) = recorded("multi");
+    let mut bytes = frame(2, 1024, 2, 0);
+    bytes.extend(b"torn");
+    fs::write(d.0.join(TWO), bytes).unwrap();
+    fs::write(d.0.join(TMP), b"keep").unwrap();
+    refused(&d, p, MultiSegment);
+}
+#[test]
+fn open_segment_tmp_link_window() {
+    let (d, p) = recorded("link");
+    fs::hard_link(d.0.join(SEG), d.0.join(TMP)).unwrap();
+    let before = fs::read(d.0.join(SEG)).unwrap();
+    let (mut w, _) = reopen(&d, p).unwrap();
+    assert_eq!(fs::read(d.0.join(SEG)).unwrap(), before);
+    assert!(!d.0.join(TMP).exists());
+    assert_eq!(w.append(6, 0, 0, b""), Ok(2));
+    assert!(w.commit().unwrap().is_some());
+}
+
+#[test]
+fn synced_point_after_reopen_is_clean_end() {
+    let (d, mut w) = fresh("reopen");
+    let path = d.0.join(SEG);
+    let old_end = path.metadata().unwrap().len();
+    let stale = w.synced_point().unwrap();
+    w.append(768, 0, 0, b"").unwrap();
+    assert!(w.commit().unwrap().is_none());
+    drop(w);
+    let (mut w, report) = reopen(&d, stale).unwrap();
+    assert_eq!(report.last_seq, Some(2));
+    let point = w.synced_point().unwrap();
+    let end = path.metadata().unwrap().len();
+    assert_eq!(
+        format!("{point:?}"),
+        format!("RecordedSync {{ segment: 0, offset: {end} }}")
+    );
+    w.append(768, 0, 0, b"").unwrap();
+    assert!(w.commit().unwrap().is_none());
+    assert_eq!(w.synced_point(), Ok(point));
+    drop(w);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(old_end)
+        .unwrap();
+    refused(
+        &d,
+        point,
+        Refused {
+            segment: 0,
+            offset: old_end,
+            reason: pm_codec::CorruptReason::DurableDamage,
+        },
+    );
+}
+#[test]
+fn known_without_segment_refuses_durable_damage() {
+    let (d, p) = recorded("missing");
+    fs::remove_file(d.0.join(SEG)).unwrap();
+    let check = || {
+        refused(
+            &d,
+            p,
+            Refused {
+                segment: 0,
+                offset: 0,
+                reason: pm_codec::CorruptReason::DurableDamage,
+            },
+        )
+    };
+    check();
+    fs::write(d.0.join(TMP), b"keep").unwrap();
+    check();
+}
+
+#[test]
+fn known_cleans_segment_temporaries_before_tail_refusal() {
+    let (d, p) = recorded("tmp-tail");
+    let backup = d.0.join("backup");
+    fs::create_dir(&backup).unwrap();
+    let evidence = backup.join("evidence.tmp");
+    fs::write(&evidence, b"preserve").unwrap();
+    let temps = [d.0.join(TMP), d.0.join(format!("{TWO}.tmp"))];
+    for path in &temps {
+        fs::write(path, b"orphan").unwrap();
+    }
+    tail(&d, b"torn");
+    assert!(matches!(
+        reopen(&d, p),
+        Err(TailNeedsRecovery {
+            kind: CutKind::Torn,
+            ..
+        })
+    ));
+    assert!(temps.iter().all(|path| !path.exists()));
+    assert_eq!(fs::read(evidence).unwrap(), b"preserve");
 }

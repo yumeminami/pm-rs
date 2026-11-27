@@ -1,4 +1,8 @@
-//! Shared test helpers: a temp directory removed on drop and a fresh live open.
+//! The writer.rs unit tests need private Writer fields, so they cannot live in tests/.
+//! They include this module with `#[path]` to share Dir and fresh with the integration
+//! test and avoid duplicating helpers at the R12 line cap. Each includer must define
+//! a pm_journal alias with `use crate as pm_journal` in the lib or
+//! `use pm_journal::{self, ..}` in the integration test.
 #![allow(clippy::unwrap_used)]
 use super::pm_journal::{LiveBound::Fresh, OpenError, OpenReport, Writer};
 use std::{fs, path::PathBuf};

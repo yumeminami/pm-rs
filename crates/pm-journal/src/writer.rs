@@ -1,9 +1,15 @@
 //! Allocate sequences in buffered rounds. A short write or sync error
 //! poisons the file because a retry cannot establish which bytes are durable.
+//! WriterId is a process-local counter; ids restart at 1 per process, the issuer check is in-process only, and 2^64 opens are unreachable so wrap is ignored.
 use crate::kinds::*;
 use pm_codec::{encode_record, HeaderFields, MAX_ROUND_BYTES};
 use std::fs::File;
 use std::io::{self, ErrorKind, Write};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+static IDS: AtomicU64 = AtomicU64::new(1);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriterId(u64);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum JournalError {
@@ -17,6 +23,8 @@ pub enum JournalError {
 }
 #[derive(Debug)]
 pub struct Committed {
+    #[expect(dead_code, reason = "P10 release checks the issuer")]
+    writer: WriterId,
     first_seq: u64,
     last_seq: u64,
 }
@@ -29,7 +37,7 @@ impl Committed {
     }
 }
 /// recorded_sync_literal
-/// ```compile_fail
+/// ```compile_fail,E0451
 /// use pm_journal::{RecordedSync, Writer};
 /// let _ = RecordedSync { segment: 0, offset: 0 };
 /// ```
@@ -38,7 +46,7 @@ impl Committed {
 /// let point = |w: &Writer| -> RecordedSync { w.synced_point().unwrap() };
 /// ```
 /// recorded_sync_literal (constructor)
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// use pm_journal::{RecordedSync, Writer};
 /// let _ = RecordedSync::new(0);
 /// ```
@@ -47,7 +55,7 @@ impl Committed {
 /// let point = |w: &Writer| -> RecordedSync { w.synced_point().unwrap() };
 /// ```
 /// recorded_sync_default
-/// ```compile_fail
+/// ```compile_fail,E0599
 /// use pm_journal::{RecordedSync, Writer};
 /// let _ = RecordedSync::default();
 /// ```
@@ -57,8 +65,8 @@ impl Committed {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordedSync {
-    segment: usize,
-    offset: u64,
+    pub(crate) segment: usize,
+    pub(crate) offset: u64,
 }
 pub(crate) fn header(run_id: u32, seq: u64, kind: u16, utc_ns: u64, mono_ns: u64) -> HeaderFields {
     HeaderFields {
@@ -71,6 +79,7 @@ pub(crate) fn header(run_id: u32, seq: u64, kind: u16, utc_ns: u64, mono_ns: u64
     }
 }
 pub struct Writer {
+    id: WriterId,
     _lock: File,
     file: File,
     run_id: u32,
@@ -87,6 +96,7 @@ type Result<T> = std::result::Result<T, JournalError>;
 impl Writer {
     pub(crate) fn new(lock: File, file: File, run_id: u32, last_seq: u64, offset: u64) -> Self {
         Self {
+            id: WriterId(IDS.fetch_add(1, Relaxed)),
             _lock: lock,
             file,
             run_id,
@@ -138,6 +148,7 @@ impl Writer {
 
             let previous = std::mem::replace(&mut self.synced_seq, self.last_seq);
             Some(Committed {
+                writer: self.id,
                 first_seq: previous.saturating_add(1),
                 last_seq: self.last_seq,
             })
@@ -162,6 +173,8 @@ mod tests {
     #[test]
     fn seq_exhausted_at_u64_max() {
         let (_dir, mut w) = common::fresh("seq-max");
+        let (_other_dir, other) = common::fresh("seq-other");
+        assert_ne!(w.id, other.id);
         w.last_seq = u64::MAX - 1;
         assert_eq!(w.append(6, 0, 0, b""), Ok(u64::MAX));
         assert_eq!(w.append(6, 0, 0, b""), Err(SeqExhausted));
