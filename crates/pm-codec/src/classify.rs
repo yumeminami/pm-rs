@@ -88,6 +88,9 @@ pub enum Verdict {
 
 /// Inspect ordered segments. The bytewise scan costs O(bytes * record size)
 /// in the worst case when many candidate headers require checksum validation.
+/// `classify` protects `L.segment` and later segments only.
+/// The caller verifies sealed earlier segments against the §9 chain and manifest before calling
+/// `classify`, and passes the real, un-compacted segment list.
 pub fn classify(segments: &[&[u8]], expected_first_seq: u64, bound: DurableBound) -> Verdict {
     let mut expected = Some(expected_first_seq);
     let mut last_seq = None;

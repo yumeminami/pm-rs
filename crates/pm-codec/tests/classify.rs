@@ -265,3 +265,26 @@ fn damage_in_later_segment_reports_its_segment() {
     let verdict = run(&[first, &zero_bytes], bound);
     assert_eq!(verdict, tail!(ZeroTail, 1, end, 10));
 }
+
+#[test]
+fn seq_gap_before_durable_damage() {
+    let (mut bytes, s) = records(2);
+    append(&mut bytes, 5, b"x=5");
+    let verdict = run(&[&bytes], sync(0, s[2] + 1));
+    assert_eq!(verdict, mid(0, s[2], SeqGap));
+}
+
+#[test]
+fn durable_damage_before_later_valid_record() {
+    let (mut bytes, s) = records(3);
+    bytes[s[1] + HEADER_LEN] ^= 1;
+    assert_eq!(run(&[&bytes], sync(0, s[3])), mid(0, s[1], DurableDamage));
+    assert_eq!(inspect(&bytes), mid(0, s[1], LaterValidRecord));
+}
+
+#[test]
+fn later_valid_record_in_non_adjacent_segment() {
+    let (bytes, s) = records(3);
+    let segments = [&bytes[..s[1] + 1], &[], &bytes[s[2]..]];
+    assert_eq!(run(&segments, Unknown), mid(0, s[1], LaterValidRecord));
+}
