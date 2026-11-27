@@ -195,7 +195,7 @@ fn open_p9a_refuses_tail_untouched() {
         );
     }
 }
-fn frame(seq: u64, kind: u16, first: u64, hash: u8) -> Vec<u8> {
+fn frame(seq: u64, kind: u16, first: u64, hash: u8, payload_run: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
     let h = HeaderFields {
         seq,
@@ -206,7 +206,7 @@ fn frame(seq: u64, kind: u16, first: u64, hash: u8) -> Vec<u8> {
         mono_ns: 0,
     };
     let payload = format!(
-        "format_ver=1\tschema_ver=1\trun_id=7\tfirst_seq={first}\tprev_segment_sha256={hash:064x}"
+        "format_ver=1\tschema_ver=1\trun_id={payload_run}\tfirst_seq={first}\tprev_segment_sha256={hash:064x}"
     );
     encode_record(&h, payload.as_bytes(), &mut bytes).unwrap();
     bytes
@@ -214,11 +214,11 @@ fn frame(seq: u64, kind: u16, first: u64, hash: u8) -> Vec<u8> {
 #[test]
 fn open_lone_nongenesis_segment_refused() {
     for (name, bytes) in [
-        (TWO, frame(1, 1024, 1, 0)),
-        (SEG, frame(1, 6, 1, 0)),
-        (SEG, frame(1, 1024, 2, 0)),
-        (SEG, frame(2, 1024, 1, 0)),
-        (SEG, frame(1, 1024, 1, 1)),
+        (TWO, frame(1, 1024, 1, 0, 7)),
+        (SEG, frame(1, 6, 1, 0, 7)),
+        (SEG, frame(1, 1024, 2, 0, 7)),
+        (SEG, frame(2, 1024, 1, 0, 7)),
+        (SEG, frame(1, 1024, 1, 1, 7)),
         (SEG, vec![]),
         (SEG, b"PMJ1".to_vec()),
     ] {
@@ -255,7 +255,7 @@ fn open_unknown_entry_refused_impostors() {
 #[test]
 fn open_refuses_multi_segment_until_chain() {
     let (d, p) = recorded("multi");
-    let mut bytes = frame(2, 1024, 2, 0);
+    let mut bytes = frame(2, 1024, 2, 0, 7);
     bytes.extend(b"torn");
     fs::write(d.0.join(TWO), bytes).unwrap();
     fs::write(d.0.join(TMP), b"keep").unwrap();
@@ -351,4 +351,35 @@ fn known_cleans_segment_temporaries_before_tail_refusal() {
     ));
     assert!(temps.iter().all(|path| !path.exists()));
     assert_eq!(fs::read(evidence).unwrap(), b"preserve");
+}
+
+#[test]
+fn open_genesis_payload_run_id_mismatch() {
+    let (d, p) = recorded("payload-run");
+    fs::write(d.0.join(SEG), frame(1, 1024, 1, 0, 8)).unwrap();
+    refused(&d, p, NonGenesisSegment);
+}
+#[test]
+fn known_refused_passthrough_seqgap_tailtoolong() {
+    use pm_codec::CorruptReason::{SeqGap, TailTooLong};
+    for (bytes, reason) in [
+        (frame(99, 6, 1, 0, 7), SeqGap),
+        (
+            vec![0; usize::try_from(MAX_ROUND_BYTES + 1).unwrap()],
+            TailTooLong,
+        ),
+    ] {
+        let (d, p) = recorded("classify-refusal");
+        let offset = d.0.join(SEG).metadata().unwrap().len();
+        tail(&d, &bytes);
+        refused(
+            &d,
+            p,
+            Refused {
+                segment: 0,
+                offset,
+                reason,
+            },
+        );
+    }
 }
