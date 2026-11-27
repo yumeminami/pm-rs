@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+pm-oms = { path = "../pm-oms", version = "0.1.0" }
+pm-risk = { path = "../pm-risk", version = "0.1.0" }
 pm-codec = { path = "../pm-codec", version = "0.1.0" }
 pm-types = { path = "../pm-types", version = "0.1.0" }
 

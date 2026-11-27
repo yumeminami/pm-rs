@@ -1,12 +1,19 @@
-//! P10 checks the two routing fields before issuing a Pending. Walk skipped
+//! P10 checks routing and signed economics before issuing a Pending. Walk skipped
 //! values as JSON too, so nested keys and malformed suffixes cannot pass.
 use crate::JournalError::{self, MalformedRequest};
-use pm_types::OrderType;
+use pm_types::{Micros, OrderType, Side};
+use std::collections::BTreeSet;
 use std::str::Chars;
 
 type Result<T> = std::result::Result<T, JournalError>;
 
-pub(crate) fn check(bytes: &[u8], kind: OrderType, seconds: u64) -> Result<()> {
+pub(crate) fn check(
+    bytes: &[u8],
+    kind: OrderType,
+    seconds: u64,
+    side: Side,
+    amounts: (Micros, Micros),
+) -> Result<()> {
     let mut json = Json(
         std::str::from_utf8(bytes)
             .map_err(|_| MalformedRequest)?
@@ -25,20 +32,41 @@ pub(crate) fn check(bytes: &[u8], kind: OrderType, seconds: u64) -> Result<()> {
         }
         "order" if !seen_order => {
             seen_order = true;
-            let mut seen_exp = false;
+            let fields = [
+                "expiration",
+                "side",
+                "signatureType",
+                "makerAmount",
+                "takerAmount",
+            ];
+            let mut seen = BTreeSet::new();
             json.object(|json, key| {
-                if key != "expiration" {
-                    return json.skip(0);
-                }
-                require(!seen_exp)?;
-                seen_exp = true;
-                let value = json.string()?;
-                require(value.bytes().all(|c| c.is_ascii_digit()) && value.parse() == Ok(seconds))
+                let result = match key.as_str() {
+                    "expiration" => require(json.string()? == seconds.to_string()),
+                    "side" => require(
+                        json.string()?
+                            == match side {
+                                Side::Buy => "BUY",
+                                Side::Sell => "SELL",
+                            },
+                    ),
+                    "signatureType" => require(json.eat('0')),
+                    "makerAmount" => require(json.string()? == amounts.0.micros().to_string()),
+                    "takerAmount" => require(json.string()? == amounts.1.micros().to_string()),
+                    _ if fields.iter().any(|k| key.eq_ignore_ascii_case(k)) => {
+                        Err(MalformedRequest)
+                    }
+                    _ => json.skip(0, true),
+                };
+                require(seen.insert(key))?;
+                result
             })?;
-            require(seen_exp)
+            require(fields.iter().all(|k| seen.contains(*k)))
         }
-        "orderType" | "order" => Err(MalformedRequest),
-        _ => json.skip(0),
+        key if key.eq_ignore_ascii_case("orderType") || key.eq_ignore_ascii_case("order") => {
+            Err(MalformedRequest)
+        }
+        _ => json.skip(0, false),
     })?;
     json.space();
     require(seen_type && seen_order && json.peek().is_none())
@@ -159,11 +187,17 @@ impl Json<'_> {
         }
         Ok(())
     }
-    fn skip(&mut self, depth: u8) -> Result<()> {
+    fn skip(&mut self, depth: u8, in_order: bool) -> Result<()> {
         require(depth < 64)?;
         let next = depth.saturating_add(1);
         match self.peek() {
-            Some('{') => self.object(|json, _| json.skip(next)),
+            Some('{') => {
+                let mut keys = BTreeSet::new();
+                self.object(|json, key| {
+                    require(!in_order || keys.insert(key))?;
+                    json.skip(next, in_order)
+                })
+            }
             Some('[') => {
                 self.0.next();
                 self.space();
@@ -171,7 +205,7 @@ impl Json<'_> {
                     return Ok(());
                 }
                 loop {
-                    self.skip(next)?;
+                    self.skip(next, in_order)?;
                     self.space();
                     if self.eat(']') {
                         return Ok(());

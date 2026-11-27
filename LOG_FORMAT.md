@@ -245,7 +245,7 @@ The optional `request` holds the exact cancel POST body. Omit the key for None. 
 
 On reopen, decode every Prepared and Cancel in the kept prefix before writing a backup,
 creating a cut note or truncating the segment. A malformed typed payload or a second durable
-Prepared for the same IntentId returns `OpenError::Io(InvalidData)`. Cancels add no intent IDs.
+Prepared for the same IntentId or order_hash returns `OpenError::Io(InvalidData)`. Cancels add no intent IDs.
 
 As in `Intent::new`, `Gtd` requires positive expiration. `Fak` and `Fok` require zero.
 `Prepared::new` returns `JournalError::MalformedRequest` for a mismatch, empty `signed_order`,
@@ -257,15 +257,14 @@ Cancel rejects an empty OrderId, invalid UTF-8 or more than 128 bytes in OrderId
 Each failed typed append leaves the round and next seq unchanged.
 Fresh starts with an empty `BTreeSet<IntentId>`. Known, KnownOnDisk and acknowledged opens load it
 from durable kind-3 records in the sole segment. Include unsynced appends in the set.
-A repeated `IntentId` returns DuplicateIntent. Cancel targets may repeat.
+The writer also indexes buffered and durable order hashes. A repeated `IntentId` returns DuplicateIntent and a repeated order_hash returns DuplicateHash. Cancel targets may repeat.
 After commit, drop and KnownOnDisk or Known reopen, decode_prepared and decode_cancel return
 the original owned fields, including the full signed bytes. Replay never sends.
 
 P10 (slice D, later) adds the send boundary described below.
 Only `Writer::outbox<T>(&self) -> Outbox<T>` constructs an outbox (ours).
-The writer issues each request type's outbox only once. Writer::id() is
-crate-private. Rejected: Outbox::new(WriterId) plus a public id() allows
-a second outbox for the same writer.
+Multiple Outbox handles share one queue per writer and request type. Releasing a
+Committed range consumes its queued entries and mints one permit set across all handles.
 Writer IDs come from a process-wide counter (ours).
 The writer records request_sha256 (lowercase hex SHA-256 of the exact outbound bytes)
 and request_len (byte count) from the owned request buffer. Meta cannot override either

@@ -1,52 +1,23 @@
 //! Typed Prepared and Cancel append, uniqueness and replay tests.
-//! Slice D will build signed_order, orderType and expiration from one Intent and test
-//! their agreement in `prepared_fields_must_match_signed_bytes`.
 use super::*;
 use pm_codec::sha256;
-use pm_types::{IntentId, OrderType, UnixSeconds};
-
-const SIG: &str = "48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c";
+use pm_risk::{Hold, Reservation};
+use pm_types::{Intent, IntentId, OrderType, PlaceOrder, Side, UnixSeconds};
+#[path = "../common/prepared.rs"]
+mod fixtures;
+use fixtures::*;
 const HASH: &str = "e581c528f2d1ea9d2706b099c400ca7dd836f049a273e78b3541103d3c57d909";
-
-// Public v2_buy_normal_fok_envelope POST envelope, with compact JSON whitespace.
-fn signed(order_type: OrderType, expiration: u64) -> Vec<u8> {
-    let name = match order_type {
-        OrderType::Fok => "FOK",
-        OrderType::Fak => "FAK",
-        OrderType::Gtd => "GTD",
-    };
-    concat!(
-        r#"{"order":{"salt":123456789012345,"maker":"0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1","#,
-        r#""signer":"0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1","#,
-        r#""tokenId":"12345678900000000000000000000000000000000000000000000000000000000000000000001","#,
-        r#""makerAmount":"5500000","takerAmount":"10000000","side":"BUY","expiration":"EXPIRATION","#,
-        r#""signatureType":0,"timestamp":"1700000000000","#,
-        r#""metadata":"0x0000000000000000000000000000000000000000000000000000000000000000","#,
-        r#""builder":"0x0000000000000000000000000000000000000000000000000000000000000000","#,
-        r#""signature":"0xSIGNATURE"},"owner":"00000000-0000-4000-8000-000000000001","#,
-        r#""orderType":"ORDER_TYPE","deferExec":false,"postOnly":false}"#
-    ).replace("SIGNATURE", SIG).replace("ORDER_TYPE", name).replace("EXPIRATION", &expiration.to_string()).into_bytes()
+fn append(
+    w: &mut Writer,
+    utc: u64,
+    mono: u64,
+    (p, r): (Prepared, Reservation),
+) -> Result<pm_journal::Pending<PlaceOrder>, J> {
+    w.append_prepared(utc, mono, p, &r)
 }
-fn bytes(s: &str) -> Vec<u8> {
-    s.as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect()
-}
-fn prepared(id: u64) -> Prepared {
-    typed_prepared(id, OrderType::Fok, 0).unwrap()
-}
-fn typed_prepared(id: u64, order_type: OrderType, expiration: u64) -> Result<Prepared, J> {
-    Prepared::new(
-        signed(order_type, expiration),
-        UnixSeconds::new(expiration),
-        order_type,
-        IntentId::new(id).unwrap(),
-        bytes(HASH).try_into().unwrap(),
-        sha256(&bytes(SIG)),
-    )
+fn raw(body: &[u8], kind: OrderType, seconds: u64, id: u64, hash: [u8; 32]) -> Result<Prepared, J> {
+    let payload=format!("signed_order={}\texpiration={seconds}\torder_type={kind:?}\tintent_id={id}\torder_hash={}\tsig_sha256={}",hex(body),hex(&hash),hex(&sha256(&bytes(SIG))));
+    decode_prepared(payload.as_bytes())
 }
 fn disk(d: &Dir) -> Writer {
     Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk)
@@ -74,7 +45,7 @@ fn generic_append_still_rejects_prepared_and_cancel() {
     }
     assert!(w.commit().unwrap().is_none());
     assert_eq!(snapshot(&d), before);
-    assert_eq!(w.append_prepared(0, 0, prepared(1)).map(|p| p.seq()), Ok(2));
+    assert_eq!(append(&mut w, 0, 0, prepared(1)).map(|p| p.seq()), Ok(2));
 }
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -83,22 +54,20 @@ fn hex(b: &[u8]) -> String {
 fn append_prepared_persists_signed_bytes_and_separate_fields() {
     let (d, mut w) = fresh("typed-fields");
     let id = u64::MAX;
-    assert_eq!(
-        w.append_prepared(1, 2, prepared(id)).map(|p| p.seq()),
-        Ok(2)
-    );
+    assert_eq!(append(&mut w, 1, 2, prepared(id)).map(|p| p.seq()), Ok(2));
     assert_eq!(commit(&mut w), (2, 2));
     let rows = records(&d);
     let (seq, kind, p) = rows.last().unwrap();
     assert_eq!((*seq, *kind), (2, 3));
+    let hash = hex(&sha256(&id.to_be_bytes()));
     let sig = sha256(&bytes(SIG));
-    assert_eq!(p.as_slice(),format!("signed_order={}\texpiration=0\torder_type=Fok\tintent_id={id}\torder_hash={HASH}\tsig_sha256={}",hex(&signed(OrderType::Fok, 0)),hex(&sig)).as_bytes());
+    assert_eq!(p.as_slice(),format!("signed_order={}\texpiration=0\torder_type=Fok\tintent_id={id}\torder_hash={hash}\tsig_sha256={}",hex(&signed(OrderType::Fok, 0)),hex(&sig)).as_bytes());
     let v = decode_prepared(p).unwrap();
     assert_eq!(v.signed_order(), signed(OrderType::Fok, 0));
     assert_eq!(v.expiration(), UnixSeconds::new(0));
     assert_eq!(v.order_type(), OrderType::Fok);
     assert_eq!(v.intent_id(), IntentId::new(id).unwrap());
-    assert_eq!(v.order_hash().as_slice(), bytes(HASH));
+    assert_eq!(hex(v.order_hash()), hash);
     assert_eq!(v.sig_sha256(), &sig);
 }
 #[test]
@@ -142,9 +111,9 @@ fn append_cancel_round_trips_target_and_request() {
 #[test]
 fn append_prepared_rejects_duplicate_intent() {
     let (d, mut w) = fresh("typed-duplicate");
-    assert_eq!(w.append_prepared(0, 0, prepared(1)).map(|p| p.seq()), Ok(2));
+    assert_eq!(append(&mut w, 0, 0, prepared(1)).map(|p| p.seq()), Ok(2));
     assert_eq!(
-        w.append_prepared(0, 0, prepared(1)).map(|p| p.seq()),
+        append(&mut w, 0, 0, prepared(1)).map(|p| p.seq()),
         Err(J::DuplicateIntent)
     );
     assert_eq!(commit(&mut w), (2, 2));
@@ -152,17 +121,17 @@ fn append_prepared_rejects_duplicate_intent() {
     drop(w);
     let mut w = disk(&d);
     assert_eq!(
-        w.append_prepared(0, 0, prepared(1)).map(|p| p.seq()),
+        append(&mut w, 0, 0, prepared(1)).map(|p| p.seq()),
         Err(J::DuplicateIntent)
     );
     assert!(w.commit().unwrap().is_none());
-    assert_eq!(w.append_prepared(0, 0, prepared(2)).map(|p| p.seq()), Ok(3));
+    assert_eq!(append(&mut w, 0, 0, prepared(2)).map(|p| p.seq()), Ok(3));
 }
 #[test]
 fn replay_decodes_typed_owned_prepared_and_cancel() {
     let (d, mut w) = fresh("typed-replay");
     let cancel = || Cancel::new(Target::OrderId("order".into()), Some(vec![0, 9, 255])).unwrap();
-    w.append_prepared(0, 0, prepared(42)).unwrap();
+    append(&mut w, 0, 0, prepared(42)).unwrap();
     w.append_cancel(0, 0, cancel()).unwrap();
     assert_eq!(commit(&mut w), (2, 3));
     drop(w);
@@ -174,7 +143,7 @@ fn replay_decodes_typed_owned_prepared_and_cancel() {
     let (seq, kind, c) = durable.next().unwrap();
     assert_eq!((*seq, *kind), (3, 8));
     assert!(durable.next().is_none());
-    assert_eq!(decode_prepared(p).unwrap(), prepared(42));
+    assert_eq!(decode_prepared(p).unwrap(), prepared(42).0);
     assert_eq!(decode_cancel(c).unwrap(), cancel());
 }
 #[test]
@@ -191,14 +160,7 @@ fn typed_append_malformed_consumes_no_seq() {
         (max, OrderType::Fak, 0),
     ] {
         assert_eq!(
-            Prepared::new(
-                vec![0; len],
-                UnixSeconds::new(seconds),
-                order_type,
-                id,
-                [0; 32],
-                [0; 32]
-            ),
+            raw(&vec![0; len], order_type, seconds, id.get(), [0; 32]),
             Err(J::MalformedRequest)
         );
     }
@@ -230,7 +192,7 @@ fn typed_append_malformed_consumes_no_seq() {
     );
     assert!(w.commit().unwrap().is_none());
     assert_eq!(snapshot(&d), before);
-    assert_eq!(w.append_prepared(0, 0, prepared(1)).map(|p| p.seq()), Ok(2));
+    assert_eq!(append(&mut w, 0, 0, prepared(1)).map(|p| p.seq()), Ok(2));
 }
 #[test]
 fn malformed_durable_prepared_refuses_reopen() {
@@ -269,9 +231,9 @@ fn assert_invalid_disk(d: &Dir) {
 fn duplicate_durable_intent_refuses_reopen() {
     let (d, w) = fresh("typed-duplicate-durable");
     drop(w);
-    let payload = format!("signed_order={}\texpiration=0\torder_type=Fok\tintent_id=9\torder_hash={HASH}\tsig_sha256={}", hex(&signed(OrderType::Fok, 0)), hex(&sha256(&bytes(SIG))));
-    assert_eq!(decode_prepared(payload.as_bytes()).unwrap(), prepared(9));
-    for seq in [2, 3] {
+    for seq in [2u64, 3] {
+        let hash = hex(&sha256(&seq.to_be_bytes()));
+        let payload = format!("signed_order={}\texpiration=0\torder_type=Fok\tintent_id=9\torder_hash={hash}\tsig_sha256={}", hex(&signed(OrderType::Fok, 0)), hex(&sha256(&bytes(SIG))));
         tail_record(&d, seq, 3, payload.as_bytes());
     }
     assert_invalid_disk(&d);
@@ -313,8 +275,7 @@ fn order_type_boundaries_survive_reopen() {
     ];
     let (d, mut w) = fresh("typed-boundaries");
     for (id, ty, exp) in cases {
-        w.append_prepared(0, 0, typed_prepared(id, ty, exp).unwrap())
-            .unwrap();
+        append(&mut w, 0, 0, typed_prepared(id, ty, exp)).unwrap();
     }
     assert_eq!(commit(&mut w), (2, 6));
     drop(w);
@@ -331,7 +292,10 @@ fn order_type_boundaries_survive_reopen() {
     }
     assert_eq!(decoded, cases);
     for (ty, exp) in [(Gtd, 0), (Fok, 1), (Fak, u64::MAX)] {
-        assert_eq!(typed_prepared(1, ty, exp), Err(J::MalformedRequest));
+        assert_eq!(
+            raw(&signed(ty, exp), ty, exp, 1, [0; 32]),
+            Err(J::MalformedRequest)
+        );
     }
 }
 
@@ -340,21 +304,18 @@ fn round_full_leaves_intent_available() {
     let (_d, mut w) = fresh("typed-round-full");
     let max = usize::try_from(MAX_PAYLOAD).unwrap();
     let large = |id| {
-        let pad = "x".repeat(max / 2 - 256);
-        let body = format!(r#"{{"order":{{"expiration":"0"}},"orderType":"FOK","pad":"{pad}"}}"#);
-        Prepared::new(
+        let pad = "x".repeat(max / 2 - 1024);
+        let body = String::from_utf8(signed(OrderType::Fok, 0)).unwrap();
+        let body = body.replacen('{', &format!(r#"{{"pad":"{pad}","#), 1);
+        fixture(
+            intent(id, OrderType::Fok, 0),
             body.into_bytes(),
-            UnixSeconds::new(0),
-            OrderType::Fok,
-            IntentId::new(id).unwrap(),
-            [1; 32],
-            [2; 32],
+            sha256(&id.to_be_bytes()),
         )
-        .unwrap()
     };
     let mut id = 1;
     loop {
-        match w.append_prepared(0, 0, large(id)) {
+        match append(&mut w, 0, 0, large(id)) {
             Ok(_) => id += 1,
             result => {
                 assert_eq!(result.map(|p| p.seq()), Err(J::RoundFull));
@@ -365,12 +326,9 @@ fn round_full_leaves_intent_available() {
     }
     assert!(id > 1);
     assert_eq!(commit(&mut w), (2, id));
+    assert_eq!(append(&mut w, 0, 0, large(id)).map(|p| p.seq()), Ok(id + 1));
     assert_eq!(
-        w.append_prepared(0, 0, large(id)).map(|p| p.seq()),
-        Ok(id + 1)
-    );
-    assert_eq!(
-        w.append_prepared(0, 0, prepared(1)).map(|p| p.seq()),
+        append(&mut w, 0, 0, prepared(1)).map(|p| p.seq()),
         Err(J::DuplicateIntent)
     );
 }
@@ -379,7 +337,7 @@ fn round_full_leaves_intent_available() {
 fn reopen_recovers_every_prepared_intent() {
     let (d, mut w) = fresh("typed-recover-all");
     for id in [3, 1, 2] {
-        w.append_prepared(0, 0, prepared(id)).unwrap();
+        append(&mut w, 0, 0, prepared(id)).unwrap();
     }
     w.append_cancel(0, 0, Cancel::new(Target::OrderHash([0; 32]), None).unwrap())
         .unwrap();
@@ -388,11 +346,11 @@ fn reopen_recovers_every_prepared_intent() {
     let mut w = disk(&d);
     for id in [1, 2, 3] {
         assert_eq!(
-            w.append_prepared(0, 0, prepared(id)).map(|p| p.seq()),
+            append(&mut w, 0, 0, prepared(id)).map(|p| p.seq()),
             Err(J::DuplicateIntent)
         );
     }
-    assert_eq!(w.append_prepared(0, 0, prepared(4)).map(|p| p.seq()), Ok(6));
+    assert_eq!(append(&mut w, 0, 0, prepared(4)).map(|p| p.seq()), Ok(6));
 }
 
 #[test]
@@ -428,12 +386,12 @@ fn permits_require_their_durable_round() {
     let (_d, mut w) = fresh("durable-permits");
     let mut place = w.outbox::<PlaceOrder>();
     let mut cancel = w.outbox::<CancelOrder>();
-    let dropped = w.append_prepared(0, 0, prepared(1)).unwrap();
+    let dropped = append(&mut w, 0, 0, prepared(1)).unwrap();
     drop(dropped);
     let old = w.commit().unwrap().unwrap();
     assert!(place.release(&old).unwrap().is_empty());
 
-    let p = w.append_prepared(0, 0, prepared(2)).unwrap();
+    let p = append(&mut w, 0, 0, prepared(2)).unwrap();
     let seq = p.seq();
     w.outbox().queue(p).unwrap();
     assert!(place.release(&old).unwrap().is_empty());
@@ -471,10 +429,10 @@ fn release_wrong_writer_refused() {
     let (_db, mut b) = fresh("permit-b");
     let mut out = b.outbox();
     assert_eq!(
-        out.queue(a.append_prepared(0, 0, prepared(1)).unwrap()),
+        out.queue(append(&mut a, 0, 0, prepared(1)).unwrap()),
         Err(QueueError::WrongWriter)
     );
-    out.queue(b.append_prepared(0, 0, prepared(2)).unwrap())
+    out.queue(append(&mut b, 0, 0, prepared(2)).unwrap())
         .unwrap();
     assert!(matches!(
         out.release(&a.commit().unwrap().unwrap()),
@@ -487,7 +445,7 @@ fn release_wrong_writer_refused() {
 fn reopen_decodes_without_issuing_permits() {
     let (d, mut w) = fresh("permit-reopen");
     w.outbox()
-        .queue(w.append_prepared(0, 0, prepared(1)).unwrap())
+        .queue(append(&mut w, 0, 0, prepared(1)).unwrap())
         .unwrap();
     let old = w.commit().unwrap().unwrap();
     drop(w);
@@ -510,19 +468,6 @@ fn reopen_decodes_without_issuing_permits() {
 
 #[test]
 fn prepared_fields_must_match_signed_bytes() {
-    use pm_types::{InstrumentId, Intent, Price, Qty, Side};
-    let intent = |id, kind, seconds| {
-        Intent::new(
-            IntentId::new(id).unwrap(),
-            InstrumentId::new([1; 32]).unwrap(),
-            Side::Buy,
-            Price::from_decimal_str("0.55").unwrap(),
-            Qty::from_decimal_str("10").unwrap(),
-            kind,
-            UnixSeconds::new(seconds),
-        )
-        .unwrap()
-    };
     let fok = String::from_utf8(signed(OrderType::Fok, 0)).unwrap();
     let gtd = fok
         .replace("FOK", "GTD")
@@ -530,7 +475,9 @@ fn prepared_fields_must_match_signed_bytes() {
     let (_d, mut writer) = fresh("signed-fields");
     let mut out = writer.outbox();
     let hash = bytes(HASH).try_into().unwrap();
-    let sig = sha256(&bytes(SIG));
+    let gtc = String::from_utf8(signed(OrderType::Fok, 1700003600))
+        .unwrap()
+        .replace("FOK", "GTC");
     for (body, kind, seconds) in [
         (fok.replace("FOK", "GTC"), OrderType::Fak, 0),
         (fok.clone(), OrderType::Gtd, 123),
@@ -555,28 +502,100 @@ fn prepared_fields_must_match_signed_bytes() {
             OrderType::Fok,
             0,
         ),
+        (gtc.clone(), OrderType::Fok, 0),
+        (gtc.clone(), OrderType::Fak, 0),
+        (gtc.clone(), OrderType::Gtd, 123),
+        (gtc.clone(), OrderType::Gtd, 124),
+        (gtc, OrderType::Gtd, 1700003600),
+        (gtd.replace(r#""123""#, r#""0123""#), OrderType::Gtd, 123),
+        (
+            fok.replace(r#""FOK""#, r#""FOK","order\u0054ype":"GTC""#),
+            OrderType::Fok,
+            0,
+        ),
+        (
+            fok.replace(r#""FOK""#, r#""FOK","ORDERTYPE":"FOK""#),
+            OrderType::Fok,
+            0,
+        ),
+        (
+            fok.replace(r#""BUY""#, r#""BUY","side":"SELL""#),
+            OrderType::Fok,
+            0,
+        ),
+        (
+            fok.replace(r#""BUY""#, r#""BUY","SIDE":"BUY""#),
+            OrderType::Fok,
+            0,
+        ),
+        (
+            fok.replace(
+                r#""signatureType":0"#,
+                r#""signatureType":0,"signatureType":3"#,
+            ),
+            OrderType::Fok,
+            0,
+        ),
+        (
+            fok.replace(r#""signatureType":0"#, r#""signatureType":2"#),
+            OrderType::Fok,
+            0,
+        ),
+        (
+            fok.replace(r#""signatureType":0"#, r#""signatureType":3"#),
+            OrderType::Fok,
+            0,
+        ),
+        (
+            fok.replace(r#""signatureType":0"#, r#""signatureType":"0""#),
+            OrderType::Fok,
+            0,
+        ),
+        (fok.replace(r#""BUY""#, r#""SELL""#), OrderType::Fok, 0),
+        (fok.replace("5500000", "05500000"), OrderType::Fok, 0),
+        (fok.replace("10000000\",", "10000001\","), OrderType::Fok, 0),
+        (
+            fok.replace(r#""salt":"#, r#""extra":{"a":1,"\u0061":2},"salt":"#),
+            OrderType::Fok,
+            0,
+        ),
+        (
+            fok.replace(
+                "false",
+                &format!("{}0{}", r#"{"x":"#.repeat(70), "}".repeat(70)),
+            ),
+            OrderType::Fok,
+            0,
+        ),
         (format!("{fok}x"), OrderType::Fok, 0),
     ] {
         let i = intent(1, kind, seconds);
-        assert_eq!(
-            Prepared::from_intent(i, body.as_bytes().to_vec(), hash, sig),
-            Err(J::MalformedRequest)
-        );
-        let bypass =
-            Prepared::new(body.into_bytes(), i.expiration(), kind, i.id(), hash, sig).unwrap();
-        assert_eq!(
-            writer.append_prepared(0, 0, bypass).map(|p| p.seq()),
-            Err(J::MalformedRequest)
+        refuses(&mut writer, i, &body, hash);
+    }
+    for (side, price, size) in [
+        (Side::Buy, "0.55", "1000"),
+        (Side::Sell, "0.99", "10"),
+        (Side::Buy, "0.01", "5"),
+    ] {
+        refuses(
+            &mut writer,
+            economics(1, OrderType::Fok, 0, side, price, size),
+            &fok,
+            hash,
         );
     }
     assert!(writer.commit().unwrap().is_none());
     for (seq, i, body) in [
-        (2, intent(1, OrderType::Fok, 0), fok),
+        (
+            2,
+            intent(1, OrderType::Fok, 0),
+            fok.replace("FOK", r"F\u004fK"),
+        ),
         (3, intent(2, OrderType::Gtd, 123), gtd),
     ] {
-        let record = Prepared::from_intent(i, body.as_bytes().to_vec(), hash, sig).unwrap();
+        let (record, r) = fixture(i, body.as_bytes().to_vec(), sha256(body.as_bytes()));
         assert_eq!(record.intent_id(), i.id());
-        let pending = writer.append_prepared(0, 0, record).unwrap();
+        let pending = writer.append_prepared(0, 0, record, &r).unwrap();
         assert_eq!(pending.seq(), seq);
         out.queue(pending).unwrap();
         let permits = out.release(&writer.commit().unwrap().unwrap()).unwrap();
@@ -585,4 +604,93 @@ fn prepared_fields_must_match_signed_bytes() {
         assert_eq!(actual, seq);
         assert_eq!(request, body.as_bytes());
     }
+}
+
+fn refuses(w: &mut Writer, i: Intent, body: &str, hash: [u8; 32]) {
+    let r = reservation(i);
+    assert_eq!(
+        Prepared::from_intent(i, &r, body.as_bytes().to_vec(), hash, sha256(&bytes(SIG))),
+        Err(J::MalformedRequest)
+    );
+    let decoded = raw(
+        body.as_bytes(),
+        i.order_type(),
+        i.expiration().seconds(),
+        i.id().get(),
+        hash,
+    )
+    .unwrap();
+    assert_eq!(
+        w.append_prepared(0, 0, decoded, &r).map(|p| p.seq()),
+        Err(J::MalformedRequest)
+    );
+}
+#[test]
+fn permit_requires_live_reservation() {
+    let (_d, mut w) = fresh("live-reservation");
+    let i = intent(1, OrderType::Fok, 0);
+    let mut spent = reservation(i);
+    spent.apply(Hold::Cash(pm_types::Micros::new(1))).unwrap();
+    for r in [reservation(intent(2, OrderType::Fok, 0)), spent] {
+        assert_eq!(
+            Prepared::from_intent(i, &r, signed(OrderType::Fok, 0), [1; 32], [0; 32]),
+            Err(J::Reservation)
+        );
+        let (p, _original) = prepared(1);
+        assert_eq!(
+            w.append_prepared(0, 0, p, &r).map(|p| p.seq()),
+            Err(J::Reservation)
+        );
+    }
+    let sell = economics(3, OrderType::Fok, 0, Side::Sell, "0.55", "10");
+    let sell_body = String::from_utf8(signed(OrderType::Fok, 0))
+        .unwrap()
+        .replace(r#""side":"BUY""#, r#""side":"SELL""#)
+        .replace(
+            r#""makerAmount":"5500000","takerAmount":"10000000""#,
+            r#""makerAmount":"10000000","takerAmount":"5500000""#,
+        )
+        .into_bytes();
+    let (p, mut r) = fixture(sell, sell_body.clone(), [3; 32]);
+    r.apply(Hold::Shares(Some(pm_types::Qty::new(1).unwrap())))
+        .unwrap();
+    assert_eq!(
+        Prepared::from_intent(sell, &r, sell_body, [3; 32], [0; 32]),
+        Err(J::Reservation)
+    );
+    assert_eq!(
+        w.append_prepared(0, 0, p, &r).map(|p| p.seq()),
+        Err(J::Reservation)
+    );
+    assert!(w.commit().unwrap().is_none());
+}
+#[test]
+fn duplicate_hash_refused_across_intents_and_reopen() {
+    let (d, mut w) = fresh("duplicate-hash");
+    let hash = bytes(HASH).try_into().unwrap();
+    let entry = |id| {
+        fixture(
+            intent(id, OrderType::Fok, 0),
+            signed(OrderType::Fok, 0),
+            hash,
+        )
+    };
+    append(&mut w, 0, 0, entry(1)).unwrap();
+    assert_eq!(
+        append(&mut w, 0, 0, entry(2)).map(|p| p.seq()),
+        Err(J::DuplicateHash)
+    );
+    assert_eq!(commit(&mut w), (2, 2));
+    drop(w);
+    let mut w = disk(&d);
+    assert_eq!(
+        append(&mut w, 0, 0, entry(2)).map(|p| p.seq()),
+        Err(J::DuplicateHash)
+    );
+    drop(w);
+    let payload = String::from_utf8(records(&d).pop().unwrap().2)
+        .unwrap()
+        .replace("intent_id=1", "intent_id=2");
+    tail_record(&d, 3, 3, payload.as_bytes());
+    assert_invalid_disk(&d);
 }

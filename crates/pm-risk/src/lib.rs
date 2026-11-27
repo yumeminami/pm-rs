@@ -42,7 +42,7 @@ pub enum Hold {
 /// ```
 #[derive(Debug, Eq, PartialEq)]
 pub struct Reservation {
-    intent: IntentId,
+    intent: Intent,
     held: Hold,
 }
 
@@ -66,7 +66,7 @@ pub fn reserve(intent: &Intent) -> RiskDecision {
     };
     match held {
         Ok(held) => RiskDecision::Reserved(Reservation {
-            intent: intent.id(),
+            intent: *intent,
             held,
         }),
         Err(error) => RiskDecision::Rejected(error),
@@ -75,6 +75,9 @@ pub fn reserve(intent: &Intent) -> RiskDecision {
 
 impl Reservation {
     pub fn intent(&self) -> IntentId {
+        self.intent.id()
+    }
+    pub fn reserved_intent(&self) -> Intent {
         self.intent
     }
     pub fn held(&self) -> Hold {

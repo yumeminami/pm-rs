@@ -5,8 +5,7 @@
 use crate::kinds::*;
 use crate::{outbox::Queues, Cancel, Pending, Prepared};
 use pm_codec::{encode_record, HeaderFields, MAX_ROUND_BYTES};
-use pm_types::{CancelOrder, IntentId, PlaceOrder};
-use std::collections::BTreeSet;
+use pm_types::{CancelOrder, PlaceOrder};
 use std::fs::File;
 use std::io::{self, ErrorKind, Write};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -24,6 +23,8 @@ pub enum JournalError {
     WrongKind,
     MalformedRequest,
     DuplicateIntent,
+    DuplicateHash,
+    Reservation,
     PayloadTooBig,
     SeqExhausted,
 }
@@ -90,7 +91,7 @@ pub struct Writer {
     file: File,
     run_id: u32,
     round: Vec<u8>,
-    intents: BTreeSet<IntentId>,
+    index: crate::records::PreparedIndex,
     last_seq: u64,
     synced_seq: u64,
     needs_sync: bool,
@@ -107,7 +108,7 @@ impl Writer {
         run_id: u32,
         last_seq: u64,
         offset: u64,
-        intents: BTreeSet<IntentId>,
+        index: crate::records::PreparedIndex,
     ) -> Self {
         Self {
             queues: Queues::default(),
@@ -116,7 +117,7 @@ impl Writer {
             file,
             run_id,
             round: Vec::new(),
-            intents,
+            index,
             last_seq,
             synced_seq: last_seq,
             needs_sync: false,
@@ -141,11 +142,15 @@ impl Writer {
         utc_ns: u64,
         mono_ns: u64,
         prepared: Prepared,
+        reservation: &pm_risk::Reservation,
     ) -> Result<Pending<PlaceOrder>> {
         self.synced_point()?;
-        prepared.check_envelope()?;
-        if self.intents.contains(&prepared.intent_id()) {
+        prepared.check_envelope(reservation)?;
+        if self.index.ids.contains(&prepared.intent_id()) {
             return Err(DuplicateIntent);
+        }
+        if self.index.hashes.contains(prepared.order_hash()) {
+            return Err(DuplicateHash);
         }
         let seq = self.buffer(
             PREPARED,
@@ -154,7 +159,8 @@ impl Writer {
             mono_ns,
             prepared.payload().as_bytes(),
         )?;
-        self.intents.insert(prepared.intent_id());
+        self.index.hashes.insert(*prepared.order_hash());
+        self.index.ids.insert(prepared.intent_id());
         Ok(Pending::buffered(
             self.id,
             seq,
@@ -232,6 +238,10 @@ impl Writer {
     }
 }
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::disallowed_macros)]
+#[path = "../tests/common/prepared.rs"]
+mod fixtures;
+#[cfg(test)]
 use crate::common;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::disallowed_macros)]
@@ -288,24 +298,15 @@ mod tests {
     }
     #[test]
     fn failed_io_poisons_typed_appends() {
-        use pm_types::{OrderType, UnixSeconds};
-        let prepared = |id| {
-            Prepared::new(
-                br#"{"order":{"expiration":"0"},"orderType":"FOK"}"#.to_vec(),
-                UnixSeconds::new(0),
-                OrderType::Fok,
-                IntentId::new(id).unwrap(),
-                [1; 32],
-                [2; 32],
-            )
-            .unwrap()
-        };
+        use super::fixtures::prepared;
+        let (first, r1) = prepared(1);
+        let (second, r2) = prepared(2);
         let (_dir, mut w) = common::fresh("typed-poison");
         w.file = File::options().write(true).open("/dev/null").unwrap();
-        assert_eq!(w.append_prepared(0, 0, prepared(1)).map(|p| p.seq()), Ok(2));
+        assert_eq!(w.append_prepared(0, 0, first, &r1).map(|p| p.seq()), Ok(2));
         assert!(matches!(w.commit(), Err(Io(_))));
         assert_eq!(
-            w.append_prepared(0, 0, prepared(2)).map(|p| p.seq()),
+            w.append_prepared(0, 0, second, &r2).map(|p| p.seq()),
             Err(Poisoned)
         );
         let cancel = Cancel::new(crate::Target::OrderHash([0; 32]), None).unwrap();

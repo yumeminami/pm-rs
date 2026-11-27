@@ -404,8 +404,8 @@ into_request) as specified in LOG_FORMAT.md. The record layout is unchanged.
 Slice B does not cross-check the signed body against the separate fields. In D2,
 the caller builds signed_order, order_type and expiration from one Intent.
 A mismatch is rejected before a Pending or SendPermit can be issued
-(`prepared_fields_must_match_signed_bytes`). Recomputing the order hash from the
-stored bytes is deferred to pm-sign. The test's GTD happy path rewrites
+(`prepared_fields_must_match_signed_bytes`). Matching tokenId to InstrumentId and recomputing the order hash from the
+stored bytes are deferred to pm-sign. The test's GTD happy path rewrites
 `orderType` and `expiration` in the public FOK envelope until pm-sign can
 supply a real signed GTD vector.
 Paper Prepared with empty order_hash and omitted sig_sha256 stays later.
@@ -666,7 +666,16 @@ the exchange order lacks a local reservation. Replay skips stale GET LIVE,
 without aborting or sending a request.
 
 **SendPermit (P10, ours).** Slice D2 implements P10 in pm-journal without changing B's
-record layout. `Prepared::from_intent` takes the order type and expiration from
+record layout. At preparation and append, pm-journal (stdio) borrows the live
+pm-risk reservation, checks its intent and exact remaining hold, and verifies
+side, EOA signature type 0 and official pm-oms maker/taker amounts against the
+signed envelope. The stdio layer may depend on both core crates, which stay free of I/O.
+The sender/HTTP adapter must accept only a SendPermit and must never retry the
+`Vec<u8>` returned by `into_request`. Today the caller supplies the signed bytes
+and can retain a copy. pm-sign should produce an opaque signed value for
+`from_intent`. The journal deduplicates by IntentId and order_hash. Slice F
+must deduplicate re-emission of equivalent intents under new IntentIds (B1.3).
+`Prepared::from_intent` takes the order type and expiration from
 the intent and checks them against the signed envelope. A mismatch is rejected
 before append can issue a Pending. Append wraps the sequence and exact request
 in a process-local Pending<PlaceOrder> or Pending<CancelOrder>.
@@ -677,7 +686,7 @@ A failed commit cannot mint a permit. SendPermit has private fields, no public
 constructor from bytes or seq, and neither Clone nor Copy. into_request(self)
 consumes the permit. Replay never sends (P3-2).
 With #34, the journal will set a durable placement hold after any auto-cut of
-a torn or all-zero tail. Until #34 exposes the hold type, the signature stays
+a torn or all-zero tail and after operator-acknowledged cuts (`OpenReport.cut.is_some()`). Until #34 exposes the hold type, the signature stays
 `release(&Committed)`. Then `Outbox::release` will take the hold alongside
 `&Committed`. While the hold is set, release will return an error and mint no
 `SendPermit`. Only a journaled operator release will clear the hold.
@@ -746,7 +755,7 @@ fn maker_taker_amounts(side: Side, price: Price, qty: Qty) -> Result<(Micros, Mi
 struct Pending<T> { /* private */ }
 struct SendPermit<T> { /* private */ }
 struct Outbox<T> { /* private */ }
-Writer::append_prepared(&mut self, utc_ns: u64, mono_ns: u64, prepared: Prepared)
+Writer::append_prepared(&mut self, utc_ns: u64, mono_ns: u64, prepared: Prepared, reservation: &Reservation)
     -> Result<Pending<PlaceOrder>, JournalError>;
 Writer::append_cancel(&mut self, utc_ns: u64, mono_ns: u64, cancel: Cancel)
     -> Result<Pending<CancelOrder>, JournalError>;

@@ -6,7 +6,8 @@ use crate::{
     JournalError::MalformedRequest,
 };
 use pm_codec::{decode_at, MAX_PAYLOAD};
-use pm_types::{Intent, IntentId, OrderType, UnixSeconds};
+use pm_risk::{Hold, Reservation};
+use pm_types::{notional, Intent, IntentId, OrderType, Side, UnixSeconds};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 
@@ -97,12 +98,38 @@ fn decimal(value: &str) -> Result<u64> {
 }
 
 impl Prepared {
+    /// Preparing and appending both require a live reservation.
+    /// ```compile_fail,E0624
+    /// use pm_types::{UnixSeconds, OrderType, IntentId};
+    /// let _ = pm_journal::Prepared::new(vec![1], UnixSeconds::new(0), OrderType::Fok,
+    ///     IntentId::new(1).unwrap(), [0;32], [0;32]);
+    /// ```
+    /// ```compile_fail,E0061
+    /// fn prepare(i: pm_types::Intent) {
+    ///     let _ = pm_journal::Prepared::from_intent(i, vec![], [0;32], [0;32]);
+    /// }
+    /// ```
+    /// ```compile_fail,E0061
+    /// fn append(w: &mut pm_journal::Writer, p: pm_journal::Prepared) {
+    ///     let _ = w.append_prepared(0, 0, p);
+    /// }
+    /// ```
+    /// ```compile_fail,E0382
+    /// fn append(w: &mut pm_journal::Writer, p: pm_journal::Prepared, r: pm_risk::Reservation) {
+    ///     r.release(pm_risk::ReleaseReason::Canceled).unwrap();
+    ///     let _ = w.append_prepared(0, 0, p, &r);
+    /// }
+    /// ```
     pub fn from_intent(
         intent: Intent,
+        reservation: &Reservation,
         signed_order: Vec<u8>,
         order_hash: [u8; 32],
         sig_sha256: [u8; 32],
     ) -> Result<Self> {
+        if reservation.reserved_intent() != intent {
+            return Err(JournalError::Reservation);
+        }
         let prepared = Self::new(
             signed_order,
             intent.expiration(),
@@ -111,19 +138,36 @@ impl Prepared {
             order_hash,
             sig_sha256,
         )?;
-        prepared.check_envelope()?;
+        prepared.check_envelope(reservation)?;
         Ok(prepared)
     }
 
-    pub(crate) fn check_envelope(&self) -> Result<()> {
+    pub(crate) fn check_envelope(&self, reservation: &Reservation) -> Result<()> {
+        let intent = reservation.reserved_intent();
+        let hold = match intent.side() {
+            Side::Buy => Hold::Cash(
+                notional(intent.price(), intent.size()).map_err(|_| JournalError::Reservation)?,
+            ),
+            Side::Sell => Hold::Shares(Some(intent.size())),
+        };
+        if reservation.intent() != self.intent_id || reservation.held() != hold {
+            return Err(JournalError::Reservation);
+        }
+        if self.order_type != intent.order_type() || self.expiration != intent.expiration() {
+            return Err(MalformedRequest);
+        }
+        let amounts = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())
+            .map_err(|_| MalformedRequest)?;
         crate::envelope::check(
             &self.signed_order,
             self.order_type,
             self.expiration.seconds(),
+            intent.side(),
+            amounts,
         )
     }
 
-    pub fn new(
+    pub(crate) fn new(
         signed_order: Vec<u8>,
         expiration: UnixSeconds,
         order_type: OrderType,
@@ -283,17 +327,23 @@ pub fn decode_cancel(payload: &[u8]) -> Result<Cancel> {
     Cancel::new(target, f.get("request").map(|s| unhex(s)).transpose()?)
 }
 
-pub(crate) fn durable_intents(
+#[derive(Default)]
+pub(crate) struct PreparedIndex {
+    pub ids: BTreeSet<IntentId>,
+    pub hashes: BTreeSet<[u8; 32]>,
+}
+
+pub(crate) fn durable_prepared_index(
     mut bytes: &[u8],
-) -> std::result::Result<BTreeSet<IntentId>, ErrorKind> {
-    let mut ids = BTreeSet::new();
+) -> std::result::Result<PreparedIndex, ErrorKind> {
+    let mut index = PreparedIndex::default();
     while !bytes.is_empty() {
         let record = decode_at(bytes, 0).map_err(|_| ErrorKind::InvalidData)?;
         if record.header.kind == PREPARED {
-            let id = decode_prepared(record.payload)
-                .map_err(|_| ErrorKind::InvalidData)?
-                .intent_id();
-            if !ids.insert(id) {
+            let prepared = decode_prepared(record.payload).map_err(|_| ErrorKind::InvalidData)?;
+            if !index.ids.insert(prepared.intent_id())
+                || !index.hashes.insert(*prepared.order_hash())
+            {
                 return Err(ErrorKind::InvalidData);
             }
         } else if record.header.kind == CANCEL {
@@ -303,5 +353,5 @@ pub(crate) fn durable_intents(
             .get(record.total_len()..)
             .ok_or(ErrorKind::InvalidData)?;
     }
-    Ok(ids)
+    Ok(index)
 }

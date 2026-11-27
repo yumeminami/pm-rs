@@ -371,7 +371,7 @@ fn reopen_bytes(
     bytes: Vec<u8>,
 ) -> OpenResult {
     use Verdict::*;
-    let (file, seq, end, cut, intents) = match classify(&[&bytes], 1, bound) {
+    let (file, seq, end, cut, index) = match classify(&[&bytes], 1, bound) {
         Clean {
             last_seq: Some(seq),
             end,
@@ -380,11 +380,11 @@ fn reopen_bytes(
                 .ok()
                 .and_then(|n| bytes.get(..n))
                 .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
-            let intents = crate::records::durable_intents(kept).map_err(OpenError::Io)?;
+            let index = crate::records::durable_prepared_index(kept).map_err(OpenError::Io)?;
             let file = File::options().append(true).open(dir.join(GENESIS))?;
             file.sync_data()?;
             File::open(dir)?.sync_all()?;
-            (file, seq, end, None, intents)
+            (file, seq, end, None, index)
         }
         Clean { last_seq: None, .. } => return Err(OpenError::NonGenesisSegment),
         MidCorruption {
@@ -432,13 +432,13 @@ fn reopen_bytes(
             else {
                 return Err(OpenError::BackupFailed(ErrorKind::InvalidData));
             };
-            let intents = crate::records::durable_intents(prefix).map_err(OpenError::Io)?;
+            let index = crate::records::durable_prepared_index(prefix).map_err(OpenError::Io)?;
             let (file, cut) = cut(dir, &bytes, kind, at, len, &ack.note)?;
-            (file, seq, at, Some(cut), intents)
+            (file, seq, at, Some(cut), index)
         }
     };
     Ok((
-        Writer::new(lock, file, run_id, seq, end, intents),
+        Writer::new(lock, file, run_id, seq, end, index),
         OpenReport {
             last_seq: Some(seq),
             cut,
