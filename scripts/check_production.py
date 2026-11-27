@@ -1,4 +1,5 @@
-"""Check lint inheritance and the production build of the three M0 libraries."""
+"""Check lint inheritance and the production build of workspace libraries."""
+import argparse
 import json
 import re
 import subprocess
@@ -18,8 +19,16 @@ def manifest(path):
 metadata = json.loads(subprocess.check_output(
     ["cargo", "metadata", "--no-deps", "--format-version=1", "--locked"], cwd=root
 ))
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--release", action="store_true")
+parser.add_argument("crates", nargs="*")
+args = parser.parse_args()
+core = {line.split()[0] for line in (root / "scripts/layers.txt").read_text().splitlines()
+        if line.partition("#")[0].split()[1:] == ["core"]}
+members = []
 for package in metadata["packages"]:
     if package["id"] in metadata["workspace_members"]:
+        members.append(package["name"])
         path = Path(package["manifest_path"])
         if manifest(path).get("lints", {}).get("workspace") is not True:
             sys.exit(f"error: {path} must inherit workspace lints")
@@ -38,7 +47,7 @@ shift_item = re.compile(r"as (?:[\w:]+::)?Sh[lr](?:Assign)?(?:<[^>]*>)?>::sh[lr]
 
 def check_sources(crate, mir):
     # Select the dependency rule for this build's unique MIR output.
-    deps = Path(metadata["target_directory"]) / "debug" / "deps"
+    deps = Path(metadata["target_directory"]) / ("release" if args.release else "debug") / "deps"
     crate_dir = root / "crates" / crate
     config = {root / "Cargo.toml", crate_dir / "clippy.toml"}
     prefix = f"{mir}: "
@@ -59,17 +68,17 @@ def check_sources(crate, mir):
 sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], cwd=root, text=True).strip()).resolve()
 
 # Forbid overrides only in the production build. Test modules inherit deny.
-for crate in sys.argv[1:] or ["pm-types", "pm-codec", "pm-journal"]:
-    lints = protected if crate == "pm-journal" else [*protected, "float_arithmetic"]
+for crate in args.crates or members:
+    lints = [*protected, "float_arithmetic"] if crate in core else protected
     with tempfile.TemporaryDirectory() as tmp:
         mir = Path(tmp) / "lib.mir"
         result = subprocess.run([
-            "cargo", "clippy", "--locked", "-p", crate, "--lib", "--",
+            "cargo", "clippy", *(["--release"] if args.release else []), "--locked", "-p", crate, "--lib", "--",
             "-Dwarnings", *(f"-Fclippy::{name}" for name in lints), f"--emit=mir={mir}",
         ], cwd=root)
         if result.returncode:
             sys.exit(result.returncode)
-        if crate in ("pm-types", "pm-codec"):
+        if crate in core:
             check_sources(crate, mir)
         function = "constant initializer"
         for line in mir.read_text().splitlines():

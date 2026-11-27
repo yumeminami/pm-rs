@@ -2,6 +2,8 @@
 # Scan pure-core source tokens and report locations, skipping comments and strings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mapfile -t sources < <(awk '$1 !~ /^#/ && $2 == "core" {print "crates/" $1 "/src"}' scripts/layers.txt)
+(( ${#sources[@]} )) || { echo "error: scripts/layers.txt lists no core crate" >&2; exit 1; }
 perl -MFile::Find -e '
     use strict;
     use warnings;
@@ -47,4 +49,4 @@ perl -MFile::Find -e '
         }
     }}, @ARGV);
     exit $found;
-' crates/{pm-types,pm-codec}/src
+' "${sources[@]}"

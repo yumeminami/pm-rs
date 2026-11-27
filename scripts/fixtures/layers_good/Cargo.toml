@@ -1,0 +1,4 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+exclude = ["vendor/k256", "vendor/sha2", "vendor/tokio"]

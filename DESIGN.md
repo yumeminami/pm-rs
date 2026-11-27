@@ -95,12 +95,31 @@ code, BTreeMap in pm-codec and filesystem reads in pm-journal.
 Mutation controls verify that removing the unsafe rules permits unsafe code,
 restoring std in pm-codec permits HashMap, and removing the pm-journal Clippy
 configuration permits HashMap in that layer.
-The planned check_layers.sh reads Cargo metadata and checks the dependency
-edges above. Before P9, P5 must also forbid `build.rs` and
-`[build-dependencies]` in core crates (d12-f6), cover release-only code such
-as `cfg(not(debug_assertions))`, and close the remaining gaps in the
-panicking-API denylist (d12-f8). Until then, P7+ reviewers must check
-release-only `cfg` and new panicking std APIs.
+
+`scripts/layers.txt` classifies every workspace member and supplies the core
+set for purity, production and no_std checks. `scripts/check_layers.sh` checks
+declared Cargo metadata dependencies, including optional and target-specific
+edges. Core may depend only on core. Signing may use core and third-party
+k256, sha3, sha2 and hmac. Standard I/O may use core and standard I/O. Core,
+signing and standard I/O may also use trybuild and sha2 as dev-dependencies.
+Edge may use third parties and all workspace layers except program and test.
+Program and test may compose freely. The layer self-test checks a good
+workspace and rejects individual mutations with rule-specific diagnostics.
+
+Core libraries require `#![no_std]` and have no `build.rs`,
+`[build-dependencies]` or `[features]` (d12-f6). Core tests that use std live
+in `tests/` because Cargo compiles them separately from the library. The purity
+scan rejects `extern crate std` even inside a `#[cfg(test)]` module under `src/`.
+
+`check_production.py` checks both dev and release profiles (d12-f8). Core
+crates have no features, so feature-gated code cannot be enabled. Until a
+`-Z` or Miri/fuzz layer exists, the denylist accepts residual panic risks in
+`BTreeMap`/`VecDeque` `Index`, `RefCell`, `char::from_digit`, the radix in
+`from_str_radix`, `String::{remove, insert, insert_str, split_off, drain, replace_range}`,
+`VecDeque::{swap, insert, remove}`, `wrapping_div_euclid`, `next_power_of_two`,
+`ilog2`, `ilog10`, `isqrt`, `div_ceil`, `next_multiple_of` and `select_nth_unstable*`.
+Until a `check_production.py` source rule covers each API, reviewers keep
+asking “new panicking std API?”.
 
 The venue-word check scans pure-core src/, including strings and comments.
 Exclude tests/ and fixtures because real venue samples belong there.

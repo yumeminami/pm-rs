@@ -1,0 +1,7 @@
+[package]
+name = "pm-codec"
+version = "0.1.0"
+edition = "2021"
+
+[dev-dependencies]
+sha2 = { path = "../../vendor/sha2" }

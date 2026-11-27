@@ -1,0 +1,5 @@
+# List every workspace member. Adding a crate requires editing this table in review.
+# Purity, production and no_std checks derive the core set from this table.
+pm-types core
+pm-codec core
+pm-journal stdio

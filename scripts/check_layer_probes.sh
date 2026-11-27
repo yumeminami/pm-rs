@@ -36,6 +36,8 @@ probe() {
     local out rc=0
     if [[ $checker == purity ]]; then
         out=$("$tmp/scripts/check_core_purity.sh" 2>&1) || rc=$?
+    elif [[ $checker == production-release ]]; then
+        out=$(python3 "$tmp/scripts/check_production.py" --release "$crate" 2>&1) || rc=$?
     elif [[ $checker == production ]]; then
         out=$(python3 "$tmp/scripts/check_production.py" "$crate" 2>&1) || rc=$?
     elif [[ $checker == compile ]]; then
@@ -85,6 +87,7 @@ method_probe() {
     probe "$crate" "disallowed method \`$1\`" "$1" "pub fn probe() { let _ = $1($2); }"
 }
 
+# The probe harness copies the workspace and exercises these specific M0 crates.
 for crate in pm-types pm-codec pm-journal; do
     vec=alloc::vec::Vec
     if [[ $crate == pm-journal ]]; then vec=Vec; fi
@@ -288,6 +291,12 @@ for crate in pm-types pm-codec; do
     probe "$crate" PASS std-presence-control "extern crate std;
 $(cat "$tmp/$crate.std.rs")" compile
 done
+release_shift='#[cfg(not(debug_assertions))] pub fn f(a:u32,n:u32)->u32 { a << n }'
+probe pm-codec PASS release-shift-in-debug "$release_shift" production
+probe pm-codec 'variable shift' release-shift "$release_shift" production-release
+probe pm-codec 'incompatible with previous forbid' release-allow \
+    '#[cfg(not(debug_assertions))] #[allow(clippy::indexing_slicing)] pub fn f(xs:&[u8])->u8 { xs[0] }' production-release
+
 probe pm-journal PASS fs-read-allowed 'pub fn probe() { let _ = std::fs::read("x"); }'
 
 probe pm-codec PASS purity-tokens 'pub fn probe(t: ((u8, u8),)) { let _ = (0..2, t.0.1, 1_u8.count_ones(), r#"1.5"#); /* 2.5 */ }' purity
