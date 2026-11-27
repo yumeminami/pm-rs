@@ -35,7 +35,7 @@ pub struct StoredOrder {
     pub owner: String,
     /// Order type from the POST envelope (empty for older snapshots).
     pub order_type: String,
-    /// Envelope market or signed token ID for new orders.
+    /// Envelope market or fixed mock condition ID for new orders.
     pub market: String,
     /// Current lifecycle status.
     pub status: Status,

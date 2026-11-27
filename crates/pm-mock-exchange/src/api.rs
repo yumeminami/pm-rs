@@ -9,6 +9,10 @@ use crate::{
     Domain, Error, Order, Result,
 };
 
+/// Mock condition ID for POST envelopes that omit the market.
+pub const FAKE_CONDITION_ID: &str =
+    "0x0000000000000000000000000000000000000000000000000000000000000000";
+
 fn order(v: &Value) -> Result<Order> {
     let numeric = |key| word(v.field(key)?.number()?);
     Ok(Order {
@@ -33,7 +37,7 @@ fn order(v: &Value) -> Result<Order> {
         builder: bytes(v.field("builder")?.string()?)?,
     })
 }
-// The stored market comes from the envelope or, when omitted, the signed tokenId.
+// The stored market comes from the envelope or, when omitted, the fixed mock condition ID.
 fn open_order(id: &Word, s: &StoredOrder) -> Result<String> {
     let o = &s.order;
     let (side, cost, size) = if o.side == 0 {
@@ -218,7 +222,8 @@ fn post_order(
         .ok()
         .map(Value::string)
         .transpose()?
-        .map_or_else(|| decimal(order.token_id), str::to_owned);
+        .unwrap_or(FAKE_CONDITION_ID)
+        .to_owned();
     v.field("signature")?.string()?;
     let expiration = v.field("expiration")?.number()?;
     word(expiration)?;
