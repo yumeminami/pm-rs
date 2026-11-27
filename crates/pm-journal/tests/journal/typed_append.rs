@@ -219,12 +219,16 @@ fn tail_record(d: &Dir, seq: u64, kind: u16, payload: &[u8]) {
     tail(d, &frame);
 }
 fn assert_invalid_disk(d: &Dir) {
-    let before = snapshot(d);
-    assert_eq!(
-        Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).err(),
-        Some(OpenError::Io(std::io::ErrorKind::InvalidData))
-    );
-    assert_eq!(snapshot(d), before);
+    // Even a qualifying EOF tear cannot bypass validation of the kept prefix.
+    for suffix in [b"".as_slice(), b"PM"] {
+        tail(d, suffix);
+        let before = snapshot(d);
+        assert_eq!(
+            Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).err(),
+            Some(OpenError::Io(std::io::ErrorKind::InvalidData))
+        );
+        assert_eq!(snapshot(d), before);
+    }
 }
 
 #[test]
