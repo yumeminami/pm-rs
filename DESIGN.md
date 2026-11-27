@@ -102,10 +102,10 @@ reads caller-supplied bytes and never reads or writes files. It orders
 `SyncPoint { segment, offset }` by segment, then by local byte offset.
 Fresh requires every segment to be empty. Known(L) protects the synced prefix.
 UnknownOperatorAcked permits torn tails when the operator acknowledges the missing bound.
-A checkpoint or manifest records L = (n, offset) only after the SegmentStart of segment n has been fsynced (with its directory entry); never record L inside a segment whose start is not yet durable.
+A checkpoint or manifest records L = (n, offset) only after the segment file holding its SegmentStart has been fdatasynced and its parent directory fsynced, and offset lies within that synced prefix; never record L inside a segment whose start is not yet durable.
 Before decoding each segment, Fresh rejects nonempty bytes with FreshNotEmpty. At the first bad start D, check SeqGap (CRC-valid frame with unexpected seq), DurableDamage (D before known L), LaterValidRecord (any later candidate in this or any later segment), then NotLastSegment.
 For an all-zero tail, check ZeroTailUnproven (L unknown) before TailTooLong (over MAX_ROUND_BYTES). For a nonzero tail, return TailTooLong if it exceeds its record limit.
-DurableDamage arises only at D before L or at a clean segment end: when L.segment ends short of L.offset, or when the final end precedes L.
+DurableDamage arises only at D before L or at a clean segment end: when L.segment ends short of L.offset, even when a later segment exists, or when the final end precedes L.
 Otherwise a traversal ending on a record boundary is `Clean`.
 
 From D+1 scan each byte through the remaining segments. A complete valid
@@ -115,7 +115,7 @@ Without a candidate, refuse damage outside the final segment (`NotLastSegment`).
 An all-zero tail requires known L (`ZeroTailUnproven`) and at most
 `MAX_ROUND_BYTES` for `ZeroTail`. A nonzero tail qualifies as `TornTail` up to
 44 + len bytes for a complete header with bounded len, otherwise 44 bytes.
-A non-zero TornTail spans at most 44 + 1 MiB bytes. It can cover more than one record only if the damaged len happens to describe a longer record and no later frame survives. Single-site damage cannot do this.
+A non-zero TornTail spans at most 44 + 1 MiB bytes. It can cover more than one record only if the damaged len happens to describe a longer record and no later frame survives. A single flipped bit or byte cannot do this. A contiguous overwrite of adjacent small records could, so the cut is backed up and raised as P1.
 Overlong tails give `TailTooLong`. pm-codec owns `MAX_ROUND_BYTES` (4 MiB,
 u64) for classification. The P9 pm-journal writer must reuse it because
 pm-codec cannot depend on pm-journal.

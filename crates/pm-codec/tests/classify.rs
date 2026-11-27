@@ -190,6 +190,7 @@ fn nonzero_overlong_tail_refused() {
 }
 #[test]
 fn zero_tail_longer_than_round_refused() {
+    assert_eq!(inspect(&vec![0; 4_194_305]), mid(0, 0, ZeroTailUnproven));
     let bytes = vec![0; 4_194_305];
     assert_eq!(run(&[&bytes], sync(0, 0)), mid(0, 0, TailTooLong));
 }
