@@ -222,7 +222,7 @@ Open in this order:
    The caller creates the journal directory and fsyncs its parent before Fresh. Open never creates it.
    LOCK is advisory. Every reader or repair tool, including pm-ctl check --fix, takes the same
    LOCK before reading. Never delete or recreate LOCK.
-2. Accept segment names of the form `seg-<first_seq as 20 decimal digits>.pmj` (ours).
+2. For Known opens, accept segment names of the form `seg-<first_seq as 20 decimal digits>.pmj` (ours).
    Allow only LOCK, backup/ and segment temporaries `seg-<20 digits>.pmj.tmp` alongside them.
    Refuse any other entry with `OpenError::UnknownEntry(String)` and touch nothing.
    Use `backup/<segment-file-name>.cut-<truncate_at>.<generation>` as the final name (ours).
@@ -230,10 +230,12 @@ Open in this order:
    Both truncate_at and generation must parse as u64. A noncanonical or overflowing number returns UnknownEntry untouched.
    Allow only finals and their companions in backup/: `<final>.tmp`, `<final>.note`,
    `<final>.note.tmp`, `<final>.ack`, `<final>.ack.tmp` and `<final>.ack.bad-<k>`. Return UnknownEntry untouched for any other name.
-   On every open under LOCK, validate the names before cleanup. Before classify, remove every
-   segment tmp and every *.tmp in backup/. Fsync each directory changed by cleanup.
+   Known opens validate names under LOCK. P9a2 allows backup/ by name and leaves it untouched.
+   MultiSegment and NonGenesisSegment precede tmp cleanup and touch nothing.
+   With a valid genesis, remove segment temporaries and fsync the changed directory before classify, even on tail refusal.
+   P9b adds backup/ name validation, tmp cleanup and fsync of the changed backup directory.
    The orphan/ directory arrives with M1c. More than one segment returns MultiSegment from P9a2 through P9c.
-   From P9a2, empty means no segment entry. P9a-c requires no manifest. A sole segment
+   From P9a2, Known with no final segment returns Io(NotFound). P9a-c requires no manifest. A sole segment
    must be seg-00000000000000000001.pmj with SegmentStart.first_seq and frame seq both 1
    and all-zero prev_segment_sha256. The filename and header must match expected_first_seq,
    the genesis constant 1 supplied to classify. Refuse other singletons with NonGenesisSegment,
@@ -299,13 +301,13 @@ Open in this order:
    fsync the journal directory, remove the tmp and fsync the directory again before the first proof.
    The journal filesystem must support hard links (ours). A link error other than AlreadyExists
    returns Io and poisons the writer with no proof. A directory fsync failure poisons an existing writer. Inside open_live it returns Io because no writer exists to poison.
-   After create() succeeds, failure in the final OpenOptions::open or Writer::new leaves a valid genesis. The next Fresh open returns FreshNotEmpty. No history is rewritten. Before the link only the tmp exists. Between link
+   After create() succeeds, failure in the final OpenOptions::open leaves a valid genesis. The next Fresh open returns FreshNotEmpty. No history is rewritten. Before the link only the tmp exists. Between link
    and removal both names exist and the final is complete. Under LOCK keep a surviving
    final, remove stale temporaries and fsync the directory before issuing a proof.
    Rejected: creating under the final name leaves partial segments indistinguishable from damage.
 
 The engine uses Writer::open_live with LiveBound::Fresh or LiveBound::Known(RecordedSync)
-(ours). RecordedSync has private fields and no public constructor. Only Writer::synced_point
+(ours). RecordedSync has private fields and no constructor. Only Writer::synced_point
 returns it before M1c. The point advances only after successful fdatasync and returns Poisoned
 on a poisoned writer. pm-journal converts it internally to pm-codec's plain SyncPoint.
 M0 tests reopen with Known in the process that obtained it. A new process has no recorded L
@@ -318,7 +320,7 @@ On clean reopen, open_live fdatasyncs the segment and fsyncs the journal directo
 Only then does synced_point() start at Clean.end. Bytes read from the page cache lack durability proof until then.
 The M1c manifest and checkpoint writers live in pm-journal and read RecordedSync through pub(crate) fields.
 There is no public accessor. M0 uses RecordedSync only in the process that obtained it (ours).
-Rejected for now: a directory identity check. RecordedSync stays Clone + Copy. In M1c open_live checks the genesis frame hash and segment index under LOCK.
+Rejected for now: a directory identity check. RecordedSync stays Clone + Copy. In M1c open_live checks the segment index, the SHA-256 of the genesis SegmentStart frame and the SHA-256 of the last frame ending at L under LOCK. This distinguishes copies that share a genesis but diverge by L.
 See `recorded_sync_bound_to_directory` in LOG_FORMAT section 11.
 LiveBound and DurableBound have no Default impl.
 
@@ -362,9 +364,9 @@ Rejected: a fault-injection trait would have only one implementation (R12).
 - P9a is delivered as two PRs because R12 caps each at 400 net lines.
   - P9a1: LOCK, tmp-then-link segment create, orphan tmp discard, the kind table, append, commit, poison, synced_point, RecordedSync and LiveBound. open_live(Fresh) uses the empty-directory allow-list below. Its paired compile-fail doctests cover RecordedSync and the bounds. Its in-crate poison test covers write and fdatasync failures. Fault hooks arrive in P9c. A recorded bound returns Io(Unsupported) until P9a2.
     After LOCK and before cleanup, list the directory once. Only LOCK and seg-00000000000000000001.pmj.tmp may exist. Any other entry returns Refused{FreshNotEmpty} untouched. This listing is the empty-directory check. In create(), hard_link EEXIST is the only race detector. It is unreachable under LOCK after the listing. Rejected: a separate exists() pre-check.
-  - P9a2: OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests. P9b is the first OperatorAck consumer.
+  - P9a2: WriterId and the Committed issuer field (`Committed.writer`) land before the P10 release check. Writer::new is infallible. It takes a WriterId from a process-wide atomic counter with fetch_add. P9a2 also adds OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests. P9b is the first OperatorAck consumer.
 - P9b adds idempotent whole-segment backup, cut and post-truncate syncs, unacked cut reporting and open_acknowledged with the OperatorAck check_layers rule and hard_link publish.
-- P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison. poison_issues_no_further_io pins the no-further-I/O promise.
+- P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison. open_reopen_fsync_trace checks sync ordering during Known reopen. poison_issues_no_further_io pins the no-further-I/O promise.
 - P9d verifies the manifest and segment chain with incremental SHA-256.
 - P9e adds typed Prepared and Cancel appends and rejects malformed requests before P10.
 

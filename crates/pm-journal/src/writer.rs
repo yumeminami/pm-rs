@@ -4,6 +4,11 @@ use crate::kinds::*;
 use pm_codec::{encode_record, HeaderFields, MAX_ROUND_BYTES};
 use std::fs::File;
 use std::io::{self, ErrorKind, Write};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+static IDS: AtomicU64 = AtomicU64::new(1);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriterId(u64);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum JournalError {
@@ -17,6 +22,8 @@ pub enum JournalError {
 }
 #[derive(Debug)]
 pub struct Committed {
+    #[expect(dead_code, reason = "P10 release checks the issuer")]
+    writer: WriterId,
     first_seq: u64,
     last_seq: u64,
 }
@@ -57,8 +64,8 @@ impl Committed {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordedSync {
-    segment: usize,
-    offset: u64,
+    pub(crate) segment: usize,
+    pub(crate) offset: u64,
 }
 pub(crate) fn header(run_id: u32, seq: u64, kind: u16, utc_ns: u64, mono_ns: u64) -> HeaderFields {
     HeaderFields {
@@ -71,6 +78,7 @@ pub(crate) fn header(run_id: u32, seq: u64, kind: u16, utc_ns: u64, mono_ns: u64
     }
 }
 pub struct Writer {
+    id: WriterId,
     _lock: File,
     file: File,
     run_id: u32,
@@ -87,6 +95,7 @@ type Result<T> = std::result::Result<T, JournalError>;
 impl Writer {
     pub(crate) fn new(lock: File, file: File, run_id: u32, last_seq: u64, offset: u64) -> Self {
         Self {
+            id: WriterId(IDS.fetch_add(1, Relaxed)),
             _lock: lock,
             file,
             run_id,
@@ -138,6 +147,7 @@ impl Writer {
 
             let previous = std::mem::replace(&mut self.synced_seq, self.last_seq);
             Some(Committed {
+                writer: self.id,
                 first_seq: previous.saturating_add(1),
                 last_seq: self.last_seq,
             })
@@ -162,6 +172,8 @@ mod tests {
     #[test]
     fn seq_exhausted_at_u64_max() {
         let (_dir, mut w) = common::fresh("seq-max");
+        let (_other_dir, other) = common::fresh("seq-other");
+        assert_ne!(w.id, other.id);
         w.last_seq = u64::MAX - 1;
         assert_eq!(w.append(6, 0, 0, b""), Ok(u64::MAX));
         assert_eq!(w.append(6, 0, 0, b""), Err(SeqExhausted));

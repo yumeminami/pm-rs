@@ -1,6 +1,8 @@
 //! Publish a synced genesis with a hard link to avoid exposing a partial frame.
 use crate::{kinds::SEGMENT_START, writer::header, RecordedSync, Writer};
-use pm_codec::{encode_record, CorruptReason};
+use pm_codec::{
+    classify, decode_at, encode_record, CorruptReason, DurableBound, SyncPoint, Verdict,
+};
 use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
@@ -34,6 +36,14 @@ const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 /// use pm_journal::{Writer, LiveBound};
 /// let f = |dir| Writer::open_live(dir, 1, LiveBound::Fresh);
 /// ```
+/// ```compile_fail,E0308
+/// use pm_journal::Writer;
+/// let f = |dir| Writer::open_live(dir, 1, pm_codec::DurableBound::UnknownOperatorAcked);
+/// ```
+/// ```
+/// use pm_journal::Writer;
+/// let f = |dir| Writer::open_live(dir, 1, pm_journal::LiveBound::Fresh);
+/// ```
 /// live_open_rejects_fabricated_known
 /// ```compile_fail
 /// use pm_journal::LiveBound; use pm_codec::SyncPoint;
@@ -49,6 +59,11 @@ pub enum LiveBound {
     Known(RecordedSync),
 }
 #[derive(Debug, PartialEq, Eq)]
+pub enum CutKind {
+    Torn,
+    Zero,
+}
+#[derive(Debug, PartialEq, Eq)]
 pub struct OpenReport {
     pub last_seq: Option<u64>,
 }
@@ -61,16 +76,87 @@ pub enum OpenError {
         offset: u64,
         reason: CorruptReason,
     },
+    MultiSegment,
+    TailNeedsRecovery {
+        kind: CutKind,
+        segment: usize,
+        at: u64,
+        len: u64,
+    },
+    NonGenesisSegment,
+    UnknownEntry(String),
+    EmptyOperatorNote,
+    BadOperatorNote,
 }
 impl From<io::Error> for OpenError {
     fn from(e: io::Error) -> Self {
         Self::Io(e.kind())
     }
 }
+/// operator_ack_literal
+/// ```compile_fail
+/// use pm_journal::OperatorAck;
+/// let _ = OperatorAck { note: "x".into() };
+/// ```
+/// ```
+/// use pm_journal::OperatorAck;
+/// assert!(OperatorAck::new("x").is_ok());
+/// ```
+/// operator_ack_default
+/// ```compile_fail
+/// use pm_journal::OperatorAck;
+/// let _ = OperatorAck::default();
+/// ```
+/// ```
+/// use pm_journal::OperatorAck;
+/// assert!(OperatorAck::new("x").is_ok());
+/// ```
+/// operator_ack_from_str
+/// ```compile_fail
+/// use pm_journal::OperatorAck;
+/// let _ = "x".parse::<OperatorAck>();
+/// ```
+/// ```
+/// use pm_journal::OperatorAck;
+/// assert!(OperatorAck::new("x").is_ok());
+/// ```
+/// operator_ack_clone
+/// ```compile_fail
+/// use pm_journal::OperatorAck;
+/// let _ = OperatorAck::new("x").unwrap().clone();
+/// ```
+/// ```
+/// use pm_journal::OperatorAck;
+/// assert!(OperatorAck::new("x").is_ok());
+/// ```
+#[non_exhaustive]
+#[derive(Debug)]
+pub struct OperatorAck {
+    #[expect(dead_code, reason = "P9b open_acknowledged reads the note")]
+    note: String,
+}
+impl OperatorAck {
+    /// Accepts a nonblank, control-free note of at most 512 bytes.
+    pub fn new(note: &str) -> Result<Self, OpenError> {
+        if note.trim().is_empty() {
+            return Err(OpenError::EmptyOperatorNote);
+        }
+        if note.chars().any(char::is_control) || note.len() > 512 {
+            return Err(OpenError::BadOperatorNote);
+        }
+        Ok(Self { note: note.into() })
+    }
+}
+
+fn genesis_payload(run_id: u32) -> String {
+    format!(
+        "format_ver=1\tschema_ver=1\trun_id={run_id}\tfirst_seq=1\tprev_segment_sha256={:064}",
+        0
+    )
+}
 fn create(dir: &Path, run_id: u32) -> io::Result<u64> {
     let tmp = dir.join(GENESIS_TMP);
-    let prev = format!("prev_segment_sha256={:064}", 0);
-    let payload = format!("format_ver=1\tschema_ver=1\trun_id={run_id}\tfirst_seq=1\t{prev}");
+    let payload = genesis_payload(run_id);
     let header = header(run_id, 1, SEGMENT_START, 0, 0);
     let mut bytes = Vec::new();
     encode_record(&header, payload.as_bytes(), &mut bytes).map_err(|_| ErrorKind::InvalidData)?;
@@ -93,12 +179,8 @@ impl Writer {
             TryLockError::WouldBlock => OpenError::Locked,
             TryLockError::Error(e) => e.into(),
         })?;
-        match bound {
-            LiveBound::Fresh => {}
-            LiveBound::Known(_) => {
-                // reopen with a recorded bound arrives in P9a2
-                return Err(OpenError::Io(ErrorKind::Unsupported));
-            }
+        if let LiveBound::Known(point) = bound {
+            return reopen(dir, lock, run_id, point);
         }
         for entry in fs::read_dir(dir)? {
             let name = entry?.file_name();
@@ -120,4 +202,110 @@ impl Writer {
         let writer = Self::new(lock, file, run_id, 1, end);
         Ok((writer, OpenReport { last_seq: Some(1) }))
     }
+}
+fn segment(dir: &Path) -> Result<Vec<u8>, OpenError> {
+    let (mut finals, mut temps) = (Vec::new(), Vec::new());
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let ty = entry.file_type()?;
+        if (name == "LOCK" && ty.is_file()) || (name == "backup" && ty.is_dir()) {
+            continue;
+        }
+        let base = name.strip_suffix(".tmp").unwrap_or(&name);
+        let digits = base
+            .strip_prefix("seg-")
+            .and_then(|s| s.strip_suffix(".pmj"));
+        if !ty.is_file()
+            || !digits.is_some_and(|s| s.len() == 20 && s.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err(OpenError::UnknownEntry(name.into_owned()));
+        }
+        if base == name {
+            finals.push(entry.path());
+        } else {
+            temps.push(entry.path());
+        }
+    }
+    let bytes = match finals.as_slice() {
+        [] => None,
+        [path] if *path == dir.join(GENESIS) => {
+            let bytes = fs::read(path)?;
+            let record = decode_at(&bytes, 0).map_err(|_| OpenError::NonGenesisSegment)?;
+            if record.header.seq != 1
+                || record.header.kind != SEGMENT_START
+                || record.payload != genesis_payload(record.header.run_id).as_bytes()
+            {
+                return Err(OpenError::NonGenesisSegment);
+            }
+            Some(bytes)
+        }
+        [_] => return Err(OpenError::NonGenesisSegment),
+        _ => return Err(OpenError::MultiSegment),
+    };
+    if !temps.is_empty() {
+        for path in temps {
+            fs::remove_file(path)?;
+        }
+        File::open(dir)?.sync_all()?;
+    }
+    bytes.ok_or(OpenError::Io(ErrorKind::NotFound))
+}
+fn reopen(dir: &Path, lock: File, run_id: u32, point: RecordedSync) -> OpenResult {
+    let bytes = segment(dir)?;
+    let bound = DurableBound::Known(SyncPoint {
+        segment: point.segment,
+        offset: point.offset,
+    });
+    use Verdict::*;
+    let (seq, end) = match classify(&[&bytes], 1, bound) {
+        Clean {
+            last_seq: Some(seq),
+            end,
+        } => (seq, end),
+        Clean { last_seq: None, .. } => return Err(OpenError::NonGenesisSegment),
+        MidCorruption {
+            segment,
+            offset,
+            reason,
+        } => {
+            return Err(OpenError::Refused {
+                segment,
+                offset,
+                reason,
+            })
+        }
+        v @ (TornTail {
+            segment,
+            truncate_at: at,
+            tail_len: len,
+        }
+        | ZeroTail {
+            segment,
+            truncate_at: at,
+            tail_len: len,
+        }) => {
+            let kind = if matches!(v, TornTail { .. }) {
+                CutKind::Torn
+            } else {
+                CutKind::Zero
+            };
+            return Err(OpenError::TailNeedsRecovery {
+                kind,
+                segment,
+                at,
+                len,
+            });
+        }
+    };
+    let file = File::options().append(true).open(dir.join(GENESIS))?;
+    file.sync_data()?;
+    File::open(dir)?.sync_all()?;
+    Ok((
+        Writer::new(lock, file, run_id, seq, end),
+        OpenReport {
+            last_seq: Some(seq),
+        },
+    ))
 }
