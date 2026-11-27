@@ -1,6 +1,8 @@
 //! Encode PMJ1 records and borrow checksum-verified frames from caller-supplied bytes.
 //! Explicit little-endian fields keep the format independent of Rust struct layout.
-//! Framing errors are returned before a payload is exposed to the caller.
+//! Oversized payloads return `EncodeError::PayloadTooBig` and leave the output buffer untouched.
+//! Decode returns the first error in order: `Short` (header), `BadMagic`, `LenTooBig`,
+//! `Short` (payload), then `BadCrc`.
 
 #![no_std]
 #![forbid(unsafe_code)]

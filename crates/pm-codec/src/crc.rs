@@ -1,6 +1,6 @@
 //! CRC32C detects damage to a frame without a runtime dependency.
-//! Every input has a digest, including empty input. A compile-time table
-//! avoids both runtime initialization and eight polynomial steps per byte.
+//! Every input has a digest, including empty input. We rejected a runtime-built
+//! table to avoid initialization dependencies and a bitwise loop to save eight polynomial steps per byte.
 
 const fn entry(mut state: u32) -> u32 {
     let mut bits = 8u8;
