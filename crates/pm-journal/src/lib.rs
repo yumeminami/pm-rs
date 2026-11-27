@@ -5,6 +5,10 @@
 //! Use std::fs for storage. Never open network connections or start worker threads.
 //! A background writer would separate sequence assignment from the commit decision.
 //!
-//! M0 skeleton: implementation arrives in the PRs listed in DESIGN.md / LOG_FORMAT.md
+//! The Writer holds LOCK for its life.
+//! Live open cannot express an unknown bound or a fabricated durable point L.
+//! The whole-segment backup is durable and verified before any cut.
+//! Until the chain check, open refuses multiple segments or a non-genesis segment.
+//! A poisoned writer issues no further I/O.
 
 #![forbid(unsafe_code)]
