@@ -1,6 +1,7 @@
 //! PMJ1 framing fixes integer widths and byte order across hosts. Encoding
 //! rejects oversized payloads before appending. Decoding borrows only a
 //! complete, checksum-verified payload and reports the first framing error.
+//! Skipping the CRC field would omit four required zero bytes from the checksum.
 //! Explicit offsets avoid relying on Rust struct padding or native byte order.
 
 use crate::crc32c;
