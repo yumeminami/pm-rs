@@ -1,15 +1,25 @@
-//! Exercise cross-process lock and reopen behavior in a dedicated test binary.
-//! Spawning a child can briefly inherit another thread's open lock descriptor.
-//! Isolate the spawning tests so a concurrent reopen cannot spuriously see Locked.
+//! Cross-process KnownOnDisk reopen and lock tests.
 #![allow(clippy::unwrap_used, clippy::disallowed_macros)]
-use pm_journal::{self, LiveBound, OpenError::Locked, Writer};
+use pm_codec::decode_at;
+use pm_journal::{self, OpenError::*, *};
+use std::sync::Mutex;
 mod common;
+use common::*;
+#[allow(
+    dead_code,
+    reason = "This binary uses only the segment name and snapshot helper."
+)]
 #[path = "common/reopen.rs"]
-pub mod reopen_helpers;
-use common::{fresh, Dir};
-use reopen_helpers::{commit, snapshot, SEG};
+mod reopen_helpers;
+use reopen_helpers::*;
 
-static PROCESS_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+// A spawning sibling can inherit another test’s LOCK until exec.
+static SERIAL: Mutex<()> = Mutex::new(());
+
+fn commit(w: &mut Writer) -> (u64, u64) {
+    let p = w.commit().unwrap().unwrap();
+    (p.first_seq(), p.last_seq())
+}
 
 #[expect(
     clippy::disallowed_types,
@@ -17,11 +27,11 @@ static PROCESS_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 )]
 fn run_child(test: &str, mode: &str, dir: &Dir) {
     let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--nocapture"])
+        .args(["--exact", test, "--no-capture"])
         .env(mode, &dir.0)
         .status()
         .unwrap();
-    assert_eq!(status.code(), Some(0));
+    assert_eq!(status.code(), Some(42));
 }
 
 #[test]
@@ -42,9 +52,9 @@ fn known_on_disk_second_process_reopens_and_appends() {
         );
         assert_eq!(w.append(6, 0, 0, b"child"), Ok(3));
         assert_eq!(commit(&mut w), (3, 3));
-        std::process::exit(0);
+        std::process::exit(42);
     }
-    let _guard = PROCESS_TEST.lock().unwrap();
+    let _guard = SERIAL.lock().unwrap();
     let (d, mut w) = fresh("disk-append");
     assert_eq!(w.append(6, 0, 0, b"parent"), Ok(2));
     assert_eq!(commit(&mut w), (2, 2));
@@ -52,6 +62,17 @@ fn known_on_disk_second_process_reopens_and_appends() {
     run_child("known_on_disk_second_process_reopens_and_appends", MODE, &d);
     let (mut w, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
     assert_eq!(report.last_seq, Some(3));
+    let bytes = std::fs::read(d.0.join(SEG)).unwrap();
+    let mut payloads = Vec::new();
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let record = decode_at(&bytes, offset).unwrap();
+        if record.header.kind != 1024 {
+            payloads.push(record.payload);
+        }
+        offset = offset.checked_add(record.total_len()).unwrap();
+    }
+    assert_eq!(payloads, [b"parent".as_slice(), b"child".as_slice()]);
     assert_eq!(w.append(6, 0, 0, b"parent again"), Ok(4));
 }
 
@@ -65,9 +86,9 @@ fn known_on_disk_lock_held_by_live_process_refused() {
     if let Some(dir) = std::env::var_os(MODE) {
         let result = Writer::open_live(std::path::Path::new(&dir), 7, LiveBound::KnownOnDisk);
         assert_eq!(result.err(), Some(Locked));
-        std::process::exit(0);
+        std::process::exit(42);
     }
-    let _guard = PROCESS_TEST.lock().unwrap();
+    let _guard = SERIAL.lock().unwrap();
     let (d, w) = fresh("disk-lock");
     let before = snapshot(&d);
     run_child("known_on_disk_lock_held_by_live_process_refused", MODE, &d);

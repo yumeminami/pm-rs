@@ -1,6 +1,10 @@
 //! In the slice B design, Prepared retains the full signed V2 POST bytes without parsing them.
 //! Expiration (UnixSeconds) and intent_id (IntentId) use decimal. OrderType uses its ASCII name.
-use crate::{kinds::PREPARED, JournalError, JournalError::MalformedRequest};
+use crate::{
+    kinds::{CANCEL, PREPARED},
+    JournalError,
+    JournalError::MalformedRequest,
+};
 use pm_codec::{decode_at, MAX_PAYLOAD};
 use pm_types::{Intent, IntentId, OrderType, UnixSeconds};
 use std::collections::{BTreeMap, BTreeSet};
@@ -86,7 +90,7 @@ fn order_type_name(order_type: OrderType) -> &'static str {
 }
 
 fn decimal(value: &str) -> Result<u64> {
-    if !value.bytes().all(|b| b.is_ascii_digit()) {
+    if (value.len() > 1 && value.starts_with('0')) || !value.bytes().all(|b| b.is_ascii_digit()) {
         return Err(MalformedRequest);
     }
     value.parse().map_err(|_| MalformedRequest)
@@ -286,11 +290,14 @@ pub(crate) fn durable_intents(
     while !bytes.is_empty() {
         let record = decode_at(bytes, 0).map_err(|_| ErrorKind::InvalidData)?;
         if record.header.kind == PREPARED {
-            ids.insert(
-                decode_prepared(record.payload)
-                    .map_err(|_| ErrorKind::InvalidData)?
-                    .intent_id(),
-            );
+            let id = decode_prepared(record.payload)
+                .map_err(|_| ErrorKind::InvalidData)?
+                .intent_id();
+            if !ids.insert(id) {
+                return Err(ErrorKind::InvalidData);
+            }
+        } else if record.header.kind == CANCEL {
+            decode_cancel(record.payload).map_err(|_| ErrorKind::InvalidData)?;
         }
         bytes = bytes
             .get(record.total_len()..)

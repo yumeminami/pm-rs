@@ -286,4 +286,33 @@ mod tests {
             assert_eq!(w.synced_point(), Err(Poisoned));
         }
     }
+    #[test]
+    fn failed_io_poisons_typed_appends() {
+        use pm_types::{OrderType, UnixSeconds};
+        let prepared = |id| {
+            Prepared::new(
+                br#"{"order":{"expiration":"0"},"orderType":"FOK"}"#.to_vec(),
+                UnixSeconds::new(0),
+                OrderType::Fok,
+                IntentId::new(id).unwrap(),
+                [1; 32],
+                [2; 32],
+            )
+            .unwrap()
+        };
+        let (_dir, mut w) = common::fresh("typed-poison");
+        w.file = File::options().write(true).open("/dev/null").unwrap();
+        assert_eq!(w.append_prepared(0, 0, prepared(1)).map(|p| p.seq()), Ok(2));
+        assert!(matches!(w.commit(), Err(Io(_))));
+        assert_eq!(
+            w.append_prepared(0, 0, prepared(2)).map(|p| p.seq()),
+            Err(Poisoned)
+        );
+        let cancel = Cancel::new(crate::Target::OrderHash([0; 32]), None).unwrap();
+        assert_eq!(
+            w.append_cancel(0, 0, cancel).map(|p| p.seq()),
+            Err(Poisoned)
+        );
+        assert!(matches!(w.commit(), Err(Poisoned)));
+    }
 }

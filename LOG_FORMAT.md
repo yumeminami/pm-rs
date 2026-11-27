@@ -183,6 +183,9 @@ Map LiveBound::Fresh -> Fresh and LiveBound::Known(r) -> Known(r as SyncPoint).
 Map open_acknowledged -> UnknownOperatorAcked. MidCorruption{reason} surfaces as OpenError::Refused.
 KnownOnDisk takes no argument. In M0 a new OS process given only the journal directory
 uses KnownOnDisk to derive L by classify from disk alone (ours).
+KnownOnDisk trusts the bytes present: losing a whole durable record or restoring an older directory
+copy can silently reissue sequence numbers and cause a lost Prepared to be re-prepared.
+M1c closes this gap with a recorded L or an identity check.
 The Writer holds LOCK for its life. Any second open returns Locked and touches nothing.
 Under LOCK, KnownOnDisk uses the Known segment name grammar and the same UnknownEntry,
 MultiSegment and NonGenesisSegment refusals. Either open may create an empty LOCK before refusal.
@@ -222,6 +225,10 @@ Only `append_prepared` and `append_cancel` write these kinds (slice B, ours).
 Each takes a typed, owned input and returns its seq. Payloads use tab-separated key=value fields.
 Encode opaque byte values as lowercase hex so tabs and arbitrary bytes round-trip.
 Prepared keeps the full caller-supplied signed V2 POST bytes in `signed_order` as lowercase hex.
+Slice D will build `signed_order`, `orderType` and `expiration` from one Intent.
+Its test `prepared_fields_must_match_signed_bytes` will check their agreement.
+The public GTC, expiring and FOK envelope variants share a digest and signature,
+so checking those values alone cannot establish agreement.
 The separate fields use `pm_types::UnixSeconds`, `pm_types::OrderType` and `pm_types::IntentId`.
 Encode `expiration` as decimal u64 from `UnixSeconds::seconds()`.
 Encode `order_type` as ASCII `Gtd`, `Fak` or `Fok`. Encode `intent_id` as decimal u64 from `IntentId::get()`.
@@ -230,12 +237,17 @@ Expiration is outside the V2 EIP-712 hash. Slice B neither parses signed_order n
 Cancel uses one target key: `order_hash` (lowercase 0x hex) or `order_id` (hex of the UTF-8 bytes).
 The optional `request` holds the exact cancel POST body. Omit the key for None. An empty value is allowed.
 
+On reopen, decode every Prepared and Cancel in the kept prefix before writing a backup,
+creating a cut note or truncating the segment. A malformed typed payload or a second durable
+Prepared for the same IntentId returns `OpenError::Io(InvalidData)`. Cancels add no intent IDs.
+
 As in `Intent::new`, `Gtd` requires positive expiration. `Fak` and `Fok` require zero.
 `Prepared::new` returns `JournalError::MalformedRequest` for a mismatch, empty `signed_order`,
 or an encoded payload over `MAX_PAYLOAD`. Decode applies the same checks and error.
-Decode also rejects a non-decimal ID, a value that does not fit u64, or zero (rejected by `IntentId::new`).
+Decode rejects empty decimal fields and leading zeros in `expiration` and `intent_id`.
+It also rejects a non-decimal ID, a value that does not fit u64, or zero (rejected by `IntentId::new`).
 It rejects unknown order types and odd-length, uppercase or non-hex values in hex fields.
-Cancel rejects invalid UTF-8 or more than 128 bytes in OrderId, or an encoded payload over MAX_PAYLOAD.
+Cancel rejects an empty OrderId, invalid UTF-8 or more than 128 bytes in OrderId, or an encoded payload over MAX_PAYLOAD.
 Each failed typed append leaves the round and next seq unchanged.
 Fresh starts with an empty `BTreeSet<IntentId>`. Known, KnownOnDisk and acknowledged opens load it
 from durable kind-3 records in the sole segment. Include unsynced appends in the set.
@@ -661,7 +673,8 @@ impl Writer {
     /// On create, sync SegmentStart and its parent directory before issuing a proof.
     /// KnownOnDisk derives L by classify from disk with no RecordedSync argument.
     /// With no final segment it returns Refused{0,0,DurableDamage}.
-    /// It leaves torn tails, zero tails and CRC damage untouched and returns Refused without a cut.
+    /// A damaged genesis frame returns NonGenesisSegment. After a valid genesis,
+    /// it leaves torn tails, zero tails and CRC damage untouched and returns Refused without a cut.
     /// Before M1c a recoverable suffix after a recorded L returns TailNeedsRecovery.
     /// From P9a2 through P9c, refuse a second segment with MultiSegment.
     pub fn open_live(dir: &Path, run_id: u32, bound: LiveBound) -> Result<(Writer, OpenReport), OpenError>;
@@ -785,7 +798,16 @@ journal client with real record classes, release and a counting stub venue.
 | `append_cancel_round_trips_target_and_request` | append_cancel with an OrderHash and with a 128-byte OrderId; reject 129-byte OrderId with MalformedRequest. Commit and decode. OrderHash renders as lowercase 0x hex on the payload. | slice B |
 | `append_prepared_rejects_duplicate_intent` | Two append_prepared calls with the same `IntentId`: the second returns DuplicateIntent, consumes no seq, and the first record is the only Prepared. Also after commit, drop, and KnownOnDisk reopen, a further append_prepared with that `IntentId` is refused the same way (the intent set is recovered from disk). A different `IntentId` succeeds. | slice B |
 | `replay_decodes_typed_owned_prepared_and_cancel` | After commit, drop, and KnownOnDisk reopen, walk the durable bytes, decode_prepared / decode_cancel, and assert the owned values equal the originals (field-by-field, including the full signed bytes). Replay does not send. | slice B |
-| `typed_append_malformed_consumes_no_seq` | Try empty `signed_order`, Gtd with zero expiration, Fak or Fok with positive expiration, and a signed_order too long to fit MAX_PAYLOAD. Decode payloads with `intent_id=0` or an unknown `order_type`. Each returns MalformedRequest, consumes no seq, and buffers no record. | slice B |
+| `typed_append_malformed_consumes_no_seq` | Try empty `signed_order`, Gtd with zero expiration, Fak or Fok with positive expiration, and a signed_order too long to fit MAX_PAYLOAD. Reject zero intent IDs, noncanonical decimals, invalid hex, unknown order types, and duplicate or unknown keys on decode. Each returns MalformedRequest, consumes no seq, and buffers no record. | slice B |
+| `duplicate_durable_intent_refuses_reopen` | Two CRC-valid Prepared frames for intent 9 cause InvalidData and leave the directory unchanged. | slice B |
+| `malformed_durable_prepared_refuses_reopen`, `malformed_durable_cancel_refuses_reopen` | KnownOnDisk refuses an undecodable typed frame without modifying the segment. | slice B |
+| `invalid_prepared_refuses_acknowledged_cut` | An invalid kept Prepared followed by a torn tail causes InvalidData before backup or truncation. | slice B |
+| `order_type_boundaries_survive_reopen` | Round-trip matching GTD, FOK and FAK envelopes, including both GTD limits. Decode twice and compare the ordered fields. | slice B |
+| `round_full_leaves_intent_available` | Retry the refused intent after commit and verify an earlier intent still returns DuplicateIntent. | slice B |
+| `reopen_recovers_every_prepared_intent` | Recover all three intents across a committed round containing a Cancel. | slice B |
+| `cancel_rejects_malformed_targets_and_fields` | Reject empty, ambiguous and malformed targets, duplicate and unknown keys, and trailing junk. | slice B |
+| `failed_io_poisons_typed_appends` | A failed commit poisons both typed append methods and subsequent commits. | slice B |
+| `prepared_fields_must_match_signed_bytes` | Verify that the caller derives the signed bytes and separate fields from one Intent. | slice D (later) |
 | `append_prepared_record_matches_request` | Call `append_prepared`, queue the token, commit, and release the permit. Decode the committed Prepared record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 (later) |
 | `append_cancel_record_matches_request` | Call `append_cancel`, queue the token, commit, and release the permit. Decode the committed Cancel record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 (later) |
 | `append_prepared_records_signer_claim` | Append request B with a distinct order_hash claim C. Commit and decode Prepared. Assert order_hash equals C and recovery identifies the sent request by B's request_sha256. | M0 runtime/R5 (later) |
@@ -836,9 +858,9 @@ journal client with real record classes, release and a counting stub venue.
 | `restart_after_truncate_still_raises_p1` | Crash after truncate and before the alarm. A new pm-ctl process reopens with open_acknowledged. Its OpenReport.unacked_cuts lists the cut. The .note survives and the caller raises P1 with its text. | P9b2/R14 |
 | `open_unacked_cut_reported_every_open` | Reopen twice. With .note, an invalid .ack, .ack.bad-1 and a .tmp companion present before each open, assert exactly `[final]` every time. After operator ack, verify the note in .ack and reopen with an empty list. | P9b2/F4 |
 | `known_without_segment_refuses_durable_damage` | Remove the final segment. Known returns Refused{segment: 0, offset: 0, reason: DurableDamage}. An orphan tmp is preserved. KnownOnDisk uses the same refusal (see `known_on_disk_refuses_torn_zero_and_crc_damage`). | P9a2 |
-| `known_on_disk_second_process_reopens_and_appends` | A first OS process writes at least one user record, commits (fsync), and drops the Writer (releases LOCK). A second OS process is spawned with std::process (the journal integration-test binary re-execed with an env var and --exact); it is given only the directory path, opens with LiveBound::KnownOnDisk, sees last_seq and synced_point at Clean.end, appends one record and commits. After the child exits 0 the parent, opening again, observes the child's record and the advanced last_seq. | slice A |
-| `known_on_disk_refuses_torn_zero_and_crc_damage` | KnownOnDisk refuses and leaves a snapshot of names, bytes and mtimes unchanged (LOCK may be created): a torn tail after a clean prefix, a zero tail, CRC damage in a complete frame, and a missing / zero-segment directory. The zero-segment case is Refused{segment: 0, offset: 0, reason: DurableDamage}. Torn, zero-tail and CRC damage are OpenError::Refused (DurableDamage or another MidCorruption reason), never TailNeedsRecovery and never a cut or backup/. | slice A |
-| `known_on_disk_lock_held_by_live_process_refused` | While a live Writer holds LOCK in one OS process, a second OS process (same spawn pattern) opens the same directory with KnownOnDisk, returns Locked and touches nothing. | slice A |
+| `known_on_disk_second_process_reopens_and_appends` | In `tests/process.rs`, the parent commits “parent” at seq 2 and drops the Writer. The child reopens with KnownOnDisk, checks last_seq and synced_point, commits “child” at seq 3 and exits 42. The parent checks the exit code, reopens at last_seq 3, decodes both payloads in order and appends at seq 4. | slice A |
+| `known_on_disk_refuses_torn_zero_and_crc_damage` | After a valid genesis, KnownOnDisk refuses a torn tail, zero tail or CRC-damaged suffix with OpenError::Refused and preserves the segment bytes without a cut or backup. If an orphan segment tmp exists, open removes it and fsyncs the directory before classification. With no final segment, open returns Refused{segment: 0, offset: 0, reason: DurableDamage} before tmp cleanup. Either path may create LOCK. | slice A |
+| `known_on_disk_lock_held_by_live_process_refused` | In `tests/process.rs`, the parent holds LOCK while the child opens the same directory with KnownOnDisk. The child checks for Locked and exits 42. The parent checks the exit code and verifies the directory snapshot is unchanged. | slice A |
 | `known_cleans_segment_temporaries_before_tail_refusal` | With a valid genesis and a torn tail, Known removes both segment temporaries and fsyncs the directory before classify returns a tail verdict. Open returns TailNeedsRecovery. backup/evidence.tmp stays unchanged. | P9a2 |
 | `open_p9a_refuses_tail_untouched` | Torn and Zero return TailNeedsRecovery with matching kind, segment, at and len. Bytes stay unchanged. No backup/ exists. | P9a2/F5 |
 | `open_lone_nongenesis_segment_refused` | Vary filename first_seq, first record kind, SegmentStart.first_seq, frame seq and previous hash. Known returns NonGenesisSegment before tmp cleanup and touches nothing. | P9a2/F8 |
