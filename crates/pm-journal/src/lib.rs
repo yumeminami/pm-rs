@@ -12,3 +12,10 @@
 //! A poisoned writer issues no further I/O.
 
 #![forbid(unsafe_code)]
+
+mod kinds;
+mod open;
+mod writer;
+
+pub use open::{LiveBound, OpenError, OpenReport, OperatorAck};
+pub use writer::{Committed, JournalError, RecordedSync, Writer, WriterId};

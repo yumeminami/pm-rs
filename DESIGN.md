@@ -226,9 +226,10 @@ Open in this order:
    Allow only LOCK, backup/ and segment temporaries `seg-<20 digits>.pmj.tmp` alongside them.
    Refuse any other entry with `OpenError::UnknownEntry(String)` and touch nothing.
    Use `backup/<segment-file-name>.cut-<truncate_at>.<generation>` as the final name (ours).
-   A final basename matches exactly `^seg-[0-9]{20}\.pmj\.cut-[0-9]+\.[0-9]+$`.
+   A final basename matches exactly `^seg-[0-9]{20}\.pmj\.cut-(0|[1-9][0-9]*)\.[1-9][0-9]*$`.
+   Both truncate_at and generation must parse as u64. A noncanonical or overflowing number returns UnknownEntry untouched.
    Allow only finals and their companions in backup/: `<final>.tmp`, `<final>.note`,
-   `<final>.note.tmp`, `<final>.ack` and `<final>.ack.tmp`. Return UnknownEntry untouched for any other name.
+   `<final>.note.tmp`, `<final>.ack`, `<final>.ack.tmp` and `<final>.ack.bad-<k>`. Return UnknownEntry untouched for any other name.
    On every open under LOCK, validate the names before cleanup. Before classify, remove every
    segment tmp and every *.tmp in backup/. Fsync each directory changed by cleanup.
    The orphan/ directory arrives with M1c. More than one segment returns MultiSegment in P9a-c.
@@ -269,7 +270,9 @@ Open in this order:
    Rejected: an exists() pre-check races with publication.
    On AlreadyExists, re-read the final backup. Reuse it only if length and SHA-256 match the classified bytes.
    For a note or ack, reuse only byte-identical content. On a match remove our tmp and fsync backup/.
-   Otherwise return BackupExists without replacing the final or truncating the segment.
+   On a mismatch return OpenError::BackupExists { path } with the colliding path. Nothing is replaced or truncated.
+   For a note mismatch the message names `<final>.note` and says: retry open_acknowledged with the exact note text stored in `<final>.note`.
+   That retry reuses the existing note and completes the cut.
    Any other link failure returns BackupFailed with the segment untouched.
 
    Re-read the published backup and verify length and SHA-256 against the classified bytes.
@@ -279,8 +282,13 @@ Open in this order:
    Call set_len(at), fdatasync the segment and fsync the journal directory before reporting Cut,
    appending or issuing Committed. The later pm-ctl ack action publishes its acknowledgement
    note as `<final>.ack` with the same rule.
+   The pm-ctl ack action takes the same LOCK, so it cannot write an ack while a live engine holds it; an in-process ack never clears a hold, and the engine learns of an ack only after a restart.
    An ack counts only if readable, newline-terminated and parseable, with the SHA-256 of that
    final backup and a nonblank note. A missing, empty, short, unreadable or mismatched ack counts as unacked.
+   An invalid ack leaves the P1 alarm active and placements held. Under LOCK the ack action may first
+   rename it to `<final>.ack.bad-<k>`, preserving its bytes. Use the first unused decimal k starting at 1.
+   Fsync backup/, then publish a valid ack with the same rule.
+   Rejected: letting hard_link replace an invalid ack. The publish rule never replaces a final name.
    OpenReport.unacked_cuts lists all final names without a valid ack.
    The caller includes the .note text in each P1 alarm and holds placements.
    Rejected: refusing every existing name makes an interrupted cut a permanent refusal (FP29).
@@ -311,6 +319,7 @@ Only then does synced_point() start at Clean.end. Bytes read from the page cache
 The M1c manifest and checkpoint writers live in pm-journal and read RecordedSync through pub(crate) fields.
 There is no public accessor. M0 uses RecordedSync only in the process that obtained it (ours).
 Rejected for now: a directory identity check. Revisit in M1c when L crosses processes.
+See `recorded_sync_bound_to_directory` in LOG_FORMAT section 11.
 LiveBound and DurableBound have no Default impl.
 
 Writer::open_acknowledged consumes OperatorAck by value and maps to UnknownOperatorAcked.
@@ -350,7 +359,9 @@ and `cargo test --all-features -p pm-journal` to compile, lint and test the gate
 It extends the release coverage of #13 (d12-f6/f8, closed for core) to feature-gated std I/O code.
 Rejected: a fault-injection trait would have only one implementation (R12).
 
-- P9a adds open_live, LiveBound, RecordedSync, OperatorAck and OperatorAck::new (P9a1), locking, tmp-then-link creation, the kind table, append, commit, poison and synced_point. It refuses non-genesis segments, unknown entries and recoverable tails (TailNeedsRecovery). It adds the paired compile-fail doctest fallbacks. P9a pins poison only through synced_point returning Poisoned.
+- P9a is delivered as two PRs because R12 caps each at 400 net lines.
+  - P9a1: LOCK, tmp-then-link segment create with orphan-tmp discard before a Fresh create, the kind table, append, commit, poison, synced_point, RecordedSync, LiveBound, OperatorAck and OperatorAck::new, and open_live for LiveBound::Fresh on an empty directory (a recorded bound returns Io(Unsupported) until P9a2). It adds the paired compile-fail doctest fallbacks. The poison unit test lives in the crate. It replaces the segment handle with a read-only one and checks that synced_point returns Poisoned. Fault hooks arrive in P9c.
+  - P9a2: open of an existing directory: classify and the Known bound, TailNeedsRecovery, reopen with segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link crash window, and the reopen tests.
 - P9b adds idempotent whole-segment backup, cut and post-truncate syncs, unacked cut reporting and open_acknowledged with the OperatorAck check_layers rule and hard_link publish.
 - P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison. poison_issues_no_further_io pins the no-further-I/O promise.
 - P9d verifies the manifest and segment chain with incremental SHA-256.
