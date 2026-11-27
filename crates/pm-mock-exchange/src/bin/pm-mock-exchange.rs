@@ -1,5 +1,11 @@
 //! Serve the E1 venue on one loopback listener with serial, durable mutations.
-use pm_mock_exchange::{api, http, log, state::State, Domain, Error, Result};
+use pm_mock_exchange::{
+    api, http,
+    knobs::{FirstRead, Knobs},
+    log,
+    state::State,
+    Domain, Error, Result,
+};
 use std::{
     io::{self, Write},
     net::SocketAddrV4,
@@ -8,6 +14,7 @@ use std::{
 };
 
 struct Config {
+    knobs: Knobs,
     addr: SocketAddrV4,
     state: PathBuf,
     log: PathBuf,
@@ -16,26 +23,42 @@ struct Config {
 fn config() -> Option<Config> {
     let (mut addr, mut state, mut log) = (None, None, None);
     let mut domain = Domain::default();
+    let mut knobs = Knobs::default();
     let mut args = std::env::args().skip(1);
     while let Some(key) = args.next() {
-        let val = args.next()?;
         match key.as_str() {
-            "--bind" => addr = Some(val.parse().ok()?),
-            "--state" => state = Some(val.into()),
-            "--log" => log = Some(val.into()),
-            "--chain-id" => domain.chain_id = val.parse().ok()?,
-            "--exchange" => domain.set_exchange(&val).ok()?,
+            "--bind" => addr = Some(args.next()?.parse().ok()?),
+            "--state" => state = Some(args.next()?.into()),
+            "--log" => log = Some(args.next()?.into()),
+            "--chain-id" => domain.chain_id = args.next()?.parse().ok()?,
+            "--exchange" => domain.set_exchange(&args.next()?).ok()?,
+            "--drop-reply" => knobs.drop_reply = true,
+            "--hold-until" => knobs.hold_until = Some(args.next()?.into()),
+            "--list-lag" => knobs.list_lag = args.next()?.parse().ok()?,
+            "--s5d" => knobs.s5d = true,
+            "--s5c" => {
+                knobs.s5c = Some(match args.next()?.as_str() {
+                    "404" => FirstRead::NotFound,
+                    "null" => FirstRead::Null,
+                    _ => return None,
+                })
+            }
+            "--get-null" => knobs.get_null = true,
+            "--fill-during-cancel" => knobs.fill_during_cancel = true,
+            "--invalid-status" => knobs.invalid_status = true,
+            "--user-scoped-404" => knobs.user_scoped_404 = true,
             _ => return None,
         }
     }
     Some(Config {
+        knobs,
         addr: addr?,
         state: state?,
         log: log?,
         domain,
     })
 }
-fn run(c: Config) -> Result<()> {
+fn run(mut c: Config) -> Result<()> {
     let listener = http::listen(c.addr)?;
     let mut state = State::open(&c.state)?;
     println!("{}", listener.local_addr()?);
@@ -44,7 +67,9 @@ fn run(c: Config) -> Result<()> {
         let mut stream = stream?;
         let (method, path, intent, response, fatal) = match http::parse(&mut stream) {
             Ok(req) => {
-                let result = api::handle(&req, &mut state, &c.domain);
+                // Each request owns a fresh connection; the previous stream has closed.
+                state.apply_pending()?;
+                let result = api::handle(&req, &mut state, &c.domain, &mut c.knobs);
                 let (response, fatal) = match result {
                     Ok(r) => (r, None),
                     Err(e @ Error::Snapshot(_, _)) => (e.response(), Some(e)),
@@ -61,7 +86,7 @@ fn run(c: Config) -> Result<()> {
                 (method, path, intent, response, None)
             }
         };
-        let written = http::write(&mut stream, &response);
+
         log::append(
             &c.log,
             &method,
@@ -70,18 +95,32 @@ fn run(c: Config) -> Result<()> {
             response.hash.as_deref(),
             response.status,
         )?;
+        if !path.starts_with("/pm-control/") {
+            if c.knobs.drop_reply
+                && path == "/order"
+                && matches!(method.as_str(), "POST" | "DELETE")
+                && response.status == 200
+            {
+                continue;
+            }
+            if let Some(path) = &c.knobs.hold_until {
+                while !path.try_exists()? {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
+        if let Err(e) = http::write(&mut stream, &response) {
+            eprintln!("response write failed: {e:?}");
+        }
         if let Some(e) = fatal {
             return Err(e);
-        }
-        if let Err(e) = written {
-            eprintln!("response write failed: {e:?}");
         }
     }
     Ok(())
 }
 fn main() -> ExitCode {
     let Some(c) = config() else {
-        eprintln!("Usage: pm-mock-exchange --bind 127.0.0.1:PORT --state PATH --log PATH [--chain-id ID] [--exchange ADDRESS]");
+        eprintln!("Usage: pm-mock-exchange --bind 127.0.0.1:PORT --state PATH --log PATH [--chain-id ID] [--exchange ADDRESS] [--drop-reply] [--hold-until PATH] [--list-lag SECS] [--s5c 404|null] [--s5d] [--get-null] [--fill-during-cancel] [--invalid-status] [--user-scoped-404]");
         return ExitCode::from(2);
     };
     match run(c) {

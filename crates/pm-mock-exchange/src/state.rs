@@ -14,7 +14,9 @@ pub enum Status {
     Canceled,
     /// Fully matched.
     Matched,
-    /// Reserved for the later invalid-status scenario.
+    /// Awaiting application after disconnect.
+    Pending,
+    /// Invalid order.
     Invalid,
 }
 
@@ -28,6 +30,8 @@ pub struct StoredOrder {
     pub owner: String,
     /// Current lifecycle status.
     pub status: Status,
+    /// Unix nanoseconds, absent once list visibility is unconditional.
+    pub accepted_at: Option<u128>,
     /// Matched quantity in integer base units.
     pub size_matched: Word,
 }
@@ -52,6 +56,7 @@ use std::{
 impl Status {
     pub(crate) fn text(self) -> &'static str {
         match self {
+            Self::Pending => "PENDING",
             Self::Live => "LIVE",
             Self::Canceled => "CANCELED",
             Self::Matched => "MATCHED",
@@ -92,7 +97,7 @@ impl State {
         writeln!(file, "{HEADER}")?;
         for (id, s) in &self.orders {
             let o = &s.order;
-            writeln!(
+            write!(
                 file,
                 "{}",
                 [
@@ -115,10 +120,48 @@ impl State {
                 ]
                 .join("\t")
             )?;
+            if let Some(time) = s.accepted_at {
+                write!(file, "\t{time}")?;
+            }
+            writeln!(file)?;
         }
         file.sync_all()?;
         fs::rename(temp, &self.path)?;
         File::open(parent)?.sync_all()?;
+        Ok(())
+    }
+    pub fn apply_pending(&mut self) -> Result<()> {
+        self.update_visibility(|order| {
+            if order.status != Status::Pending {
+                return false;
+            }
+            order.status = Status::Live;
+            true
+        })
+    }
+    pub(crate) fn catch_up(&mut self) -> Result<()> {
+        self.update_visibility(|order| order.accepted_at.take().is_some())
+    }
+    fn update_visibility(&mut self, change: impl Fn(&mut StoredOrder) -> bool) -> Result<()> {
+        let mut changed = Vec::new();
+        for (id, order) in &mut self.orders {
+            let previous = (*id, order.status, order.accepted_at);
+            if change(order) {
+                changed.push(previous);
+            }
+        }
+        if changed.is_empty() {
+            return Ok(());
+        }
+        if let Err(e) = self.persist() {
+            for (id, status, time) in changed {
+                if let Some(order) = self.orders.get_mut(&id) {
+                    order.status = status;
+                    order.accepted_at = time;
+                }
+            }
+            return Err(e);
+        }
         Ok(())
     }
     pub fn reload(&mut self) -> Result<()> {
@@ -130,7 +173,7 @@ impl State {
         for line in lines {
             let line = line?;
             let fields: Vec<_> = line.split('\t').collect();
-            let [id, salt, maker, signer, token, maker_amount, taker_amount, side, signature_type, timestamp, metadata, builder, expiration, owner, status, matched] =
+            let [id, salt, maker, signer, token, maker_amount, taker_amount, side, signature_type, timestamp, metadata, builder, expiration, owner, status, matched, rest @ ..] =
                 fields.as_slice()
             else {
                 return Err(Error::BadRequest);
@@ -149,6 +192,7 @@ impl State {
                 builder: bytes(builder)?,
             };
             let status = match *status {
+                "PENDING" => Status::Pending,
                 "LIVE" => Status::Live,
                 "CANCELED" => Status::Canceled,
                 "MATCHED" => Status::Matched,
@@ -160,6 +204,11 @@ impl State {
                 status,
                 expiration: json::parse(expiration.as_bytes())?.string()?.into(),
                 owner: json::parse(owner.as_bytes())?.string()?.into(),
+                accepted_at: match rest {
+                    [] => None,
+                    [time] => Some(time.parse().map_err(|_| Error::BadRequest)?),
+                    _ => return Err(Error::BadRequest),
+                },
                 size_matched: bytes(matched)?,
             };
             if orders.insert(bytes(id)?, stored).is_some() {

@@ -188,33 +188,33 @@ fn framed_requests_reload_and_failed_snapshot() -> TestResult {
         for key in [None, Some("wrong".into())] {
             post.credential = key;
             assert!(matches!(
-                api::handle(&post, &mut state, &domain),
+                api::handle(&post, &mut state, &domain, &mut Default::default()),
                 Err(Error::Auth)
             ));
         }
         post.credential = Some(CREDENTIAL.into());
-        let accepted = api::handle(&post, &mut state, &domain)?;
+        let accepted = api::handle(&post, &mut state, &domain, &mut Default::default())?;
         assert_eq!(accepted.hash.as_deref(), Some(ID));
         let mut wire = Vec::new();
         http::write(&mut wire, &accepted)?;
         assert!(wire.starts_with(b"HTTP/1.1 200 OK\r\n"));
         let mut state = State::open(&snapshot)?;
         assert!(matches!(
-            api::handle(&post, &mut state, &domain),
+            api::handle(&post, &mut state, &domain, &mut Default::default()),
             Err(Error::Duplicate(_))
         ));
         let list = request("GET", "/data/orders", "")?;
-        let listed = api::handle(&list, &mut state, &domain)?;
+        let listed = api::handle(&list, &mut state, &domain, &mut Default::default())?;
         assert!(String::from_utf8_lossy(&listed.body).contains(ID));
         let cancel = request("DELETE", "/order", &format!(r#"{{"orderID":"{ID}"}}"#))?;
         state.path = dir.0.join("absent/snapshot");
         assert!(matches!(
-            api::handle(&cancel, &mut state, &domain),
+            api::handle(&cancel, &mut state, &domain, &mut Default::default()),
             Err(Error::Snapshot(_, _))
         ));
         assert!(state.orders.values().all(|s| s.status == Status::Live));
         state.path = snapshot.clone();
-        api::handle(&cancel, &mut state, &domain)?;
+        api::handle(&cancel, &mut state, &domain, &mut Default::default())?;
         state.reload()?;
         assert!(state.orders.values().all(|s| s.status == Status::Canceled));
         assert!(
@@ -228,7 +228,10 @@ fn framed_requests_reload_and_failed_snapshot() -> TestResult {
         assert!(http::parse(&mut &partial[..]).is_err());
 
         let unknown = request("GET", "/no-such-route", "")?;
-        assert_eq!(api::handle(&unknown, &mut state, &domain)?.status, 404);
+        assert_eq!(
+            api::handle(&unknown, &mut state, &domain, &mut Default::default())?.status,
+            404
+        );
 
         let corrupt = dir.0.join("corrupt");
         fs::write(&corrupt, b"not-a-header\n")?;

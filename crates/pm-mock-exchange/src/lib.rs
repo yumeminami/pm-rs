@@ -4,6 +4,7 @@ pub mod auth;
 pub mod hash;
 pub mod http;
 mod json;
+pub mod knobs;
 pub mod log;
 mod numbers;
 pub mod state;

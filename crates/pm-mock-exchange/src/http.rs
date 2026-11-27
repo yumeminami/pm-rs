@@ -2,7 +2,7 @@
 use crate::{Error, Result};
 use std::net::{SocketAddrV4, TcpListener};
 
-/// HTTP request with the two headers consumed by the mock.
+/// HTTP request with the headers consumed by the mock.
 pub struct Request {
     /// HTTP verb.
     pub method: String,
@@ -12,6 +12,8 @@ pub struct Request {
     pub credential: Option<String>,
     /// Optional X-Pm-Intent header.
     pub intent: Option<String>,
+    /// Optional X-Pm-Owner header.
+    pub owner: Option<String>,
     /// JSON body bytes.
     pub body: Vec<u8>,
 }
@@ -74,6 +76,7 @@ pub fn parse(stream: &mut impl Read) -> Result<Request> {
         path: path.into(),
         credential: None,
         intent: None,
+        owner: None,
         body: Vec::new(),
     };
     read_payload(lines, &mut reader, &mut req)
@@ -108,8 +111,9 @@ fn read_payload<'a>(
             if req.credential.replace(val.into()).is_some() {
                 return Err(Error::BadRequest);
             }
-        } else if key.eq_ignore_ascii_case("X-Pm-Intent")
-            && req.intent.replace(val.into()).is_some()
+        } else if (key.eq_ignore_ascii_case("X-Pm-Intent")
+            && req.intent.replace(val.into()).is_some())
+            || (key.eq_ignore_ascii_case("X-Pm-Owner") && req.owner.replace(val.into()).is_some())
         {
             return Err(Error::BadRequest);
         }
