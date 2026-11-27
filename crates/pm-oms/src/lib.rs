@@ -1,0 +1,94 @@
+//! Order evidence determines whether an intent is still active.
+//! Hold on ambiguous replies. Refuse duplicate preparation and adoption on mismatch.
+//! Rejected: sending again when a lookup misses.
+//! See DESIGN.md §3, "Slice D: pm-oms, pm-risk and pm-ledger".
+
+#![no_std]
+#![forbid(unsafe_code)]
+#![deny(clippy::float_arithmetic)]
+
+use pm_types::{notional, Micros, Price, Qty, Side, TypesError};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OrderState {
+    Unknown,
+    UnknownHeld,
+    Ack,
+    Live,
+    PartiallyFilled,
+    Matched,
+    Canceled,
+    CancelInFlight,
+    CancelUnknown,
+    Released,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OrderEvent {
+    PreparedCommitted,
+    PlaceAccepted,
+    Adopted,
+    Partial(Qty),
+    Full(Qty),
+    Canceled(Option<Qty>),
+    Inconclusive,
+    BoundExhausted,
+    CancelCommitted,
+    CancelReplyLost,
+    OperatorReleased,
+}
+
+pub fn apply(
+    state: Option<OrderState>,
+    event: OrderEvent,
+) -> Result<Option<OrderState>, TypesError> {
+    use OrderEvent as E;
+    use OrderState::*;
+    let next = match (state, event) {
+        (None, E::PreparedCommitted) => Unknown,
+        (Some(Unknown), E::PlaceAccepted) => Ack,
+        (Some(Unknown | UnknownHeld | CancelUnknown), E::Adopted) => Live,
+        (_, E::Adopted | E::Inconclusive) => return Ok(state),
+        (Some(Released), E::PreparedCommitted) => return Err(TypesError::InvalidTransition),
+        (Some(Released), _) => Released,
+        (Some(Unknown), E::BoundExhausted) => UnknownHeld,
+        (Some(UnknownHeld), E::OperatorReleased) => Released,
+        (Some(Unknown | UnknownHeld | Ack | Live | PartiallyFilled), E::Partial(_)) => {
+            PartiallyFilled
+        }
+        (Some(Ack | Live | PartiallyFilled), E::CancelCommitted)
+        | (Some(CancelInFlight), E::Partial(_)) => CancelInFlight,
+        (Some(CancelUnknown), E::Partial(_)) => CancelUnknown,
+        (Some(CancelInFlight), E::CancelReplyLost) => CancelUnknown,
+        (
+            Some(
+                Unknown | UnknownHeld | Ack | Live | PartiallyFilled | CancelInFlight
+                | CancelUnknown,
+            ),
+            E::Full(_),
+        ) => Matched,
+        (
+            Some(
+                Unknown | UnknownHeld | Ack | Live | PartiallyFilled | CancelInFlight
+                | CancelUnknown,
+            ),
+            E::Canceled(_),
+        ) => Canceled,
+        _ => return Err(TypesError::InvalidTransition),
+    };
+    Ok(Some(next))
+}
+
+pub fn maker_taker_amounts(
+    side: Side,
+    price: Price,
+    qty: Qty,
+) -> Result<(Micros, Micros), TypesError> {
+    let collateral = notional(price, qty)?;
+    qty.validate_order_size()?;
+    let shares = Micros::new(qty.micros());
+    Ok(match side {
+        Side::Buy => (collateral, shares),
+        Side::Sell => (shares, collateral),
+    })
+}

@@ -9,6 +9,13 @@ scripts/check_design_comments.sh --self-test
 scripts/check_design_comments.sh
 scripts/count_lines.sh --self-test
 scripts/count_lines.sh
+if git grep -n -E 'rustfmt[[:space:]]*::[[:space:]]*skip' -- '*.rs'; then
+    echo "error: rustfmt::skip in tracked Rust files" >&2
+    exit 1
+else
+    status=$?
+    if (( status != 1 )); then exit "$status"; fi
+fi
 rustc --version
 cargo --version
 cargo deny --version

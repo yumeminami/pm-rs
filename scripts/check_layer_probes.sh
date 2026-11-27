@@ -17,6 +17,9 @@ tar -cf - Cargo.toml Cargo.lock rust-toolchain.toml crates scripts | tar -xf - -
 printf '\nextern crate alloc;\n' >>"$tmp/crates/pm-types/src/lib.rs"
 export CARGO_TARGET_DIR="$tmp/target"
 
+# Refresh workspace package entries in the disposable copy.
+(cd "$tmp" && cargo metadata --offline --format-version 1 >/dev/null)
+
 rejected=0
 controls=0
 fail=0
@@ -233,6 +236,14 @@ disallowed method `alloc::vec::Vec::splice`'
     method_probe std::env::set_var '"X", "Y"'
 done
 
+# Slice D has type-only crates. Exercise their inherited rules directly.
+for crate in pm-oms pm-risk pm-ledger; do
+    probe "$crate" PASS clean ''
+    probe "$crate" "$missing_std" clock 'pub fn f() { let _ = std::time::Instant::now(); }'
+    probe "$crate" 'disallowed type `f64`' float-type 'pub struct Probe(pub f64);'
+    probe "$crate" 'usage of an `unsafe` block' unsafe-block "$unsafe_probe"
+done
+
 # Establish a clean scan before injecting any constant so only the snippet can fail.
 "$tmp/scripts/check_core_purity.sh"
 for crate in pm-types pm-codec; do
@@ -386,6 +397,6 @@ probe pm-journal PASS HashMap-without-rule "$hash_probe"
 mv "$config.bak" "$config"
 if ((fail == 0)); then echo "self-test: probes depend on the rules"; fi
 
-[[ $rejected == 328 && $controls == 22 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
+[[ $rejected == 337 && $controls == 25 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
 echo "layer probes: $rejected rejected as expected, $controls controls accepted"
 exit "$fail"
