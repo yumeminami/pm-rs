@@ -20,11 +20,11 @@ perl -MFile::Find -e '
         local $/;
         my $source = <$file>;
         my ($depth, $no_std) = (0, 0);
-        if ($source =~ /\A\x{FEFF}?#!(?!\s*\[)/) { print "error: disallowed shebang at $_:1\n"; $found = 1; }
+        if ($source =~ /\A\x{FEFF}?#!(?![\t\n\x0B\f\r \x{85}\x{200E}\x{200F}\x{2028}\x{2029}]*\[)/) { print "error: disallowed shebang at $_:1\n"; $found = 1; }
         my $line = 1;
         while ($source =~ m{
             (?(DEFINE)
-                (?<gap> (?: \s | (?&comment) | //[^\n]*(?:\n|\z) )* )
+                (?<gap> (?: [\t\n\x0B\f\r \x{85}\x{200E}\x{200F}\x{2028}\x{2029}] | (?&comment) | //[^\n]*(?:\n|\z) )* )
                 (?<comment> /\* (?: (?&comment) | [^*/]+ | /(?!\*) | \*(?!/) )* \*/ )
             )
             (?&comment)

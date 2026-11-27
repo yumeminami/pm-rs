@@ -306,18 +306,38 @@ for crate in pm-types pm-codec; do
     probe "$crate" "$missing_attr" desync-no_std-decoy "$chars"' pub const S: &str = "
 ] #![no_std]
 ";' purity
+    probe "$crate" "$missing_attr" desync-u-escape "pub const A: [char; 2] = ['\u{22}','\"'];"' pub const S: &str = "
+] #![no_std]
+";' purity
+    probe "$crate" "$missing_attr" br-raw-inner-quote 'const S: &str = br#"a"b #![no_std]"#;' purity
+    probe "$crate" "$missing_attr" cr-raw-inner-quote 'const S: &str = cr#"a"b #![no_std]"#;' purity
+    macro='macro_rules! m { ($($t:tt)*) => {} }'
+    probe "$crate" "$missing_attr" macro-paren-nostd "$macro m!(#![no_std]);" purity
+    probe "$crate" "$missing_attr" macro-bracket-nostd "$macro m![#![no_std]];" purity
     cp "$lib" "$tmp/no_std_deleted.rs"
     sed -i '1i #!/usr/bin/env #![no_std]' "$lib"
     probe "$crate" 'disallowed shebang' shebang-decoy '' purity
+    for variant in nbsp ideographic bom-nbsp; do
+        case $variant in
+            nbsp) prefix=$'#!\u00a0' ;;
+            ideographic) prefix=$'#!\u3000' ;;
+            bom-nbsp) prefix=$'\ufeff#!\u00a0' ;;
+        esac
+        { printf '%s[] #![no_std]\n' "$prefix"; cat "$tmp/no_std_deleted.rs"; } >"$lib"
+        probe "$crate" 'disallowed shebang' "shebang-$variant" '' purity
+    done
     mv "$tmp/no_std_deleted.rs" "$lib"
     sed -i '1i mod m { #![no_std] }' "$lib"
     probe "$crate" 'core src/lib.rs requires #![no_std]' 'mod m { #![no_std] }' '' purity
     mv "$lib.bak" "$lib"
+    probe "$crate" 'disallowed extern crate' extern-lrm $'extern\u200ecrate std as host;' purity
+    probe "$crate" 'disallowed include macro' include-lrm $'include_str\u200e!("helper.inc");' purity
     # A later quote closes the desynchronized scanner's string across the extern declaration.
     probe "$crate" 'disallowed extern crate' desync-hides-extern "$chars"' extern crate std as host; const END: &str = "";' purity
     sed -i.bak "/^#!\[no_std\]$/i #![forbid(unsafe_code)]" "$lib"
     probe "$crate" PASS forbid-before-nostd '' purity
     mv "$lib.bak" "$lib"
+    # This control runs only the purity checker. rustc rejects items before an inner attribute.
     sed -i.bak "/^#!\[no_std\]$/i pub const OPEN: char = '{'; pub const CLOSE: char = '}';" "$lib"
     probe "$crate" PASS char-braces-before-nostd '' purity
     mv "$lib.bak" "$lib"
@@ -364,6 +384,6 @@ probe pm-journal PASS HashMap-without-rule "$hash_probe"
 mv "$config.bak" "$config"
 if ((fail == 0)); then echo "self-test: probes depend on the rules"; fi
 
-[[ $rejected == 308 && $controls == 22 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
+[[ $rejected == 328 && $controls == 22 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
 echo "layer probes: $rejected rejected as expected, $controls controls accepted"
 exit "$fail"

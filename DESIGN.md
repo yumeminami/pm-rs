@@ -118,6 +118,8 @@ crate attribute by matching its tokens at depth zero. Core libraries have no
 `[build-dependencies]` or `[features]` (d12-f6). Core crates may declare `[[test]]` and `[[bench]]` targets with `harness = false` outside `src/`; those targets are not part of the library artifact and are allowed. Core tests that use std live
 in `tests/` because Cargo compiles them separately from the library. The purity
 scan rejects `extern crate std` even inside a `#[cfg(test)]` module under `src/`.
+The scan rejects a first-line `#!` unless `[` follows after rustc’s Pattern_White_Space, because rustc discards a shebang line and its apparent attributes, intentionally covering both a real shebang containing `#![no_std]` and the valid-Rust false positive `#! /* c */ [no_std]`.
+The lexical scan skips macro expansion and misses an assembled `extern crate std` such as `macro_rules! imp { ($k:ident) => { $k crate std as host; } } imp!(extern);`, so d13-r4-macro requires rustc-level enforcement before the first core crate that defines macros or before P9, whichever comes first.
 
 `check_production.py` checks both dev and release profiles (d12-f8). Core
 crates have no features, so feature-gated code cannot be enabled. Dead cfg code such as `cfg(any())` and `cfg(windows)`
