@@ -75,8 +75,10 @@ for crate in args.crates or members:
     lints = [*protected, "float_arithmetic"] if crate in core else protected
     with tempfile.TemporaryDirectory() as tmp:
         mir = Path(tmp) / "lib.mir"
+        # MIR emission needs compiled dependencies for generic calls such as Sha256::digest.
         result = subprocess.run([
-            "cargo", "clippy", *(["--release"] if args.release else []), "--locked", "-p", crate, "--lib", "--",
+            "cargo", "rustc", "--config", 'build.rustc-workspace-wrapper="clippy-driver"',
+            *(["--release"] if args.release else []), "--locked", "-p", crate, "--lib", "--",
             "-Dwarnings", *(f"-Fclippy::{name}" for name in lints), f"--emit=mir={mir}",
         ], cwd=root)
         if result.returncode:

@@ -14,7 +14,9 @@
 
 [v6.3] 2026-11-27（Asia/Shanghai），S2 复审：明确出站请求字节的绑定规则、签名方声明的核验方式，以及 M0 的 SHA-256 实现归属。本版推翻 #6 已合并的 v6.2 表述：writer 不再从请求推导 order_hash，而是记录签名方的声明。
 
-[v6.4] 2026-11-27（Asia/Shanghai），Cancel 目标不能授权撤单。发送前同时核对 unsigned_fields 和 sig_sha256。增量 SHA-256 仅对短消息穷举分割点。关门时 fsync GateClosed 并写入 manifest 字段。pm-kill 对集合（a）检查 created_at。
+[v6.4] 2026-11-27（Asia/Shanghai），Cancel 目标不能授权撤单。发送前同时核对 unsigned_fields 和 sig_sha256。关门时 fsync GateClosed 并写入 manifest 字段。pm-kill 对集合（a）检查 created_at。
+
+[v6.5] 2026-11-27（Asia/Shanghai），pm-codec 改用固定版本的 RustCrypto sha2，取消自写 SHA-256 的 P6c 计划。
 
 [v6.5] 2026-11-27（Asia/Shanghai），哈希门关闭后，（a0）仍可证明第 2 类孤儿。FP40 场景、FP40 表项和场景 12 已按可证明集合对齐。GateClosed 跨重启和新 run 保持关闭，日志或 manifest 无法读取时 pm-kill 按关门处理。LOG_FORMAT §10 是接口草图，留待 P9 和 P10 收紧。
 
@@ -54,7 +56,7 @@ bot 新名字：Forge · Builder（构建）、Antirez · Reviewer（审查）�
 | 原则 | 他公开写过或做过的（来源） | 我们的硬规则 |
 |---|---|---|
 | 1. 注释写为什么，文件开头写设计 | 他把 Redis 的注释分成九类；设计注释放文件开头，写清方案和否决的更复杂方案，让人相信简单是设计出来的；很多注释解释的是光看代码看不出的东西 [1]。Disque 的 README 先写它要提供的保证 [16] | 每个 .rs 文件以 `//!` 开头：做什么、为什么、不变量和保证（如 oms：同一意图最多发送一次）、失败时怎么办、否决的方案。不留注释掉的代码，TODO 带编号。CI 脚本查有没有，审查官查说不说得通 |
-| 2. 复杂度是成本，依赖越少越好 | 「We are destroying software」列出：不考虑复杂度、复杂构建系统、过长依赖链、盲目追新语言框架、推倒能用的东西重写 [2]；Redis 的 deps 目录只有少数几个库，源码随仓库 [11]；linenoise 用约 1600 行对抗两万行的行编辑库 [9] | 依赖表见 3.2；核心 crate 零第三方依赖；官方 SDK 不进发布二进制；新增依赖要写理由、替代、体积，审查官可否决；vendor 包随发布归档 |
+| 2. 复杂度是成本，依赖越少越好 | 「We are destroying software」列出：不考虑复杂度、复杂构建系统、过长依赖链、盲目追新语言框架、推倒能用的东西重写 [2]；Redis 的 deps 目录只有少数几个库，源码随仓库 [11]；linenoise 用约 1600 行对抗两万行的行编辑库 [9] | 依赖表见 3.2；[v6.5] 核心唯一的第三方依赖是 pm-codec 的 sha2；官方 SDK 不进发布二进制；新增依赖要写理由、替代、体积，审查官可否决；vendor 包随发布归档 |
 | 3. 单线程事件循环，行为确定 | Redis 文档说单线程就每核工作量和延迟而言"通常是优势" [6]；事件循环库 ae.c 只有 549 行，提供睡眠前回调 beforesleep [7]，Redis 在 server.c 的 beforeSleep 里处理待写数据；AOF 每轮循环合并成一次写入，always 模式下 fsync 之后才回复客户端 [3][4] | 纯核心同步、无 I/O；主循环线程是唯一的写者，也是唯一调用 fsync 的线程；I/O 线程把带时间戳的事件放进有界队列，取出顺序即全序；每轮一次写入，有事实类记录时一次 fdatasync；成功才拿到 `Committed`，凭它才能外发（2.0、2.2） |
 | 4. 追加日志是真相，重放即恢复 | AOF 记录每个写操作，重启重放重建数据；格式就是协议本身，可以直接读、可以管道 [3][4]；fsync 三档并写明最坏丢多少 [3]；尾部残缺命令丢弃继续，中间损坏拒绝启动，修复前先备份 [4] | 单一全序引擎日志，格式见 2.3；发送前 fsync；两种重放：recover 只用事实记录、不跑策略，resimulate 跑策略、不构造网络客户端；只有损坏完全落在最后一条记录里才算尾部残缺，截掉并告警；其余一律算中间损坏，拒绝启动（2.3 的规则）；check 修复前强制备份；检查点加状态摘要 |
 | 5. 快速失败，崩溃要留下证据 | Redis 的 assert 把栈和上下文打进日志 [8]；崩溃报告里的内存映射让他定位到读越界 [5]；他曾调试数天，结果看错了版本，修复没有回移到 4.0 [5] | 发布版开 overflow-checks；程序自己的不变量用带消息的 assert，外部输入异常用 Result 并转 Unknown（2.1），二者不混；panic 钩子写崩溃报告（各 SHA、最近 seq、未终态订单、状态摘要）。崩溃后：recover，所有未终态订单转 Unknown，按哈希查，撤全部，只减仓，经批准才恢复 |
@@ -103,8 +105,8 @@ bot 新名字：Forge · Builder（构建）、Antirez · Reviewer（审查）�
 | 编号 | 检查项 | 怎么验证 |
 |---|---|---|
 | R1 | 设计注释：新增或修改的文件以 `//!` 开头，写清做什么、为什么、保证、失败行为、否决的方案；无注释掉的代码；TODO 带编号 | 检查脚本加人读 |
-| R2 | 依赖：Cargo.lock 无意外变化；新依赖在 DEPS.md 写理由、替代、体积；核心 crate 无第三方依赖；发布二进制直接依赖 ≤ 16、传递依赖 ≤ 100（我们定的，上限，超出走例外流程） | cargo tree、cargo-deny、vendor 离线构建 |
-| R3 | 分层纯净：纯核心没有 I/O、线程、时钟、HashMap、浮点、第三方依赖；纯签名没有 I/O；标准库 I/O 层只用标准库（2.0.1）；[v5] 纯核心的命名和类型不带场所词（可移植性原则） | 每层的 clippy 规则、依赖边检查脚本、确定性测试 |
+| R2 | 依赖：Cargo.lock 无意外变化；新依赖在 DEPS.md 写理由、替代、体积；[v6.5] 核心唯一的第三方依赖是 pm-codec 的 sha2；发布二进制直接依赖 ≤ 16、传递依赖 ≤ 100（我们定的，上限，超出走例外流程） | cargo tree、cargo-deny、vendor 离线构建 |
+| R3 | 分层纯净：纯核心没有 I/O、线程、时钟、HashMap、浮点；[v6.5] 第三方依赖只允许 pm-codec 的 sha2；纯签名没有 I/O；标准库 I/O 层只用标准库（2.0.1）；[v5] 纯核心的命名和类型不带场所词（可移植性原则） | 每层的 clippy 规则、依赖边检查脚本、确定性测试 |
 | R4 | 安全：forbid(unsafe_code)；非测试代码对外部数据无 unwrap、expect、越界下标；发布版开 overflow-checks；不变量用带消息的 assert | clippy 规则和 grep |
 | R5 | 先写后发：发送必须凭 `SendPermit`，它只能由提交成功后的 `Committed` 产生；任何 fsync 或写入错误都致命，不重试；R5 的范围按 2.2 | 类型检查加 FP17 到 FP21 |
 | R6 | 两种重放：`recover` 不跑策略、摘要覆盖 OMS、账本、风控；`resimulate` 不构造网络客户端；同一日志重放两次摘要一致 | 重放测试 |
@@ -202,7 +204,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 
 四层，依赖方向只能从上往下，CI 用 `cargo metadata` 检查依赖边：
 
-1. 纯核心：没有 I/O、线程、时钟、环境变量、随机数、浮点，也没有第三方依赖。
+1. [v6.5] 纯核心：没有 I/O、线程、时钟、环境变量、随机数、浮点。第三方依赖只允许 pm-codec 的 sha2。
 2. 纯签名：没有 I/O，只允许几个加密库。
 3. 标准库 I/O 层：只用标准库，可以用 `std::fs`；不起线程。
 4. 边缘层：用 tokio 做网络。
@@ -225,7 +227,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
 | 程序 | `pm-engine`、`pm-ctl`、`pm-kill`、`pm-recorder` | 引擎模式有 `paper`、`live`、`recover-check`、`resimulate` |
 | 测试 | `pm-fakevenue`、`pm-sigcheck` | 假交易所，由 Antirez 写；签名对照用 Python 1.0.2 向量加官方 SDK，SDK 只出现在这里 |
 
-- 纯核心的 crate 只能依赖纯核心。`pm-journal` 可以依赖纯核心，纯核心不能依赖它。
+- [v6.5] 纯核心只能依赖纯核心，唯一例外是 pm-codec 的 sha2（精确固定版本，default-features = false，不启用额外特性）。`pm-journal` 可以依赖纯核心，纯核心不能依赖它。
 - 每层有自己的 `clippy.toml`：
   - 纯核心禁 `std::fs`、`std::net`、`std::thread`、`std::env`、时钟和 HashMap；
   - 标准库 I/O 层禁 `std::net` 和 `std::thread`；
@@ -457,9 +459,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
   - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
   - [v6.2] 每个 writer 对每种请求类型只签发一个 outbox，唯一入口是 `Writer::outbox<T>(&self) -> Outbox<T>` (ours)。`Writer::id()` 仅限 crate 内使用。弃用公开的 id() 加 Outbox::new(WriterId)，以免重复创建。
   - [v6.3] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 各自的类型化 PreparedMeta 或 CancelMeta。writer 从唯一的 request 缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），写入记录后将同一缓冲区移入 Pending.request。meta 无法覆盖这两个字段。成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
-  - [v6.3] pm-codec 的 SHA-256 属于密码学代码，单独的 `m0-codec-sha256` PR 在 P6b 之后、P9 之前落地，从一开始使用 `#![no_std]` + alloc。实现最多 120 行代码（不计测试和 fixtures），禁止 unsafe、索引或算术 panic，使用 chunks_exact、迭代器、wrapping_* 和 rotate_right。分段摘要需要增量 update/finalize，优先在追加记录时更新，避免主循环重读整段。
-    - 从 NIST 官方归档原样复制完整 CAVP SHA256ShortMsg.rsp、SHA256LongMsg.rsp 和 SHA256Monte.rsp（Monte Carlo）的十六进制文本到 fixtures，注明 URL 和复制日期，不重新生成，逐对断言，不能只测三个 FIPS 180-4 示例。覆盖 0、1、55、56、57、63、64、65、119、120、128 字节、1 MiB（日志最大载荷）和一百万个 'a'。sha256_incremental_every_split 对不超过 1 KiB 的消息穷举字节分割点。更长消息测试每个块边界 −1/0/+1 及首块、末块起点加 55/56/63/64/65 的有效偏移，并分别以 1、7、63、64、65、4096 字节定长分块验证增量摘要。
-    - 两组差分仅用于开发和测试，不链接到发布版本。用 Python hashlib.sha256 核对相同输入（含空、短、长缓冲区）；另用 sha256sum/openssl dgst 生成并提交 fixtures，由类似 scripts/check_*.sh 的 CI 脚本重新生成并比较。从 M1b 起再用 sha2 作开发依赖，在进程内比较，与 trybuild 一样不计入 R2 发布依赖。pm-codec 测试禁止启动子进程，禁用 std::process::Command。
+  - [v6.5] pm-codec 依赖 sha2 =0.10.9（default-features = false；x86_64 Linux 树有 8 个第三方包，共 11/100；aarch64 Linux 树多一个 libc，共 12/100），不自己写 SHA-256。烟雾测试只覆盖几条 NIST 向量。增量 update/finalize 留给 P9 做分段摘要时再加。取消原 P6c 的独立 PR、完整 CAVP、差分测试和 120 行上限。
   - [v6.3] Prepared 记录 pm-sign 的 EIP-712 order_hash，Cancel 记录调用方的目标（order_hash 或 orderID）。仅在哈希门开启时，Prepared 的 order_hash 才可授权 pm-kill 按 ID 撤单和类别 2 孤儿按 ID 撤单。交易所回复的 orderID（a0）不受哈希门约束，始终可作授权。Cancel 目标只记录意图，永不进入可证明集合。M1b 向量和 M2 探针共同建立门禁。每次实盘下单 POST 和每次回放都执行 F81(c)：HttpExchange 携带 Prepared 的 seq 和 request_sha256，将回复绑定到已提交的请求字节，再核对回复 orderID 与声明。一次失败即关闭门禁，所有声明失去授权效力，停止新单并报 P0。关闭后，放行任何后续发送前必须先提交并 fsync GateClosed（事实编号 17），再持久化 manifest 的 hash_gate_closed 字段。pm-kill 重启时读取最后一条 GateClosed 和该字段，任一指示关闭即维持关闭。重启和开始新 run 后仍维持关闭，只有记录新的 `hash_gate_evidence` 和批准后才能重新开门（门槛 E）。pm-kill 无法读取日志或 manifest 中的任一项时，按关门处理，禁止使用集合（a）。恢复以 request_sha256 + request_len 标识已发送的字节，不使用声明。request_sha256 是出站正文的摘要；对含签名的正文取摘要不会暴露签名（R15）。
     - 构造器必须通过 PreparedMeta 提供 unsigned_fields、order_hash 和 sig_sha256（只传摘要），或通过 CancelMeta 提供目标。pm-journal 不解析正文，不计算 Keccak 或 EIP-712。paper/resimulate 的 order_hash 留空，省略 sig_sha256；恢复 paper 日志从不查询交易所（paper_prepared_has_no_claim）。
     - P10 的 SendPermit 携带记录的声明和 request_sha256。S7 增补（M2，venue_refuses_claim_mismatch）：写套接字前，pm-venue 将 permit 字节的 SHA-256 与 request_sha256 核对，并只解码一次正文。下单时将恢复所用的全部字段（含价格、数量、方向、token、到期时间）逐项与 unsigned_fields 核对，将 salt 与 OrderKey 核对，将正文签名的 SHA-256 与 sig_sha256 核对，再用 pm-sign 从解码的订单重算 EIP-712 order_hash 并核对 Prepared 声明，撤单则逐字符串比较正文目标和记录目标，不算 Keccak。任一不符均不发送，关闭门禁、停止新单并报 P0。
@@ -804,15 +804,18 @@ SDK 能帮上的地方：
 
 "直接第三方依赖"的定义：发布二进制（`pm-engine`、`pm-ctl`、`pm-kill`、`pm-recorder`）的 `Cargo.toml` 里 `[dependencies]` 列出的、不在本仓库的 crate。不含开发和测试依赖。
 
+[v6.5] 写原语之前先找成熟 crate，在 PR 中列出固定版本、直接和传递依赖数、许可证及 no_std 支持情况。手写须记录理由，见 DEPS.md。
+
 | crate（我们的） | 第三方依赖和特性 | 为什么 | 否决的替代 |
 |---|---|---|---|
-| 纯核心：types、config（只解析）、clock、strategy、oms、risk、ledger、sim、codec、reconcile；std I/O 层：journal、config-load（[v4] F52 d，和 2.0.1 的四层对齐） | 无（只用标准库） | 确定性；日志格式不随依赖升级变化 | serde（核心不用）；配置用 TOML（引入解析器） |
+| [v6.5] `pm-codec` | `sha2 =0.10.9`（default-features = false） | request_sha256、分段摘要；x86_64 Linux 树有 8 个第三方包，共 11/100；aarch64 Linux 树多一个 libc，共 12/100 | 自己写 SHA-256（已取消）；sha2 0.11.2（生命周期更短） |
+| [v6.5] 纯核心：types、config（只解析）、clock、strategy、oms、risk、ledger、sim、reconcile；std I/O 层：journal、config-load（[v4] F52 d，和 2.0.1 的四层对齐） | 无（只用标准库） | 确定性；日志格式不随依赖升级变化 | serde（核心不用）；配置用 TOML（引入解析器） |
 | `pm-feeds`、`pm-venue`、`pm-control` | `tokio`（rt、net、time、sync、io-util；current_thread） | 网络 I/O | 自己写事件循环（工作量和风险不值） |
 | 同上 | `hyper` 1（client、http1）、`hyper-util`（只开 tokio，提供 `TokioIo`）、`http-body-util`（收集回复体） | HTTP/1.1；用低层的 `hyper::client::conn::http1`，自己管理连接 | reqwest（隐藏超时和原始字节，体积大）；手写 HTTP 解析；hyper-util 的 legacy 客户端（自带连接池，行为不透明） |
 | 同上 | `tokio-rustls`（ring、tls12）、`webpki-roots` | TLS；根证书随构建固定 | aws-lc-rs（要 C 和 cmake 构建）、openssl、系统证书库（随主机变化） |
 | `pm-feeds`、`pm-recorder` | `tokio-tungstenite`（connect、rustls-tls-webpki-roots） | WebSocket | 自己写 WS 帧解析 |
 | 边缘解析 | `serde`、`serde_json` | 解析交易所 JSON，只在边缘，原始字节先落盘 | 手写 JSON 解析 |
-| `pm-sign`、`pm-venue` | `sha2`、`hmac`、`base64` | L2 鉴权头、签名摘要、manifest SHA | 在签名栈自行实现 SHA-256；pm-sign 必须使用 sha2，不调用 pm-codec 的实现 |
+| `pm-sign`、`pm-venue` | `sha2`、`hmac`、`base64` | L2 鉴权头、签名摘要、manifest SHA；[v6.5] pm-codec 和 pm-sign 共用同一个固定版本的 sha2 | 在签名栈自行实现 SHA-256 |
 | `pm-sign` | `k256`（ecdsa）、`sha3` | secp256k1 签名、keccak256。k256 的 `SigningKey` 释放时自动清零（依赖里已有 zeroize），所以不单独加 zeroize | alloy（依赖面大）；自己实现椭圆曲线（绝不） |
 | 测试 `pm-sigcheck` | `polymarket_client_sdk_v2` =0.9.1（只开 clob） | 签名对照 | |
 | 测试和模糊 | `proptest`、`cargo-fuzz`（固定的 nightly 工具链，只用于模糊测试）、`trybuild`（[v4]，只在开发依赖，编译失败测试，2.2） | | |
@@ -874,7 +877,7 @@ SDK 能帮上的地方：
 ### 4.2 分层纯净的强制手段（F21、F37）
 
 - 四层定义见 2.0.1。CI 脚本 `scripts/check_layers.sh` 读取 `cargo metadata`，断言：
-  - 纯核心 crate 只依赖纯核心；
+  - [v6.5] 纯核心 crate 只依赖纯核心，唯一例外是 pm-codec 的 sha2（见 2.0.1）；
   - 纯签名只依赖纯核心和 4 个加密库；
   - 标准库 I/O 层没有第三方依赖；
   - [v6] 场所词检查的规格（F66；`scripts/check_layers.sh` 的文档里写同样的内容）：对象是纯核心 crate 的 `src/`（注释和字符串都扫；`tests/` 和夹具不扫，因为测试里要写场所的样本）；匹配按**整个标识符拆词**：把 snake_case 和 camelCase 拆成词，词序列里出现 `polymarket`、`clob`、`pusd`（不分大小写）、`condition_id`、`asset_id`、`token_id`，或 `gamma` 后面紧跟 `api`、`market`、`client`、`response`（即 `GammaApi` 一类，**不是**裸的 `gamma`，所以策略里叫 `gamma` 的参数不会误报），以及状态词 `MATCHED`、`MINED`、`RETRYING`、`CONFIRMED`、`FAILED`（区分大小写，只匹配全大写的整词）；任何一处命中，退出码 1，输出文件、行号、命中的词；例外记录格式 `scripts/venue_words_allow.txt` 每行 `文件:行号:词:原因:审查官批准编号`，只有审查官能批准；自测：仓库里有一个已知有问题的夹具 `scripts/fixtures/venue_words_bad/`，脚本必须拒绝它（退出码 1），干净的夹具必须通过（退出码 0），CI 先跑自测再跑检查。这是粗检查，不能证明没有泄漏，只抓最常见的；真正的保证是代码审查和 R3。
@@ -1190,8 +1193,8 @@ Forge · Builder：Polymarket Rust 交易系统构建 bot，向参谋长 Dali �
 
 【审查清单 R1–R16】（带「我们定的」的数字不是 antirez 的）
 R1 设计注释：每个新增或修改的 .rs 文件以 //! 开头，写清做什么、为什么、不变量和保证、失败时怎么办、否决的方案；无注释掉的代码；TODO 带编号。
-R2 依赖：Cargo.lock 无意外变化；新依赖在 DEPS.md 写理由、替代、体积；核心 crate 无第三方依赖；官方 SDK 不进发布二进制；发布二进制直接依赖 ≤ 16、传递依赖 ≤ 100（我们定的，上限，超出走例外流程）；cargo-deny 通过。
-R3 分层纯净：纯核心没有 I/O、线程、时钟、HashMap、浮点、第三方依赖；纯签名没有 I/O；标准库 I/O 层只用标准库；依赖边检查和确定性测试通过（含无密钥机器上的 resimulate）。
+R2 依赖：Cargo.lock 无意外变化；新依赖在 DEPS.md 写理由、替代、体积；[v6.5] 核心唯一的第三方依赖是 pm-codec 的 sha2；官方 SDK 不进发布二进制；发布二进制直接依赖 ≤ 16、传递依赖 ≤ 100（我们定的，上限，超出走例外流程）；cargo-deny 通过。
+R3 分层纯净：纯核心没有 I/O、线程、时钟、HashMap、浮点；[v6.5] 第三方依赖只允许 pm-codec 的 sha2；纯签名没有 I/O；标准库 I/O 层只用标准库；依赖边检查和确定性测试通过（含无密钥机器上的 resimulate）。
 R4 安全：forbid(unsafe_code)；非测试代码里没有对外部数据的 unwrap、expect、越界下标；发布版开 overflow-checks；不变量用带消息的 assert，外部异常用 Result 并转 Unknown。
 R5 先写后发：发送必须凭 SendPermit，它只能由提交成功后的 Committed 产生；注入 EIO、ENOSPC、短写时没有下单请求离开；任何 fsync 或写入错误都致命，不重试；签名不落盘。
 R6 两种重放：recover 不跑策略，摘要覆盖 OMS、账本、风控；resimulate 不构造网络客户端；同一日志重放两次摘要一致。
