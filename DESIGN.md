@@ -219,34 +219,78 @@ Open in this order:
 
 1. Take `dir/LOCK` with `std::fs::File::try_lock` (S4). Hold it for the
    Writer's life so two writers cannot allocate the same seq.
-2. List the segments. In P9a-c, refuse more than one with `OpenError::MultiSegment`
-   (ours). Section 11 of LOG_FORMAT tests this with `open_refuses_multi_segment_until_chain`.
+   The caller creates the journal directory and fsyncs its parent before Fresh. Open never creates it.
+   LOCK is advisory. Every reader or repair tool, including pm-ctl check --fix, takes the same
+   LOCK before reading. Never delete or recreate LOCK.
+2. Accept segment names of the form `seg-<first_seq as 20 decimal digits>.pmj` (ours).
+   Allow only LOCK, backup/ and segment temporaries `seg-<20 digits>.pmj.tmp` alongside them.
+   Refuse any other entry with `OpenError::UnknownEntry(String)` and touch nothing.
+   The orphan/ directory arrives with M1c. More than one segment returns MultiSegment in P9a-c.
+   After LOCK, empty means no segment entry. P9a-c requires no manifest. A sole segment
+   must be seg-00000000000000000001.pmj with SegmentStart.first_seq and frame seq both 1
+   and all-zero prev_segment_sha256. The filename and header must match expected_first_seq,
+   the genesis constant 1 supplied to classify. Refuse other singletons with NonGenesisSegment,
+   including zero-length or partial final-named SegmentStart files. Reopen continues the
+   last segment and never creates a second one.
+   Rejected: counting files alone admits a lone later segment.
+   P9a-c has no rotation because it refuses multiple segments. There is no size cap until M1c rotation.
    P9d verifies the manifest and the `prev_segment_sha256` chain before classify
    (F13). A verified multi-segment directory may then open.
    Rejected: classify alone protects only L's segment and later.
 3. Map the supplied bound to `DurableBound` and call classify. Its verdict
    distinguishes a recoverable suffix from damage that requires inspection.
-4. Return `Refused` on `MidCorruption`. Leave the bytes untouched for inspection.
-5. For `TornTail` or `ZeroTail`, copy the whole segment to a new file.
-   Reserve `backup/<segment-file-name>` (ours). If it exists, return
-   `OpenError::BackupExists`. Leave the segment and existing backup untouched.
-   Fsync the backup file, then fsync the `backup/` directory. Record the backup's
-   SHA-256. Only then truncate. A write or fsync failure leaves the original intact.
-   Report `Cut` so the caller raises P1 (d8b).
-   Rejected: backing up only the cut suffix leaves the retained prefix without a pre-cut image.
-   Rejected: overwriting an existing backup would destroy earlier evidence.
-6. Create each new segment, write SegmentStart, fdatasync the file and fsync
-   its parent directory (LOG_FORMAT §4). Both the record and its directory
-   entry must be durable before the first proof. A directory fsync error poisons the writer.
+4. Return `OpenError::Refused` on `MidCorruption{reason}`. Leave the bytes untouched for inspection.
+5. Before M1c, open_live refuses TornTail and ZeroTail with TailNeedsRecovery { kind, segment, at, len }.
+   Leave bytes unchanged without truncating or creating backup/. From P9b, only open_acknowledged may cut (d8b).
+   Read the whole segment once under LOCK. Hash and back up exactly the classified bytes.
+   Use `backup/<segment-file-name>.cut-<truncate_at>` as the final name (ours).
+   Distinct cut offsets preserve separate backups. If the final exists, compare length and SHA-256.
+   A mismatch returns BackupExists and touches nothing. Reuse a match without overwriting it.
+   If backup/ is new, mkdir it and fsync the journal directory first. Remove any stale
+   `<final>.tmp` under LOCK before retry. For a new backup, create the tmp with create_new
+   (O_EXCL), write all bytes, fsync the file and publish with std::fs::hard_link(tmp, final).
+   The link fails if final exists. Remove the tmp and fsync backup/. After a crash between
+   link and removal, keep the complete final and remove the tmp under LOCK.
+   Rejected: rename silently replaces an existing final name on POSIX.
+   Fsync backup/ before truncating, including on reuse. The complete, durable final file
+   is the cut record (ours). Re-read it and verify length and SHA-256 against the classified
+   bytes before truncate. On mismatch return BackupExists without truncating. Call set_len(at), fdatasync the segment and fsync the journal
+   directory before reporting Cut, appending or issuing Committed.
+   On every open list final `backup/*.cut-*` files without a matching `<name>.ack`.
+   Return their paths in OpenReport.unacked_cuts. The caller raises P1 for each until acknowledged.
+   Persist the OperatorAck note with the cut record before truncate and include it in P1.
+   The P9b pm-ctl ack action writes the note to `<name>.ack` and fsyncs it and backup/.
+   Rejected: refusing every existing name makes an interrupted cut a permanent refusal (FP29).
+   Rejected: backing up only the suffix loses the pre-cut prefix.
+   Rejected: a journal Cut record needs a new kind and leaves the window before the first commit.
+6. For every new segment, including genesis, create `<seg-name>.tmp` with create_new (ours).
+   Write SegmentStart, fdatasync the tmp, publish with std::fs::hard_link(tmp, final),
+   remove the tmp and fsync the journal directory before the first proof. A directory
+   fsync failure poisons the writer. Before the link only the tmp exists. Between link
+   and removal both names exist and the final is complete. Under LOCK keep a surviving
+   final, remove stale temporaries and fsync the directory before issuing a proof.
+   Rejected: creating under the final name leaves partial segments indistinguishable from damage.
 
-Only `OpenBound::Unknown(OperatorAck)` admits an unknown bound (ours). For F10,
-`OperatorAck` keeps its note private. Its only constructor, `OperatorAck::new`,
-returns `EmptyOperatorNote` for an empty or whitespace-only note.
-`OperatorAck`, `OpenBound` and `DurableBound` have no `Default` impl.
-`Writer::open` never constructs an `OperatorAck` or substitutes Unknown when
-L is missing or a live restart cannot supply a sync point. A live restart passes
-`OpenBound::Known(L)` from the last recorded L, or `OpenBound::Fresh` for a new
-empty directory. Fresh on a nonempty directory yields `MidCorruption::FreshNotEmpty`.
+The engine uses Writer::open_live with LiveBound::Fresh or LiveBound::Known(RecordedSync)
+(ours). RecordedSync has private fields and no public constructor. Only Writer::synced_point
+returns it before M1c. The point advances only after successful fdatasync and returns Poisoned
+on a poisoned writer. pm-journal converts it internally to pm-codec's plain SyncPoint.
+M0 tests reopen with Known in the process that obtained it. A new process has no recorded L
+before M1c and can use only Fresh on an empty directory. Fresh on an intact nonempty
+directory yields FreshNotEmpty. The M1c manifest/checkpoint reader constructs RecordedSync
+for cross-process live restart. LiveBound and DurableBound have no Default impl.
+
+Writer::open_acknowledged consumes OperatorAck by value and maps to UnknownOperatorAcked.
+OperatorAck is #[non_exhaustive] with a private note and no Clone, Copy, Default, From,
+FromStr or Deserialize (the std layer takes no serde). OperatorAck::new rejects an empty
+or whitespace-only note with EmptyOperatorNote. In P9b a check_layers.sh rule with a
+self-test mutation allows only pm-ctl, pm-journal and its tests to name OperatorAck or
+open_acknowledged.
+
+Proposed DEPS.md entry (not added; Dali approval required): trybuild, dev-only, already planned for P10.
+Until approved, ship the six P9a fixtures named in LOG_FORMAT section 11 as rustdoc
+`compile_fail` doctests, each paired with a positive doctest so an import error cannot
+pass silently. Stable rustdoc does not pin the error code.
 Rejected: inferring Unknown on a live restart would let a bad-CRC fsynced
 last record be cut as a torn tail.
 
@@ -258,16 +302,24 @@ no seq (S5). Return RoundFull if the encoded round would exceed pm-codec's MAX_R
 Commit a round due for sync with one write followed by fdatasync. Only then
 issue Committed, which has no public constructor. The first I/O error returns
 Io. Later calls return Poisoned. Never retry on the same fd.
+After Poisoned, exit nonzero and recover on restart. Never reopen in-process because
+page-cache contents after failed writeback are unreliable.
 
 The `fault-inject` Cargo feature is off by default. Never enable it in release
 builds or from a non-test crate. Hook write, fdatasync and directory fsync
 for EIO and ENOSPC. Inject short writes at write. A simulated crash drops
 unsynced bytes and adds random garbage at the sync boundary.
+P9c lands enforcement before the feature exists. A check_layers.sh rule with a self-test
+mutation allows only pm-journal to declare [features] and only fault-inject. No workspace
+crate may enable it in a non-dev dependency. The release graph from `cargo tree -e features`
+must exclude it. ci.sh adds `cargo clippy --all-features -p pm-journal -- -D warnings`
+and `cargo test --all-features -p pm-journal` to compile, lint and test the gated code.
+This closes the d12-f6/f8 residual for the std I/O layer.
 Rejected: a fault-injection trait would have only one implementation (R12).
 
-- P9a adds the lock, segment creation, kind table, append, commit and poisoning. Open accepts only Clean.
-- P9b adds operator acknowledgement, whole-segment backup and cut reporting, and crash recovery tests.
-- P9c adds fault injection and exercises commit, directory fsync and backup failures.
+- P9a adds open_live, LiveBound, RecordedSync, locking, tmp-then-link creation, the kind table, append, commit, poison and synced_point. It refuses non-genesis segments, unknown entries and recoverable tails (TailNeedsRecovery). It adds the paired compile-fail doctest fallbacks.
+- P9b adds idempotent whole-segment backup, cut and post-truncate syncs, unacked cut reporting and open_acknowledged with the OperatorAck check_layers rule and hard_link publish.
+- P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison.
 - P9d verifies the manifest and segment chain with incremental SHA-256.
 - P9e adds typed Prepared and Cancel appends and rejects malformed requests before P10.
 
@@ -347,6 +399,8 @@ The panic hook records the SHAs, last sequence, nonterminal orders and state
 digest. Exclude secrets because reports persist after the process exits.
 
 Any journal write or fsync error is fatal (2.2). Never retry on the same fd.
+After Poisoned, exit nonzero and recover on restart. Never reopen in-process because
+page-cache contents after failed writeback are unreliable.
 A failed commit cannot mint Committed or a SendPermit because its durability
 is unknown. Recovery treats nonterminal orders as Unknown, looks them up,
 cancels and permits only risk reduction until approved to resume.

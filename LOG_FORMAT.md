@@ -108,9 +108,8 @@ stale L with no later valid record. This is enough: the money path still
 fsyncs before send, a later valid record turns the same damage into
 MidCorruption, the cut is backed up and fsynced, and placements stay held.
 
-Before either automatic cut, Writer::open backs up the cut bytes (ours).
-If open creates backup/, fsync its parent directory first. Then copy the
-cut bytes, fsync the backup file and fsync backup/ before truncating.
+Before either cut, back up the whole segment (ours). If backup/ is created,
+fsync the journal directory first. Follow section 9 for the full order.
 Refuse to open if backup fails. Rejected: truncating first would destroy the evidence.
 Report each truncation as a P1 alarm. After any cut, live startup must
 finish venue reconciliation (plan §§2.4 and 3.3 lookups) before any new placement.
@@ -141,21 +140,35 @@ Only a successful write and fdatasync yield `Committed { writer, first_seq, last
 Its inclusive range covers newly synced records. Its fields are private
 and it has no public constructor, so only the writer can attest durability.
 
-Writer::open creates each new file, writes SegmentStart, fdatasyncs the
-file, then fsyncs its parent directory (ours). Complete all four steps
-before the first Committed or SendPermit. This applies to every new M1c
-segment and the fallback cancel file. A directory fsync failure poisons
-the writer. Rejected: fdatasync alone cannot persist a new directory entry.
+Create every new segment, including genesis, as `<seg-name>.tmp` with create_new
+(ours). Write SegmentStart, fdatasync the file, publish with std::fs::hard_link(tmp, final),
+remove the tmp and fsync the journal directory before the first Committed or SendPermit.
+A directory fsync failure poisons the writer. The fallback cancel file also requires
+file and parent directory sync. A crash before the link leaves only the tmp. Between
+link and removal both names exist and the final is complete. Under LOCK keep a surviving
+final, remove stale temporaries and fsync the directory. A zero-length or partial
+final-named SegmentStart cannot arise from this order. Refuse it as damage.
 
-Hold the S4 lock on `dir/LOCK` for the writer's life. In P9a-c, refuse more
-than one segment with `MultiSegment` (test `open_refuses_multi_segment_until_chain`).
-P9d checks the manifest and the `prev_segment_sha256` chain before classify (F13).
-Only `OpenBound::Unknown(OperatorAck)` admits Unknown (F10). A live restart passes
-`OpenBound::Known(L)` from the last recorded L or `OpenBound::Fresh` for a new empty
-directory. `Writer::open` never supplies an ack or substitutes Unknown for a missing L.
-Before any automatic cut, copy the whole segment to `backup/<segment-file-name>` (ours).
-Return `BackupExists` if the name exists. Fsync the backup file, then the `backup/`
-directory. Record the backup's SHA-256, then truncate. Return `Cut` so the caller raises P1 (d8b).
+Hold dir/LOCK for the writer's life. Accept segment names seg-<20 digits>.pmj.
+Alongside them allow only LOCK, backup/ and seg-<20 digits>.pmj.tmp (ours). Return
+UnknownEntry(String) for other entries without touching them. M1c adds orphan/.
+After LOCK, empty means no segment entry. P9a-c requires no manifest and refuses
+multiple segments with MultiSegment before classify. For a singleton, expected_first_seq
+is the genesis constant 1. Require seg-00000000000000000001.pmj, a first record of
+SegmentStart with first_seq and frame seq equal to that constant and all-zero
+prev_segment_sha256. Otherwise return NonGenesisSegment untouched. Reopen continues
+the last segment and never creates a second one. P9d checks the manifest and chain
+before classify (F13).
+
+Map LiveBound::Fresh -> Fresh, LiveBound::Known(r) -> Known(r as SyncPoint), and
+open_acknowledged -> UnknownOperatorAcked. MidCorruption{reason} surfaces as
+OpenError::Refused. Before M1c a new live process may use only Fresh on an empty
+directory. M0 tests reopen with Known in the process that obtained RecordedSync.
+Before M1c open_live refuses TornTail or ZeroTail with OpenError::TailNeedsRecovery
+and leaves the segment untouched. From P9b only open_acknowledged may cut, following
+section 9. With an unknown bound, classify refuses an all-zero suffix as ZeroTailUnproven.
+Report the final path and digest in Cut. Every open reports unacknowledged
+backups in OpenReport.unacked_cuts so the caller can raise P1 and hold placements.
 
 Only `Writer::outbox<T>(&self) -> Outbox<T>` constructs an outbox (ours).
 The writer issues each request type's outbox only once. Writer::id() is
@@ -428,9 +441,10 @@ target. Each segment begins with SegmentStart carrying format_ver,
 schema_ver, run_id, first_seq and prev_segment_sha256. SegmentStart and
 RunStart also carry release_sha and config_sha to identify the producing run.
 
-Create every new segment under §4. fdatasync the segment file holding its SegmentStart, then
-fsync its parent directory before issuing its first Committed or SendPermit.
-A recorded L offset must lie within that synced prefix.
+Create every new segment under section 4. Use create_new for the tmp, write SegmentStart,
+fdatasync it, hard_link the tmp to the final name, remove the tmp and fsync the journal directory before the first proof.
+Checkpoint and manifest writers record L only from Writer::synced_point() (ours).
+Its offset lies within the synced prefix.
 
 Rotate in this order (L540–L548). Each step establishes the next one's input.
 
@@ -455,14 +469,24 @@ and alarm deduplication, ever_seen and pending delay state. Recompute the
 digest on load. A torn checkpoint (FP26) or a CRC-valid digest mismatch
 (FP27) falls back to the previous checkpoint with a warning. Replay forward.
 
-Before check --fix truncates, copy the whole original segment to a new file
-under the reserved name `backup/<segment-file-name>` (ours). Automatic cuts in
-`Writer::open` follow the same rule. If the name exists, refuse the cut or repair
-with `BackupExists`. Never overwrite. Fsync the backup file, then fsync the
-`backup/` directory. Record the backup's SHA-256 before truncating. A collision,
-backup failure or either fsync failure leaves the original segment intact and
-prevents the cut or repair. FP29 interrupts after a successful backup. A retry
-returns `BackupExists` and preserves the existing evidence.
+`pm-ctl check --fix` and automatic cuts follow section 4 under the same LOCK.
+Back up the whole segment read once for classify. Hash those same bytes.
+Use `backup/<segment-file-name>.cut-<truncate_at>` as the final name (ours). Distinct
+offsets preserve separate images. If backup/ is created, fsync the journal directory
+first. Remove stale <final>.tmp under LOCK. For a new backup, create <final>.tmp with
+create_new, write the classified bytes and fsync the file. Publish with
+std::fs::hard_link(tmp, final), which fails if final exists. Remove the tmp and fsync
+backup/, including on reuse. After a crash between link and removal, keep the complete
+final and remove the tmp. Rejected: rename silently replaces an existing final name on POSIX.
+Re-read the published final and compare length and SHA-256 against the classified bytes.
+On mismatch return BackupExists without truncating or replacing evidence. FP29 retries
+a matching published backup and completes the cut. A backup failure leaves the original intact.
+
+The published backup is the durable cut record before truncate. Persist the operator note
+alongside it before set_len(at), then fdatasync the segment and fsync the journal directory
+before reporting Cut, appending or issuing Committed. Every open reports final backups
+without a matching <name>.ack. The caller includes the recorded note in each P1 alarm.
+On operator acknowledgement pm-ctl writes the note to <name>.ack and fsyncs it and backup/.
 
 ## 10. Interface signatures
 
@@ -510,29 +534,39 @@ pub enum CorruptReason {
 // pm-journal
 // pm-journal reuses pm_codec::MAX_ROUND_BYTES.
 pub struct WriterId(u64);
-pub struct OperatorAck { note: String } // Private note. No Default impl.
+// #[non_exhaustive], private note, consumed by value.
+// No Clone, Copy, Default, From, FromStr or Deserialize (no serde).
+pub struct OperatorAck { note: String }
 impl OperatorAck {
     /// Reject an empty or whitespace-only note with EmptyOperatorNote.
     pub fn new(note: &str) -> Result<OperatorAck, OpenError>;
 }
-// No Default impl. Writer::open never invents Unknown.
-pub enum OpenBound { Fresh, Known(SyncPoint), Unknown(OperatorAck) }
-pub struct OpenReport { pub last_seq: Option<u64>, pub cut: Option<Cut> }
+pub struct RecordedSync { .. } // Private fields, no public constructor.
+pub enum LiveBound { Fresh, Known(RecordedSync) }
+pub struct OpenReport { pub last_seq: Option<u64>, pub cut: Option<Cut>, pub unacked_cuts: Vec<PathBuf> }
+/// backup is the final path: backup/<segment-file-name>.cut-<truncate_at>.
 pub struct Cut { pub kind: CutKind, pub segment: usize, pub at: u64, pub len: u64,
                  pub backup: PathBuf, pub backup_sha256: [u8; 32] } // SHA-256 of the whole-segment backup
 pub enum CutKind { Torn, Zero }
 pub enum OpenError { Locked, Io(io::ErrorKind), Refused { segment: usize, offset: u64, reason: CorruptReason },
                      MultiSegment, // P9a-c. P9d replaces this refusal with the chain verifier.
-                     BackupExists, // Reserved backup name already exists. Never overwrite.
+                     TailNeedsRecovery { kind: CutKind, segment: usize, at: u64, len: u64 }, // Live open before M1c
+                     NonGenesisSegment, UnknownEntry(String),
+                     BackupExists, // final backup name exists with different bytes; never overwrite
                      BackupFailed(io::ErrorKind), EmptyOperatorNote }
 /// Sole owner of the directory lock, file and sequence allocator.
 pub struct Writer { .. }
 impl Writer {
     /// On create, sync SegmentStart and its parent directory before issuing a proof.
-    /// Back up the whole segment under section 9 before cutting. Refuse a colliding backup name.
-    /// Report each cut as P1. Refuse MidCorruption untouched.
+    /// Before M1c refuse recoverable tails with TailNeedsRecovery.
     /// In P9a-c, refuse a second segment with MultiSegment.
-    pub fn open(dir: &Path, run_id: u32, bound: OpenBound) -> Result<(Writer, OpenReport), OpenError>;
+    pub fn open_live(dir: &Path, run_id: u32, bound: LiveBound) -> Result<(Writer, OpenReport), OpenError>;
+    /// pm-ctl only. Verify the durable whole-segment backup under section 9 before cutting.
+    pub fn open_acknowledged(dir: &Path, run_id: u32, ack: OperatorAck) -> Result<(Writer, OpenReport), OpenError>;
+    /// Return the durable end (segment, offset). Advance only after successful fdatasync.
+    /// Set the initial point to the end of SegmentStart only after directory fsync.
+    /// Return Poisoned after an I/O failure. Checkpoints and manifests take L only here.
+    pub fn synced_point(&self) -> Result<RecordedSync, JournalError>;
     pub fn outbox<T>(&self) -> Outbox<T>;
     /// Buffer a non-request record. Reject Prepared and Cancel.
     pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64,
@@ -660,21 +694,43 @@ journal client with real record classes, release and a counting stub venue.
 | `cancel_commit_io_failure` | Inject each failure at normal cancel commit. | FP19h/R5 |
 | `input_flush_io_failure` | Fail the 1 s flush, poison and stop. | FP20/R5 |
 | `side_file_io_failure` | A side-file write or sync error also stops the engine. | FP21/R5 |
-| `writer_lock_refuses_second_open` | A second open returns Locked until the first writer drops. | M0/S4 |
+| `writer_lock_refuses_second_open` | With a torn tail and the first writer holding LOCK, the second open returns Locked before reading. Compare snapshots of segment bytes, length, mtime and directory listing before and after. All unchanged. No backup/ or cut. Repeat with a clean segment and a recorded bound; open succeeds after the first Writer drops. | P9a/S4 |
 | `append_failure_consumes_no_seq` | P9a covers RoundFull, UnknownKind and WrongKind. P9e extends the same test to MalformedRequest. The next successful append takes the expected seq. Commit and reopen without SeqGap. | M0/S5 |
-| `open_unknown_requires_operator_ack` | An empty or whitespace-only note returns EmptyOperatorNote. Only OperatorAck::new with a note containing a non-whitespace character supplies the ack for Unknown. A live restart passing Fresh or Known never becomes Unknown. | F10 |
-| `open_cut_backup_before_truncate` | For both cut kinds the synced backup equals the whole original segment. The reported Cut records the backup's SHA-256. The backup file fsync and the backup/ directory fsync complete before truncate. A backup write or fsync failure preserves the segment. | d8b |
-| `open_cut_backup_name_collision_refused` | If `backup/<segment-file-name>` already exists, open returns BackupExists, does not overwrite, and leaves the segment untruncated. | d8b |
-| `open_refuses_multi_segment_until_chain` | In P9a-c, two segments return MultiSegment before classify. Both stay intact. P9d replaces this refusal with the F13 chain and manifest check. | F13 |
+| `operator_ack_rejects_blank_note` | OperatorAck::new returns EmptyOperatorNote for empty and whitespace-only notes. | P9b/F10 |
+| `open_cut_backup_matches_original` | Exercise Torn through open_acknowledged and Zero at the internal cut step with a known-bound verdict. Final backup bytes equal the whole original segment. Cut reports its SHA-256 and final name. | P9b/d8b |
+| `open_cut_backup_failure_preserves_segment` | Inject failure at backup write, tmp fsync, hard_link, tmp removal, backup/ fsync, truncate and post-truncate syncs. Each leaves the segment untruncated or Clean on reopen. No Committed. | P9c/d8b |
+| `open_cut_backup_verified_before_truncate` | Pre-place a final backup with the correct length but different bytes. Verify refusal with the segment untruncated. Repeat with a P9c hook corrupting a newly published backup before truncate. | P9b/A3 |
+| `open_cut_backup_mismatch_refused` | Different bytes at the final name return BackupExists. Nothing changes. | P9b/F1 |
+| `open_cut_backup_reused_on_retry` | Crash after hard_link and before truncate. Reopen reuses the backup and completes the cut without a second copy. | P9b/F1 |
+| `open_second_cut_distinct_backup_name` | Cut the same segment at a later offset. Both final names and original images survive. | P9b/F1 |
+| `open_cut_fsyncs_after_truncate` | Trace set_len, fdatasync file, then fsync journal directory before Cut. | P9c/F2 |
+| `open_backup_dir_entry_synced` | Trace mkdir backup/, then fsync journal directory before backup file fsync. | P9c/F3 |
+| `open_cut_raises_p1_and_holds_placements` | Cut and unacked_cuts identify the backup. The caller harness raises P1 with the operator note and holds placements. | P9b/d8b |
+| `restart_after_truncate_still_raises_p1` | Crash after truncate and before the alarm. Reopen reports the unacked cut and the caller raises P1. | P9b/R14 |
+| `open_unacked_cut_reported_every_open` | Reopen twice. Both reports list the cut. After operator ack, verify the note in .ack and reopen with the cut absent from the list. | P9b/F4 |
+| `open_p9a_refuses_tail_untouched` | Torn and Zero return TailNeedsRecovery with matching kind, segment, at and len. Bytes stay unchanged. No backup/ exists. | P9a/F5 |
+| `open_lone_nongenesis_segment_refused` | Vary filename first_seq, first record kind, SegmentStart.first_seq, frame seq and previous hash. Each invalid genesis returns NonGenesisSegment untouched. | P9a/F8 |
+| `open_unknown_entry_refused` | An unknown directory entry returns UnknownEntry with its name. Directory contents stay unchanged. | P9a/F8 |
+| `open_segment_tmp_link_window` | Crash after link with both names present. Open keeps the complete final, removes the tmp and fsyncs the directory. | P9a/F6 |
+| `open_discards_orphan_segment_tmp` | Crash before hard_link. Reopen removes the tmp under LOCK and fsyncs the directory. No proof was issued. | P9a/F6 |
+| `synced_point_only_after_sync` | Initial point is the end of SegmentStart after directory fsync. A diagnostic-only round leaves it unchanged. A fact commit advances it. After poison it returns Poisoned. | P9a/F7, P9c poison |
+| `poison_issues_no_further_io` | Inject Io on write or fdatasync. Every later append, commit and synced_point returns Poisoned. Hook counts show no further write or fdatasync, including on Drop with an unsynced buffer. | P9c |
+| `operator_ack_literal` | Compile-fail: construct an OperatorAck literal. Pair with a passing doctest using the same imports. | P9a/F10 |
+| `operator_ack_default` | Compile-fail: call OperatorAck::default(). Pair with a passing doctest using the same imports. | P9a/F10 |
+| `operator_ack_from_str` | Compile-fail: parse a string as OperatorAck. Pair with a passing doctest using the same imports. | P9a/F10 |
+| `operator_ack_clone` | Compile-fail: clone an owned OperatorAck. Pair with a passing doctest using the same imports. | P9a/F10 |
+| `live_open_rejects_unknown` | Compile-fail: supply Unknown to open_live. Pair with a passing doctest using the same imports. | P9a/F10 |
+| `live_open_rejects_fabricated_known` | Compile-fail: pass LiveBound::Known(SyncPoint{..}). Pair with a passing doctest using the same imports. | P9a/F10 |
+| `open_refuses_multi_segment_until_chain` | In P9a-c, two segments with a torn last segment return MultiSegment before classify. Assert both files are byte-for-byte unchanged and no backup/ is created. P9d replaces this refusal with the F13 chain and manifest check. | F13 |
 | `append_prepared_reserved_meta_key_rejected` | Reserved keys cannot be supplied as UnsignedField. Duplicate allowed fields return MalformedRequest. | r5 |
-| `append_cancel_target_too_long_rejected` | Accept a 128-byte OrderId. Reject 129 bytes with MalformedRequest. | r5 |
+| `append_cancel_target_too_long_rejected` | Use multi-byte OrderIds: accept 128 UTF-8 bytes and reject 129 with MalformedRequest. Assert OrderHash renders as lowercase 0x hex. | r5 |
 | `append_prepared_malformed_request_rejected` | Malformed request bytes return MalformedRequest without buffering a Prepared record or issuing Pending. | r5 |
 | `seq_continues_across_reopen` | First append after reopen takes the successor of the last good seq. | R6/R8 |
 | `rotation_crash_matrix` | Crash after old sync, SHA, temp sync and rename. Recover authoritative chain, admit only contiguous orphan candidates. | FP22–FP25/R7 |
 | `checkpoint_fallback` | Tear checkpoint or alter state with valid CRC. Warn, use predecessor and reach baseline digest. | FP26/FP27/R6 |
 | `reply_group_prefix_crash` | Keep HttpExchange without OrderUpdate. Recover ownership from orderID under (a0) and apply the reply once. | M1c/R6 |
 | `recovery_is_idempotent` | Crash during recovery and repeat. Recovery facts leave the same state. | FP28/R6 |
-| `repair_backup_first` | Crash before truncation, verify backup SHA and retry. Backup failure leaves original intact. | FP29/R7 |
+| `repair_backup_first` | Crash after backup publication and before truncation. The retry re-reads the published backup and verifies its length and SHA-256 against the segment, reuses it and completes the cut. A mismatch refuses. A backup failure leaves the original intact. | FP29/R7 |
 | `redaction_canary_all_exits` | Search every §8 output for fake credentials after valid and malformed authenticated replies and WS subscription. | F76/R15 |
 | `reparse` | Change the lookup parser. Recover the same Void from saved evidence. | F69/R6 |
 | `decision_replay_clock_shift` | Recover at every transition with a shifted clock. Removing a Decision changes the digest. | FP38/R6 |
@@ -691,7 +747,7 @@ known L permits a cut. Fill one encoded round exactly. Check that the
 next append returns RoundFull and succeeds after commit.
 
 For both automatic cuts, compare the backup bytes with the whole original segment.
-A pre-existing reserved backup name must return BackupExists with the segment untruncated and the existing backup unchanged.
+A pre-existing final backup with a different SHA-256 must return BackupExists with the segment untruncated and the existing backup unchanged.
 Inject a backup write, file fsync or directory fsync failure before the cut.
 Each failure must preserve the original segment. On success check the P1
 alarm and hold new placements until startup venue reconciliation completes.
