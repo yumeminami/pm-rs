@@ -183,6 +183,10 @@ Map LiveBound::Fresh -> Fresh and LiveBound::Known(r) -> Known(r as SyncPoint).
 Map open_acknowledged -> UnknownOperatorAcked. MidCorruption{reason} surfaces as OpenError::Refused.
 KnownOnDisk takes no argument. In M0 a new OS process given only the journal directory
 uses KnownOnDisk to derive the append position from disk.
+KnownOnDisk trusts complete CRC-valid frames present on disk: losing a whole durable record or restoring an older directory
+copy can silently reissue sequence numbers and cause a lost Prepared to be re-prepared.
+A short partial frame at EOF is not treated as durable (see below).
+M1c closes this gap with a recorded L or an identity check.
 The Writer holds LOCK for its life. Any second open returns Locked and touches nothing.
 Under LOCK, KnownOnDisk uses the Known segment name grammar and the same UnknownEntry,
 MultiSegment and NonGenesisSegment refusals. Either open may create an empty LOCK before refusal.
@@ -646,7 +650,8 @@ impl Writer {
     /// On create, sync SegmentStart and its parent directory before issuing a proof.
     /// KnownOnDisk derives the append position from consecutive CRC-valid frames.
     /// With no final segment it returns Refused{0,0,DurableDamage}.
-    /// It drops a short nonzero EOF suffix with no later valid frame and reports its offset and length.
+    /// A damaged genesis frame returns NonGenesisSegment. After a valid genesis,
+    /// it drops a short nonzero EOF suffix with no later valid frame and reports its offset and length.
     /// Zero tails, complete-frame CRC errors and mid-file damage return Refused.
     /// Before M1c a recoverable suffix after a recorded L returns TailNeedsRecovery.
     /// From P9a2 through P9c, refuse a second segment with MultiSegment.
@@ -819,12 +824,12 @@ journal client with real record classes, release and a counting stub venue.
 | `restart_after_truncate_still_raises_p1` | Crash after truncate and before the alarm. A new pm-ctl process reopens with open_acknowledged. Its OpenReport.unacked_cuts lists the cut. The .note survives and the caller raises P1 with its text. | P9b2/R14 |
 | `open_unacked_cut_reported_every_open` | Reopen twice. With .note, an invalid .ack, .ack.bad-1 and a .tmp companion present before each open, assert exactly `[final]` every time. After operator ack, verify the note in .ack and reopen with an empty list. | P9b2/F4 |
 | `known_without_segment_refuses_durable_damage` | Remove the final segment. Known returns Refused{segment: 0, offset: 0, reason: DurableDamage}. An orphan tmp is preserved. KnownOnDisk uses the same refusal (see `known_on_disk_refuses_zero_crc_and_missing_segment`). | P9a2 |
-| `known_on_disk_second_process_reopens_and_appends` | A first OS process writes at least one user record, commits (fsync), and drops the Writer (releases LOCK). A second OS process is spawned with std::process (the journal integration-test binary re-execed with an env var and --exact); it is given only the directory path, opens with LiveBound::KnownOnDisk, sees last_seq and synced_point at Clean.end, appends one record and commits. After the child exits 0 the parent, opening again, observes the child's record and the advanced last_seq. | slice A |
-| `known_on_disk_refuses_zero_crc_and_missing_segment` | Short and long zero suffixes, a complete final frame with a bad CRC, and a missing segment give DurableDamage. Names, bytes and mtimes stay intact. | torn-tail follow-up |
+| `known_on_disk_second_process_reopens_and_appends` | In `tests/process.rs`, the parent commits “parent” at seq 2 and drops the Writer. The child reopens with KnownOnDisk, checks last_seq and synced_point, commits “child” at seq 3 and exits 42. The parent checks the exit code, reopens at last_seq 3, decodes both payloads in order and appends at seq 4. | slice A |
+| `known_on_disk_refuses_zero_crc_and_missing_segment` | After a valid genesis, short and long zero suffixes and a complete final frame with a bad CRC give DurableDamage and preserve the segment bytes without a cut or backup. If an orphan segment tmp exists, open removes it and fsyncs the directory before examining the tail. With no final segment, open returns Refused{segment: 0, offset: 0, reason: DurableDamage} before tmp cleanup. Either path may create LOCK. | torn-tail follow-up |
 | `known_on_disk_drops_partial_frame` | A short header or payload at EOF is dropped with a warning. Open removes the orphan segment tmp, the report identifies the suffix, the synced prefix survives byte-for-byte, and append resumes at the next sequence. | torn-tail follow-up |
 | `known_on_disk_refuses_short_or_zero_region_before_valid_frame` | A later CRC-valid frame after a short region or a zero run prevents truncation. Open removes the orphan segment tmp and preserves the segment bytes on refusal. | torn-tail follow-up |
 | `torn_kill` integration binary | Serialized SIGKILL and process reopen at 640 B, 200 KB and 3 MB per commit. Check every sequence, maximum observed ACK, decode end and synced offset. Five rounds per size run by default. The ignored full matrix runs 500/300/300 rounds. | torn-tail follow-up |
-| `known_on_disk_lock_held_by_live_process_refused` | While a live Writer holds LOCK in one OS process, a second OS process (same spawn pattern) opens the same directory with KnownOnDisk, returns Locked and touches nothing. | slice A |
+| `known_on_disk_lock_held_by_live_process_refused` | In `tests/process.rs`, the parent holds LOCK while the child opens the same directory with KnownOnDisk. The child checks for Locked and exits 42. The parent checks the exit code and verifies the directory snapshot is unchanged. | slice A |
 | `known_cleans_segment_temporaries_before_tail_refusal` | With a valid genesis and a torn tail, Known removes both segment temporaries and fsyncs the directory before classify returns a tail verdict. Open returns TailNeedsRecovery. backup/evidence.tmp stays unchanged. | P9a2 |
 | `open_p9a_refuses_tail_untouched` | Torn and Zero return TailNeedsRecovery with matching kind, segment, at and len. Bytes stay unchanged. No backup/ exists. | P9a2/F5 |
 | `open_lone_nongenesis_segment_refused` | Vary filename first_seq, first record kind, SegmentStart.first_seq, frame seq and previous hash. Known returns NonGenesisSegment before tmp cleanup and touches nothing. | P9a2/F8 |

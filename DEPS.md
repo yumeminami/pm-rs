@@ -26,10 +26,11 @@ evidence. Until the four binary packages exist, the command has no complete
 graph to measure. A missing package is never evidence of a zero count. Until then
 `scripts/dep_count.sh` (P4) measures the whole workspace normal-edge graph,
 a superset of the release graph. It applies the 100-package ceiling to the
-full tree count and reports the third-party subset separately. At M0 the x86_64 Linux tree
-contains 3 workspace packages and 8 third-party packages (sha2 =0.10.9 and
-7 transitive packages), totaling 11/100. On aarch64-unknown-linux-gnu, cpufeatures
-also depends on libc 0.2.191, bringing the total to 12/100. The direct third-party count is 1.
+full tree count and reports the third-party subset separately. With the E1 mock the x86_64 Linux workspace tree contains
+4 workspace packages and 10 third-party packages, totaling 14/100. On aarch64 Linux,
+cpufeatures also depends on libc, bringing the total to 15/100. The workspace
+has two direct third-party dependencies. The mock is a test package outside
+the four release roots.
 
 ## M0 ledger
 
@@ -37,13 +38,21 @@ also depends on libc 0.2.191, bringing the total to 12/100. The direct third-par
 |---|---|---|
 | Release third-party | 1 direct, 8 in the x86_64 Linux tree, 9 on aarch64 Linux | Only pm-codec depends directly on sha2. |
 | SHA-256 | sha2 =0.10.9 (default-features = false) in pm-codec | The long-lived 0.10 line of RustCrypto's most widely used SHA-256 crate. It supports no_std without alloc and costs 8 packages in the x86_64 Linux tree. Licenses are MIT OR Apache-2.0, except generic-array (MIT only). version_check 0.9.5 is a generic-array build-dependency and is excluded from both normal trees. One pin serves pm-codec and later pm-sign. A hand-written FIPS 180-4 implementation would need its own audit, about 120 lines of crypto code and 700 lines of vectors and differential tests for no benefit. The only default feature is std, which enables digest/std. pm-codec disables defaults and leaves the optional oid feature off. |
+| Test layer | sha3 =0.10.8 (default-features = false), only in pm-mock-exchange | RustCrypto, MIT OR Apache-2.0. Keccak256 supplies Ethereum padding for the independent EIP-712 V2 encoding. NIST Sha3_256 uses different padding. |
 | Dev only, planned | trybuild | The journal PR tests that invalid SendPermit use fails to compile (2.2). |
 | Host tool | cargo-deny | Installed in user space on the dev host. CI checks policy without linking the tool. |
 
 One SHA-256 implementation serves request_sha256, segment SHA-256 and later pm-sign.
 RustCrypto sha2 and a smoke test of NIST vectors in pm-codec replace P6c's separate
 implementation PR, full CAVP suite and differentials. P9 adds incremental
-update/finalize when segment hashing needs it. Keccak (sha3) stays in pm-sign.
+update/finalize when segment hashing needs it. Release use of Keccak is planned in pm-sign.
+
+The mock owns its EIP-712 encoding and shares no hash code with future pm-sign.
+Its sole direct dependency, sha3, adds two packages to the workspace tree:
+sha3 and keccak. The 0.10 line reuses digest from sha2 =0.10.9. Using sha3 0.12
+would introduce a second digest line (0.11). The existing deny.toml license
+policy covers these additions. The mock uses std::net and small HTTP/1.1 and
+JSON codecs for the known CLOB shapes.
 
 ## Before hand-writing a primitive
 
