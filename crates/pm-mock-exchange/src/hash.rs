@@ -69,6 +69,131 @@ pub struct Order {
 }
 
 /// Compute the V2 order digest independently of the trader.
-pub fn digest(_domain: &Domain, _order: &Order) -> Result<Word> {
-    Err(crate::Error::NotImplemented)
+pub fn digest(domain: &Domain, order: &Order) -> Result<Word> {
+    use sha3::{Digest, Keccak256};
+    fn padded<const N: usize>(bytes: &[u8; N]) -> Word {
+        let mut word = [0; 32];
+        for (dest, src) in word.iter_mut().rev().zip(bytes.iter().rev()) {
+            *dest = *src;
+        }
+        word
+    }
+    fn hash_words(words: &[Word]) -> Word {
+        let mut hash = Keccak256::new();
+        for word in words {
+            hash.update(word);
+        }
+        hash.finalize().into()
+    }
+    let separator = hash_words(&[
+        Keccak256::digest(
+            b"EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
+        )
+        .into(),
+        Keccak256::digest(b"Polymarket CTF Exchange").into(),
+        Keccak256::digest(b"2").into(),
+        padded(&domain.chain_id.to_be_bytes()),
+        padded(&domain.exchange),
+    ]);
+    let structure = hash_words(&[
+        ORDER_TYPE_HASH,
+        order.salt,
+        padded(&order.maker),
+        padded(&order.signer),
+        order.token_id,
+        order.maker_amount,
+        order.taker_amount,
+        padded(&[order.side]),
+        padded(&[order.signature_type]),
+        order.timestamp,
+        order.metadata,
+        order.builder,
+    ]);
+    Ok(Keccak256::new()
+        .chain_update([0x19, 1])
+        .chain_update(separator)
+        .chain_update(structure)
+        .finalize()
+        .into())
+}
+
+impl Domain {
+    pub fn set_exchange(&mut self, address: &str) -> Result<()> {
+        self.exchange = crate::numbers::bytes(address)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        hash::digest,
+        numbers::{bytes, hex, word},
+        state::{Status, StoredOrder},
+        Domain, Order,
+    };
+    use crate::{
+        json::{self, Value},
+        Error::BadRequest,
+        Result,
+    };
+
+    #[allow(clippy::panic_in_result_fn)]
+    #[test]
+    fn golden_hashes_and_unsigned_expiration() -> Result<()> {
+        let fixture = include_bytes!("../../../fixtures/pm-mock-exchange/eip712_v2_golden.json");
+        let root = json::parse(fixture)?;
+        let common = root.field("common")?;
+        let n = |k| word(common.field(k)?.number()?);
+        let Value::Array(vectors) = root.field("vectors")? else {
+            return Err(BadRequest);
+        };
+        assert_eq!(vectors.len(), 3);
+        for v in vectors {
+            let num = |key| {
+                v.field(key)?
+                    .number()?
+                    .parse::<u8>()
+                    .map_err(|_| BadRequest)
+            };
+            let mut domain = Domain {
+                chain_id: v
+                    .field("chainId")?
+                    .number()?
+                    .parse()
+                    .map_err(|_| BadRequest)?,
+                ..Domain::default()
+            };
+            domain.set_exchange(root.field("verifyingContract")?.string()?)?;
+            let order = Order {
+                salt: n("salt")?,
+                maker: bytes(v.field("maker")?.string()?)?,
+                signer: bytes(v.field("signer")?.string()?)?,
+                token_id: n("tokenId")?,
+                maker_amount: n("makerAmount")?,
+                taker_amount: n("takerAmount")?,
+                side: common
+                    .field("side")?
+                    .number()?
+                    .parse()
+                    .map_err(|_| BadRequest)?,
+                signature_type: num("signatureType")?,
+                timestamp: n("timestamp")?,
+                metadata: bytes(common.field("metadata")?.string()?)?,
+                builder: bytes(common.field("builder")?.string()?)?,
+            };
+            let mut stored = StoredOrder {
+                order,
+                owner: String::new(),
+                expiration: "0".into(),
+                status: Status::Live,
+                size_matched: [0; 32],
+            };
+            let hash = digest(&domain, &stored.order)?;
+            assert_eq!(hex(&hash), v.field("hash")?.string()?);
+            stored.expiration = "12345".into();
+            assert_eq!(digest(&domain, &stored.order)?, hash);
+        }
+        Ok(())
+    }
 }

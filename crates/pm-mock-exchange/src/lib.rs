@@ -3,7 +3,9 @@ pub mod api;
 pub mod auth;
 pub mod hash;
 pub mod http;
+mod json;
 pub mod log;
+mod numbers;
 pub mod state;
 
 pub use hash::{Domain, Order};
@@ -11,9 +13,20 @@ pub use hash::{Domain, Order};
 /// Failure at a mock exchange boundary.
 #[derive(Debug)]
 pub enum Error {
-    /// The design skeleton has no implementation for this operation yet.
-    NotImplemented,
+    Io(std::io::Error),
+    Snapshot(String, Box<Error>),
+    Auth,
+    Framing(String, String, Option<String>),
+    BadRequest,
+    Duplicate(String),
+    NotFound(String),
 }
 
 /// Result of a mock exchange operation.
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}

@@ -5,6 +5,10 @@ use crate::{Error, Result};
 pub const CREDENTIAL: &str = "pm-mock-test-credential";
 
 /// Check the supplied header value. Missing and incorrect values map to HTTP 401.
-pub fn check(_value: Option<&str>) -> Result<()> {
-    Err(Error::NotImplemented)
+pub fn check(value: Option<&str>) -> Result<()> {
+    if value == Some(CREDENTIAL) {
+        Ok(())
+    } else {
+        Err(Error::Auth)
+    }
 }
