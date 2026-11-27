@@ -13,6 +13,8 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 tar -cf - Cargo.toml Cargo.lock rust-toolchain.toml crates scripts | tar -xf - -C "$tmp"
+# The injected Vec and String fixtures need alloc in the temporary pm-types crate.
+printf '\nextern crate alloc;\n' >>"$tmp/crates/pm-types/src/lib.rs"
 export CARGO_TARGET_DIR="$tmp/target"
 
 rejected=0
