@@ -1,8 +1,8 @@
 //! Registry classes determine commit durability. Reject unassigned kinds
 //! instead of guessing their sync requirements.
 use crate::JournalError;
-const PREPARED: u16 = 3;
-const CANCEL: u16 = 8;
+pub(crate) const PREPARED: u16 = 3;
+pub(crate) const CANCEL: u16 = 8;
 pub(crate) const SEGMENT_START: u16 = 1024;
 pub(crate) enum Class {
     Fact,

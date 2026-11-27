@@ -519,3 +519,6 @@ fn known_on_disk_refuses_short_or_zero_region_before_valid_frame() {
         assert_eq!(fs::read(path).unwrap(), before);
     }
 }
+
+#[path = "journal/typed_append.rs"]
+mod typed_append;

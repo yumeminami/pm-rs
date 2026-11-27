@@ -1,4 +1,6 @@
 //! Venue-owned snapshot. Replace through a synced temporary file and sync the parent directory.
+//! The Keccak trailer is a checksum, not a MAC. Truncation and stale-trailer bit flips
+//! fail validation. A deliberately recomputed trailer can admit a consistent forgery.
 use crate::{
     hash::{digest, Word},
     Domain, Error, Order, Result,
@@ -17,7 +19,9 @@ pub enum Status {
     Canceled,
     /// Fully matched.
     Matched,
-    /// Reserved for the later invalid-status scenario.
+    /// Awaiting explicit application by the restart harness.
+    Pending,
+    /// Invalid order.
     Invalid,
 }
 
@@ -29,8 +33,14 @@ pub struct StoredOrder {
     pub expiration: String,
     /// Owner supplied with the order.
     pub owner: String,
+    /// Order type from the POST envelope (empty for older snapshots).
+    pub order_type: String,
+    /// Envelope market or signed token ID for new orders.
+    pub market: String,
     /// Current lifecycle status.
     pub status: Status,
+    /// Unix nanoseconds, absent once list visibility is unconditional.
+    pub accepted_at: Option<u128>,
     /// Matched quantity in integer base units.
     pub size_matched: Word,
 }
@@ -57,6 +67,7 @@ use std::{
 impl Status {
     pub(crate) fn text(self) -> &'static str {
         match self {
+            Self::Pending => "PENDING",
             Self::Live => "LIVE",
             Self::Canceled => "CANCELED",
             Self::Matched => "MATCHED",
@@ -103,9 +114,14 @@ impl State {
         }
         Ok(())
     }
+    /// Price and size use six decimal places. A collision can raise a false duplicate
+    /// alarm, but each visible economic order still increments the count for its key.
     fn book(orders: &BTreeMap<Word, StoredOrder>) -> Result<BTreeMap<String, u64>> {
         let mut book = BTreeMap::new();
-        for stored in orders.values() {
+        for stored in orders
+            .values()
+            .filter(|s| !matches!(s.status, Status::Pending | Status::Invalid))
+        {
             let o = &stored.order;
             let (side, cost, size) = if o.side == 0 {
                 ("BUY", o.maker_amount, o.taker_amount)
@@ -160,7 +176,10 @@ impl State {
                     json::quote(&s.expiration),
                     json::quote(&s.owner),
                     s.status.text().into(),
-                    hex(&s.size_matched)
+                    hex(&s.size_matched),
+                    s.accepted_at.map(|t| t.to_string()).unwrap_or_default(),
+                    json::quote(&s.order_type),
+                    json::quote(&s.market),
                 ]
                 .join("\t")
             )?;
@@ -174,6 +193,40 @@ impl State {
         file.sync_all()?;
         fs::rename(temp, &self.path)?;
         File::open(parent)?.sync_all()?;
+        Ok(())
+    }
+    pub fn apply_pending(&mut self) -> Result<()> {
+        self.update_visibility(|order| {
+            if order.status != Status::Pending {
+                return false;
+            }
+            order.status = Status::Live;
+            true
+        })
+    }
+    pub(crate) fn catch_up(&mut self) -> Result<()> {
+        self.update_visibility(|order| order.accepted_at.take().is_some())
+    }
+    fn update_visibility(&mut self, change: impl Fn(&mut StoredOrder) -> bool) -> Result<()> {
+        let mut changed = Vec::new();
+        for (id, order) in &mut self.orders {
+            let previous = (*id, order.status, order.accepted_at);
+            if change(order) {
+                changed.push(previous);
+            }
+        }
+        if changed.is_empty() {
+            return Ok(());
+        }
+        if let Err(e) = self.persist() {
+            for (id, status, time) in changed {
+                if let Some(order) = self.orders.get_mut(&id) {
+                    order.status = status;
+                    order.accepted_at = time;
+                }
+            }
+            return Err(e);
+        }
         Ok(())
     }
     pub fn reload(&mut self, domain: &Domain) -> Result<()> {
@@ -212,7 +265,7 @@ impl State {
                 continue;
             }
             let fields: Vec<_> = line.split('\t').collect();
-            let [id, salt, maker, signer, token, maker_amount, taker_amount, side, signature_type, timestamp, metadata, builder, expiration, owner, status, matched] =
+            let [id, salt, maker, signer, token, maker_amount, taker_amount, side, signature_type, timestamp, metadata, builder, expiration, owner, status, matched, rest @ ..] =
                 fields.as_slice()
             else {
                 return Err(Error::BadRequest);
@@ -231,6 +284,7 @@ impl State {
                 builder: bytes(builder)?,
             };
             let status = match *status {
+                "PENDING" => Status::Pending,
                 "LIVE" => Status::Live,
                 "CANCELED" => Status::Canceled,
                 "MATCHED" => Status::Matched,
@@ -241,11 +295,27 @@ impl State {
             if digest(domain, &order)? != id {
                 return Err(Error::BadRequest);
             }
+            let (accepted_at, order_type, market) = match rest {
+                [] => (None, String::new(), String::new()),
+                [time] => (Some(*time), String::new(), String::new()),
+                [time, kind, market] => (
+                    (!time.is_empty()).then_some(*time),
+                    json::parse(kind.as_bytes())?.string()?.into(),
+                    json::parse(market.as_bytes())?.string()?.into(),
+                ),
+                _ => return Err(Error::BadRequest),
+            };
             let stored = StoredOrder {
                 order,
                 status,
                 expiration: json::parse(expiration.as_bytes())?.string()?.into(),
                 owner: json::parse(owner.as_bytes())?.string()?.into(),
+                order_type,
+                market,
+                accepted_at: accepted_at
+                    .map(str::parse)
+                    .transpose()
+                    .map_err(|_| Error::BadRequest)?,
                 size_matched: bytes(matched)?,
             };
             if orders.insert(id, stored).is_some() {

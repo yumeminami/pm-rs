@@ -230,13 +230,47 @@ See `recorded_sync_bound_to_directory` in LOG_FORMAT section 11.
 Report the final path and digest in Cut. From P9b2, every open reports unacknowledged
 backups in OpenReport.unacked_cuts so the caller can include the .note text in each P1 alarm and hold placements.
 
+Generic `Writer::append` rejects Prepared (3) and Cancel (8) with WrongKind and consumes no seq.
+Only `append_prepared` and `append_cancel` write these kinds (slice B, ours).
+Each takes a typed, owned input and returns its seq. Payloads use tab-separated key=value fields.
+Encode opaque byte values as lowercase hex so tabs and arbitrary bytes round-trip.
+Prepared keeps the full caller-supplied signed V2 POST bytes in `signed_order` as lowercase hex.
+Slice D will build `signed_order`, `orderType` and `expiration` from one Intent.
+Its test `prepared_fields_must_match_signed_bytes` will check their agreement.
+The public GTC, expiring and FOK envelope variants share a digest and signature,
+so checking those values alone cannot establish agreement.
+The separate fields use `pm_types::UnixSeconds`, `pm_types::OrderType` and `pm_types::IntentId`.
+Encode `expiration` as decimal u64 from `UnixSeconds::seconds()`.
+Encode `order_type` as ASCII `Gtd`, `Fak` or `Fok`. Encode `intent_id` as decimal u64 from `IntentId::get()`.
+Encode `order_hash` and `sig_sha256` (each `[u8; 32]`) as lowercase hex. The latter hashes only the signature bytes.
+Expiration is outside the V2 EIP-712 hash. Slice B neither parses signed_order nor recomputes order_hash. Golden-vector hash recomputation follows in pm-sign.
+Cancel uses one target key: `order_hash` (lowercase 0x hex) or `order_id` (hex of the UTF-8 bytes).
+The optional `request` holds the exact cancel POST body. Omit the key for None. An empty value is allowed.
+
+On reopen, decode every Prepared and Cancel in the kept prefix before writing a backup,
+creating a cut note or truncating the segment. A malformed typed payload or a second durable
+Prepared for the same IntentId returns `OpenError::Io(InvalidData)`. Cancels add no intent IDs.
+
+As in `Intent::new`, `Gtd` requires positive expiration. `Fak` and `Fok` require zero.
+`Prepared::new` returns `JournalError::MalformedRequest` for a mismatch, empty `signed_order`,
+or an encoded payload over `MAX_PAYLOAD`. Decode applies the same checks and error.
+Decode rejects empty decimal fields and leading zeros in `expiration` and `intent_id`.
+It also rejects a non-decimal ID, a value that does not fit u64, or zero (rejected by `IntentId::new`).
+It rejects unknown order types and odd-length, uppercase or non-hex values in hex fields.
+Cancel rejects an empty OrderId, invalid UTF-8 or more than 128 bytes in OrderId, or an encoded payload over MAX_PAYLOAD.
+Each failed typed append leaves the round and next seq unchanged.
+Fresh starts with an empty `BTreeSet<IntentId>`. Known, KnownOnDisk and acknowledged opens load it
+from durable kind-3 records in the sole segment. Include unsynced appends in the set.
+A repeated `IntentId` returns DuplicateIntent. Cancel targets may repeat.
+After commit, drop and KnownOnDisk or Known reopen, decode_prepared and decode_cancel return
+the original owned fields, including the full signed bytes. Replay never sends.
+
+P10 (slice D, later) adds the send boundary described below.
 Only `Writer::outbox<T>(&self) -> Outbox<T>` constructs an outbox (ours).
 The writer issues each request type's outbox only once. Writer::id() is
 crate-private. Rejected: Outbox::new(WriterId) plus a public id() allows
 a second outbox for the same writer.
 Writer IDs come from a process-wide counter (ours).
-Generic append accepts only non-request kinds. For Prepared or Cancel,
-append_prepared or append_cancel takes one owned request buffer and operation-specific typed meta.
 The writer records request_sha256 (lowercase hex SHA-256 of the exact outbound bytes)
 and request_len (byte count) from the owned request buffer. Meta cannot override either
 field. The writer moves the same buffer into Pending.request and returns the corresponding
@@ -297,7 +331,7 @@ also compare in-process against sha2 as a dev-dependency outside the R2 release 
 like trybuild. Keep the oracle tooling out of release builds. Run external tools in
 the harness or CI only: pm-codec tests must never spawn a process (`std::process::Command` is banned).
 
-The signer/engine builder supplies typed PreparedMeta with required unsigned_fields,
+In the later send path, the signer/engine builder supplies typed PreparedMeta with required unsigned_fields,
 order_hash and sig_sha256 (digest only, never a raw signature). CancelMeta requires
 the supplied target. Paper and resimulate use the same append path, leave order_hash
 empty and omit sig_sha256. Recovery of a paper journal never performs a venue lookup.
@@ -480,7 +514,7 @@ a displayed copy cannot remove credentials already written to disk.
 | Reply headers | Allow only content-type, content-length, date, cf-ray. |
 | POLY_* auth headers | Drop all of them. |
 | Private WS subscription | Remove the entire auth object, including apiKey, secret and passphrase. |
-| Signed order | Prepared unsigned fields, order_hash and sha256(signature). Omit the signature. |
+| Signed order | Prepared retains the full signed_order for replay (§4). Omit the raw signature from other outputs and separate fields. |
 | owner in a body | Replace this API key ID with owner_ref, the first 8 hex digits (ours) of SHA-256 of the ID. |
 | Parsed reply | Field-redact before retaining up to 64 KiB (ours). Store only SHA-256 for the excess. |
 | Unparseable authenticated reply | Store only length, SHA-256 and a coarse class of the first bytes. Never copy a prefix into the class. |
@@ -663,37 +697,34 @@ impl Writer {
     /// On clean reopen start at Clean.end after segment fdatasync and journal-directory fsync.
     /// Return Poisoned after an I/O failure. Checkpoints and manifests take L only here.
     pub fn synced_point(&self) -> Result<RecordedSync, JournalError>;
+    /// P10 (later).
     pub fn outbox<T>(&self) -> Outbox<T>;
     /// Buffer a non-request record. Reject Prepared and Cancel.
     pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64,
                   payload: &[u8]) -> Result<u64 /*seq*/, JournalError>;
-    pub fn append_prepared(&mut self, utc_ns: u64, mono_ns: u64, request: Vec<u8>,
-                           meta: PreparedMeta) -> Result<Pending<PlaceOrder>, JournalError>;
-    pub fn append_cancel(&mut self, utc_ns: u64, mono_ns: u64, request: Vec<u8>,
-                         meta: CancelMeta) -> Result<Pending<CancelOrder>, JournalError>;
+    pub fn append_prepared(&mut self, utc_ns: u64, mono_ns: u64, prepared: Prepared)
+                           -> Result<u64 /*seq*/, JournalError>;
+    pub fn append_cancel(&mut self, utc_ns: u64, mono_ns: u64, cancel: Cancel)
+                         -> Result<u64 /*seq*/, JournalError>;
     /// None when the round has no fact and no flush is due.
     pub fn commit(&mut self) -> Result<Option<Committed>, JournalError>;
 }
-/// Fields are private. Live requires both digests. Paper leaves order_hash empty and omits sig_sha256.
-pub struct PreparedMeta { .. }
-impl PreparedMeta {
-    pub fn live(unsigned_fields: Vec<(UnsignedField, String)>, order_hash: [u8; 32],
-                sig_sha256: [u8; 32]) -> Result<PreparedMeta, JournalError>;
-    pub fn paper(unsigned_fields: Vec<(UnsignedField, String)>) -> Result<PreparedMeta, JournalError>;
+/// Slice B. See the payload checks in §4.
+pub struct Prepared { .. }
+impl Prepared {
+    pub fn new(signed_order: Vec<u8>, expiration: pm_types::UnixSeconds, order_type: pm_types::OrderType,
+               intent_id: pm_types::IntentId,
+               order_hash: [u8; 32], sig_sha256: [u8; 32]) -> Result<Prepared, JournalError>;
 }
-/// Duplicate fields return MalformedRequest. Reserved keys request_sha256, request_len,
-/// signature and owner are unrepresentable.
-pub enum UnsignedField { Salt, Maker, Signer, Taker, TokenId, MakerAmount, TakerAmount, Expiration,
-                         Nonce, FeeRateBps, Side, SignatureType, OrderType, PostOnly }
-/// Live cancel requires the target claim. The field is private.
-pub struct CancelMeta { target: Target }
-impl CancelMeta { pub fn new(target: Target) -> Result<CancelMeta, JournalError>; }
-/// Render OrderHash as canonical lowercase 0x hex. Reject OrderId over 128 bytes (ours)
-/// with MalformedRequest. Rejected: unbounded IDs permit unbounded target claims.
 pub enum Target { OrderHash([u8; 32]), OrderId(String) }
+pub struct Cancel { .. }
+impl Cancel { pub fn new(target: Target, request: Option<Vec<u8>>) -> Result<Cancel, JournalError>; }
+pub fn decode_prepared(payload: &[u8]) -> Result<Prepared, JournalError>;
+pub fn decode_cancel(payload: &[u8]) -> Result<Cancel, JournalError>;
 /// Private range, issued after fdatasync.
 pub struct Committed { writer: WriterId, first_seq: u64, last_seq: u64 }
 impl Committed { pub fn first_seq(&self) -> u64; pub fn last_seq(&self) -> u64; }
+/// P10 (later): Pending, Outbox, queue, release and SendPermit.
 #[must_use]
 pub struct Pending<T> { writer: WriterId, seq: u64, kind: u16, request: Vec<u8>, request_sha256: Digest, claim: Claim<T>, _t: PhantomData<T> }
 /// Release only queued requests covered by the proof.
@@ -710,9 +741,9 @@ impl<T> SendPermit<T> { pub fn into_request(self) -> (u64, Digest, Claim<T>, Vec
 /// First I/O failure reports Io. Later calls report Poisoned.
 pub enum JournalError { Poisoned, Io(io::ErrorKind), RoundFull, PayloadTooBig, // payload over MAX_PAYLOAD at append
                         SeqExhausted, // seq u64::MAX can be appended. Return SeqExhausted for the one after it.
-                        UnknownKind, WrongKind, MalformedRequest }
+                        UnknownKind, WrongKind, MalformedRequest, DuplicateIntent }
 
-// pm-types
+// pm-types (later)
 /// Distinguish place and cancel at the send boundary.
 pub enum PlaceOrder {}
 pub enum CancelOrder {}
@@ -724,7 +755,7 @@ leaves random tail garbage at the remembered sync boundary (plan §4.3).
 
 ## 11. Test plan
 
-The dev-only R5 compile-fail fixtures are `permit_literal`, `permit_constructor`,
+The later dev-only R5 compile-fail fixtures are `permit_literal`, `permit_constructor`,
 `permit_struct_update`, `submit_missing_permit`, `cancel_missing_permit` and
 `cancel_with_place_permit`. Add `permit_clone` and `permit_reuse` to check single use.
 Add `queue_raw_seq`, `queue_cancel_into_place_outbox` and `queue_token_twice`.
@@ -774,10 +805,25 @@ journal client with real record classes, release and a counting stub venue.
 | `sha256_incremental_every_split` | Compare update/finalize with the expected digest at every byte split through 1 KiB. For larger vectors use the block-boundary and first/last-block offsets above and fixed chunks of 1, 7, 63, 64, 65 and 4096 bytes. | M0 m0-codec-sha256 |
 | `sha256_vs_oracle` | Compare with committed command-line oracle fixtures verified by CI, and with sha2 in-process from M1b. | M0 m0-codec-sha256 |
 | `sha256_diff_python_hashlib` | Compare identical empty, short and long inputs against Python hashlib.sha256 in the external harness. | M0 m0-codec-sha256 |
-| `append_prepared_record_matches_request` | Call `append_prepared`, queue the token, commit, and release the permit. Decode the committed Prepared record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
-| `append_cancel_record_matches_request` | Call `append_cancel`, queue the token, commit, and release the permit. Decode the committed Cancel record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 |
-| `append_prepared_records_signer_claim` | Append request B with a distinct order_hash claim C. Commit and decode Prepared. Assert order_hash equals C and recovery identifies the sent request by B's request_sha256. | M0 runtime/R5 |
-| `append_cancel_records_target_claim` | Append a cancel request whose body targets B with a supplied target claim C distinct from B and no unsigned place fields. Commit and decode Cancel. Assert the recorded target equals the supplied C despite B in the body and recovery identifies the sent request by the cancel request_sha256. | M0 runtime/R5 |
+| `generic_append_still_rejects_prepared_and_cancel` | append(3) and append(8) still return WrongKind, consume no seq, and leave the file unchanged. A later typed append still gets the next seq. | slice B |
+| `append_prepared_persists_signed_bytes_and_separate_fields` | Use a V2 golden vector's public signed outbound bytes, a `UnixSeconds` expiration, an `OrderType`, a chosen nonzero `IntentId`, order_hash=digest and sig_sha256=SHA-256 of the signature bytes only. Append, commit, decode and assert every field including the full signed bytes. Never read throwaway keys from the evidence pack. | slice B |
+| `append_cancel_round_trips_target_and_request` | append_cancel with an OrderHash and with a 128-byte OrderId; reject 129-byte OrderId with MalformedRequest. Commit and decode. OrderHash renders as lowercase 0x hex on the payload. | slice B |
+| `append_prepared_rejects_duplicate_intent` | Two append_prepared calls with the same `IntentId`: the second returns DuplicateIntent, consumes no seq, and the first record is the only Prepared. Also after commit, drop, and KnownOnDisk reopen, a further append_prepared with that `IntentId` is refused the same way (the intent set is recovered from disk). A different `IntentId` succeeds. | slice B |
+| `replay_decodes_typed_owned_prepared_and_cancel` | After commit, drop, and KnownOnDisk reopen, walk the durable bytes, decode_prepared / decode_cancel, and assert the owned values equal the originals (field-by-field, including the full signed bytes). Replay does not send. | slice B |
+| `typed_append_malformed_consumes_no_seq` | Try empty `signed_order`, Gtd with zero expiration, Fak or Fok with positive expiration, and a signed_order too long to fit MAX_PAYLOAD. Reject zero intent IDs, noncanonical decimals, invalid hex, unknown order types, and duplicate or unknown keys on decode. Each returns MalformedRequest, consumes no seq, and buffers no record. | slice B |
+| `duplicate_durable_intent_refuses_reopen` | Two CRC-valid Prepared frames for intent 9 cause InvalidData and leave the directory unchanged. | slice B |
+| `malformed_durable_prepared_refuses_reopen`, `malformed_durable_cancel_refuses_reopen` | KnownOnDisk refuses an undecodable typed frame without modifying the segment. | slice B |
+| `invalid_prepared_refuses_acknowledged_cut` | An invalid kept Prepared followed by a torn tail causes InvalidData before backup or truncation. | slice B |
+| `order_type_boundaries_survive_reopen` | Round-trip matching GTD, FOK and FAK envelopes, including both GTD limits. Decode twice and compare the ordered fields. | slice B |
+| `round_full_leaves_intent_available` | Retry the refused intent after commit and verify an earlier intent still returns DuplicateIntent. | slice B |
+| `reopen_recovers_every_prepared_intent` | Recover all three intents across a committed round containing a Cancel. | slice B |
+| `cancel_rejects_malformed_targets_and_fields` | Reject empty, ambiguous and malformed targets, duplicate and unknown keys, and trailing junk. | slice B |
+| `failed_io_poisons_typed_appends` | A failed commit poisons both typed append methods and subsequent commits. | slice B |
+| `prepared_fields_must_match_signed_bytes` | Verify that the caller derives the signed bytes and separate fields from one Intent. | slice D (later) |
+| `append_prepared_record_matches_request` | Call `append_prepared`, queue the token, commit, and release the permit. Decode the committed Prepared record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 (later) |
+| `append_cancel_record_matches_request` | Call `append_cancel`, queue the token, commit, and release the permit. Decode the committed Cancel record and assert its request_sha256 and request_len equal the lowercase hex SHA-256 and byte count of the permit bytes. | M0 runtime/R5 (later) |
+| `append_prepared_records_signer_claim` | Append request B with a distinct order_hash claim C. Commit and decode Prepared. Assert order_hash equals C and recovery identifies the sent request by B's request_sha256. | M0 runtime/R5 (later) |
+| `append_cancel_records_target_claim` | Append a cancel request whose body targets B with a supplied target claim C distinct from B and no unsigned place fields. Commit and decode Cancel. Assert the recorded target equals the supplied C despite B in the body and recovery identifies the sent request by the cancel request_sha256. | M0 runtime/R5 (later) |
 | `presend_rejects_unsigned_field_mismatch` | Vary one unsigned field or the recorded signature digest. Each case produces zero socket writes, P0 and a closed gate. | M2 pm-venue |
 | `presend_rejects_size_a_record_size_b_body` | Record size A with the correct digest and claim for a size B body. Assert zero socket writes, P0 and gate closed. | M2 pm-venue |
 | `cancel_target_never_enters_provable_set` | With the gate open, name a foreign ID in both CancelMeta and the Cancel body. Assert pm-kill excludes it. | pm-kill |
@@ -798,7 +844,7 @@ journal client with real record classes, release and a counting stub venue.
 | `failed_io_poisons_writer` | Fail write on a read-only handle. On a /dev/null handle write succeeds and fdatasync fails with EINVAL. Neither yields Committed or advances synced. Poisoned is sticky for append, commit and synced_point. | P9a1 |
 | `kind_table_boundaries` | 0 UnknownKind, 1 ok, 2 ok, 3 WrongKind, 8 WrongKind, 17 ok, 18 UnknownKind, 255 UnknownKind, 256 ok, 259 ok, 260 UnknownKind, 511 UnknownKind, 512 ok, 515 ok, 516 UnknownKind, 767 UnknownKind, 768 ok, 769 UnknownKind, 1023 UnknownKind, 1024 WrongKind, 1025 UnknownKind, 65535 UnknownKind. A Fact, Input or Run round yields a Committed proof. A Diagnostic-only round yields none. A failed append consumes no seq. | P9a1 |
 | `seq_exhausted_at_u64_max` | Append with seq u64::MAX succeeds. The next append returns SeqExhausted and consumes nothing. | P9a1 |
-| `append_failure_consumes_no_seq` | P9a1 covers PayloadTooBig (payload over MAX_PAYLOAD), RoundFull, UnknownKind and WrongKind. An exact fit at MAX_ROUND_BYTES passes. With MAX_ROUND_BYTES - 43 bytes buffered, a 44-byte empty-payload frame goes one byte over and fails with RoundFull. P9e extends the same test to MalformedRequest. The next successful append takes the expected seq. Commit and reopen without SeqGap. | P9a1/S5 (append and commit), P9a2/S5 (reopen) |
+| `append_failure_consumes_no_seq` | P9a1 covers PayloadTooBig (payload over MAX_PAYLOAD), RoundFull, UnknownKind and WrongKind. An exact fit at MAX_ROUND_BYTES passes. With MAX_ROUND_BYTES - 43 bytes buffered, a 44-byte empty-payload frame goes one byte over and fails with RoundFull. Slice B covers MalformedRequest separately. The next successful append takes the expected seq. Commit and reopen without SeqGap. | P9a1/S5 (append and commit), P9a2/S5 (reopen) |
 | `operator_ack_rejects_blank_note` | OperatorAck::new returns EmptyOperatorNote for empty and whitespace-only notes. Otherwise any char::is_control character (NUL, ESC, DEL, C1, CR, LF or tab) or a note longer than 512 bytes returns BadOperatorNote. Test `"x\0"`, `"x\u{1b}"`, `"x\u{7f}"` and `"x\u{85}"`. A 512-byte printable note passes. A 513-byte note fails. | P9a2/F10 |
 | `open_cut_backup_matches_original` | Exercise Torn through open_acknowledged and Zero at the internal cut step with a known-bound verdict. Final backup bytes equal the whole original segment. Cut reports its SHA-256 and final name. | P9b1/d8b |
 | `open_cut_backup_failure_preserves_segment` | Inject failure at backup write, tmp fsync, hard_link, tmp removal, backup/ fsync, journal-directory fsync and note publish. Inject a verification mismatch. Each pre-truncate failure leaves the segment byte-for-byte unchanged, with no Committed. Only a failure after set_len (segment fdatasync or post-truncate journal-directory fsync) may reopen as Clean. Then unacked_cuts still lists the cut. | P9c/d8b |
@@ -855,9 +901,9 @@ journal client with real record classes, release and a counting stub venue.
 | `live_open_rejects_unknown` | Two compile_fail snippets. LiveBound::UnknownOperatorAcked does not exist (E0599). open_live rejects a pm_codec::DurableBound argument (E0308). Pair each with a passing doctest using the same imports. | P9a1/F10 |
 | `live_open_rejects_fabricated_known` | Compile-fail: pass LiveBound::Known(SyncPoint{..}) (E0308). Pair with a passing doctest using the same imports. | P9a1/F10 |
 | `open_refuses_multi_segment_until_chain` | From P9a2 through P9c, two segments with a torn last segment return MultiSegment before tmp cleanup and touch nothing. Assert both files are byte-for-byte unchanged and no backup/ is created. P9d replaces this refusal with the F13 chain and manifest check. | P9a2/F13 |
-| `append_prepared_reserved_meta_key_rejected` | Reserved keys cannot be supplied as UnsignedField. Duplicate allowed fields return MalformedRequest. | r5 |
-| `append_cancel_target_too_long_rejected` | Use multi-byte OrderIds: accept 128 UTF-8 bytes and reject 129 with MalformedRequest. Assert OrderHash renders as lowercase 0x hex. | r5 |
-| `append_prepared_malformed_request_rejected` | Malformed request bytes return MalformedRequest without buffering a Prepared record or issuing Pending. | r5 |
+| `append_prepared_reserved_meta_key_rejected` | Reserved keys cannot be supplied as UnsignedField. Duplicate allowed fields return MalformedRequest. | r5 (later) |
+| `append_cancel_target_too_long_rejected` | Use multi-byte OrderIds: accept 128 UTF-8 bytes and reject 129 with MalformedRequest. Assert OrderHash renders as lowercase 0x hex. | r5 (later) |
+| `append_prepared_malformed_request_rejected` | Malformed request bytes return MalformedRequest without buffering a Prepared record or issuing Pending. | r5 (later) |
 | `seq_continues_across_reopen` | First append after reopen takes the successor of the last good seq. | R6/R8 |
 | `rotation_crash_matrix` | Crash after old sync, SHA, temp sync and rename. Recover authoritative chain, admit only contiguous orphan candidates. | FP22–FP25/R7 |
 | `checkpoint_fallback` | Tear checkpoint or alter state with valid CRC. Warn, use predecessor and reach baseline digest. | FP26/FP27/R6 |

@@ -3,6 +3,7 @@ use crate::{
     hash::{digest, Word},
     http::{Request, Response},
     json::{self, quote, Value},
+    knobs::{now_ns, FirstRead, Knobs},
     numbers::{bytes, decimal, fixed, hex, price, word},
     state::{State, Status, StoredOrder},
     Domain, Error, Order, Result,
@@ -32,6 +33,7 @@ fn order(v: &Value) -> Result<Order> {
         builder: bytes(v.field("builder")?.string()?)?,
     })
 }
+// The stored market comes from the envelope or, when omitted, the signed tokenId.
 fn open_order(id: &Word, s: &StoredOrder) -> Result<String> {
     let o = &s.order;
     let (side, cost, size) = if o.side == 0 {
@@ -40,7 +42,7 @@ fn open_order(id: &Word, s: &StoredOrder) -> Result<String> {
         ("SELL", o.taker_amount, o.maker_amount)
     };
     Ok(format!(
-        r#"{{"id":"{}","status":"{}","asset_id":"{}","side":"{side}","price":"{}","original_size":"{}","size_matched":"{}","expiration":{},"owner":{}}}"#,
+        r#"{{"id":"{}","status":"{}","asset_id":"{}","side":"{side}","price":"{}","original_size":"{}","size_matched":"{}","expiration":{},"owner":{},"maker_address":"{}","order_type":{},"market":{}}}"#,
         hex(id),
         s.status.text(),
         decimal(o.token_id),
@@ -48,7 +50,10 @@ fn open_order(id: &Word, s: &StoredOrder) -> Result<String> {
         fixed(&decimal(size)),
         fixed(&decimal(s.size_matched)),
         quote(&s.expiration),
-        quote(&s.owner)
+        quote(&s.owner),
+        hex(&o.maker),
+        quote(&s.order_type),
+        quote(&s.market)
     ))
 }
 
@@ -77,57 +82,39 @@ impl Error {
         response(status, format!(r#"{{"error":{}}}"#, quote(&message)), id)
     }
 }
-pub fn handle(request: &Request, state: &mut State, domain: &Domain) -> Result<Response> {
+pub fn handle(
+    request: &Request,
+    state: &mut State,
+    domain: &Domain,
+    knobs: &mut Knobs,
+) -> Result<Response> {
     if request.method == "POST" && request.path == "/order" {
         state.record_post()?;
     }
     crate::auth::check(request.credential.as_deref())?;
+    let owned =
+        |s: &StoredOrder| !knobs.user_scoped_404 || request.owner.as_deref() == Some(&s.owner);
     match (request.method.as_str(), request.path.as_str()) {
-        ("POST", "/order") => {
-            let envelope = json::parse(&request.body)?;
-            let v = envelope.field("order")?;
-            let order = order(v)?;
-            if order.signature_type != 0
-                || order.maker_amount == [0; 32]
-                || order.taker_amount == [0; 32]
-            {
-                return Err(Error::BadRequest);
-            }
-            envelope.field("orderType")?.string()?;
-            v.field("signature")?.string()?;
-            let expiration = v.field("expiration")?.number()?;
-            word(expiration)?;
-            let owner = envelope.field("owner")?.string()?.into();
-            let key = digest(domain, &order)?;
-            let id = hex(&key);
-            if state.orders.contains_key(&key) {
-                return Err(Error::Duplicate(id));
-            }
-            state.orders.insert(
-                key,
-                StoredOrder {
-                    order,
-                    expiration: expiration.into(),
-                    owner,
-                    status: Status::Live,
-                    size_matched: [0; 32],
-                },
-            );
-            if let Err(e) = state.persist() {
-                state.orders.remove(&key);
-                return Err(Error::Snapshot(id, Box::new(e)));
-            }
-            Ok(response(
-                200,
-                format!(r#"{{"success":true,"orderID":"{id}","status":"live"}}"#),
-                Some(id),
-            ))
+        ("POST", "/pm-control/catch-up") => {
+            state.catch_up()?;
+            Ok(response(200, "{}".into(), None))
         }
+        ("POST", "/pm-control/apply-pending") => {
+            state.apply_pending()?;
+            Ok(response(200, "{}".into(), None))
+        }
+        ("POST", "/order") => post_order(request, state, domain, knobs),
         ("GET", "/data/orders") => {
+            let now = if knobs.list_lag > 0 { now_ns()? } else { 0 };
+            let lag = std::time::Duration::from_secs(knobs.list_lag).as_nanos();
             let data = state
                 .orders
                 .iter()
-                .filter(|(_, s)| s.status == Status::Live)
+                .filter(|(_, s)| {
+                    s.status == Status::Live
+                        && owned(s)
+                        && s.accepted_at.is_none_or(|t| now.saturating_sub(t) >= lag)
+                })
                 .map(|(id, s)| open_order(id, s))
                 .collect::<Result<Vec<_>>>()?
                 .join(",");
@@ -144,6 +131,20 @@ pub fn handle(request: &Request, state: &mut State, domain: &Domain) -> Result<R
                 .orders
                 .get(&key)
                 .ok_or_else(|| Error::NotFound(id.clone()))?;
+            if s.status == Status::Pending || !owned(s) {
+                return Err(Error::NotFound(id));
+            }
+            if let Some(mode) = knobs.s5c {
+                if knobs.seen.insert(key) {
+                    return match mode {
+                        FirstRead::NotFound => Err(Error::NotFound(id)),
+                        FirstRead::Null => Ok(response(200, "null".into(), Some(id))),
+                    };
+                }
+            }
+            if knobs.get_null {
+                return Ok(response(200, "null".into(), Some(id)));
+            }
             Ok(response(200, open_order(&key, s)?, Some(id)))
         }
         ("DELETE", "/order") => {
@@ -152,15 +153,41 @@ pub fn handle(request: &Request, state: &mut State, domain: &Domain) -> Result<R
             let s = state
                 .orders
                 .get_mut(&key)
+                .filter(|s| owned(s))
                 .ok_or_else(|| Error::NotFound(id.clone()))?;
-            let body = if s.status == Status::Live {
-                s.status = Status::Canceled;
+            let canceled = if s.status == Status::Live {
+                let matched = s.size_matched;
+                let full_size = if s.order.side == 0 {
+                    s.order.taker_amount
+                } else {
+                    s.order.maker_amount
+                };
+                let status = if knobs.fill_during_cancel {
+                    s.size_matched = full_size;
+                    Status::Matched
+                } else {
+                    if knobs.fill_during_cancel_partial {
+                        let mut carry = 0;
+                        for (out, byte) in s.size_matched.iter_mut().zip(full_size) {
+                            *out = carry | (byte >> 1);
+                            carry = byte << 7;
+                        }
+                    }
+                    Status::Canceled
+                };
+                s.status = status;
                 if let Err(e) = state.persist() {
                     if let Some(s) = state.orders.get_mut(&key) {
                         s.status = Status::Live;
+                        s.size_matched = matched;
                     }
                     return Err(Error::Snapshot(id, Box::new(e)));
                 }
+                status == Status::Canceled
+            } else {
+                false
+            };
+            let body = if canceled {
                 format!(r#"{{"canceled":["{id}"],"not_canceled":{{}}}}"#)
             } else {
                 format!(
@@ -171,4 +198,77 @@ pub fn handle(request: &Request, state: &mut State, domain: &Domain) -> Result<R
         }
         _ => Ok(response(404, r#"{"error":"Not found"}"#.into(), None)),
     }
+}
+
+fn post_order(
+    request: &Request,
+    state: &mut State,
+    domain: &Domain,
+    knobs: &Knobs,
+) -> Result<Response> {
+    let envelope = json::parse(&request.body)?;
+    let v = envelope.field("order")?;
+    let order = order(v)?;
+    if order.signature_type != 0 || order.maker_amount == [0; 32] || order.taker_amount == [0; 32] {
+        return Err(Error::BadRequest);
+    }
+    let order_type = envelope.field("orderType")?.string()?.into();
+    let market = envelope
+        .field("market")
+        .ok()
+        .map(Value::string)
+        .transpose()?
+        .map_or_else(|| decimal(order.token_id), str::to_owned);
+    v.field("signature")?.string()?;
+    let expiration = v.field("expiration")?.number()?;
+    word(expiration)?;
+    let owner = envelope.field("owner")?.string()?.into();
+    let key = digest(domain, &order)?;
+    let id = hex(&key);
+    if state.orders.contains_key(&key) {
+        return Err(Error::Duplicate(id));
+    }
+    let status = if knobs.s5d {
+        Status::Pending
+    } else if knobs.invalid_status {
+        Status::Invalid
+    } else {
+        Status::Live
+    };
+    state.orders.insert(
+        key,
+        StoredOrder {
+            order,
+            expiration: expiration.into(),
+            order_type,
+            market,
+            owner,
+            status,
+            accepted_at: (knobs.list_lag > 0).then(now_ns).transpose()?,
+            size_matched: [0; 32],
+        },
+    );
+    if let Err(e) = state.persist() {
+        state.orders.remove(&key);
+        return Err(Error::Snapshot(id, Box::new(e)));
+    }
+    if status == Status::Invalid {
+        return Ok(response(
+            400,
+            r#"{"errorMsg":"MARKET_NOT_READY"}"#.into(),
+            Some(id),
+        ));
+    }
+    Ok(response(
+        200,
+        if status == Status::Pending {
+            r#"{"success":true,"status":"pending"}"#.into()
+        } else {
+            format!(
+                r#"{{"success":true,"orderID":"{id}","status":"{}"}}"#,
+                status.text().to_ascii_lowercase()
+            )
+        },
+        Some(id),
+    ))
 }
