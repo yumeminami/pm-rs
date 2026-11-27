@@ -462,33 +462,19 @@ non-empty line for `//!`, requires ticket numbers on TODO and FIXME, and detects
 commented-out Rust statements in tracked and non-ignored untracked Rust files
 under `crates/`, excluding UI tests (`tests/ui/`).
 
-R12 measures additions minus removals from the merge base with origin/main
-(or a supplied ref) through the working tree. The 400-line combined limit is
-retired. Production has a hard limit of 400 net lines. Up to 400 net test
-lines pass. For 401–430, the PR body must contain a line starting at column
-zero with `R12-tests-justification:` followed by a nonblank reason. Above
-430 test lines the check fails. The counter reads an explicit `--pr-body FILE`
-first, then `R12_PR_BODY`, then `pull_request.body` from `GITHUB_EVENT_PATH`.
-Local runs with no event name and pull requests require that justification.
-CI runs on pull requests and manual dispatch only, with no push trigger.
-On clean main at origin/main the diff is empty, so both counts are zero.
-Dispatch and other named non-PR events log the skipped body check and accept
-401–430 test lines. The production and 430-test caps apply everywhere.
+R12 is a review hint, not a gate. `scripts/count_lines.sh` prints production
+and test line counts from the merge base with `origin/main` (or a supplied
+ref) through the working tree and always exits 0. Test lines include code
+under any directory named `tests`, code in inline Rust modules opened by a
+standalone `#[cfg(test)]` followed by `mod x {`, and nonblank fenced doctest
+lines in `///` and `//!`. Inline module tracking falls back to production
+when it loses track. Markdown and Cargo.lock are excluded. Outside doctest
+fences, blank lines and lines prefixed with `//`, `//!` or `#` after
+whitespace are skipped. All other code counts once as production.
 
-Test lines include code under any directory named `tests`, code in inline
-Rust `#[cfg(test)]` modules, and nonblank lines inside triple-backtick fences
-in Rust `///` and `//!` comments (including hidden `#` lines). Each line
-counts once. An inline module requires a standalone `#[cfg(test)]` followed
-by a `mod name {` opener. Blank lines, line comments and attributes may
-intervene. Commented markers, `cfg(not(test))`, `cfg(all(test, ...))`,
-same-line attribute and module declarations, and single-line modules do
-not qualify. The closing brace at module indent counts as test code and may
-carry a trailing line comment. Any other nonblank, non-comment line at that
-indent or shallower ends tracking before that line, even inside a raw string.
-This fail-safe prevents lost synchronization from extending test status.
-Comment-only lines leave module tracking alone. Elsewhere the counter skips blank lines and lines starting with
-`//` or `#` after whitespace. Markdown and Cargo.lock are excluded.
-`#[rustfmt::skip]` remains banned.
+Split PRs by complete behaviour and include each implementation's tests in
+the same PR. Reviewers judge size. The `#[rustfmt::skip]` ban, fmt, clippy,
+deny and tests still gate.
 Explain files above 1,000 code lines or functions above 100 (both ours) in
 their design comments so a reviewer can judge the cost of keeping them whole.
 
