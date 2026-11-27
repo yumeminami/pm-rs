@@ -448,7 +448,7 @@ Design notation only. Private fields confine the durability proof to its issuer.
 pub const MAGIC: [u8;4] = *b"PMJ1";
 pub const HEADER_LEN: usize = 44;
 pub const MAX_PAYLOAD: u32 = 1 << 20;
-/// Start with the supplied internal state and return the final-XOR digest.
+/// Pass 0 for a new digest or the previous return value to continue; returns the final-XOR digest.
 pub fn crc32c(init: u32, bytes: &[u8]) -> u32;
 /// Decoded little-endian fields. HeaderFields omits the derived len and crc.
 pub struct Header { pub len: u32, pub crc: u32, pub seq: u64, pub kind: u16,
