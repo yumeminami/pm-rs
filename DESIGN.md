@@ -45,6 +45,7 @@ enter the workspace in M0. Later packages appear with their implementation.
 | Program | pm-ctl | Operator commands | Later |
 | Program | pm-kill | Independent emergency stop | Later |
 | Program | pm-recorder | Record market input | Later |
+| Test | pm-mock-exchange | Localhost CLOB-shaped mock exchange; independent EIP-712 V2 hash; durable state file | M0 |
 | Test | pm-fakevenue | Reviewer's independent exchange model | Later |
 | Test | pm-sigcheck | Signature oracle using Python 1.0.2 vectors and the official SDK | Later |
 
@@ -497,6 +498,118 @@ The implementation commit adds these tests.
 | `intent_new_rejects_zero_and_bad_expiration` | `Price::new(0)`, `10000` and `u32::MAX` pips return `OutOfRange`. 1 and 9999 pips are accepted. Zero size, zero Gtd expiration and positive Fak or Fok expiration return Err. A Gtd Buy of 5 at 0.44 with positive expiration returns Ok. Its getters return the inputs. |
 | `instrument_id_decimal_round_trip` | A nonzero decimal yields the expected 32 big-endian bytes and canonical decimal. Zero and values above 2^256 − 1 return Err. |
 | `order_key_and_ids_reject_zero` | `RunId::new(0)`, `IntentId::new(0)` and `OrderKey::new(run, 0)` return Err. Nonzero inputs construct values equal to themselves. |
+
+### Localhost mock exchange in pm-mock-exchange (slice E)
+
+The mock owns venue truth in a separate process. Killing the trader leaves the
+venue running. Restarting the mock reloads live, canceled and matched orders.
+The test crate depends on none of pm-journal, pm-codec or pm-types.
+
+**Process and durability.** Run `pm-mock-exchange --bind 127.0.0.1:0 --state PATH --log PATH`
+with optional `--chain-id ID` and `--exchange ADDRESS`. Bind only to 127.0.0.1.
+Port zero requests an ephemeral port. Print the actual `127.0.0.1:PORT` on one
+stdout line for tests and demo_crash.sh. Use std::net::TcpListener, a minimal
+HTTP/1.1 parser and a JSON codec for the specified shapes.
+
+Set `--idle-timeout-ms` and `--read-timeout-ms` on every accepted connection.
+Both default to 2000. Idle bounds the complete header and read bounds the body.
+Log a timeout, drop the connection and continue the serial accept loop.
+
+Use `--init` for first creation. Write a valid empty v2 snapshot with the magic
+header, zero posts and the trailer. A sibling `.initialized` marker prevents a second initialization if the snapshot disappears.
+Refuse startup if initialized state is missing.
+Write replacements to a temporary file, fsync it, rename it over the snapshot
+and fsync the parent directory before replying.
+
+The TSV snapshot starts with `pm-mock-exchange-v2`. The `posts` count includes
+every POST /order attempt, including rejected requests. Order rows hold accepted
+orders keyed by the mock's digest. Book rows count accepted orders by
+(asset, side, price, size), including terminal orders. The
+`end <order_count> <checksum>` trailer covers every preceding byte with Keccak-256.
+Reload recomputes each digest using the process domain and checks the book counts.
+Refuse a bad header, truncation, count or checksum mismatch, duplicate row,
+unknown status, changed salt or amount, or a status bit flip with a stale trailer.
+
+Append and fsync a TSV `ATTEMPT` (method, path, intent) before `api::handle`.
+Append and fsync an `OUTCOME` (method, path, intent, hash, HTTP status) before
+the HTTP reply. Build each line in one buffer, call `write_all` once, then
+`sync_all` so a SIGKILL between formatting operations cannot join partial lines.
+Use `-` for missing values. `X-Pm-Intent` is a debug label only. The demo
+asserts total POST attempts per scenario from venue state, independent of trader
+headers. It asserts zero POST ATTEMPT or OUTCOME lines with intent `-` to check
+that the trader sent the label. It compares accepted snapshot hashes with
+successful POST OUTCOME lines grouped by hash, one 200 per accepted hash.
+
+**E1 HTTP contract.** All routes require `POLY-API-KEY: pm-mock-test-credential`.
+A missing or incorrect credential returns 401. E1 uses no L2 HMAC.
+The routes follow py-clob-client-v2 endpoints.py and order_to_json_v2.
+
+- `POST /order` accepts the V2 envelope shown below. Hash the signed fields and
+  persist expiration with the order. Return 200 with
+  `{"success":true,"orderID":"<hash>","status":"live"}`. Repeated signed bytes
+  return 400 with `order {id} is invalid. Duplicated.`. Malformed requests and
+  signatureType other than 0 (EOA) return 400. The mock requires a string
+  `signature` and accepts a dummy value. It does not verify signatures or check
+  maker == signer for sigType 0. These omissions suit the double-send oracle.
+  Signing the wrong digest remains a live trading risk.
+
+  ```json
+  {"order":{"salt":479249096354,"maker":"0x...","signer":"0x...","tokenId":"1234","makerAmount":"100000000","takerAmount":"50000000","side":"BUY","expiration":"0","signatureType":0,"timestamp":"1710000000000","metadata":"0x...","builder":"0x...","signature":"0x..."},"owner":"...","orderType":"GTC"}
+  ```
+
+- `GET /data/order/{hash}` returns 200 with an OpenOrder for LIVE, CANCELED and
+  MATCHED. An absent order returns 404 with `{"error":"Order not found"}`.
+  A malformed id returns 400. OpenOrder contains id, status, asset_id, side
+  (BUY or SELL), price, original_size, size_matched, expiration and owner.
+  Store integer maker/taker amounts. Format price and sizes as decimal strings
+  using integer arithmetic.
+- `GET /data/orders` returns exactly the LIVE orders in
+  `{"data":[...],"next_cursor":"LTE="}`.
+- `DELETE /order` accepts `{"orderID":"<hash>"}`. Change LIVE to CANCELED and
+  sync the snapshot before returning 200 with `{"canceled":["<hash>"],"not_canceled":{}}`.
+  A repeat cancel, MATCHED or other non-LIVE order returns 200 with
+  `{"canceled":[],"not_canceled":{"<hash>":"already canceled or matched"}}`.
+  See Cancel (L2) in [the protocol samples](docs/evidence/m0/protocol_samples.md). An absent order
+  returns 404 with `{"error":"Order not found"}`.
+
+**Independent V2 hash.** The V2 signed type has been live since 2026-04-28.
+
+```text
+Order(uint256 salt,address maker,address signer,uint256 tokenId,uint256 makerAmount,uint256 takerAmount,uint8 side,uint8 signatureType,uint256 timestamp,bytes32 metadata,bytes32 builder)
+ORDER_TYPEHASH = 0xbb86318a2138f5fa8ae32fbe8e659f8fcf13cc6ae4014a707893055433818589
+structHash = keccak256(abi.encode(ORDER_TYPEHASH, salt, maker, signer, tokenId, makerAmount, takerAmount, side, signatureType, timestamp, metadata, builder))
+digest = keccak256(0x19 || 0x01 || domainSeparator || structHash)
+```
+
+ORDER_TYPEHASH matches ctf-exchange-v2 Structs.sol. Exclude expiration, nonce,
+feeRateBps and taker. Changing expiration preserves the digest. The hasher
+accepts other signatureType values for vector checks. The mock owns the
+EIP-712 encoding independently of future pm-sign. Both order and domain use
+Ethereum Keccak-256. The domain type is
+`EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)`.
+Use name `Polymarket CTF Exchange` and version `2`. Default to Polygon chainId
+137 and exchange_v2 `0xE111180000d2663C0091e4f400237545B87B996B`. Select Amoy with `--chain-id 80002`.
+
+The hash test reads the [official M0 signing vectors](docs/evidence/m0/signing_hmac_vectors.json)
+at runtime. Antirez independently reproduced all eight V2 vectors from
+py-clob-client-v2 1.0.2. The test skips the four legacy V1 entries.
+`v2_buy_normal` and `v2_buy_normal_exp` share a digest because expiration
+is absent from the V2 signed struct. The venue tests use the normal BUY on
+chain 137 and select the binary's domain with `--chain-id 137`.
+
+**OI-1.** The documented relationship between the live server orderID and the
+client hash has no live verification. The mock returns orderID = hash. A live
+check requires explicit user approval and is outside this slice.
+
+**Later, not in E1.** Add `GET /data/orders?next_cursor=…` (query strings return 404 today)
+and OpenOrder fields `maker_address`, `market`, `outcome`, `order_type` and `created_at`.
+E2 adds fault knobs through configuration or a control
+endpoint. Drop the reply, lag the list by configurable seconds, fill during
+cancel, or return GET 200 with a null body. S5c returns 404 or null on the
+first GET and exposes the order later. S5d persists the pending POST in the
+state file and applies it only after the trader restarts. P3-3 returns a
+user-scoped 404 for a real order with the wrong key, or exposes INVALID status.
+Holding the connection makes kill points K1–K2 reachable.
 
 ## 4. Toolchain and release profile
 

@@ -3,7 +3,7 @@
 # Check overflow in both profiles so replay and release fail consistently.
 [workspace]
 resolver = "2"
-members = ["crates/pm-types", "crates/pm-codec", "crates/pm-journal"]
+members = ["crates/pm-types", "crates/pm-codec", "crates/pm-journal", "crates/pm-mock-exchange"]
 
 [workspace.dependencies]
 sha2 = { version = "=0.10.9", default-features = false }
