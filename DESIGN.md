@@ -365,6 +365,10 @@ no seq (S5). Return RoundFull if the encoded round would exceed pm-codec's MAX_R
 Only `append_prepared` and `append_cancel` write these kinds (slice B, ours).
 Each takes a typed, owned input, buffers a tab-separated key=value payload and returns the new seq.
 Prepared keeps the full caller-supplied signed V2 POST bytes in `signed_order` as lowercase hex.
+Slice D will build `signed_order`, `orderType` and `expiration` from one Intent.
+Its test `prepared_fields_must_match_signed_bytes` will check their agreement.
+The public GTC, expiring and FOK envelope variants share a digest and signature,
+so checking those values alone cannot establish agreement.
 The separate fields use `pm_types::UnixSeconds`, `pm_types::OrderType` and `pm_types::IntentId`.
 Encode `expiration` as decimal u64 from `UnixSeconds::seconds()`.
 Encode `order_type` as ASCII `Gtd`, `Fak` or `Fok`. Encode `intent_id` as decimal u64 from `IntentId::get()`.
@@ -381,12 +385,17 @@ unsynced round or in a new process after KnownOnDisk reopen. Cancel has no uniqu
 Cancel owns a Target, either OrderHash([u8; 32]) or OrderId (up to 128 UTF-8 bytes).
 Its optional owned `request` holds the exact cancel POST body. Empty is allowed.
 
+On reopen, decode every Prepared and Cancel in the kept prefix before writing a backup,
+creating a cut note or truncating the segment. A malformed typed payload or a second durable
+Prepared for the same IntentId returns `OpenError::Io(InvalidData)`. Cancels add no intent IDs.
+
 As in `Intent::new`, `Gtd` requires positive expiration. `Fak` and `Fok` require zero.
 `Prepared::new` returns `JournalError::MalformedRequest` for a mismatch, empty `signed_order`,
 or an encoded payload over `MAX_PAYLOAD`. Decode applies the same checks and error.
-Decode also rejects a non-decimal ID, a value that does not fit u64, or zero (rejected by `IntentId::new`).
+Decode rejects empty decimal fields and leading zeros in `expiration` and `intent_id`.
+It also rejects a non-decimal ID, a value that does not fit u64, or zero (rejected by `IntentId::new`).
 It rejects unknown order types and odd-length, uppercase or non-hex values in hex fields.
-Cancel rejects invalid UTF-8 or more than 128 bytes in OrderId, or an encoded payload over MAX_PAYLOAD.
+Cancel rejects an empty OrderId, invalid UTF-8 or more than 128 bytes in OrderId, or an encoded payload over MAX_PAYLOAD.
 Every failed typed append consumes no seq and leaves the round unchanged.
 After commit, drop and KnownOnDisk or Known reopen, public `decode_prepared` and `decode_cancel`
 reconstruct the same owned fields from the payload. Replay never sends.
