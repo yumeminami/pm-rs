@@ -162,14 +162,36 @@ impl Writer {
     }
 }
 #[cfg(test)]
-#[path = "../tests/common/mod.rs"]
-mod common;
-#[cfg(test)]
-use crate as pm_journal;
+use crate::common;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::disallowed_macros)]
 mod tests {
     use super::*;
+    #[test]
+    fn known_offset_boundary_refuses_past_end() {
+        let (d, mut w) = common::fresh("known-end");
+        w.append(6, 0, 0, b"ok").unwrap();
+        w.commit().unwrap();
+        let p = w.synced_point().unwrap();
+        drop(w);
+        let path = d.0.join(crate::open::GENESIS);
+        let bytes = std::fs::read(&path).unwrap();
+        let end = u64::try_from(bytes.len()).unwrap();
+        assert_eq!(p.offset, end);
+        let open = |point| Writer::open_live(&d.0, 7, crate::LiveBound::Known(point));
+        drop(open(p).unwrap());
+        for (segment, offset) in [(0, end + 1), (0, u64::MAX), (1, end)] {
+            assert_eq!(
+                open(RecordedSync { segment, offset }).err(),
+                Some(crate::OpenError::Refused {
+                    segment: 0,
+                    offset: end,
+                    reason: pm_codec::CorruptReason::DurableDamage
+                })
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        }
+    }
     #[test]
     fn seq_exhausted_at_u64_max() {
         let (_dir, mut w) = common::fresh("seq-max");

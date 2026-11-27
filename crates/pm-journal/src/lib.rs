@@ -13,9 +13,15 @@
 
 #![forbid(unsafe_code)]
 
+mod backup;
 mod kinds;
 mod open;
 mod writer;
 
-pub use open::{CutKind, LiveBound, OpenError, OpenReport, OperatorAck};
+#[cfg(test)]
+use crate as pm_journal;
+pub use open::{Cut, CutKind, LiveBound, OpenError, OpenReport, OperatorAck};
 pub use writer::{Committed, JournalError, RecordedSync, Writer, WriterId};
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
