@@ -1,0 +1,2011 @@
+{
+  "format": "pm-rs-m0-signing-hmac-vectors",
+  "format_version": 1,
+  "py_clob_client_v2": "1.0.2",
+  "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+  "dependency_versions": {
+    "py-order-utils": "0.3.2",
+    "eth-account": "0.14.0",
+    "eth-utils": "6.0.0",
+    "poly-eip712-structs": "0.0.1"
+  },
+  "chain_id": 137,
+  "contract_addresses": {
+    "exchange": "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E",
+    "neg_risk_adapter": "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296",
+    "neg_risk_exchange": "0xC5d563A36AE78145C45a50134d48A1215220f80a",
+    "collateral": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+    "conditional_tokens": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+    "exchange_v2": "0xE111180000d2663C0091e4f400237545B87B996B",
+    "neg_risk_exchange_v2": "0xe2222d279d744050d28e00520010520000310F59"
+  },
+  "domain": {
+    "v1": {
+      "name": "Polymarket CTF Exchange",
+      "version": "1"
+    },
+    "v2": {
+      "name": "Polymarket CTF Exchange",
+      "version": "2"
+    }
+  },
+  "salt_generator_note": "py_clob_client_v2.order_utils.utils.generate_order_salt returns str(int(random.random() * (time.time_ns() // 1_000_000))). Range is [0, current_epoch_ms). These vectors inject a fixed salt instead.",
+  "signature_notes": {
+    "v2_expiration_signed": false,
+    "v2_expiration_note": "In py-clob-client-v2 1.0.2, expiration is not in CTF_EXCHANGE_V2_ORDER_STRUCT or the EIP-712 message built by ExchangeOrderBuilderV2.build_order_typed_data. It is stored on the OrderV2 object and in the outer POST envelope only, so v2_buy_normal and v2_buy_normal_exp share the same digest. V1 does include expiration in CTF_EXCHANGE_ORDER_STRUCT.",
+    "v1_vectors": "legacy. The four version=1 vectors are fixtures for the legacy V1 exchange and must not be used as golden inputs for production V2 signing."
+  },
+  "endpoints": {
+    "ARE_ORDERS_SCORING": "/orders-scoring",
+    "CANCEL": "/order",
+    "CANCEL_ALL": "/cancel-all",
+    "CANCEL_MARKET_ORDERS": "/cancel-market-orders",
+    "CANCEL_ORDERS": "/orders",
+    "CANCEL_RFQ_QUOTE": "/rfq/quote",
+    "CANCEL_RFQ_REQUEST": "/rfq/request",
+    "CLOSED_ONLY": "/auth/ban-status/closed-only",
+    "CREATE_API_KEY": "/auth/api-key",
+    "CREATE_BUILDER_API_KEY": "/auth/builder-api-key",
+    "CREATE_READONLY_API_KEY": "/auth/readonly-api-key",
+    "CREATE_RFQ_QUOTE": "/rfq/quote",
+    "CREATE_RFQ_REQUEST": "/rfq/request",
+    "DELETE_API_KEY": "/auth/api-key",
+    "DELETE_READONLY_API_KEY": "/auth/readonly-api-key",
+    "DERIVE_API_KEY": "/auth/derive-api-key",
+    "DROP_NOTIFICATIONS": "/notifications",
+    "GET_API_KEYS": "/auth/api-keys",
+    "GET_BALANCE_ALLOWANCE": "/balance-allowance",
+    "GET_BUILDER_API_KEYS": "/auth/builder-api-key",
+    "GET_BUILDER_FEE_RATE": "/fees/builder-fees/",
+    "GET_BUILDER_TRADES": "/builder/trades",
+    "GET_CLOB_MARKET": "/clob-markets/",
+    "GET_EARNINGS_FOR_USER_FOR_DAY": "/rewards/user",
+    "GET_FEE_RATE": "/fee-rate",
+    "GET_LAST_TRADES_PRICES": "/last-trades-prices",
+    "GET_LAST_TRADE_PRICE": "/last-trade-price",
+    "GET_LIQUIDITY_REWARD_PERCENTAGES": "/rewards/user/percentages",
+    "GET_MARKET": "/markets/",
+    "GET_MARKETS": "/markets",
+    "GET_MARKET_BY_TOKEN": "/markets-by-token/",
+    "GET_MARKET_TRADES_EVENTS": "/markets/live-activity/",
+    "GET_MIDPOINT": "/midpoint",
+    "GET_MIDPOINTS": "/midpoints",
+    "GET_NEG_RISK": "/neg-risk",
+    "GET_NOTIFICATIONS": "/notifications",
+    "GET_ORDER": "/data/order/",
+    "GET_ORDER_BOOK": "/book",
+    "GET_ORDER_BOOKS": "/books",
+    "GET_PRICE": "/price",
+    "GET_PRICES": "/prices",
+    "GET_PRICES_HISTORY": "/prices-history",
+    "GET_READONLY_API_KEYS": "/auth/readonly-api-keys",
+    "GET_REWARDS_EARNINGS_PERCENTAGES": "/rewards/user/markets",
+    "GET_REWARDS_MARKETS": "/rewards/markets/",
+    "GET_REWARDS_MARKETS_CURRENT": "/rewards/markets/current",
+    "GET_RFQ_BEST_QUOTE": "/rfq/data/best-quote",
+    "GET_RFQ_QUOTER_QUOTES": "/rfq/data/quoter/quotes",
+    "GET_RFQ_REQUESTER_QUOTES": "/rfq/data/requester/quotes",
+    "GET_RFQ_REQUESTS": "/rfq/data/requests",
+    "GET_SAMPLING_MARKETS": "/sampling-markets",
+    "GET_SAMPLING_SIMPLIFIED_MARKETS": "/sampling-simplified-markets",
+    "GET_SIMPLIFIED_MARKETS": "/simplified-markets",
+    "GET_SPREAD": "/spread",
+    "GET_SPREADS": "/spreads",
+    "GET_TICK_SIZE": "/tick-size",
+    "GET_TOTAL_EARNINGS_FOR_USER_FOR_DAY": "/rewards/user/total",
+    "IS_ORDER_SCORING": "/order-scoring",
+    "OK": "/ok",
+    "ORDERS": "/data/orders",
+    "POST_HEARTBEAT": "/v1/heartbeats",
+    "POST_ORDER": "/order",
+    "POST_ORDERS": "/orders",
+    "PRE_MIGRATION_ORDERS": "/data/pre-migration-orders",
+    "REVOKE_BUILDER_API_KEY": "/auth/builder-api-key",
+    "RFQ_CONFIG": "/rfq/config",
+    "RFQ_QUOTE_APPROVE": "/rfq/quote/approve",
+    "RFQ_REQUESTS_ACCEPT": "/rfq/request/accept",
+    "TIME": "/time",
+    "TRADES": "/data/trades",
+    "UPDATE_BALANCE_ALLOWANCE": "/balance-allowance/update",
+    "VERSION": "/version"
+  },
+  "throwaway_material": {
+    "throwaway": true,
+    "private_key": "0xb6f66d0c24af0bf15903fbad0b811d1358bc16c2187fd35f845255e3fedad154",
+    "address": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+    "api_creds": {
+      "api_key": "00000000-0000-4000-8000-000000000001",
+      "api_secret": "cG0tcnMtbTAtdGhyb3dhd2F5LWhtYWMtc2VjcmV0LTM=",
+      "api_passphrase": "pm-rs-m0-throwaway-passphrase"
+    }
+  },
+  "fixed_inputs": {
+    "chain_id": 137,
+    "fixed_timestamp": 1700000000,
+    "fixed_order_timestamp_ms": 1700000000000,
+    "fixed_salt": 123456789012345,
+    "fixed_nonce": 0,
+    "token_id": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+    "size": 10.0,
+    "price": 0.55,
+    "tick_size": "0.01",
+    "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "l1_headers": [
+    {
+      "name": "nonce_0",
+      "nonce": 0,
+      "timestamp": 1700000000,
+      "headers": {
+        "POLY_ADDRESS": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "POLY_SIGNATURE": "0xda80664bf440e1b114cfc6cbd4f9b46cb55ba61f1ae9038d790e8a780e6691d22ada4f4289222f4c74efb3b949ed5dd02e545a3cb0abab14c97f2b829aedc4661c",
+        "POLY_TIMESTAMP": "1700000000",
+        "POLY_NONCE": "0"
+      }
+    },
+    {
+      "name": "nonce_7",
+      "nonce": 7,
+      "timestamp": 1700000000,
+      "headers": {
+        "POLY_ADDRESS": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "POLY_SIGNATURE": "0x4fb720a726ea9ffc167fd372810dec3ade936c2549528726ba71edd25c6914d10a49856940d756891385a600315307ecba25ae0b2d5ceb888c49bb9b26cbca5a1c",
+        "POLY_TIMESTAMP": "1700000000",
+        "POLY_NONCE": "7"
+      }
+    }
+  ],
+  "l2_headers": [
+    {
+      "name": "get_no_body",
+      "method": "GET",
+      "path": "/data/order/0x00000000000000000000000000000000000000000000000000000000000000",
+      "body": null,
+      "serialized_body": null,
+      "timestamp": 1700000000,
+      "hmac_message": "1700000000GET/data/order/0x00000000000000000000000000000000000000000000000000000000000000",
+      "headers": {
+        "POLY_ADDRESS": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "POLY_SIGNATURE": "QWhUabCUyIn11hege_FXJF-ZKydUBrgULHxiWnItHsk=",
+        "POLY_TIMESTAMP": "1700000000",
+        "POLY_API_KEY": "00000000-0000-4000-8000-000000000001",
+        "POLY_PASSPHRASE": "pm-rs-m0-throwaway-passphrase"
+      }
+    },
+    {
+      "name": "post_with_body",
+      "method": "POST",
+      "path": "/orders",
+      "body": {
+        "orderType": "GTC"
+      },
+      "serialized_body": "{\"orderType\":\"GTC\"}",
+      "timestamp": 1700000000,
+      "hmac_message": "1700000000POST/orders{\"orderType\":\"GTC\"}",
+      "headers": {
+        "POLY_ADDRESS": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "POLY_SIGNATURE": "vmzu8iePKPBVVwpcpr5ubaNctHjBEp-m9nu9pmZnVtg=",
+        "POLY_TIMESTAMP": "1700000000",
+        "POLY_API_KEY": "00000000-0000-4000-8000-000000000001",
+        "POLY_PASSPHRASE": "pm-rs-m0-throwaway-passphrase"
+      }
+    }
+  ],
+  "orders": [
+    {
+      "name": "v2_buy_normal",
+      "version": 2,
+      "neg_risk": false,
+      "side": "BUY",
+      "verifying_contract": "0xE111180000d2663C0091e4f400237545B87B996B",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0"
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            },
+            {
+              "name": "timestamp",
+              "type": "uint256"
+            },
+            {
+              "name": "metadata",
+              "type": "bytes32"
+            },
+            {
+              "name": "builder",
+              "type": "bytes32"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "2",
+          "chainId": 137,
+          "verifyingContract": "0xE111180000d2663C0091e4f400237545B87B996B"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "side": 0,
+          "signatureType": 0,
+          "timestamp": 1700000000000,
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "digest": "0xe581c528f2d1ea9d2706b099c400ca7dd836f049a273e78b3541103d3c57d909",
+      "struct_hash": "0xc8961c5690c45400c6b0c27f67edc7725446160a5157401c4ded52d46a7800d1",
+      "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0",
+        "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c"
+      },
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "0",
+          "signatureType": 0,
+          "timestamp": "1700000000000",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v2_sell_normal",
+      "version": 2,
+      "neg_risk": false,
+      "side": "SELL",
+      "verifying_contract": "0xE111180000d2663C0091e4f400237545B87B996B",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "10000000",
+        "takerAmount": "5500000",
+        "side": 1,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0"
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            },
+            {
+              "name": "timestamp",
+              "type": "uint256"
+            },
+            {
+              "name": "metadata",
+              "type": "bytes32"
+            },
+            {
+              "name": "builder",
+              "type": "bytes32"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "2",
+          "chainId": 137,
+          "verifyingContract": "0xE111180000d2663C0091e4f400237545B87B996B"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 10000000,
+          "takerAmount": 5500000,
+          "side": 1,
+          "signatureType": 0,
+          "timestamp": 1700000000000,
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "digest": "0xb223347dad333ec9ec9c8c50d1a6bcf9ff791647a83805ae5d200dfde6d309d7",
+      "struct_hash": "0x1e66caf4e57cc3f69fd8ce7e38b9cf618d4d16bfd1852bef802c67f6fc24f01f",
+      "signature": "0xffc3000db59f60f75cd1d2a37945a8906d7eae2a9e24ece47155f6d144de1d7e35a87e97fbcd478a56c353e2963676ffeb23d722f00f9c9353c2a07ed37b5c641b",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "10000000",
+        "takerAmount": "5500000",
+        "side": 1,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0",
+        "signature": "0xffc3000db59f60f75cd1d2a37945a8906d7eae2a9e24ece47155f6d144de1d7e35a87e97fbcd478a56c353e2963676ffeb23d722f00f9c9353c2a07ed37b5c641b"
+      },
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "10000000",
+          "takerAmount": "5500000",
+          "side": "SELL",
+          "expiration": "0",
+          "signatureType": 0,
+          "timestamp": "1700000000000",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "signature": "0xffc3000db59f60f75cd1d2a37945a8906d7eae2a9e24ece47155f6d144de1d7e35a87e97fbcd478a56c353e2963676ffeb23d722f00f9c9353c2a07ed37b5c641b"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v2_buy_negrisk",
+      "version": 2,
+      "neg_risk": true,
+      "side": "BUY",
+      "verifying_contract": "0xe2222d279d744050d28e00520010520000310F59",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0"
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            },
+            {
+              "name": "timestamp",
+              "type": "uint256"
+            },
+            {
+              "name": "metadata",
+              "type": "bytes32"
+            },
+            {
+              "name": "builder",
+              "type": "bytes32"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "2",
+          "chainId": 137,
+          "verifyingContract": "0xe2222d279d744050d28e00520010520000310F59"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "side": 0,
+          "signatureType": 0,
+          "timestamp": 1700000000000,
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "digest": "0x3d23d0f60c7ba40027f1a052eeee8d6007de1b7e7ec0a504f5d23ec845dda95d",
+      "struct_hash": "0xc8961c5690c45400c6b0c27f67edc7725446160a5157401c4ded52d46a7800d1",
+      "signature": "0xd01689391cf2237d9cf5efa3a7b3007d1e0f134690d56110cb1918eebe79886c402506d492292307e56dec189933bacb5ecea2cea774e4bd93e58b3e0fb3f47c1b",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0",
+        "signature": "0xd01689391cf2237d9cf5efa3a7b3007d1e0f134690d56110cb1918eebe79886c402506d492292307e56dec189933bacb5ecea2cea774e4bd93e58b3e0fb3f47c1b"
+      },
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "0",
+          "signatureType": 0,
+          "timestamp": "1700000000000",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "signature": "0xd01689391cf2237d9cf5efa3a7b3007d1e0f134690d56110cb1918eebe79886c402506d492292307e56dec189933bacb5ecea2cea774e4bd93e58b3e0fb3f47c1b"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v2_sell_negrisk",
+      "version": 2,
+      "neg_risk": true,
+      "side": "SELL",
+      "verifying_contract": "0xe2222d279d744050d28e00520010520000310F59",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "10000000",
+        "takerAmount": "5500000",
+        "side": 1,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0"
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            },
+            {
+              "name": "timestamp",
+              "type": "uint256"
+            },
+            {
+              "name": "metadata",
+              "type": "bytes32"
+            },
+            {
+              "name": "builder",
+              "type": "bytes32"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "2",
+          "chainId": 137,
+          "verifyingContract": "0xe2222d279d744050d28e00520010520000310F59"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 10000000,
+          "takerAmount": 5500000,
+          "side": 1,
+          "signatureType": 0,
+          "timestamp": 1700000000000,
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "digest": "0xdcf6d9b2105c101e7e1b83a42b693957fec343554cfb1fd66fc6ba9fafdbff19",
+      "struct_hash": "0x1e66caf4e57cc3f69fd8ce7e38b9cf618d4d16bfd1852bef802c67f6fc24f01f",
+      "signature": "0x9a9cbd6a0aee0c57900902e1b205ac0336f22f8df0a9149737c336a3cddb6ab4264306ea7995aec4e29e8f1e2cc226f2d7d830c2f8ed8e4e1c138eabe54f2d791c",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "10000000",
+        "takerAmount": "5500000",
+        "side": 1,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0",
+        "signature": "0x9a9cbd6a0aee0c57900902e1b205ac0336f22f8df0a9149737c336a3cddb6ab4264306ea7995aec4e29e8f1e2cc226f2d7d830c2f8ed8e4e1c138eabe54f2d791c"
+      },
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "10000000",
+          "takerAmount": "5500000",
+          "side": "SELL",
+          "expiration": "0",
+          "signatureType": 0,
+          "timestamp": "1700000000000",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "signature": "0x9a9cbd6a0aee0c57900902e1b205ac0336f22f8df0a9149737c336a3cddb6ab4264306ea7995aec4e29e8f1e2cc226f2d7d830c2f8ed8e4e1c138eabe54f2d791c"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v2_buy_normal_exp",
+      "version": 2,
+      "neg_risk": false,
+      "side": "BUY",
+      "verifying_contract": "0xE111180000d2663C0091e4f400237545B87B996B",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "1700003600"
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            },
+            {
+              "name": "timestamp",
+              "type": "uint256"
+            },
+            {
+              "name": "metadata",
+              "type": "bytes32"
+            },
+            {
+              "name": "builder",
+              "type": "bytes32"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "2",
+          "chainId": 137,
+          "verifyingContract": "0xE111180000d2663C0091e4f400237545B87B996B"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "side": 0,
+          "signatureType": 0,
+          "timestamp": 1700000000000,
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "digest": "0xe581c528f2d1ea9d2706b099c400ca7dd836f049a273e78b3541103d3c57d909",
+      "struct_hash": "0xc8961c5690c45400c6b0c27f67edc7725446160a5157401c4ded52d46a7800d1",
+      "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "1700003600",
+        "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c"
+      },
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "1700003600",
+          "signatureType": 0,
+          "timestamp": "1700000000000",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v2_buy_normal_ts2",
+      "version": 2,
+      "neg_risk": false,
+      "side": "BUY",
+      "verifying_contract": "0xE111180000d2663C0091e4f400237545B87B996B",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000001000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0"
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            },
+            {
+              "name": "timestamp",
+              "type": "uint256"
+            },
+            {
+              "name": "metadata",
+              "type": "bytes32"
+            },
+            {
+              "name": "builder",
+              "type": "bytes32"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "2",
+          "chainId": 137,
+          "verifyingContract": "0xE111180000d2663C0091e4f400237545B87B996B"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "side": 0,
+          "signatureType": 0,
+          "timestamp": 1700000001000,
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "digest": "0xf0bff96e1ad1b8b5d69b74c627525e6a9f16f8a271f032367c35abb9244510be",
+      "struct_hash": "0x94ab3f075447b918d0e0cd2814ff50307566916c4998c4d13a2e324231a73459",
+      "signature": "0x8a9f305312250e00aefbe80e251ca99da64065d12c80495fdb5eff361e380f9d3c08f153b82dfe8bf277d19eac9b04481fd11ad46a692af2f4681701cf9f81731b",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000001000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0",
+        "signature": "0x8a9f305312250e00aefbe80e251ca99da64065d12c80495fdb5eff361e380f9d3c08f153b82dfe8bf277d19eac9b04481fd11ad46a692af2f4681701cf9f81731b"
+      },
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "0",
+          "signatureType": 0,
+          "timestamp": "1700000001000",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "signature": "0x8a9f305312250e00aefbe80e251ca99da64065d12c80495fdb5eff361e380f9d3c08f153b82dfe8bf277d19eac9b04481fd11ad46a692af2f4681701cf9f81731b"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v2_buy_normal_fok_envelope",
+      "version": 2,
+      "neg_risk": false,
+      "side": "BUY",
+      "verifying_contract": "0xE111180000d2663C0091e4f400237545B87B996B",
+      "order_type_envelope": "FOK",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0"
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            },
+            {
+              "name": "timestamp",
+              "type": "uint256"
+            },
+            {
+              "name": "metadata",
+              "type": "bytes32"
+            },
+            {
+              "name": "builder",
+              "type": "bytes32"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "2",
+          "chainId": 137,
+          "verifyingContract": "0xE111180000d2663C0091e4f400237545B87B996B"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "side": 0,
+          "signatureType": 0,
+          "timestamp": 1700000000000,
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "digest": "0xe581c528f2d1ea9d2706b099c400ca7dd836f049a273e78b3541103d3c57d909",
+      "struct_hash": "0xc8961c5690c45400c6b0c27f67edc7725446160a5157401c4ded52d46a7800d1",
+      "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 0,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0",
+        "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c"
+      },
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "0",
+          "signatureType": 0,
+          "timestamp": "1700000000000",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "signature": "0x48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "FOK",
+        "deferExec": false,
+        "postOnly": false
+      },
+      "signed_fields_identical_to": "v2_buy_normal"
+    },
+    {
+      "name": "v1_buy_normal_fee0",
+      "version": 1,
+      "neg_risk": false,
+      "side": "BUY",
+      "verifying_contract": "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "taker": "0x0000000000000000000000000000000000000000",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "expiration": "0",
+        "nonce": "0",
+        "feeRateBps": "0",
+        "side": 0,
+        "signatureType": 0
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "taker",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "expiration",
+              "type": "uint256"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "feeRateBps",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "1",
+          "chainId": 137,
+          "verifyingContract": "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "taker": "0x0000000000000000000000000000000000000000",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "expiration": 0,
+          "nonce": 0,
+          "feeRateBps": 0,
+          "side": 0,
+          "signatureType": 0
+        }
+      },
+      "digest": "0xd9d10f3bfc7f33a914a2a9b150b60036789da0c0cb198cefb6581ae1e142d8ea",
+      "struct_hash": "0xf64cf192f93498401d145528e5c1a3840438d221b63ec9365ffb2b113075f54c",
+      "signature": "0x419cc1b2cdbd17f532f4028e7bca35d2824eca71eb5c5bd678801fc9a8d86a3f435153f4aae12701fce6731c17eb7134374583e4cac4212f9de33ac3d9fed8c71b",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "taker": "0x0000000000000000000000000000000000000000",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "expiration": "0",
+        "nonce": "0",
+        "feeRateBps": "0",
+        "side": 0,
+        "signatureType": 0,
+        "signature": "0x419cc1b2cdbd17f532f4028e7bca35d2824eca71eb5c5bd678801fc9a8d86a3f435153f4aae12701fce6731c17eb7134374583e4cac4212f9de33ac3d9fed8c71b"
+      },
+      "legacy": true,
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "taker": "0x0000000000000000000000000000000000000000",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "0",
+          "nonce": "0",
+          "feeRateBps": "0",
+          "signatureType": 0,
+          "signature": "0x419cc1b2cdbd17f532f4028e7bca35d2824eca71eb5c5bd678801fc9a8d86a3f435153f4aae12701fce6731c17eb7134374583e4cac4212f9de33ac3d9fed8c71b"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v1_buy_normal_fee100",
+      "version": 1,
+      "neg_risk": false,
+      "side": "BUY",
+      "verifying_contract": "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "taker": "0x0000000000000000000000000000000000000000",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "expiration": "0",
+        "nonce": "0",
+        "feeRateBps": "100",
+        "side": 0,
+        "signatureType": 0
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "taker",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "expiration",
+              "type": "uint256"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "feeRateBps",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "1",
+          "chainId": 137,
+          "verifyingContract": "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "taker": "0x0000000000000000000000000000000000000000",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "expiration": 0,
+          "nonce": 0,
+          "feeRateBps": 100,
+          "side": 0,
+          "signatureType": 0
+        }
+      },
+      "digest": "0x0ed8e9f4bab9037b1583851ccb92b966bc43bdcbb499d6f041cc1214c1e830b1",
+      "struct_hash": "0xdb4b1f0aa691a6be36c8332a8debe3080aee049f57b7346566f4b3ce7a1e8ebe",
+      "signature": "0x73408a690a87827c68819139f4dba7eeb234646f5e84cd60d0925d3a130348ab3331992c0eeaffdb2e07e92ace9340b9945e6eb1b6e4514f5ffcc6c7701dae161c",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "taker": "0x0000000000000000000000000000000000000000",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "expiration": "0",
+        "nonce": "0",
+        "feeRateBps": "100",
+        "side": 0,
+        "signatureType": 0,
+        "signature": "0x73408a690a87827c68819139f4dba7eeb234646f5e84cd60d0925d3a130348ab3331992c0eeaffdb2e07e92ace9340b9945e6eb1b6e4514f5ffcc6c7701dae161c"
+      },
+      "legacy": true,
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "taker": "0x0000000000000000000000000000000000000000",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "0",
+          "nonce": "0",
+          "feeRateBps": "100",
+          "signatureType": 0,
+          "signature": "0x73408a690a87827c68819139f4dba7eeb234646f5e84cd60d0925d3a130348ab3331992c0eeaffdb2e07e92ace9340b9945e6eb1b6e4514f5ffcc6c7701dae161c"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v1_sell_negrisk_exp",
+      "version": 1,
+      "neg_risk": true,
+      "side": "SELL",
+      "verifying_contract": "0xC5d563A36AE78145C45a50134d48A1215220f80a",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "taker": "0x0000000000000000000000000000000000000000",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "10000000",
+        "takerAmount": "5500000",
+        "expiration": "1700003600",
+        "nonce": "0",
+        "feeRateBps": "0",
+        "side": 1,
+        "signatureType": 0
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "taker",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "expiration",
+              "type": "uint256"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "feeRateBps",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "1",
+          "chainId": 137,
+          "verifyingContract": "0xC5d563A36AE78145C45a50134d48A1215220f80a"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "taker": "0x0000000000000000000000000000000000000000",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 10000000,
+          "takerAmount": 5500000,
+          "expiration": 1700003600,
+          "nonce": 0,
+          "feeRateBps": 0,
+          "side": 1,
+          "signatureType": 0
+        }
+      },
+      "digest": "0xd139acc81c388b670498b048c56e20d3656c20d37e521358515a3376be3641f2",
+      "struct_hash": "0xc894c7e14c6ed0f98bf933f1afe90e870f68ba5f4ca22a5c3839ff51e4e18d65",
+      "signature": "0x360849517bb465bc11bf6cc5d13270de18567d548b3568123e47b12d7e74544237b36417a9727d22d5c50efc81d8296e23789641b8a7cadd5bca9c3c4f23ef741b",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "taker": "0x0000000000000000000000000000000000000000",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "10000000",
+        "takerAmount": "5500000",
+        "expiration": "1700003600",
+        "nonce": "0",
+        "feeRateBps": "0",
+        "side": 1,
+        "signatureType": 0,
+        "signature": "0x360849517bb465bc11bf6cc5d13270de18567d548b3568123e47b12d7e74544237b36417a9727d22d5c50efc81d8296e23789641b8a7cadd5bca9c3c4f23ef741b"
+      },
+      "legacy": true,
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "taker": "0x0000000000000000000000000000000000000000",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "10000000",
+          "takerAmount": "5500000",
+          "side": "SELL",
+          "expiration": "1700003600",
+          "nonce": "0",
+          "feeRateBps": "0",
+          "signatureType": 0,
+          "signature": "0x360849517bb465bc11bf6cc5d13270de18567d548b3568123e47b12d7e74544237b36417a9727d22d5c50efc81d8296e23789641b8a7cadd5bca9c3c4f23ef741b"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v1_buy_normal_nonce7",
+      "version": 1,
+      "neg_risk": false,
+      "side": "BUY",
+      "verifying_contract": "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "taker": "0x0000000000000000000000000000000000000000",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "expiration": "0",
+        "nonce": "7",
+        "feeRateBps": "0",
+        "side": 0,
+        "signatureType": 0
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "taker",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "expiration",
+              "type": "uint256"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "feeRateBps",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "1",
+          "chainId": 137,
+          "verifyingContract": "0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "taker": "0x0000000000000000000000000000000000000000",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "expiration": 0,
+          "nonce": 7,
+          "feeRateBps": 0,
+          "side": 0,
+          "signatureType": 0
+        }
+      },
+      "digest": "0x70244d0d1e4a196a9a315fb596557693017c4351f17770cecaaf18787b688bf6",
+      "struct_hash": "0xc17565e65112bcdb369b18834c8b9e99eff1862156d373916f4dfad7f2a4aeb8",
+      "signature": "0x47faeb2d7fe1d784563dd2c73206f421daa258ddd4f94a7d7fb56bb55a82561c11f7e091b018227669d891c793f6b522186fb863ad4b592ccc135fd90bff5c691b",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+        "taker": "0x0000000000000000000000000000000000000000",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "expiration": "0",
+        "nonce": "7",
+        "feeRateBps": "0",
+        "side": 0,
+        "signatureType": 0,
+        "signature": "0x47faeb2d7fe1d784563dd2c73206f421daa258ddd4f94a7d7fb56bb55a82561c11f7e091b018227669d891c793f6b522186fb863ad4b592ccc135fd90bff5c691b"
+      },
+      "legacy": true,
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "signer": "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1",
+          "taker": "0x0000000000000000000000000000000000000000",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "0",
+          "nonce": "7",
+          "feeRateBps": "0",
+          "signatureType": 0,
+          "signature": "0x47faeb2d7fe1d784563dd2c73206f421daa258ddd4f94a7d7fb56bb55a82561c11f7e091b018227669d891c793f6b522186fb863ad4b592ccc135fd90bff5c691b"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      }
+    },
+    {
+      "name": "v2_buy_normal_poly1271",
+      "version": 2,
+      "neg_risk": false,
+      "side": "BUY",
+      "verifying_contract": "0xE111180000d2663C0091e4f400237545B87B996B",
+      "order_type_envelope": "GTC",
+      "fields": {
+        "salt": "123456789012345",
+        "maker": "0x53401b8A61e03c52c0122A50bCDeBA8092af8Fb0",
+        "signer": "0x53401b8A61e03c52c0122A50bCDeBA8092af8Fb0",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 3,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0"
+      },
+      "typed_data": {
+        "primaryType": "Order",
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            }
+          ],
+          "Order": [
+            {
+              "name": "salt",
+              "type": "uint256"
+            },
+            {
+              "name": "maker",
+              "type": "address"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "tokenId",
+              "type": "uint256"
+            },
+            {
+              "name": "makerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "takerAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "side",
+              "type": "uint8"
+            },
+            {
+              "name": "signatureType",
+              "type": "uint8"
+            },
+            {
+              "name": "timestamp",
+              "type": "uint256"
+            },
+            {
+              "name": "metadata",
+              "type": "bytes32"
+            },
+            {
+              "name": "builder",
+              "type": "bytes32"
+            }
+          ]
+        },
+        "domain": {
+          "name": "Polymarket CTF Exchange",
+          "version": "2",
+          "chainId": 137,
+          "verifyingContract": "0xE111180000d2663C0091e4f400237545B87B996B"
+        },
+        "message": {
+          "salt": 123456789012345,
+          "maker": "0x53401b8A61e03c52c0122A50bCDeBA8092af8Fb0",
+          "signer": "0x53401b8A61e03c52c0122A50bCDeBA8092af8Fb0",
+          "tokenId": 12345678900000000000000000000000000000000000000000000000000000000000000000001,
+          "makerAmount": 5500000,
+          "takerAmount": 10000000,
+          "side": 0,
+          "signatureType": 3,
+          "timestamp": 1700000000000,
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "digest": "0x810b8b15c59663788bca53517ee6e41fbae5cf95a4be0d0dde3df772e770049b",
+      "struct_hash": "0xbba4880f5d68a4bb8d963ecc35f255ce8241b4832e40a414f38199e5a1b54f99",
+      "signature": "0x27705af24fd311b8a1a85d388aa3cd25c326a0916fe65ca32e7be019e0cbe10b46d4e7ae5c242098a9b9576a42db17e6705d817f2d79df1ef1ce5ed19c2a8db31c3264e159346253e26a64e00b69032db0e7d32f94628de3e6eecb50304d7af3d2bba4880f5d68a4bb8d963ecc35f255ce8241b4832e40a414f38199e5a1b54f994f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba",
+      "signed_order": {
+        "salt": "123456789012345",
+        "maker": "0x53401b8A61e03c52c0122A50bCDeBA8092af8Fb0",
+        "signer": "0x53401b8A61e03c52c0122A50bCDeBA8092af8Fb0",
+        "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "makerAmount": "5500000",
+        "takerAmount": "10000000",
+        "side": 0,
+        "signatureType": 3,
+        "timestamp": "1700000000000",
+        "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "expiration": "0",
+        "signature": "0x27705af24fd311b8a1a85d388aa3cd25c326a0916fe65ca32e7be019e0cbe10b46d4e7ae5c242098a9b9576a42db17e6705d817f2d79df1ef1ce5ed19c2a8db31c3264e159346253e26a64e00b69032db0e7d32f94628de3e6eecb50304d7af3d2bba4880f5d68a4bb8d963ecc35f255ce8241b4832e40a414f38199e5a1b54f994f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba"
+      },
+      "envelope": {
+        "order": {
+          "salt": 123456789012345,
+          "maker": "0x53401b8A61e03c52c0122A50bCDeBA8092af8Fb0",
+          "signer": "0x53401b8A61e03c52c0122A50bCDeBA8092af8Fb0",
+          "tokenId": "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+          "makerAmount": "5500000",
+          "takerAmount": "10000000",
+          "side": "BUY",
+          "expiration": "0",
+          "signatureType": 3,
+          "timestamp": "1700000000000",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "signature": "0x27705af24fd311b8a1a85d388aa3cd25c326a0916fe65ca32e7be019e0cbe10b46d4e7ae5c242098a9b9576a42db17e6705d817f2d79df1ef1ce5ed19c2a8db31c3264e159346253e26a64e00b69032db0e7d32f94628de3e6eecb50304d7af3d2bba4880f5d68a4bb8d963ecc35f255ce8241b4832e40a414f38199e5a1b54f994f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba"
+        },
+        "owner": "00000000-0000-4000-8000-000000000001",
+        "orderType": "GTC",
+        "deferExec": false,
+        "postOnly": false
+      },
+      "digest_note": "Order EIP-712 digest. POLY_1271 signs a wrapped digest."
+    }
+  ]
+}

@@ -1,0 +1,793 @@
+{
+  "captured_at_utc": "2026-11-27T15:46:40Z",
+  "captured_at_asia_shanghai": "2026-11-27T23:46:40+0800",
+  "note": "Unauthenticated public endpoints only. Arrays trimmed to a representative prefix; _trim records original lengths. No credentials were used. GET /trades (Data API v1) returned HTTP 410 and is retained as a migration sample; live public trades/positions were captured from /v2/trades and /v2/positions.",
+  "token_id": "32338220190071351435772801779725302244575775216413325951443816017994629993401",
+  "public_address_used_for_data_api": "0xc69bd5567b40ef4d11922eaa57e1f9be1c642076",
+  "samples": {
+    "clob_ok": {
+      "url": "https://clob.polymarket.com/ok",
+      "http_status": 200,
+      "content_type": "text/plain; charset=UTF-8",
+      "bytes": 4,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": "OK"
+    },
+    "clob_time": {
+      "url": "https://clob.polymarket.com/time",
+      "http_status": 200,
+      "content_type": "text/plain; charset=UTF-8",
+      "bytes": 10,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": 1795794345
+    },
+    "clob_version": {
+      "url": "https://clob.polymarket.com/version",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 14,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "version": 2
+      }
+    },
+    "clob_book": {
+      "url": "https://clob.polymarket.com/book?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 5301,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "market": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+        "asset_id": "32338220190071351435772801779725302244575775216413325951443816017994629993401",
+        "timestamp": "1795794321001",
+        "hash": "a0b814cb9ac1781e24d1f38d8b57de60e89d1ce5",
+        "bids": [
+          {
+            "price": "0.001",
+            "size": "239574.44"
+          },
+          {
+            "price": "0.002",
+            "size": "108301.24"
+          },
+          {
+            "price": "0.003",
+            "size": "132885.51"
+          }
+        ],
+        "asks": [
+          {
+            "price": "0.999",
+            "size": "2192890.32"
+          },
+          {
+            "price": "0.998",
+            "size": "383971.97"
+          },
+          {
+            "price": "0.997",
+            "size": "60654.19"
+          }
+        ],
+        "min_order_size": "5",
+        "tick_size": "0.001",
+        "neg_risk": false,
+        "last_trade_price": "",
+        "_trim": {
+          "bids_kept": 3,
+          "bids_total": 14,
+          "asks_kept": 3,
+          "asks_total": 137
+        }
+      }
+    },
+    "clob_price_buy": {
+      "url": "https://clob.polymarket.com/price?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401&side=buy",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 18,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "price": "0.014"
+      }
+    },
+    "clob_price_sell": {
+      "url": "https://clob.polymarket.com/price?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401&side=sell",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 18,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "price": "0.015"
+      }
+    },
+    "clob_midpoint": {
+      "url": "https://clob.polymarket.com/midpoint?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 17,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "mid": "0.0145"
+      }
+    },
+    "clob_spread": {
+      "url": "https://clob.polymarket.com/spread?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 19,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "spread": "0.001"
+      }
+    },
+    "clob_tick_size": {
+      "url": "https://clob.polymarket.com/tick-size?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 28,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "minimum_tick_size": 0.001
+      }
+    },
+    "clob_neg_risk": {
+      "url": "https://clob.polymarket.com/neg-risk?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 19,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "neg_risk": false
+      }
+    },
+    "clob_fee_rate": {
+      "url": "https://clob.polymarket.com/fee-rate?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 18,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "base_fee": 1000
+      }
+    },
+    "clob_last_trade_price": {
+      "url": "https://clob.polymarket.com/last-trade-price?token_id=32338220190071351435772801779725302244575775216413325951443816017994629993401",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 32,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "price": "0.014",
+        "side": "SELL"
+      }
+    },
+    "clob_markets_by_token": {
+      "url": "https://clob.polymarket.com/markets-by-token/32338220190071351435772801779725302244575775216413325951443816017994629993401",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 286,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "condition_id": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+        "primary_token_id": "25659310674993675562345759665114759892400026242514633218387667107987341231962",
+        "secondary_token_id": "32338220190071351435772801779725302244575775216413325951443816017994629993401"
+      }
+    },
+    "gamma_markets_one": {
+      "url": "https://gamma-api.polymarket.com/markets?closed=false&active=true&limit=1",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 6176,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "id": "559651",
+        "question": "Xi Jinping out before 2027?",
+        "conditionId": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+        "slug": "xi-jinping-out-before-2027",
+        "endDate": "2027-01-01T04:59:00Z",
+        "liquidity": "289927.11315",
+        "startDate": "2025-07-03T20:37:00.228Z",
+        "outcomes": "[\"Yes\", \"No\"]",
+        "outcomePrices": "[\"0.0145\", \"0.9855\"]",
+        "volume": "17537752.951138",
+        "active": true,
+        "closed": false,
+        "createdAt": "2025-07-03T20:25:56.889606Z",
+        "updatedAt": "2026-11-27T15:43:20.503388Z",
+        "new": false,
+        "featured": false,
+        "submitted_by": "0x91430CaD2d3975766499717fA0D66A78D814E5c5",
+        "archived": false,
+        "resolvedBy": "0x157Ce2d672854c848c9b79C49a8Cc6cc89176a49",
+        "restricted": true,
+        "groupItemTitle": "",
+        "groupItemThreshold": "0",
+        "questionID": "0x1d925c6933062c2e38031293612d8680ffa097c5d3ba2f87a8ecc565bd47183e",
+        "enableOrderBook": true,
+        "orderPriceMinTickSize": 0.001,
+        "orderMinSize": 5,
+        "volumeNum": 17537752.951138,
+        "liquidityNum": 289927.11315,
+        "endDateIso": "2027-01-01",
+        "startDateIso": "2025-07-03",
+        "hasReviewedDates": true,
+        "volume24hr": 3326.777661,
+        "volume1wk": 159970.50064899994,
+        "volume1mo": 1319288.236429,
+        "volume1yr": 14447001.707145998,
+        "clobTokenIds": "[\"32338220190071351435772801779725302244575775216413325951443816017994629993401\", \"25659310674993675562345759665114759892400026242514633218387667107987341231962\"]",
+        "positionIds": [
+          "895257453734540292493143124621755605615887197499956109032745153687078305792",
+          "895257453734540292493143124621755605615887197499956109032745153687078305793"
+        ],
+        "comboStatus": "enabled",
+        "umaBond": "500",
+        "umaReward": "5",
+        "volume24hrClob": 3326.777661,
+        "volume1wkClob": 159970.50064899994,
+        "volume1moClob": 1319288.236429,
+        "volume1yrClob": 14447001.707145998,
+        "volumeClob": 17537752.951138,
+        "liquidityClob": 289927.11315,
+        "makerBaseFee": 1000,
+        "takerBaseFee": 1000,
+        "customLiveness": 0,
+        "acceptingOrders": true,
+        "negRisk": false,
+        "negRiskRequestID": "",
+        "events": [
+          {
+            "id": "30828",
+            "ticker": "xi-jinping-out-before-2027",
+            "slug": "xi-jinping-out-before-2027",
+            "title": "Xi Jinping out before 2027?",
+            "description": "This market will resolve to \"Yes\" if China's General Secretary of the Communist Party, Xi Jinping, is removed from power for any length of time between July 3, 2025, and December 31, 2026, 11:59 PM ET. Otherwise, this market will resolve to \"No\".\n\nCCP General Secretary Xi Jinping will be considered removed from power if he announces his resignation from his role as General Secretary, or is otherwise dismissed, detained, disqualified, or otherwise loses his position or is prevented from fulfilling his duties as General Secretary within this market's timeframe.\n\nThe primary resolution source for this market will be a consensus of credible reporting.",
+            "resolutionSource": "",
+            "startDate": "2025-07-03T20:37:00.228Z",
+            "creationDate": "2025-07-03T20:37:17.339044Z",
+            "endDate": "2027-01-01T04:59:00Z",
+            "image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/xi-jinping-out-in-2025-EjF4SM20eaa3.jpg",
+            "icon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/xi-jinping-out-in-2025-EjF4SM20eaa3.jpg",
+            "active": true,
+            "closed": false,
+            "archived": false,
+            "new": false,
+            "featured": false,
+            "restricted": true,
+            "liquidity": 289927.11315,
+            "volume": 17537752.951138,
+            "openInterest": 4461517.257615,
+            "createdAt": "2025-07-03T20:25:55.760196Z",
+            "updatedAt": "2026-11-27T15:45:36.458966Z",
+            "competitive": 0.8092511978435074,
+            "volume24hr": 3326.777661,
+            "volume1wk": 159970.50064899994,
+            "volume1mo": 1319288.236429,
+            "volume1yr": 14447001.707145998,
+            "enableOrderBook": true,
+            "liquidityClob": 289927.11315,
+            "commentCount": 709,
+            "series": [
+              {
+                "id": "10150",
+                "ticker": "xi-jinping-out",
+                "slug": "xi-jinping-out",
+                "title": "Xi Jinping out",
+                "seriesType": "single",
+                "image": "",
+                "icon": "",
+                "active": true,
+                "closed": false,
+                "archived": false,
+                "featured": false,
+                "restricted": true,
+                "createdAt": "2025-07-03T20:26:34.992616Z",
+                "updatedAt": "2026-11-27T15:43:52.547234Z",
+                "volume24hr": 3326.777661,
+                "volume": 17537752.951138,
+                "liquidity": 286927.35315,
+                "commentCount": 834
+              }
+            ],
+            "cyom": false,
+            "showAllOutcomes": true,
+            "showMarketImages": true,
+            "enableNegRisk": false,
+            "automaticallyActive": true,
+            "seriesSlug": "xi-jinping-out",
+            "negRiskAugmented": false,
+            "cumulativeMarkets": false,
+            "pendingDeployment": false,
+            "deploying": false,
+            "eventMetadata": {
+              "context_requires_regen": true
+            },
+            "version": "v1"
+          }
+        ],
+        "ready": false,
+        "funded": false,
+        "acceptingOrdersTimestamp": "2025-07-03T20:36:33Z",
+        "cyom": false,
+        "competitive": 0.8092511978435074,
+        "approved": true,
+        "clobRewards": [
+          {
+            "id": "303430",
+            "conditionId": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+            "assetAddress": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+            "rewardsAmount": 0,
+            "rewardsDailyRate": 6,
+            "startDate": "2026-11-17",
+            "endDate": "2500-12-31"
+          }
+        ],
+        "rewardsMinSize": 200,
+        "rewardsMaxSpread": 1.5,
+        "spread": 0.001,
+        "oneWeekPriceChange": -0.002,
+        "oneMonthPriceChange": -0.019,
+        "oneYearPriceChange": -0.1005,
+        "lastTradePrice": 0.014,
+        "bestBid": 0.014,
+        "bestAsk": 0.015,
+        "automaticallyActive": true,
+        "clearBookOnStart": true,
+        "manualActivation": false,
+        "negRiskOther": false,
+        "umaResolutionStatuses": "[]",
+        "pendingDeployment": false,
+        "deploying": false,
+        "deployingTimestamp": "2025-07-03T20:35:48.270879Z",
+        "rfqEnabled": false,
+        "holdingRewardsEnabled": true,
+        "feesEnabled": true,
+        "feeType": "politics_fees",
+        "feeSchedule": {
+          "exponent": 1,
+          "rate": 0.01,
+          "takerOnly": true,
+          "rebateRate": 0.25
+        },
+        "fallbackResolutionType": "none",
+        "resolutionMechanism": "oracle",
+        "tradingEligible": true,
+        "version": "v1"
+      }
+    },
+    "gamma_market_by_id": {
+      "url": "https://gamma-api.polymarket.com/markets/559651",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 3837,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "id": "559651",
+        "question": "Xi Jinping out before 2027?",
+        "conditionId": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+        "slug": "xi-jinping-out-before-2027",
+        "endDate": "2027-01-01T04:59:00Z",
+        "liquidity": "289927.11315",
+        "startDate": "2025-07-03T20:37:00.228Z",
+        "outcomes": "[\"Yes\", \"No\"]",
+        "outcomePrices": "[\"0.0145\", \"0.9855\"]",
+        "volume": "17537752.951138",
+        "active": true,
+        "closed": false,
+        "createdAt": "2025-07-03T20:25:56.889606Z",
+        "updatedAt": "2026-11-27T15:43:20.503388Z",
+        "new": false,
+        "featured": false,
+        "submitted_by": "0x91430CaD2d3975766499717fA0D66A78D814E5c5",
+        "archived": false,
+        "resolvedBy": "0x157Ce2d672854c848c9b79C49a8Cc6cc89176a49",
+        "restricted": true,
+        "groupItemTitle": "",
+        "groupItemThreshold": "0",
+        "questionID": "0x1d925c6933062c2e38031293612d8680ffa097c5d3ba2f87a8ecc565bd47183e",
+        "enableOrderBook": true,
+        "orderPriceMinTickSize": 0.001,
+        "orderMinSize": 5,
+        "volumeNum": 17537752.951138,
+        "liquidityNum": 289927.11315,
+        "endDateIso": "2027-01-01",
+        "startDateIso": "2025-07-03",
+        "hasReviewedDates": true,
+        "volume24hr": 3326.777661,
+        "volume1wk": 159970.50064899994,
+        "volume1mo": 1319288.236429,
+        "volume1yr": 14447001.707145998,
+        "clobTokenIds": "[\"32338220190071351435772801779725302244575775216413325951443816017994629993401\", \"25659310674993675562345759665114759892400026242514633218387667107987341231962\"]",
+        "positionIds": [
+          "895257453734540292493143124621755605615887197499956109032745153687078305792",
+          "895257453734540292493143124621755605615887197499956109032745153687078305793"
+        ],
+        "comboStatus": "enabled",
+        "umaBond": "500",
+        "umaReward": "5",
+        "volume24hrClob": 3326.777661,
+        "volume1wkClob": 159970.50064899994,
+        "volume1moClob": 1319288.236429,
+        "volume1yrClob": 14447001.707145998,
+        "volumeClob": 17537752.951138,
+        "liquidityClob": 289927.11315,
+        "makerBaseFee": 1000,
+        "takerBaseFee": 1000,
+        "customLiveness": 0,
+        "acceptingOrders": true,
+        "negRisk": false,
+        "negRiskRequestID": "",
+        "ready": false,
+        "funded": false,
+        "acceptingOrdersTimestamp": "2025-07-03T20:36:33Z",
+        "cyom": false,
+        "competitive": 0.8092511978435074,
+        "approved": true,
+        "clobRewards": [
+          {
+            "id": "303430",
+            "conditionId": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+            "assetAddress": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+            "rewardsAmount": 0,
+            "rewardsDailyRate": 6,
+            "startDate": "2026-11-17",
+            "endDate": "2500-12-31"
+          }
+        ],
+        "rewardsMinSize": 200,
+        "rewardsMaxSpread": 1.5,
+        "spread": 0.001,
+        "oneWeekPriceChange": -0.002,
+        "oneMonthPriceChange": -0.019,
+        "oneYearPriceChange": -0.1005,
+        "lastTradePrice": 0.014,
+        "bestBid": 0.014,
+        "bestAsk": 0.015,
+        "automaticallyActive": true,
+        "clearBookOnStart": true,
+        "manualActivation": false,
+        "negRiskOther": false,
+        "umaResolutionStatuses": "[]",
+        "pendingDeployment": false,
+        "deploying": false,
+        "deployingTimestamp": "2025-07-03T20:35:48.270879Z",
+        "rfqEnabled": false,
+        "holdingRewardsEnabled": true,
+        "feesEnabled": true,
+        "feeType": "politics_fees",
+        "feeSchedule": {
+          "exponent": 1,
+          "rate": 0.01,
+          "takerOnly": true,
+          "rebateRate": 0.25
+        },
+        "fallbackResolutionType": "none",
+        "resolutionMechanism": "oracle",
+        "tradingEligible": true,
+        "version": "v1"
+      }
+    },
+    "clob_market_by_condition": {
+      "url": "https://clob.polymarket.com/markets/0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 2095,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "enable_order_book": true,
+        "active": true,
+        "closed": false,
+        "archived": false,
+        "accepting_orders": true,
+        "accepting_order_timestamp": "2025-07-03T20:36:33Z",
+        "minimum_order_size": 5,
+        "minimum_tick_size": 0.001,
+        "condition_id": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+        "question_id": "0x1d925c6933062c2e38031293612d8680ffa097c5d3ba2f87a8ecc565bd47183e",
+        "question": "Xi Jinping out before 2027?",
+        "description": "This market will resolve to \"Yes\" if China's General Secretary of the Communist Party, Xi Jinping, is removed from power for any length of time between July 3, 2025, and December 31, 2026, 11:59 PM ET. Otherwise, this market will resolve to \"No\".\n\nCCP General Secretary Xi Jinping will be considered removed from power if he announces his resignation from his role as General Secretary, or is otherwise dismissed, detained, disqualified, or otherwise loses his position or is prevented from fulfilling his duties as General Secretary within this market's timeframe.\n\nThe primary resolution source for this market will be a consensus of credible reporting.",
+        "market_slug": "xi-jinping-out-before-2027",
+        "end_date_iso": "2027-01-01T00:00:00Z",
+        "game_start_time": null,
+        "seconds_delay": 0,
+        "fpmm": "",
+        "maker_base_fee": 1000,
+        "taker_base_fee": 1000,
+        "notifications_enabled": true,
+        "neg_risk": false,
+        "neg_risk_market_id": "",
+        "neg_risk_request_id": "",
+        "icon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/xi-jinping-out-in-2025-EjF4SM20eaa3.jpg",
+        "image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/xi-jinping-out-in-2025-EjF4SM20eaa3.jpg",
+        "rewards": {
+          "rates": [
+            {
+              "asset_address": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+              "rewards_daily_rate": 6
+            }
+          ],
+          "min_size": 200,
+          "max_spread": 1.5
+        },
+        "is_50_50_outcome": false,
+        "tokens": [
+          {
+            "token_id": "32338220190071351435772801779725302244575775216413325951443816017994629993401",
+            "outcome": "Yes",
+            "price": 0.0145,
+            "winner": false
+          },
+          {
+            "token_id": "25659310674993675562345759665114759892400026242514633218387667107987341231962",
+            "outcome": "No",
+            "price": 0.9855,
+            "winner": false
+          }
+        ],
+        "tags": [
+          "world affairs",
+          "Geopolitics",
+          "World",
+          "Earn 3.25%",
+          "HFC"
+        ],
+        "version": "v1"
+      }
+    },
+    "data_api_trades": {
+      "url": "https://data-api.polymarket.com/trades?limit=5",
+      "http_status": 410,
+      "content_type": "application/json",
+      "bytes": 159,
+      "captured_at_utc": "2026-11-27T15:45:45Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:45:45+0800",
+      "body": {
+        "error": "Data API v1 has been retired",
+        "migration": "https://data-api.polymarket.com/v2/",
+        "docs": "https://docs.polymarket.com/api-reference/data-api/overview"
+      },
+      "error": "HTTP Error 410: Gone"
+    },
+    "data_api_v2_trades": {
+      "url": "https://data-api.polymarket.com/v2/trades?limit=5",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 4077,
+      "captured_at_utc": "2026-11-27T15:46:40Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:46:40+0800",
+      "body": {
+        "data": [
+          {
+            "proxy_wallet": "0xc69bd5567b40ef4d11922eaa57e1f9be1c642076",
+            "side": "BUY",
+            "token_id": "33339798372916037220786136133406478491116150628220441951753426683441228279665",
+            "condition_id": "0xefa17dee3af09f69f9ddf245b969aa4efbe7c71cdf06ee49d694408bc33e2ed2",
+            "size": 5.0,
+            "price": 0.002,
+            "timestamp": 1795794398,
+            "title": "Will Shakhtar Donetsk win the 2026-27 UEFA Champions League Championship?",
+            "slug": "will-shakhtar-donetsk-win-the-2026-27-uefa-champions-league-championship-20260701202025578",
+            "icon": "",
+            "event_slug": "",
+            "outcome": "Yes",
+            "outcome_index": 999,
+            "transaction_hash": "0x65faeb1197e2399114e5d22c72172ca937593887351f1acc895931dcf944a25f"
+          },
+          {
+            "proxy_wallet": "0x446a58dbb713fd2c853d6b617aafb4dcaeda5f40",
+            "side": "SELL",
+            "token_id": "74859247443971242220075249833905598440388354235923285822335419020873275169500",
+            "condition_id": "0x809d72e2af4898167d30824e0ef21838a377359894d234f494754d2d3fdb7e32",
+            "size": 24.63,
+            "price": 0.18,
+            "timestamp": 1795794398,
+            "title": "Will the highest temperature in Shanghai be 16°C on November 29?",
+            "slug": "highest-temperature-in-shanghai-on-november-29-2026-16c",
+            "icon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/shanghai-98a00e357b.png",
+            "event_slug": "",
+            "outcome": "Yes",
+            "outcome_index": 999,
+            "transaction_hash": "0xa5f6e3a7c087ef72407a85a02a19516457343d0d291c371700fe6c3837861042"
+          },
+          {
+            "proxy_wallet": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+            "side": "BUY",
+            "token_id": "9107177102541731000280629582963126640000831845901584481225666079418986275008",
+            "condition_id": "0x07f6caa8435ae1809d326d6bedb3593f21aabc4d454c78bd70479097658e5711",
+            "size": 50.0,
+            "price": 0.058,
+            "timestamp": 1795794398,
+            "title": "Exact Score: Lusail SC 1 - 0 Al Arabi Doha SC?",
+            "slug": "qat1-lus-ara-2026-11-27-exact-score-1-0",
+            "icon": "",
+            "event_slug": "",
+            "outcome": "Yes",
+            "outcome_index": 999,
+            "transaction_hash": "0x8a7995f76c395f83fa72c455adb34a1edf4a71971f1fe3b9471c7af5efdd4ea1"
+          }
+        ],
+        "pagination": {
+          "limit": 5,
+          "offset": 0,
+          "has_more": true,
+          "next_cursor": "eyJkYXRhIjp7InR5cGUiOiJ0cmFkZXMiLCJwYXJhbXMiOnsibCI6NSwidHMiOjE3OTU3OTQzOTgsInNxIjoiOTgwNTkyODAwMDA2MjA4ODkwIiwiZCI6NX19LCJzaWciOiJiMDdkOTBhNWFmOWU4MGYwZjc2MzIyOGI5MmE4YzA4MiJ9"
+        },
+        "_trim": {
+          "kept": 3,
+          "total": 5
+        }
+      }
+    },
+    "data_api_v2_positions": {
+      "url": "https://data-api.polymarket.com/v2/positions?user=0xc69bd5567b40ef4d11922eaa57e1f9be1c642076&limit=5",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 7982,
+      "captured_at_utc": "2026-11-27T15:46:40Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:46:40+0800",
+      "body": {
+        "data": [
+          {
+            "proxy_wallet": "0xc69bd5567b40ef4d11922eaa57e1f9be1c642076",
+            "token_id": "72124122290544676180649446361286110783036719708416445885128005712791084834081",
+            "condition_id": "0x9721dcae7605aa65cf37db2d836a59d5b35d49035751bf4214d922720358e83e",
+            "current_size": 3079.99,
+            "avg_price": 0.7231,
+            "entry_cost_usdc": 2227.1498,
+            "entry_fees_usdc": 30.80622,
+            "total_cost_usdc": 2257.95602,
+            "current_price": 0.9995,
+            "current_value": 3078.45,
+            "total_size": 3079.99,
+            "realized_pnl": 0.0,
+            "unrealized_pnl": 851.3001,
+            "total_pnl": 851.3001,
+            "percent_pnl": 38.2237,
+            "percent_realized_pnl": 38.2237,
+            "status": "OPEN",
+            "redeemable": false,
+            "mergeable": false,
+            "negative_risk": false,
+            "archived": false,
+            "title": "Dota 2: GamerLegion vs 1win (BO3) - BLAST Slam Playoffs",
+            "slug": "dota2-gl-1win-2026-11-27",
+            "icon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/dota2-7ffacddb21.jpg",
+            "event_id": "1464678",
+            "event_slug": "dota2-gl-1win-2026-11-27",
+            "event_title": "Dota 2: GamerLegion vs 1win (BO3) - BLAST Slam Playoffs",
+            "group_item_title": "Match Winner",
+            "outcome": "1win",
+            "outcome_index": 1,
+            "opposite_outcome": "GamerLegion",
+            "opposite_token_id": "94374595080242484418541161802443290860172602349237326601893282359645752003928",
+            "end_date": "2026-11-27",
+            "last_event_at": 1795789280,
+            "first_entry_at": 1795788877,
+            "verified": false
+          },
+          {
+            "proxy_wallet": "0xc69bd5567b40ef4d11922eaa57e1f9be1c642076",
+            "token_id": "22934791699102063598685445058269614352319797541150762608875783028655376245363",
+            "condition_id": "0x91e20860241f7c90fcff5ec348a68f953bd66a02d5662ac26cab32ac1f904be6",
+            "current_size": 8462.5595,
+            "avg_price": 0.1181,
+            "entry_cost_usdc": 999.9949,
+            "entry_fees_usdc": 8.81832,
+            "total_cost_usdc": 1008.81322,
+            "current_price": 0.119,
+            "current_value": 1007.0445,
+            "total_size": 8462.5595,
+            "realized_pnl": 0.0,
+            "unrealized_pnl": 7.0495,
+            "total_pnl": 7.0495,
+            "percent_pnl": 0.7049,
+            "percent_realized_pnl": 0.7049,
+            "status": "OPEN",
+            "redeemable": false,
+            "mergeable": false,
+            "negative_risk": true,
+            "archived": false,
+            "title": "Will Pedro Sánchez be the next Prime Minister of Spain?",
+            "slug": "will-pedro-sanchez-be-the-next-prime-minister-of-spain-20260625005710096",
+            "icon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/spain-pm-fade3-pedro-sanchez-b30c281cfa.jpg",
+            "event_id": "637442",
+            "event_slug": "next-prime-minister-of-spain-20260625005215443",
+            "event_title": "Next Prime Minister of Spain?",
+            "group_item_title": "Pedro Sánchez",
+            "outcome": "Yes",
+            "outcome_index": 0,
+            "opposite_outcome": "No",
+            "opposite_token_id": "35291645172588917457521605652032084946130296187859859151580316412122619317107",
+            "end_date": "2026-11-30",
+            "last_event_at": 1795793812,
+            "first_entry_at": 1795793812,
+            "verified": false
+          }
+        ],
+        "pagination": {
+          "limit": 5,
+          "offset": 0,
+          "has_more": true,
+          "next_cursor": "eyJkYXRhIjp7InR5cGUiOiJwb3NpdGlvbnMiLCJwYXJhbXMiOnsibCI6NSwiZCI6NSwiayI6IjQyOC4zNTAyIiwidCI6IjU3MDU2MDMzMTQyMzA3MDIyODM5NzY5MDQ3NzEyNzkxOTAxMjMxMjEzMzA3MDI1NjI0MTYyMzg5OTk4OTc5NjkxNzE0MjgxODgyOTU5IiwiYSI6InUiLCJhdiI6IjB4YzY5YmQ1NTY3YjQwZWY0ZDExOTIyZWFhNTdlMWY5YmUxYzY0MjA3NiIsInN0IjoiT1BFTiIsInMiOiJDVVJSRU5UX1ZBTFVFIiwiZGlyIjoiREVTQyJ9fSwic2lnIjoiMzkyZTg1ZTA5OWVjY2Q5OTk5MTgzMzEzZDIwODAzMjkifQ"
+        },
+        "_trim": {
+          "kept": 2,
+          "total": 5
+        }
+      }
+    },
+    "data_api_v2_trades_by_user": {
+      "url": "https://data-api.polymarket.com/v2/trades?user=0xc69bd5567b40ef4d11922eaa57e1f9be1c642076&limit=3",
+      "http_status": 200,
+      "content_type": "application/json",
+      "bytes": 3090,
+      "captured_at_utc": "2026-11-27T15:46:40Z",
+      "captured_at_asia_shanghai": "2026-11-27T23:46:40+0800",
+      "body": {
+        "data": [
+          {
+            "proxy_wallet": "0xc69bd5567b40ef4d11922eaa57e1f9be1c642076",
+            "side": "BUY",
+            "token_id": "33339798372916037220786136133406478491116150628220441951753426683441228279665",
+            "condition_id": "0xefa17dee3af09f69f9ddf245b969aa4efbe7c71cdf06ee49d694408bc33e2ed2",
+            "size": 5.0,
+            "price": 0.002,
+            "timestamp": 1795794398,
+            "title": "Will Shakhtar Donetsk win the 2026-27 UEFA Champions League Championship?",
+            "slug": "will-shakhtar-donetsk-win-the-2026-27-uefa-champions-league-championship-20260701202025578",
+            "icon": "",
+            "event_slug": "uefa-champions-league-2027-champion-20260701202025549",
+            "outcome": "Yes",
+            "outcome_index": 0,
+            "transaction_hash": "0x65faeb1197e2399114e5d22c72172ca937593887351f1acc895931dcf944a25f"
+          },
+          {
+            "proxy_wallet": "0xc69bd5567b40ef4d11922eaa57e1f9be1c642076",
+            "side": "BUY",
+            "token_id": "33339798372916037220786136133406478491116150628220441951753426683441228279665",
+            "condition_id": "0xefa17dee3af09f69f9ddf245b969aa4efbe7c71cdf06ee49d694408bc33e2ed2",
+            "size": 5.0,
+            "price": 0.002,
+            "timestamp": 1795794398,
+            "title": "Will Shakhtar Donetsk win the 2026-27 UEFA Champions League Championship?",
+            "slug": "will-shakhtar-donetsk-win-the-2026-27-uefa-champions-league-championship-20260701202025578",
+            "icon": "",
+            "event_slug": "uefa-champions-league-2027-champion-20260701202025549",
+            "outcome": "Yes",
+            "outcome_index": 0,
+            "transaction_hash": "0x1367104a55e1035a452fcfeb308b08d95b6a6a7119911ce9e9844a4576cc4a8d"
+          }
+        ],
+        "pagination": {
+          "limit": 3,
+          "offset": 0,
+          "has_more": true,
+          "next_cursor": "eyJkYXRhIjp7InR5cGUiOiJ0cmFkZXMiLCJwYXJhbXMiOnsibCI6MywidHMiOjE3OTU3OTQzOTcsInNxIjoiOTgwNTkyNzkwMDAzOTAyMjQwIiwiZCI6MywidSI6IjB4YzY5YmQ1NTY3YjQwZWY0ZDExOTIyZWFhNTdlMWY5YmUxYzY0MjA3NiJ9fSwic2lnIjoiZGNkNGE3MzA0MTdhNzBkMmQ3Y2Y3N2FkMDNhNDA2NWUifQ"
+        },
+        "_trim": {
+          "kept": 2,
+          "total": 3
+        }
+      }
+    }
+  },
+  "redacted": true
+}
