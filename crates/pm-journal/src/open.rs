@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 pub(crate) const GENESIS: &str = "seg-00000000000000000001.pmj";
 const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 
+/// Known uses the in-process RecordedSync. Slice A specifies an argument-free
+/// KnownOnDisk bound for clean cross-process reopen.
+///
 /// live_bound_default
 /// ```compile_fail,E0599
 /// use pm_journal::LiveBound;

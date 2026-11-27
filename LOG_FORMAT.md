@@ -179,21 +179,37 @@ prev_segment_sha256. Otherwise return NonGenesisSegment untouched. Reopen contin
 the last segment and never creates a second one. P9d checks the manifest and chain
 before classify (F13).
 
-Map LiveBound::Fresh -> Fresh, LiveBound::Known(r) -> Known(r as SyncPoint), and
-open_acknowledged -> UnknownOperatorAcked. MidCorruption{reason} surfaces as
-OpenError::Refused. Before M1c a new live process may use only Fresh on an empty
-directory. M0 tests reopen with Known in the process that obtained RecordedSync.
+Map LiveBound::Fresh -> Fresh and LiveBound::Known(r) -> Known(r as SyncPoint).
+Map open_acknowledged -> UnknownOperatorAcked. MidCorruption{reason} surfaces as OpenError::Refused.
+KnownOnDisk takes no argument. In M0 a new OS process given only the journal directory
+uses KnownOnDisk to derive L by classify from disk alone (ours).
+The Writer holds LOCK for its life. Any second open returns Locked and touches nothing.
+Under LOCK, KnownOnDisk uses the Known segment name grammar and the same UnknownEntry,
+MultiSegment and NonGenesisSegment refusals. Either open may create an empty LOCK before refusal.
+With no final segment, both return Refused{segment: 0, offset: 0, reason: DurableDamage}
+before removing any tmp. Both clean up the orphan tmp only after finding a valid genesis.
+Read the sole genesis segment. Map KnownOnDisk to DurableBound::Known(SyncPoint { segment: 0,
+offset: <exclusive end of those bytes> }) and call classify. On Clean, L is Clean.end.
+Rejected: inferring UnknownOperatorAcked on live restart. LiveBound has no such variant.
+Without a recorded L, a new process cannot prove the suffix is cuttable. A bad-CRC
+fsynced last record could otherwise look like TornTail.
+With L at the end of the bytes present, torn tails, zero tails and CRC or mid-file damage
+return OpenError::Refused. The reason is DurableDamage when D precedes L, or another
+MidCorruption reason such as SeqGap or TailTooLong. The bytes stay untouched.
+KnownOnDisk returns no TailNeedsRecovery and makes no cut.
 Before M1c open_live refuses TornTail or ZeroTail with OpenError::TailNeedsRecovery
 and leaves the segment untouched. From P9b1 only open_acknowledged may cut, following
 section 9.
-Before M1c no public entry point cuts a ZeroTail. open_live refuses it with TailNeedsRecovery.
+Before M1c no public entry point cuts a ZeroTail. open_live with a recorded L refuses a ZeroTail verdict with TailNeedsRecovery.
 open_acknowledged maps to UnknownOperatorAcked, which classify refuses as ZeroTailUnproven.
 From M1c a ZeroTail cut requires Known L, from pm-ctl check --fix with a recorded L
 or open_live with a RecordedSync. Zero-tail restarts need an operator before M1c (ours).
-OpenError carries no unacked_cuts. Until M1c a new live process gets FreshNotEmpty on a nonempty journal.
+OpenError carries no unacked_cuts. Fresh on an intact nonempty directory yields FreshNotEmpty.
+M1c adds the manifest/checkpoint reader that constructs RecordedSync for cross-process live restart.
+Slice A keeps open_acknowledged pm-ctl only, with zero production callers. Repair, backup and ack behaviour stay frozen.
 A new pm-ctl process uses open_acknowledged to report unacked cuts after restart.
 On clean reopen, open_live fdatasyncs the segment and fsyncs the journal directory before returning.
-Only then does synced_point() start at Clean.end. Bytes read from the page cache lack durability proof until then.
+Only then does synced_point() start at Clean.end and the new process may append. Bytes read from the page cache lack durability proof until then.
 The M1c manifest and checkpoint writers live in pm-journal and read RecordedSync through pub(crate) fields.
 There is no public accessor. M0 uses RecordedSync only in the process that obtained it (ours).
 Rejected for now: a directory identity check. RecordedSync stays Clone + Copy. In M1c open_live checks the segment index, the SHA-256 of the genesis SegmentStart frame and the SHA-256 of the last frame ending at L under LOCK. This distinguishes copies that share a genesis but diverge by L.
@@ -601,7 +617,7 @@ impl OperatorAck {
 }
 #[derive(Clone, Copy)]
 pub struct RecordedSync { .. } // Private fields, no constructor.
-pub enum LiveBound { Fresh, Known(RecordedSync) }
+pub enum LiveBound { Fresh, Known(RecordedSync), KnownOnDisk }
 /// P9b1 reports only this open’s cut. P9b2 adds unacked_cuts for outstanding cuts.
 pub struct OpenReport { pub last_seq: Option<u64>, pub cut: Option<Cut> }
 /// backup is the final path: backup/<segment-file-name>.cut-<truncate_at>.<generation>.
@@ -618,7 +634,10 @@ pub enum OpenError { Locked, Io(io::ErrorKind), Refused { segment: usize, offset
 pub struct Writer { .. }
 impl Writer {
     /// On create, sync SegmentStart and its parent directory before issuing a proof.
-    /// Before M1c refuse recoverable tails with TailNeedsRecovery.
+    /// KnownOnDisk derives L by classify from disk with no RecordedSync argument.
+    /// With no final segment it returns Refused{0,0,DurableDamage}.
+    /// It leaves torn tails, zero tails and CRC damage untouched and returns Refused without a cut.
+    /// Before M1c a recoverable suffix after a recorded L returns TailNeedsRecovery.
     /// From P9a2 through P9c, refuse a second segment with MultiSegment.
     pub fn open_live(dir: &Path, run_id: u32, bound: LiveBound) -> Result<(Writer, OpenReport), OpenError>;
     /// pm-ctl only. Use the section 9 publish rule for the backup and, after verification, the .note sidecar before set_len.
@@ -788,7 +807,10 @@ journal client with real record classes, release and a counting stub venue.
 | `open_cut_raises_p1_and_holds_placements` | Cut and unacked_cuts identify the backup. The caller harness raises P1 with the operator note and holds placements. | P9b2/d8b |
 | `restart_after_truncate_still_raises_p1` | Crash after truncate and before the alarm. A new pm-ctl process reopens with open_acknowledged. Its OpenReport.unacked_cuts lists the cut. The .note survives and the caller raises P1 with its text. | P9b2/R14 |
 | `open_unacked_cut_reported_every_open` | Reopen twice. With .note, an invalid .ack, .ack.bad-1 and a .tmp companion present before each open, assert exactly `[final]` every time. After operator ack, verify the note in .ack and reopen with an empty list. | P9b2/F4 |
-| `known_without_segment_refuses_durable_damage` | Remove the final segment. Known returns Refused{segment: 0, offset: 0, reason: DurableDamage}. An orphan tmp is preserved. | P9a2 |
+| `known_without_segment_refuses_durable_damage` | Remove the final segment. Known returns Refused{segment: 0, offset: 0, reason: DurableDamage}. An orphan tmp is preserved. KnownOnDisk uses the same refusal (see `known_on_disk_refuses_torn_zero_and_crc_damage`). | P9a2 |
+| `known_on_disk_second_process_reopens_and_appends` | A first OS process writes at least one user record, commits (fsync), and drops the Writer (releases LOCK). A second OS process is spawned with std::process (the journal integration-test binary re-execed with an env var and --exact); it is given only the directory path, opens with LiveBound::KnownOnDisk, sees last_seq and synced_point at Clean.end, appends one record and commits. After the child exits 0 the parent, opening again, observes the child's record and the advanced last_seq. | slice A |
+| `known_on_disk_refuses_torn_zero_and_crc_damage` | KnownOnDisk refuses and leaves a snapshot of names, bytes and mtimes unchanged (LOCK may be created): a torn tail after a clean prefix, a zero tail, CRC damage in a complete frame, and a missing / zero-segment directory. The zero-segment case is Refused{segment: 0, offset: 0, reason: DurableDamage}. Torn, zero-tail and CRC damage are OpenError::Refused (DurableDamage or another MidCorruption reason), never TailNeedsRecovery and never a cut or backup/. | slice A |
+| `known_on_disk_lock_held_by_live_process_refused` | While a live Writer holds LOCK in one OS process, a second OS process (same spawn pattern) opens the same directory with KnownOnDisk, returns Locked and touches nothing. | slice A |
 | `known_cleans_segment_temporaries_before_tail_refusal` | With a valid genesis and a torn tail, Known removes both segment temporaries and fsyncs the directory before classify returns a tail verdict. Open returns TailNeedsRecovery. backup/evidence.tmp stays unchanged. | P9a2 |
 | `open_p9a_refuses_tail_untouched` | Torn and Zero return TailNeedsRecovery with matching kind, segment, at and len. Bytes stay unchanged. No backup/ exists. | P9a2/F5 |
 | `open_lone_nongenesis_segment_refused` | Vary filename first_seq, first record kind, SegmentStart.first_seq, frame seq and previous hash. Known returns NonGenesisSegment before tmp cleanup and touches nothing. | P9a2/F8 |
