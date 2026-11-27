@@ -72,6 +72,15 @@ fn config() -> Option<Config> {
     })
 }
 fn run(mut c: Config) -> Result<()> {
+    let mut lock_path = c.state.as_os_str().to_owned();
+    lock_path.push(".lock");
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+    // On Unix this calls flock(LOCK_EX | LOCK_NB). Keep the fd across snapshot renames.
+    lock.try_lock().map_err(io::Error::from)?;
     let listener = http::listen(c.addr)?;
     let mut state = if c.init {
         State::init(&c.state, &c.domain)?

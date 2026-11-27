@@ -500,6 +500,7 @@ Set `--idle-timeout-ms` and `--read-timeout-ms` on every accepted connection.
 Both default to 2000. Idle bounds the complete header and read bounds the body.
 Log a timeout, drop the connection and continue the serial accept loop.
 
+Before binding, take a non-blocking exclusive flock on the sibling `<state>.lock` file and hold it until exit.
 Use `--init` for first creation. Write a valid empty v2 snapshot with the magic
 header, zero posts and the trailer. A sibling `.initialized` marker prevents a second initialization if the snapshot disappears.
 Refuse startup if initialized state is missing.
@@ -509,8 +510,11 @@ and fsync the parent directory before replying.
 The TSV snapshot starts with `pm-mock-exchange-v2`. The `posts` count includes
 every POST /order attempt, including rejected requests. Order rows hold accepted
 orders keyed by the mock's digest. Book rows count accepted orders by
-(asset, side, price, size), including terminal orders. The
+(asset, side, price, size), including terminal orders. Price and size use six decimal places.
+Values that differ beyond this precision can share a key and raise a false duplicate alarm.
+Every accepted order still contributes to the count. The
 `end <order_count> <checksum>` trailer covers every preceding byte with Keccak-256.
+The trailer is a checksum, not a MAC. A deliberately recomputed trailer can admit a consistent forgery.
 Reload recomputes each digest using the process domain and checks the book counts.
 Refuse a bad header, truncation, count or checksum mismatch, duplicate row,
 unknown status, changed salt or amount, or a status bit flip with a stale trailer.
@@ -639,8 +643,10 @@ with `{}`. Unknown control paths return 404. Control routes are never held,
 dropped or lagged.
 
 **Snapshot and implementation bounds.** The `pm-mock-exchange-v2` snapshot includes the PENDING status token and an optional trailing
-accept-time column for list lag. The checksum covers the optional column. PENDING orders count toward POST attempts
-but enter the book only on application to LIVE. A missing column means the order is already
+accept-time column for list lag. New rows append quoted order type and market after accept-time (empty when absent).
+Older rows read back with empty strings for the new fields. Exact and list reads return the maker
+address, order type and market, with an empty market when omitted from the POST. The checksum covers these columns. PENDING orders count toward POST attempts
+but enter the book only on application to LIVE. A missing or empty accept-time means the order is already
 visible. A corrupt or unknown status still refuses to open the snapshot.
 The mock never starts empty on that error.
 
@@ -653,7 +659,7 @@ The implementation commit adds one test for each knob. OI-1 stays open. S6 Void
 policy remains undecided and out of scope. WS stalls (S9) are also out of scope.
 
 **Later, not in E1.** Add `GET /data/orders?next_cursor=…` (query strings return 404 today)
-and OpenOrder fields `maker_address`, `market`, `outcome`, `order_type` and `created_at`.
+and OpenOrder fields `outcome` and `created_at`.
 
 ## 4. Toolchain and release profile
 

@@ -41,7 +41,7 @@ fn open_order(id: &Word, s: &StoredOrder) -> Result<String> {
         ("SELL", o.taker_amount, o.maker_amount)
     };
     Ok(format!(
-        r#"{{"id":"{}","status":"{}","asset_id":"{}","side":"{side}","price":"{}","original_size":"{}","size_matched":"{}","expiration":{},"owner":{}}}"#,
+        r#"{{"id":"{}","status":"{}","asset_id":"{}","side":"{side}","price":"{}","original_size":"{}","size_matched":"{}","expiration":{},"owner":{},"maker_address":"{}","order_type":{},"market":{}}}"#,
         hex(id),
         s.status.text(),
         decimal(o.token_id),
@@ -49,7 +49,10 @@ fn open_order(id: &Word, s: &StoredOrder) -> Result<String> {
         fixed(&decimal(size)),
         fixed(&decimal(s.size_matched)),
         quote(&s.expiration),
-        quote(&s.owner)
+        quote(&s.owner),
+        hex(&o.maker),
+        quote(&s.order_type),
+        quote(&s.market)
     ))
 }
 
@@ -199,7 +202,14 @@ fn post_order(
     if order.signature_type != 0 || order.maker_amount == [0; 32] || order.taker_amount == [0; 32] {
         return Err(Error::BadRequest);
     }
-    envelope.field("orderType")?.string()?;
+    let order_type = envelope.field("orderType")?.string()?.into();
+    let market = envelope
+        .field("market")
+        .ok()
+        .map(Value::string)
+        .transpose()?
+        .unwrap_or_default()
+        .into();
     v.field("signature")?.string()?;
     let expiration = v.field("expiration")?.number()?;
     word(expiration)?;
@@ -221,6 +231,8 @@ fn post_order(
         StoredOrder {
             order,
             expiration: expiration.into(),
+            order_type,
+            market,
             owner,
             status,
             accepted_at: (knobs.list_lag > 0).then(now_ns).transpose()?,

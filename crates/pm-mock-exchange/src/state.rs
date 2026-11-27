@@ -1,4 +1,6 @@
 //! Venue-owned snapshot. Replace through a synced temporary file and sync the parent directory.
+//! The Keccak trailer is a checksum, not a MAC. Truncation and stale-trailer bit flips
+//! fail validation. A deliberately recomputed trailer can admit a consistent forgery.
 use crate::{
     hash::{digest, Word},
     Domain, Error, Order, Result,
@@ -31,6 +33,10 @@ pub struct StoredOrder {
     pub expiration: String,
     /// Owner supplied with the order.
     pub owner: String,
+    /// Order type from the POST envelope (empty for older snapshots).
+    pub order_type: String,
+    /// Market from the envelope when supplied.
+    pub market: String,
     /// Current lifecycle status.
     pub status: Status,
     /// Unix nanoseconds, absent once list visibility is unconditional.
@@ -108,6 +114,8 @@ impl State {
         }
         Ok(())
     }
+    /// Price and size use six decimal places. A collision can raise a false duplicate
+    /// alarm, but each accepted order still increments the count for its key.
     fn book(orders: &BTreeMap<Word, StoredOrder>) -> Result<BTreeMap<String, u64>> {
         let mut book = BTreeMap::new();
         for stored in orders.values().filter(|s| s.status != Status::Pending) {
@@ -146,7 +154,7 @@ impl State {
         writeln!(data, "{HEADER}\nposts\t{}", self.posts)?;
         for (id, s) in &self.orders {
             let o = &s.order;
-            write!(
+            writeln!(
                 data,
                 "{}",
                 [
@@ -165,14 +173,13 @@ impl State {
                     json::quote(&s.expiration),
                     json::quote(&s.owner),
                     s.status.text().into(),
-                    hex(&s.size_matched)
+                    hex(&s.size_matched),
+                    s.accepted_at.map(|t| t.to_string()).unwrap_or_default(),
+                    json::quote(&s.order_type),
+                    json::quote(&s.market),
                 ]
                 .join("\t")
             )?;
-            if let Some(time) = s.accepted_at {
-                write!(data, "\t{time}")?;
-            }
-            writeln!(data)?;
         }
         for (key, count) in Self::book(&self.orders)? {
             writeln!(data, "book\t{key}\t{count}")?;
@@ -285,16 +292,27 @@ impl State {
             if digest(domain, &order)? != id {
                 return Err(Error::BadRequest);
             }
+            let (accepted_at, order_type, market) = match rest {
+                [] => (None, String::new(), String::new()),
+                [time] => (Some(*time), String::new(), String::new()),
+                [time, kind, market] => (
+                    (!time.is_empty()).then_some(*time),
+                    json::parse(kind.as_bytes())?.string()?.into(),
+                    json::parse(market.as_bytes())?.string()?.into(),
+                ),
+                _ => return Err(Error::BadRequest),
+            };
             let stored = StoredOrder {
                 order,
                 status,
                 expiration: json::parse(expiration.as_bytes())?.string()?.into(),
                 owner: json::parse(owner.as_bytes())?.string()?.into(),
-                accepted_at: match rest {
-                    [] => None,
-                    [time] => Some(time.parse().map_err(|_| Error::BadRequest)?),
-                    _ => return Err(Error::BadRequest),
-                },
+                order_type,
+                market,
+                accepted_at: accepted_at
+                    .map(str::parse)
+                    .transpose()
+                    .map_err(|_| Error::BadRequest)?,
                 size_matched: bytes(matched)?,
             };
             if orders.insert(id, stored).is_some() {

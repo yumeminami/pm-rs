@@ -42,10 +42,19 @@ impl Server {
             Command::new(env!("CARGO_BIN_EXE_pm-mock-exchange")),
         )
     }
-    fn start_with(dir: &Path, init: bool, mut command: Command) -> TestResult<Self> {
+    fn start_with(dir: &Path, init: bool, command: Command) -> TestResult<Self> {
+        Self::with_timeouts(dir, init, command, "200", "200")
+    }
+    fn with_timeouts(
+        dir: &Path,
+        init: bool,
+        mut command: Command,
+        idle: &str,
+        read: &str,
+    ) -> TestResult<Self> {
         let mut child = command
             .args(init.then_some("--init"))
-            .args(["--idle-timeout-ms", "200", "--read-timeout-ms", "200"])
+            .args(["--idle-timeout-ms", idle, "--read-timeout-ms", read])
             .args(["--chain-id", "137", "--bind", "127.0.0.1:0", "--state"])
             .arg(dir.join("snapshot"))
             .arg("--log")
@@ -127,7 +136,12 @@ fn durable_order_lifecycle_and_request_log() -> TestResult {
     let s = Server::start(&dir.0, false)?;
     let path = format!("/data/order/{ID}");
     let open = s.request("GET", &path, "", key, 200)?;
+    // docs/evidence/m0/protocol_samples.md, Exact lookup (L2).
     for field in [
+        r#""maker_address":"0x53401b8a61e03c52c0122a50bcdeba8092af8fb1""#,
+        r#""order_type":"GTC""#,
+        r#""market":"""#,
+        r#""size_matched":"0.000000""#,
         r#""asset_id":"12345678900000000000000000000000000000000000000000000000000000000000000000001""#,
         r#""side":"BUY""#,
         r#""price":"0.550000""#,
@@ -306,6 +320,29 @@ fn snapshot_rejects_corruption_and_lost_state() -> TestResult {
     let seal = |s: &str, count: usize| {
         format!("{s}end\t{count}\t0x{:x}\n", Keccak256::digest(s.as_bytes()))
     };
+    let book = payload
+        .lines()
+        .find(|l| l.starts_with("book\t"))
+        .ok_or("missing book")?;
+    // Strings end with a closing quote and json::quote escapes tabs. Other columns
+    // contain only numbers, hex or fixed tokens, so no valid payload contains raw "end\t".
+    for time in ["", "\t123"] {
+        let (legacy, _) = row.rsplit_once("\t\"GTC\"").ok_or("missing order type")?;
+        let legacy = legacy
+            .strip_suffix('\t')
+            .ok_or("missing empty accept-time")?;
+        fs::write(
+            &path,
+            seal(&payload.replace(row, &format!("{legacy}{time}")), 1),
+        )?;
+        let old = State::open(&path, &domain).map_err(|e| format!("{e:?}"))?;
+        let stored = old.orders.values().next().ok_or("missing legacy order")?;
+        assert_eq!(
+            stored.accepted_at,
+            if time.is_empty() { None } else { Some(123) }
+        );
+        assert!(stored.market.is_empty() && stored.order_type.is_empty());
+    }
     for (case, broken) in [
         ("header only", "pm-mock-exchange-v2\n".into()),
         (
@@ -320,6 +357,11 @@ fn snapshot_rejects_corruption_and_lost_state() -> TestResult {
             "unknown status",
             seal(&payload.replace("CANCELED", "DONE"), 1),
         ),
+        (
+            "too few posts",
+            seal(&payload.replace("posts\t1", "posts\t0"), 1),
+        ),
+        ("duplicate book", seal(&format!("{payload}{book}\n"), 1)),
         ("bad count", seal(payload, 2)),
         (
             "bad header",
@@ -332,6 +374,7 @@ fn snapshot_rejects_corruption_and_lost_state() -> TestResult {
     ] {
         fs::write(&path, &broken)?;
         assert!(State::open(&path, &domain).is_err(), "{case}");
+        assert!(State::init(&path, &domain).is_err(), "{case}");
         assert_eq!(fs::read_to_string(&path)?, broken, "{case}");
     }
     fs::remove_file(&path)?;
@@ -349,7 +392,9 @@ fn book_and_posts_ignore_intent() -> TestResult {
     let mut state = State::init(&path, &domain).map_err(|e| format!("{e:?}"))?;
     let mut hashes = std::collections::BTreeSet::new();
     for (salt, header) in [(1, ""), (2, "X-Pm-Intent: spoofed\r\n")] {
-        let body = envelope().replace("123456789012345,", &format!("{salt},"));
+        let body = envelope()
+            .replace("123456789012345,", &format!("{salt},"))
+            .replace("5500000", if salt == 1 { "5500000" } else { "5500001" });
         let wire = format!("POST /order HTTP/1.1\r\n{header}POLY-API-KEY: {CREDENTIAL}\r\nContent-Length: {}\r\n\r\n{body}",body.len());
         let res = http::parse(&mut wire.as_bytes())
             .and_then(|req| api::handle(&req, &mut state, &domain, &mut Default::default()))
@@ -367,17 +412,33 @@ fn book_and_posts_ignore_intent() -> TestResult {
 
 fn check_timeout(label: &str, partial: &[u8], attempt: &str) -> TestResult {
     let dir = Temp::new(label)?;
-    let server = Server::start(&dir.0, true)?;
+    let body = partial.starts_with(b"Content-Length");
+    let (idle, read) = if body {
+        ("600", "1000")
+    } else {
+        ("200", "2000")
+    };
+    let server = Server::with_timeouts(&dir.0, true, binary(), idle, read)?;
     let mut stalled = TcpStream::connect(server.addr)?;
+    if body {
+        stalled.write_all(b"POST /order HTTP/1.1\r\n")?;
+        std::thread::sleep(Duration::from_millis(350));
+    }
     stalled.write_all(partial)?;
     let start = std::time::Instant::now();
     server.request("GET", "/data/orders", "", Some(CREDENTIAL), 200)?;
-    assert!(start.elapsed() < Duration::from_millis(1500));
+    let elapsed = start.elapsed().as_millis();
+    let bounds = if body { 850..1750 } else { 120..1200 };
+    assert!(bounds.contains(&elapsed), "{label}: {elapsed} ms");
+    stalled.set_read_timeout(Some(Duration::from_secs(1)))?;
+    let mut response = String::new();
+    stalled.read_to_string(&mut response)?;
+    assert!(response.starts_with("HTTP/1.1 "));
     let log = fs::read_to_string(dir.0.join("request-log.txt"))?;
     assert!(log.starts_with(attempt), "{log}");
     let state =
         State::open(&dir.0.join("snapshot"), &Domain::default()).map_err(|e| format!("{e:?}"))?;
-    assert_eq!(state.posts, u64::from(partial.starts_with(b"POST /order ")));
+    assert_eq!(state.posts, u64::from(body));
     drop(stalled);
     Ok(())
 }
@@ -391,7 +452,7 @@ fn idle_client_expires() -> TestResult {
 fn short_body_expires() -> TestResult {
     check_timeout(
         "short",
-        b"POST /order HTTP/1.1\r\nContent-Length: 10\r\n\r\na",
+        b"Content-Length: 10\r\n\r\na",
         "ATTEMPT\tPOST\t/order\t-\n",
     )
 }
@@ -423,14 +484,7 @@ fn official_buy_outcome_at_status_line() -> TestResult {
 #[test]
 fn failed_outcome_append_prevents_acknowledgement() -> TestResult {
     let dir = Temp::new("outcome-limit")?;
-    // POSIX sh measures ulimit -f in 512-byte blocks.
-    const BLOCKS: usize = 128;
-    let mut command = Command::new("sh");
-    command
-        .args(["-c", r#"ulimit -f "$0" && exec "$@""#])
-        .arg(BLOCKS.to_string())
-        .arg(env!("CARGO_BIN_EXE_pm-mock-exchange"));
-    let server = Server::start_with(&dir.0, true, command)?;
+    let server = Server::start_with(&dir.0, true, limited_command())?;
     let log = dir.0.join("request-log.txt");
     let attempt = b"ATTEMPT\tPOST\t/order\tintent-1\n";
     // The snapshot fits under this per-file limit. Only the log starts
@@ -510,6 +564,159 @@ fn acknowledged_posts_survive_sigkill() -> TestResult {
             assert!(log.lines().any(|l| l == outcome));
         }
         assert_eq!(fs::read(&old)?, seed, "snapshot overwritten in place");
+    }
+    Ok(())
+}
+
+fn binary() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_pm-mock-exchange"))
+}
+
+// POSIX sh measures ulimit -f in 512-byte blocks.
+const BLOCKS: usize = 128;
+fn limited_command() -> Command {
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", r#"ulimit -f "$0" && exec "$@""#])
+        .arg(BLOCKS.to_string())
+        .arg(env!("CARGO_BIN_EXE_pm-mock-exchange"));
+    command
+}
+
+#[test]
+fn failed_attempt_prevents_post() -> TestResult {
+    let dir = Temp::new("attempt-limit")?;
+    let server = Server::start_with(&dir.0, true, limited_command())?;
+    fs::File::create(dir.0.join("request-log.txt"))?.set_len(u64::try_from(BLOCKS * 512)?)?;
+    let snapshot = dir.0.join("snapshot");
+    let before = fs::read(&snapshot)?;
+    assert_eq!(official_buy_socket(&server)?.read(&mut [0])?, 0);
+    assert_eq!(fs::read(snapshot)?, before);
+    Ok(())
+}
+
+#[test]
+fn state_has_one_serving_process() -> TestResult {
+    let dir = Temp::new("flock")?;
+    let first = Server::start(&dir.0, true)?;
+    first.request("POST", "/order", &envelope(), Some(CREDENTIAL), 200)?;
+    let snapshot = dir.0.join("snapshot");
+    let before = fs::read(&snapshot)?;
+    refused_start(&dir.0, "200", "200", 1)?;
+    assert_eq!(fs::read(snapshot)?, before);
+    assert!(first
+        .request("GET", "/data/orders", "", Some(CREDENTIAL), 200)?
+        .contains(ID));
+    Ok(())
+}
+
+#[test]
+fn init_refuses_corrupt_snapshot() -> TestResult {
+    let dir = Temp::new("init-corrupt")?;
+    let path = dir.0.join("snapshot");
+    fs::write(&path, b"corrupt")?;
+    refused_start(&dir.0, "200", "200", 1)?;
+    assert_eq!(fs::read(path)?, b"corrupt");
+    Ok(())
+}
+
+fn refused_start(dir: &Path, idle: &str, read: &str, code: i32) -> TestResult {
+    let mut child = binary()
+        .args([
+            "--init",
+            "--bind",
+            "127.0.0.1:0",
+            "--idle-timeout-ms",
+            idle,
+            "--read-timeout-ms",
+            read,
+            "--state",
+        ])
+        .arg(dir.join("snapshot"))
+        .arg("--log")
+        .arg(dir.join("request-log.txt"))
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let start = std::time::Instant::now();
+    while child.try_wait()?.is_none() {
+        if start.elapsed() > Duration::from_secs(3) {
+            child.kill()?;
+            child.wait()?;
+            return Err("second process did not refuse startup".into());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output()?;
+    assert_eq!(output.status.code(), Some(code));
+    assert!(output.stdout.is_empty(), "unexpected listener address");
+    Ok(())
+}
+
+#[test]
+fn zero_timeout_refuses_startup() -> TestResult {
+    let dir = Temp::new("zero-timeout")?;
+    for (idle, read) in [("0", "200"), ("200", "0")] {
+        refused_start(&dir.0, idle, read, 2)?;
+        assert!(!dir.0.join("snapshot").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn trickling_headers_cannot_extend_the_deadline() -> TestResult {
+    let dir = Temp::new("trickle")?;
+    let server = Server::with_timeouts(&dir.0, true, binary(), "500", "500")?;
+    let mut slow = TcpStream::connect(server.addr)?;
+    slow.write_all(b"G")?;
+    std::thread::scope(|scope| -> TestResult {
+        scope.spawn(move || {
+            for byte in b"ET /data" {
+                std::thread::sleep(Duration::from_millis(380));
+                if slow.write_all(&[*byte]).is_err() {
+                    break;
+                }
+            }
+        });
+        let start = std::time::Instant::now();
+        server.request("GET", "/data/orders", "", Some(CREDENTIAL), 200)?;
+        assert!(start.elapsed() < Duration::from_millis(1600));
+        Ok(())
+    })
+}
+
+#[test]
+fn sell_economics_and_envelope_survive_restart() -> TestResult {
+    let dir = Temp::new("sell")?;
+    let s = Server::start(&dir.0, true)?;
+    let key = Some(CREDENTIAL);
+    for amount in ["5500000", "10000000"] {
+        s.request(
+            "POST",
+            "/order",
+            &envelope().replace(&format!(r#""{amount}""#), r#""0""#),
+            key,
+            400,
+        )?;
+    }
+    let sell = envelope()
+        .replace("BUY", "SELL")
+        .replace("GTC", "GTD")
+        .replace("\"expiration\":\"0\"", "\"expiration\":\"123\"")
+        .replace("\"owner\":", "\"market\":\"example\",\"owner\":");
+    s.request("POST", "/order", &sell, key, 200)?;
+    assert!(fs::read_to_string(dir.0.join("snapshot"))?.contains("\tSELL\t1.818181\t5.500000\t1\n"));
+    drop(s);
+    let s = Server::start(&dir.0, false)?;
+    let list = s.request("GET", "/data/orders", "", key, 200)?;
+    for field in [
+        r#""expiration":"123""#,
+        r#""order_type":"GTD""#,
+        r#""market":"example""#,
+        r#""side":"SELL""#,
+        r#""price":"1.818181""#,
+        r#""original_size":"5.500000""#,
+    ] {
+        assert!(list.contains(field), "{list}");
     }
     Ok(())
 }
