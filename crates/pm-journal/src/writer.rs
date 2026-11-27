@@ -162,10 +162,7 @@ impl Writer {
     }
 }
 #[cfg(test)]
-#[path = "../tests/common/mod.rs"]
-mod common;
-#[cfg(test)]
-use crate as pm_journal;
+use crate::common;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::disallowed_macros)]
 mod tests {

@@ -69,6 +69,14 @@ fn open_refuses_symlinked_lock() {
         assert_eq!(fs::read_link(&lock).unwrap(), target);
         assert_eq!(fs::read_dir(&d.0).unwrap().count(), 1);
     }
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    for bound in [LiveBound::Fresh, LiveBound::Known(p)] {
+        let error = Writer::open_live(&d.0, 7, bound).err();
+        assert_eq!(error, Some(UnknownEntry("LOCK".into())));
+        assert_eq!(fs::read_dir(&lock).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&d.0).unwrap().count(), 1);
+    }
 }
 #[test]
 fn kind_table_boundaries() {
@@ -130,7 +138,13 @@ fn open_discards_orphan_segment_tmp() {
     let tmp = d.0.join(format!("{SEG}.tmp"));
     fs::write(&tmp, b"bad").unwrap();
     let (_, report) = open(&d).unwrap();
-    assert_eq!(report, OpenReport { last_seq: Some(1) });
+    assert_eq!(
+        report,
+        OpenReport {
+            last_seq: Some(1),
+            cut: None,
+        }
+    );
     assert!(!tmp.exists());
     let bytes = fs::read(d.0.join(SEG)).unwrap();
     let r = decode_at(&bytes, 0).unwrap();
@@ -358,6 +372,11 @@ fn open_genesis_payload_run_id_mismatch() {
     let (d, p) = recorded("payload-run");
     fs::write(d.0.join(SEG), frame(1, 1024, 1, 0, 8)).unwrap();
     refused(&d, p, NonGenesisSegment);
+    let d = dir("payload-run-match");
+    let (w, _) = Writer::open_live(&d.0, 8, LiveBound::Fresh).unwrap();
+    let p = w.synced_point().unwrap();
+    drop(w);
+    assert!(Writer::open_live(&d.0, 8, LiveBound::Known(p)).is_ok());
 }
 #[test]
 fn known_refused_passthrough_seqgap_tailtoolong() {
