@@ -7,18 +7,43 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
-use pm_types::{notional, Intent, IntentId, Micros, TypesError};
+use pm_types::{notional, Intent, IntentId, Micros, Qty, Side, TypesError};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum RiskDecision {
     Reserved(Reservation),
     Rejected(TypesError),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Hold {
+    Cash(Micros),
+    Shares(Option<Qty>),
+}
+
+/// A reservation can be released once.
+///
+/// ```
+/// use pm_risk::{Reservation, ReleaseReason};
+/// fn release(r: Reservation) { let _ = r.release(ReleaseReason::Canceled); }
+/// ```
+/// reservation_release_twice
+/// ```compile_fail
+/// use pm_risk::{Reservation, ReleaseReason};
+/// fn release(r: Reservation) {
+///     let _ = r.release(ReleaseReason::Canceled);
+///     let _ = r.release(ReleaseReason::Canceled);
+/// }
+/// ```
+/// reservation_clone
+/// ```compile_fail
+/// use pm_risk::Reservation;
+/// fn duplicate(r: Reservation) { let _ = r.clone(); }
+/// ```
+#[derive(Debug, Eq, PartialEq)]
 pub struct Reservation {
     intent: IntentId,
-    held: Micros,
+    held: Hold,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,10 +51,20 @@ pub enum ReleaseReason {
     Canceled,
     Matched,
     OperatorCommand,
+    Returned,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum ReleaseError {
+    ResidualHold(Reservation),
 }
 
 pub fn reserve(intent: &Intent) -> RiskDecision {
-    match notional(intent.price(), intent.size()) {
+    let held = match intent.side() {
+        Side::Buy => notional(intent.price(), intent.size()).map(Hold::Cash),
+        Side::Sell => Ok(Hold::Shares(Some(intent.size()))),
+    };
+    match held {
         Ok(held) => RiskDecision::Reserved(Reservation {
             intent: intent.id(),
             held,
@@ -42,32 +77,40 @@ impl Reservation {
     pub fn intent(&self) -> IntentId {
         self.intent
     }
-    pub fn held(&self) -> Micros {
+    pub fn held(&self) -> Hold {
         self.held
     }
 
-    /// Zero spending returns Zero. Negative spending or spending above the hold returns OutOfRange.
-    pub fn apply(&mut self, spent: Micros) -> Result<(), TypesError> {
-        if spent.micros() == 0 {
+    pub fn apply(&mut self, spent: Hold) -> Result<(), TypesError> {
+        let (held, amount) = match (self.held, spent) {
+            (Hold::Cash(h), Hold::Cash(s)) => (h.micros(), s.micros()),
+            (Hold::Shares(h), Hold::Shares(s)) => {
+                (h.map_or(0, Qty::micros), s.map_or(0, Qty::micros))
+            }
+            _ => return Err(TypesError::OutOfRange),
+        };
+        if amount == 0 {
             return Err(TypesError::Zero);
         }
-        if spent.micros() < 0 || spent > self.held {
+        if amount < 0 || amount > held {
             return Err(TypesError::OutOfRange);
         }
-        self.held = Micros::new(
-            self.held
-                .micros()
-                .checked_sub(spent.micros())
-                .ok_or(TypesError::Overflow)?,
-        );
+        let left = held.checked_sub(amount).ok_or(TypesError::Overflow)?;
+        self.held = match spent {
+            Hold::Cash(_) => Hold::Cash(Micros::new(left)),
+            Hold::Shares(_) if left == 0 => Hold::Shares(None),
+            Hold::Shares(_) => Hold::Shares(Some(Qty::new(left)?)),
+        };
         Ok(())
     }
 
-    pub fn release(&mut self, reason: ReleaseReason) -> Result<Micros, TypesError> {
-        match reason {
-            ReleaseReason::Canceled | ReleaseReason::Matched | ReleaseReason::OperatorCommand => {
-                Ok(core::mem::replace(&mut self.held, Micros::new(0)))
-            }
+    pub fn release(self, reason: ReleaseReason) -> Result<Hold, ReleaseError> {
+        if reason == ReleaseReason::Matched
+            && self.held != Hold::Cash(Micros::new(0))
+            && self.held != Hold::Shares(None)
+        {
+            return Err(ReleaseError::ResidualHold(self));
         }
+        Ok(self.held)
     }
 }

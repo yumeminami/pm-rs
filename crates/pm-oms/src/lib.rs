@@ -20,6 +20,7 @@ pub enum OrderState {
     Canceled,
     CancelInFlight,
     CancelUnknown,
+    Released,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,18 +48,17 @@ pub fn apply(
         (None, E::PreparedCommitted) => Unknown,
         (Some(Unknown), E::PlaceAccepted) => Ack,
         (Some(Unknown | UnknownHeld | CancelUnknown), E::Adopted) => Live,
-        (
-            Some(current @ (Unknown | UnknownHeld | CancelInFlight | CancelUnknown)),
-            E::Inconclusive,
-        ) => current,
+        (_, E::Adopted | E::Inconclusive) => return Ok(state),
+        (Some(Released), E::PreparedCommitted) => return Err(TypesError::InvalidTransition),
+        (Some(Released), _) => Released,
         (Some(Unknown), E::BoundExhausted) => UnknownHeld,
-        (Some(UnknownHeld), E::OperatorReleased) => return Ok(None),
-        (
-            Some(Unknown | UnknownHeld | Ack | Live | PartiallyFilled | CancelUnknown),
-            E::Partial(_),
-        ) => PartiallyFilled,
+        (Some(UnknownHeld), E::OperatorReleased) => Released,
+        (Some(Unknown | UnknownHeld | Ack | Live | PartiallyFilled), E::Partial(_)) => {
+            PartiallyFilled
+        }
         (Some(Ack | Live | PartiallyFilled), E::CancelCommitted)
         | (Some(CancelInFlight), E::Partial(_)) => CancelInFlight,
+        (Some(CancelUnknown), E::Partial(_)) => CancelUnknown,
         (Some(CancelInFlight), E::CancelReplyLost) => CancelUnknown,
         (
             Some(
@@ -85,6 +85,7 @@ pub fn maker_taker_amounts(
     qty: Qty,
 ) -> Result<(Micros, Micros), TypesError> {
     let collateral = notional(price, qty)?;
+    qty.validate_order_size()?;
     let shares = Micros::new(qty.micros());
     Ok(match side {
         Side::Buy => (collateral, shares),

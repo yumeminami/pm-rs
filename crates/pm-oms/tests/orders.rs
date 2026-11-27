@@ -30,7 +30,7 @@ fn committed_evidence_matrix_including_inconclusive_404() {
         E::OperatorReleased,
     ];
     let err = Err(TypesError::InvalidTransition);
-    let [u, h, a, l, p, m, c, i, x] = [
+    let [u, h, a, l, p, m, c, i, x, r] = [
         Unknown,
         UnknownHeld,
         Ack,
@@ -40,34 +40,53 @@ fn committed_evidence_matrix_including_inconclusive_404() {
         Canceled,
         CancelInFlight,
         CancelUnknown,
+        Released,
     ]
     .map(|state| Ok(Some(state)));
     // Columns follow the events above, including both canceled quantity shapes.
-    let resting = [err, err, err, p, m, c, c, err, err, i, err, err];
-    let terminal = [err; 12];
+    let resting = |state| [err, err, state, p, m, c, c, state, err, i, err, err];
+    let terminal = |state| {
+        [
+            err, err, state, err, err, err, err, state, err, err, err, err,
+        ]
+    };
     let rows = [
         (
             None,
-            [u, err, err, err, err, err, err, err, err, err, err, err],
+            [
+                u,
+                err,
+                Ok(None),
+                err,
+                err,
+                err,
+                err,
+                Ok(None),
+                err,
+                err,
+                err,
+                err,
+            ],
         ),
         (Some(Unknown), [err, a, l, p, m, c, c, u, h, err, err, err]),
         (
             Some(UnknownHeld),
-            [err, err, l, p, m, c, c, h, err, err, err, Ok(None)],
+            [err, err, l, p, m, c, c, h, err, err, err, r],
         ),
-        (Some(Ack), resting),
-        (Some(Live), resting),
-        (Some(PartiallyFilled), resting),
-        (Some(Matched), terminal),
-        (Some(Canceled), terminal),
+        (Some(Ack), resting(a)),
+        (Some(Live), resting(l)),
+        (Some(PartiallyFilled), resting(p)),
+        (Some(Matched), terminal(m)),
+        (Some(Canceled), terminal(c)),
         (
             Some(CancelInFlight),
-            [err, err, err, i, m, c, c, i, err, err, x, err],
+            [err, err, i, i, m, c, c, i, err, err, x, err],
         ),
         (
             Some(CancelUnknown),
-            [err, err, l, p, m, c, c, x, err, err, err, err],
+            [err, err, l, x, m, c, c, x, err, err, err, err],
         ),
+        (Some(Released), [err, r, r, r, r, r, r, r, r, r, r, r]),
     ];
     for (state, row) in rows {
         assert_eq!(events.len(), row.len());
@@ -153,5 +172,35 @@ fn raw_zero_price_cannot_supply_signing_amounts() {
     assert_eq!(
         maker_taker_amounts(Side::Buy, Price::new(0), Qty::new(1).unwrap()),
         Err(TypesError::OutOfRange)
+    );
+}
+
+#[test]
+fn replay_journaled_reconcile_answers_never_err() {
+    use S::*;
+    for state in [
+        None,
+        Some(Unknown),
+        Some(UnknownHeld),
+        Some(Ack),
+        Some(Live),
+        Some(PartiallyFilled),
+        Some(Matched),
+        Some(Canceled),
+        Some(CancelInFlight),
+        Some(CancelUnknown),
+        Some(Released),
+    ] {
+        for event in [E::Adopted, E::Inconclusive] {
+            assert!(apply(state, event).is_ok(), "{state:?} + {event:?}");
+        }
+    }
+}
+
+#[test]
+fn signing_rejects_off_grid_size() {
+    assert_eq!(
+        maker_taker_amounts(Side::Buy, Price::new(5550), Qty::new(10_999_000).unwrap()),
+        Err(TypesError::Precision)
     );
 }

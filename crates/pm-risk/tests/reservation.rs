@@ -5,18 +5,18 @@
     clippy::disallowed_macros,
     reason = "Integration tests use assertions."
 )]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use pm_risk::{reserve, ReleaseReason, RiskDecision};
+use pm_risk::{reserve, Hold, ReleaseError, ReleaseReason, RiskDecision};
 use pm_types::{
     InstrumentId, Intent, IntentId, Micros, OrderType, Price, Qty, Side, TypesError, UnixSeconds,
 };
 
-fn intent(price: &str, size: &str) -> Result<Intent, TypesError> {
+fn intent(side: Side, price: &str, size: &str) -> Result<Intent, TypesError> {
     Intent::new(
         IntentId::new(7)?,
         InstrumentId::from_decimal_str("1")?,
-        Side::Buy,
+        side,
         Price::from_decimal_str(price)?,
         Qty::from_decimal_str(size)?,
         OrderType::Fok,
@@ -26,10 +26,10 @@ fn intent(price: &str, size: &str) -> Result<Intent, TypesError> {
 
 #[test]
 fn validated_intent_and_exact_notional_required() {
-    assert_eq!(intent("1", "5"), Err(TypesError::OutOfRange));
+    assert_eq!(intent(Side::Buy, "1", "5"), Err(TypesError::OutOfRange));
     assert_eq!(
-        reserve(&intent("0.39", "0.000001").unwrap()),
-        RiskDecision::Rejected(TypesError::Precision)
+        intent(Side::Buy, "0.39", "0.000001"),
+        Err(TypesError::Precision)
     );
 }
 
@@ -40,28 +40,66 @@ fn spend_then_release_outstanding_hold_once() {
         ("0.39", 1_950_000, 1_950_000, ReleaseReason::Matched),
         ("0.39", 1_950_000, 0, ReleaseReason::OperatorCommand),
     ] {
-        let intent = intent(price, "5").unwrap();
+        let intent = intent(Side::Buy, price, "5").unwrap();
         let decision = reserve(&intent);
         assert!(matches!(decision, RiskDecision::Reserved(_)));
         if let RiskDecision::Reserved(mut reservation) = decision {
             assert_eq!(reservation.intent(), intent.id());
-            assert_eq!(reservation.held(), Micros::new(opening));
+            assert_eq!(reservation.held(), cash(opening));
             for (invalid, error) in [
                 (0, TypesError::Zero),
                 (-1, TypesError::OutOfRange),
                 (opening + 1, TypesError::OutOfRange),
             ] {
-                assert_eq!(reservation.apply(Micros::new(invalid)), Err(error));
-                assert_eq!(reservation.held(), Micros::new(opening));
+                assert_eq!(reservation.apply(cash(invalid)), Err(error));
+                assert_eq!(reservation.held(), cash(opening));
             }
             if spent > 0 {
-                reservation.apply(Micros::new(spent)).unwrap();
+                reservation.apply(cash(spent)).unwrap();
             }
-            let remainder = Micros::new(opening - spent);
+            let remainder = cash(opening - spent);
             assert_eq!(reservation.held(), remainder);
             assert_eq!(reservation.release(reason), Ok(remainder));
-            assert_eq!(reservation.held(), Micros::new(0));
-            assert_eq!(reservation.release(reason), Ok(Micros::new(0)));
         }
     }
+}
+
+fn cash(amount: i64) -> Hold {
+    Hold::Cash(Micros::new(amount))
+}
+
+#[test]
+fn off_grid_buy_is_rejected() {
+    assert_eq!(
+        intent(Side::Buy, "0.555", "10.999"),
+        Err(TypesError::Precision)
+    );
+}
+
+#[test]
+fn matched_residual_preserves_reservation_for_return() {
+    let order = intent(Side::Buy, "0.44", "5").unwrap();
+    let RiskDecision::Reserved(mut r) = reserve(&order) else {
+        panic!("expected reservation")
+    };
+    r.apply(cash(2_000_000)).unwrap();
+    let ReleaseError::ResidualHold(r) = r.release(ReleaseReason::Matched).unwrap_err();
+    assert_eq!(r.intent(), order.id());
+    assert_eq!(r.release(ReleaseReason::Returned), Ok(cash(200_000)));
+}
+
+#[test]
+fn sell_holds_and_returns_shares() {
+    let order = intent(Side::Sell, "0.44", "5").unwrap();
+    let RiskDecision::Reserved(mut r) = reserve(&order) else {
+        panic!("expected reservation")
+    };
+    assert_eq!(r.held(), Hold::Shares(Some(order.size())));
+    assert_eq!(r.apply(cash(1)), Err(TypesError::OutOfRange));
+    r.apply(Hold::Shares(Some(Qty::new(2_000_000).unwrap())))
+        .unwrap();
+    assert_eq!(
+        r.release(ReleaseReason::Canceled),
+        Ok(Hold::Shares(Some(Qty::new(3_000_000).unwrap())))
+    );
 }

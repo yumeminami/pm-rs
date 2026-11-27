@@ -519,13 +519,15 @@ optional request bytes. Generic append rejects kinds 3 and 8.
 `Intent::price` or `Price::from_decimal_str`, the two paths that already
 enforce 1..=9999 pips. It must never read `Price::new(pips).pips()`.
 `Price::new` stays a raw constructor and is not a signing input.
-Maker and taker amounts for a limit order must match
-`OrderBuilder.get_order_amounts` in `py_clob_client_v2.order_builder.builder`
-(py-clob-client-v2 1.0.2) for both BUY and SELL. That function assigns BUY
-maker = size × price (collateral) and taker = size (shares), and SELL the
-other way around, then scales each with `to_token_decimals` to 1e-6 units.
-Implement the documented rule in integer arithmetic. Do not copy the
-client's float helpers. Antirez's #28 review notes that official-rule
+Before signing, slice F calls `price_on_market_tick(price, tick)` with the
+market's tick. Both inputs must be valid prices and the price must be an
+integer multiple of the tick. `Intent::new` and `maker_taker_amounts` reject
+sizes off the 0.01-share grid with Precision, without rounding. Fill quantities
+retain micro-share precision.
+Limit amounts follow the exact documented integer rule behind
+`OrderBuilder.get_order_amounts` (py-clob-client-v2 1.0.2). BUY maker is
+size × price in collateral micros and taker is size in share micros. SELL
+reverses these amounts. Antirez's #28 review notes that official-rule
 Decimal amounts already matched the integer formula 6000/6000 times.
 The official float helpers disagreed on about 7% of cases.
 The implementation PR tests V2 rows of
@@ -564,10 +566,10 @@ give no proof that an ambiguous send left the book.
 | Unknown | Classified POST live/delayed from HttpExchange and OrderUpdate | Ack. Accepted and resting with zero matched. Hold. |
 | Unknown or UnknownHeld | Definitive GET live/open, zero matched, fields agree | Live. Adopt the resting order. Same hold as Ack. GET supplies the missing local reply in S5c/S5d. |
 | Unknown or UnknownHeld | GET hash hit with different instrument, side, price or size | Alarm. Keep the current state and hold. Do not adopt. |
-| Unknown | GET 404 (including user-scoped 404), 200-null, empty, garbage or INVALID | Stay Unknown. Query again by hash. Keep the hold. |
+| Any active state | GET 404 (including user-scoped 404), 200-null, empty, garbage or INVALID | Keep the current state. Query again by hash. Keep the hold. |
 | Unknown | Queries exhausted at expiration plus caller-supplied margin, using caller time | Commit a BoundExhausted OrderUpdate. Enter UnknownHeld and raise P1. Block new risk on the key/market. Replay restores the hold after another SIGKILL. |
 | UnknownHeld | Further inconclusive evidence or expiry | Stay UnknownHeld. No automatic release or resend. |
-| UnknownHeld | Committed operator release | Close the local hold once. Remove the active entry and retain the Prepared index. This makes no exchange cancellation claim. |
+| UnknownHeld | Committed operator release | Enter terminal Released. Close the local hold once and retain the Prepared index. This makes no exchange cancellation claim. |
 | Unknown, UnknownHeld, Ack, Live or PartiallyFilled | Definitive partial fill, including GET adoption | PartiallyFilled. Order rests with 0 < size_matched < size. Book only the new fill and hold the balance. |
 | Unknown (classified POST or GET), UnknownHeld (definitive GET), Ack, Live or PartiallyFilled | Full fill | Matched. Book the remaining fill and consume the reservation. Terminal here. Wire MATCHED carries no chain settlement proof (P3-4). |
 | Any active state | Definitive GET canceled | Canceled. Book any newly matched quantity first. Release only the unfilled remainder, original size minus size_matched. Terminal. |
@@ -575,8 +577,17 @@ give no proof that an ambiguous send left the book.
 | CancelInFlight | Cancel ack alone, or partial trade during cancel | Remain CancelInFlight. Book any fill once. Hold the rest pending definitive evidence. |
 | CancelInFlight or CancelUnknown | Full fill then cancel-already-matched | Matched. Book the fill once. Spent risk stays consumed. |
 | CancelInFlight | Lost cancel reply | CancelUnknown. Query by hash. A second cancel gives no release. |
-| CancelUnknown | GET still live, terminal, or inconclusive | Live or PartiallyFilled if resting. Apply Matched or Canceled if terminal. On 404 or other ambiguous evidence stay CancelUnknown and hold. |
+| CancelUnknown | Agreeing GET LIVE | Live. Keep the hold. |
+| CancelUnknown | Partial or inconclusive evidence | Stay CancelUnknown. Book any new fill once and keep the remaining hold. |
+| Ack, Live, PartiallyFilled or CancelInFlight | Agreeing GET LIVE | Keep the current state and hold. |
+| No order, Matched, Canceled or Released | Adopted or Inconclusive | Keep the current state, including None. |
+| Released | PreparedCommitted | Reject duplicate preparation with InvalidTransition. |
+| Released | Any other event | Stay Released. No further credit. |
 | Any | Missing from lagging open-order list | No transition, release or resend. F owns S3 lookup policy. |
+
+A journaled GET LIVE, 404 or 200-null is a no-op whenever it does not change
+the local state. Replay skips these stale observations against terminal orders
+without aborting or sending a request.
 
 **SendPermit (P10, ours).** Later pm-journal work wraps B's append seq and
 the exact request in a process-local Pending<PlaceOrder> or Pending<CancelOrder>.
@@ -591,29 +602,33 @@ Planned P10 compile_fail/trybuild cases: permit_literal, permit_constructor,
 permit_struct_update, permit_clone, permit_reuse and permit_from_replay.
 The last starts from the reopened record. P10 owns the trybuild dev-dependency.
 
-**Risk and ledger (ours).** reserve(intent) calls notional(price, qty) and
-returns a RiskDecision in Micros. Propagate checked arithmetic and OutOfRange
-as a rejection. Hold the unspent balance in every active state above. Consume
-each fill. Canceled releases the remainder, Matched closes with zero left,
-and a committed operator command releases only the outstanding hold. A repeated
-release credits zero. Fold the committed journal in seq order. Use cumulative
-matched quantity to deduplicate trade and GET evidence for the same fill.
-Only the Trade changes balances. For BUY, subtract fill notional from cash
-and add fill qty to inventory. Intent, RiskDecision and Prepared change neither.
+**Risk and ledger (ours).** A BUY reserves cash equal to the exact limit notional. A SELL
+reserves shares equal to the intent size. Apply spends and return balances in
+the reserved unit. Reservation and RiskDecision are move-only. Release consumes
+the reservation. Canceled and OperatorCommand return the remaining hold.
+Spend the booked fills first. If price improvement leaves a residual, return it
+with Returned before treating the order as Matched. A Matched release requires
+zero held and returns the intact reservation in ResidualHold on failure.
+Fold committed records in seq order. Use cumulative matched quantity to
+deduplicate trade and GET evidence for the same fill. Only Trade changes balances.
+Book the venue's integer collateral and shares directly. For BUY subtract
+collateral and add shares. For SELL reverse the directions.
+`docs/evidence/m0/protocol_samples.md` specifies makerAmount and takerAmount
+in integer 1e-6 token units.
 Check both balances before applying either. This slice needs one instrument.
 Qty::new requires a positive amount. Represent flat by an absent position
-row. `Ledger::new` takes only the opening cash. Materialize inventory on the
+row. `Ledger::new` rejects negative opening cash. Materialize inventory on the
 first booked buy and clear it when a sell returns the position to flat.
 
 **Public signatures (ours, design only).** Struct fields are private. Rust
 paths below group the proposed methods by owner. Constructors return Result.
 The caller folds records per intent and instrument and supplies only newly
-booked fill deltas. Removing the active entry returns None.
+booked fill deltas. Operator release retains Some(Released).
 
 ```rust
 // pm-oms
 enum OrderState { Unknown, UnknownHeld, Ack, Live, PartiallyFilled, Matched,
-                  Canceled, CancelInFlight, CancelUnknown }
+                  Canceled, CancelInFlight, CancelUnknown, Released }
 enum OrderEvent { PreparedCommitted, PlaceAccepted, Adopted, Partial(Qty), Full(Qty),
                   Canceled(Option<Qty>), Inconclusive, BoundExhausted,
                   CancelCommitted, CancelReplyLost, OperatorReleased }
@@ -621,18 +636,23 @@ fn apply(state: Option<OrderState>, event: OrderEvent) -> Result<Option<OrderSta
 
 // pm-risk
 enum RiskDecision { Reserved(Reservation), Rejected(TypesError) }
-struct Reservation { intent: IntentId, held: Micros }
-enum ReleaseReason { Canceled, Matched, OperatorCommand }
+enum Hold { Cash(Micros), Shares(Option<Qty>) } // None means zero shares
+struct Reservation { intent: IntentId, held: Hold }
+enum ReleaseError { ResidualHold(Reservation) }
+enum ReleaseReason { Canceled, Matched, OperatorCommand, Returned }
 fn reserve(intent: &Intent) -> RiskDecision;
-Reservation::apply(&mut self, spent: Micros) -> Result<(), TypesError>;
-Reservation::release(&mut self, reason: ReleaseReason) -> Result<Micros, TypesError>;
+Reservation::apply(&mut self, spent: Hold) -> Result<(), TypesError>;
+Reservation::release(self, reason: ReleaseReason) -> Result<Hold, ReleaseError>;
 
 // pm-ledger
 struct Ledger { cash: Micros, inventory: Option<Qty> }
-Ledger::new(cash: Micros) -> Self;
-Ledger::apply(&mut self, side: Side, price: Price, qty: Qty) -> Result<(), TypesError>;
+Ledger::new(cash: Micros) -> Result<Self, TypesError>;
+Ledger::apply(&mut self, side: Side, collateral: Micros, shares: Qty) -> Result<(), TypesError>;
 Ledger::cash(&self) -> Micros;
 Ledger::inventory(&self) -> Option<Qty>;
+
+// pm-types
+fn price_on_market_tick(price: Price, tick: Price) -> Result<(), TypesError>;
 
 // engine/signer boundary (validated price only)
 fn maker_taker_amounts(side: Side, price: Price, qty: Qty) -> Result<(Micros, Micros), TypesError>;
@@ -662,7 +682,7 @@ attempts and accepted orders per intent in the independent log. Both are at most
 | Bounded misses and mismatched GET | S5/S5e | Mismatch alarms without adoption. Exhaustion holds $2.20 in UnknownHeld with P1 through another kill. |
 | Lookup by hash despite list lag | S3 | F queries by hash. G proves no extra POST and $2.20 held until flat or filled. |
 | Fill wins over cancel | S4 | 5 @ 0.39 consumes $1.95. BUY cash delta −1_950_000 Micros, inventory delta +5 shares (5_000_000 quantity micros). Lost cancel reply holds pending GET. |
-| Maker/taker amounts match `OrderBuilder.get_order_amounts` | D unit test | V2 rows in `docs/evidence/m0/signing_hmac_vectors.json` agree for BUY and SELL. Price comes from Intent or `from_decimal_str`. |
+| Maker/taker amounts follow the documented integer rule | D unit test | V2 rows in `docs/evidence/m0/signing_hmac_vectors.json` agree for BUY and SELL. Price comes from Intent or `from_decimal_str`. |
 | Before B commit | K0 | No money record, no reservation, zero POST. |
 | After B fsync, before send | K1 / operator row | Zero POST. Unknown, held, no re-sign or new Prepared. Persistent 404 reaches UnknownHeld. Kill mid-command. F/G verify one journaled operator release and one credit. |
 | During send | K2 / S5 | Unknown after restart. GET 404, reservation held, never re-signed, no new Prepared. At most one POST attempt. |

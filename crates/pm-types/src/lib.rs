@@ -86,6 +86,26 @@ positive!(Qty, i64);
 positive!(RunId, u64);
 positive!(IntentId, u64);
 
+pub fn price_on_market_tick(price: Price, tick: Price) -> Result<(), TypesError> {
+    if !price
+        .validate()?
+        .pips()
+        .is_multiple_of(tick.validate()?.pips())
+    {
+        return Err(TypesError::Precision);
+    }
+    Ok(())
+}
+
+impl Qty {
+    pub fn validate_order_size(self) -> Result<(), TypesError> {
+        if self.micros() % 10_000 != 0 {
+            return Err(TypesError::Precision);
+        }
+        Ok(())
+    }
+}
+
 pub fn notional(price: Price, qty: Qty) -> Result<Micros, TypesError> {
     let product = i128::from(price.validate()?.pips())
         .checked_mul(i128::from(qty.micros()))
@@ -153,6 +173,7 @@ impl Intent {
         expiration: UnixSeconds,
     ) -> Result<Self, TypesError> {
         price.validate()?;
+        size.validate_order_size()?;
         if (order_type == OrderType::Gtd) != (expiration.seconds() > 0) {
             return Err(TypesError::BadExpiration);
         }

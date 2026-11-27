@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
-use pm_types::{notional, Micros, Price, Qty, Side, TypesError};
+use pm_types::{Micros, Qty, Side, TypesError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Ledger {
@@ -16,11 +16,14 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    pub fn new(cash: Micros) -> Self {
-        Self {
+    pub fn new(cash: Micros) -> Result<Self, TypesError> {
+        if cash.micros() < 0 {
+            return Err(TypesError::OutOfRange);
+        }
+        Ok(Self {
             cash,
             inventory: None,
-        }
+        })
     }
     pub fn cash(&self) -> Micros {
         self.cash
@@ -29,26 +32,28 @@ impl Ledger {
         self.inventory
     }
 
-    pub fn apply(&mut self, side: Side, price: Price, qty: Qty) -> Result<(), TypesError> {
-        let cost = notional(price, qty)?;
+    pub fn apply(&mut self, side: Side, collateral: Micros, shares: Qty) -> Result<(), TypesError> {
+        if collateral.micros() <= 0 {
+            return Err(TypesError::OutOfRange);
+        }
         let position = self.inventory.map_or(0, Qty::micros);
         let (cash, remaining) = match side {
             Side::Buy => {
-                if self.cash < cost {
+                if self.cash < collateral {
                     return Err(TypesError::OutOfRange);
                 }
                 (
-                    self.cash.micros().checked_sub(cost.micros()),
-                    position.checked_add(qty.micros()),
+                    self.cash.micros().checked_sub(collateral.micros()),
+                    position.checked_add(shares.micros()),
                 )
             }
             Side::Sell => {
-                if position < qty.micros() {
+                if position < shares.micros() {
                     return Err(TypesError::OutOfRange);
                 }
                 (
-                    self.cash.micros().checked_add(cost.micros()),
-                    position.checked_sub(qty.micros()),
+                    self.cash.micros().checked_add(collateral.micros()),
+                    position.checked_sub(shares.micros()),
                 )
             }
         };
