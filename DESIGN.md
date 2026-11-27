@@ -469,11 +469,24 @@ lines pass. For 401–430, the PR body must contain a line starting at column
 zero with `R12-tests-justification:` followed by a nonblank reason. Above
 430 test lines the check fails. The counter reads an explicit `--pr-body FILE`
 first, then `R12_PR_BODY`, then `pull_request.body` from `GITHUB_EVENT_PATH`.
+Local runs with no event name and pull requests require that justification.
+CI runs on pull requests and manual dispatch only, with no push trigger.
+On clean main at origin/main the diff is empty, so both counts are zero.
+Dispatch and other named non-PR events log the skipped body check and accept
+401–430 test lines. The production and 430-test caps apply everywhere.
 
 Test lines include code under any directory named `tests`, code in inline
 Rust `#[cfg(test)]` modules, and nonblank lines inside triple-backtick fences
 in Rust `///` and `//!` comments (including hidden `#` lines). Each line
-counts once. Elsewhere the counter skips blank lines and lines starting with
+counts once. An inline module requires a standalone `#[cfg(test)]` followed
+by a `mod name {` opener. Blank lines, line comments and attributes may
+intervene. Commented markers, `cfg(not(test))`, `cfg(all(test, ...))`,
+same-line attribute and module declarations, and single-line modules do
+not qualify. The closing brace at module indent counts as test code and may
+carry a trailing line comment. Any other nonblank, non-comment line at that
+indent or shallower ends tracking before that line, even inside a raw string.
+This fail-safe prevents lost synchronization from extending test status.
+Comment-only lines leave module tracking alone. Elsewhere the counter skips blank lines and lines starting with
 `//` or `#` after whitespace. Markdown and Cargo.lock are excluded.
 `#[rustfmt::skip]` remains banned.
 Explain files above 1,000 code lines or functions above 100 (both ours) in

@@ -66,16 +66,24 @@ def categories(path, lines):
                 yield None
                 continue
             fence = None
-            if module_indent is None:
+            if not stripped or stripped.startswith(b"//"):
+                yield None
+                continue
+            if module_indent is not None:
+                indent = len(line) - len(line.lstrip())
+                if indent <= module_indent:
+                    closer = indent == module_indent and re.fullmatch(rb"}\s*(?://.*)?", stripped)
+                    module_indent = None
+                    yield (TEST if in_tests or closer else PROD) if code(line) else None
+                    continue
+            else:
                 if stripped == b"#[cfg(test)]":
                     pending_module = True
-                elif pending_module and not stripped.startswith(b"#["):
+                elif pending_module and not re.fullmatch(rb"#\[.*\]", stripped):
                     module = re.fullmatch(rb"(\s*)mod\s+\w+\s*\{\s*(?://.*)?", line)
-                    module_indent = module[1] if module else None
+                    module_indent = len(module[1]) if module else None
                     pending_module = False
         yield (TEST if in_tests or module_indent is not None else PROD) if code(line) else None
-        if module_indent is not None and line.rstrip() == module_indent + b"}":
-            module_indent = None
 
 
 def count_range(counts, categories, start, length):
@@ -108,6 +116,8 @@ def verdict(prod, tests, body):
         return 1, "FAIL: test net exceeds 430"
     if tests <= 400:
         return 0, "PASS: production and tests are each within 400"
+    if body is None:
+        return 0, "PASS: test net within 401..430 on a non-PR event"
     if any(line.startswith(JUSTIFICATION) and line[len(JUSTIFICATION):].strip()
            for line in body.splitlines()):
         return 0, "PASS: test net within 401..430 with justification"
@@ -173,13 +183,19 @@ def self_test():
             git("-c", "user.name=R12", "-c", "user.email=r12@localhost", "commit",
                 "--allow-empty", "--no-gpg-sign", "-qm", "base", cwd=root)
 
-        def check(status, prod, tests, *args, removed_tests=0, **env):
-            clean = {k: v for k, v in os.environ.items() if k not in ("GITHUB_EVENT_PATH", "R12_PR_BODY")}
-            result = subprocess.run([sys.executable, script, "HEAD", *args], cwd=root,
+        def check(status, prod, tests, *args, ref="HEAD", removed_tests=0, **env):
+            clean = {k: v for k, v in os.environ.items() if k not in ("GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "R12_PR_BODY")}
+            result = subprocess.run([sys.executable, script, ref, *args], cwd=root,
                                     env={**clean, **env}, capture_output=True, text=True)
             expected = [summary(prod, 0) + " PRODUCTION", summary(tests, removed_tests) + " TESTS",
                         summary(prod + tests, removed_tests) + " TOTAL"]
             assert (result.returncode, result.stdout.splitlines()[-3:]) == (status, expected), result
+
+            event = env.get("GITHUB_EVENT_NAME")
+            notices = [line for line in result.stdout.splitlines() if line.startswith("R12: event ")]
+            expected_notice = (f"R12: event {event} has no PR body; the 401-430 test allowance was enforced "
+                               "at pull_request time, so only production > 400 and tests > 430 are checked here.")
+            assert notices == ([expected_notice] if event and event != "pull_request" else []), result
 
         def sample(size):
             return "".join(f"x{i}=1\n" for i in range(size))
@@ -213,10 +229,36 @@ def self_test():
             body.write_text(json.dumps({"pull_request": {"body": value}}))
             check(int(value is None), 0, 420, GITHUB_EVENT_PATH=str(body))
 
+        dispatch = {"GITHUB_EVENT_NAME": "workflow_dispatch"}
+        check(0, 0, 420, **dispatch)
+        check(1, 0, 420, GITHUB_EVENT_NAME="pull_request")
+        body.write_text(json.dumps({"pull_request": {"body": JUSTIFICATION + " coverage"}}))
+        check(0, 0, 420, GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(body))
+        test.write_text(sample(431))
+        check(1, 0, 431, **dispatch)
+        test.write_text("")
+        src.write_text(sample(401))
+        check(1, 401, 0, **dispatch)
         src.write_text(sample(300))
         test.write_text(sample(380))
         check(0, 300, 380)
         test.unlink()
+        opener = "#[cfg(test)]\n\n// note\n#[allow(dead_code)]\nmod tests {\n"
+        for contents, prod, tests in (
+            ("    fn test() {}\n} // tests\n" + sample(3), 3, 3),
+            ("    call();\n" * 380 + "} // tests\n" + sample(401), 401, 382),
+            ("    call();\nlost_sync();\n    after();\n", 2, 2),
+            ('    let raw = r#"\n}\n    "#;\n    after();\n}\n', 3, 3),
+            ("    #[cfg(test)]\n    mod inner {\n        call();\n    }\n    after();\n}\n", 0, 6),
+        ):
+            src.write_text(opener + contents)
+            check(int(prod > 400), prod, tests)
+        for attr in ("// #[cfg(test)]", "#[cfg(not(test))]", "#[cfg(all(test, unix))]"):
+            src.write_text(attr + "\nmod tests {\n    call();\n}\n")
+            check(0, 3, 0)
+        src.write_text("#[cfg(not(test))] mod tests {\n    call();\n}\n"
+                       "#[cfg(test)] mod t {\n    call();\n}\n#[cfg(test)]\nmod t { call(); }\n")
+        check(0, 5, 0)
         for info in ("", "compile_fail,E0599"):
             src.write_text(f"/// prose\n/// ```{info}\n/// # hidden\n/// second\n/// third\n/// ```\n")
             check(0, 0, 3)
@@ -227,6 +269,20 @@ def self_test():
         commit()
         src.write_text(src.read_text().replace("    fn test() {}\n", ""))
         check(0, 0, 0, removed_tests=1)
+        src.write_bytes(git("show", "HEAD:src/sample.rs", cwd=root))
+        base = git("rev-parse", "HEAD", cwd=root).decode().strip()
+        main = git("branch", "--show-current", cwd=root).decode().strip()
+        git("checkout", "-qb", "allowance-change", cwd=root)
+        test.write_text(sample(420))
+        git("add", "crates", cwd=root)
+        commit()
+        check(1, 0, 420, ref=base)
+        git("checkout", "-q", main, cwd=root)
+        git("merge", "--ff-only", "allowance-change", cwd=root)
+        git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=root)
+        check(0, 0, 0, ref="origin/main")
+        check(0, 0, 0, ref="origin/main", GITHUB_EVENT_NAME="push")
+        check(0, 0, 420, ref=base, GITHUB_EVENT_NAME="push")
     print("line count self-test passed")
 
 
@@ -238,6 +294,12 @@ if __name__ == "__main__":
         parser.add_argument("ref", nargs="?", default="origin/main")
         parser.add_argument("--pr-body", type=Path)
         args = parser.parse_args()
-        body = pr_body(args.pr_body, parser)
+        event = os.environ.get("GITHUB_EVENT_NAME")
+        if event is not None and event != "pull_request":
+            print(f"R12: event {event} has no PR body; the 401-430 test allowance was enforced "
+                  "at pull_request time, so only production > 400 and tests > 430 are checked here.")
+            body = None
+        else:
+            body = pr_body(args.pr_body, parser)
         os.chdir(os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\n")))
         sys.exit(report(args.ref, body))
