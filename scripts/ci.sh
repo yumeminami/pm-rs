@@ -15,6 +15,7 @@ step() {
 step cargo fmt --all -- --check
 step cargo clippy --workspace --all-targets --locked -- -D warnings
 step scripts/check_core_purity.sh
+step python3 scripts/check_production.py
 step scripts/check_layer_probes.sh
 step cargo test --workspace --locked
 step cargo deny check

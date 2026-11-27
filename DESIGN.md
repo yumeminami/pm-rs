@@ -88,13 +88,19 @@ scripts/check_layer_probes.sh checks each layer against filesystem, process,
 thread, environment, network, random hashing, clock and float probes. Each
 rejection must match an error line. Clippy checks float types and arithmetic,
 and scripts/check_core_purity.sh scans core source for float literals, explicit
-UNIX_EPOCH references and explicit std crate imports. Controls accept clean
+UNIX_EPOCH references, and `extern crate` declarations other than `alloc`. It also
+rejects `include!`, `include_str!`, `include_bytes!`, and `#[path]` / `#![path]`
+in core `src/`. Tests may use std. Controls accept clean
 code, BTreeMap in pm-codec and filesystem reads in pm-journal.
 Mutation controls verify that removing the unsafe rules permits unsafe code,
 restoring std in pm-codec permits HashMap, and removing the pm-journal Clippy
 configuration permits HashMap in that layer.
 The planned check_layers.sh reads Cargo metadata and checks the dependency
-edges above.
+edges above. Before P9, P5 must also forbid `build.rs` and
+`[build-dependencies]` in core crates (d12-f6), cover release-only code such
+as `cfg(not(debug_assertions))`, and close the remaining gaps in the
+panicking-API denylist (d12-f8). Until then, P7+ reviewers must check
+release-only `cfg` and new panicking std APIs.
 
 The venue-word check scans pure-core src/, including strings and comments.
 Exclude tests/ and fixtures because real venue samples belong there.
@@ -165,16 +171,27 @@ Use Result for external input because a bad reply is an expected failure mode.
 Where the order outcome is ambiguous, preserve Unknown for reconciliation.
 Check input shape and range before use so malformed input cannot take down the writer.
 
-The pure-core crates (pm-types and pm-codec) and pm-journal inherit the workspace
-no-panic Clippy set: `unwrap_used`, `expect_used`, `indexing_slicing`, `panic`,
-`unreachable`, `todo`, `unimplemented`, `arithmetic_side_effects`,
-`cast_possible_truncation`, `as_conversions` and `string_slice`. Tests may allow
-these lints locally. CI runs a permanent layer probe for each lint in all three
-crates and requires its specific error, so edits to clippy.toml or the workspace
-lints cannot silently drop a check.
+Every workspace member inherits the workspace lints. CI checks each member manifest.
+In pm-types, pm-codec and pm-journal, the S1 Clippy rules cover unwrap, expect,
+indexing, string slicing, explicit panics, unreachable and unfinished code,
+arithmetic side effects and lossy conversions. The method bans also cover
+unchecked splits, copies, swaps, slice rotations, vector splits and splices, other vector edits,
+forward and reverse chunks, windows, iterator steps and
+reductions, and integer powers, absolute values, Euclidean and wrapping division
+and remainder. The journal also bans process abort and resuming an unwind.
+The list is best-effort. Reviewers should ask “new panicking std API?”
+Use checked access and checked shifts for variable counts (`checked_shl` and
+`checked_shr`). Use `wrapping_shl` to mask the count without panicking, integer
+`rotate_*` for rotations, or `to_be_bytes` for big-endian encoding. The ban on
+`slice::rotate_*` applies to slice rotations. In the dev build, CI rejects variable shifts even
+inside loops or with a mask such as `a << (n & 31)`. There is no local allow.
+An exception requires a reviewer-approved edit of `check_production.py`.
 
-Assert our own invariants with a message that identifies the broken assumption.
-Keeping the two paths distinct makes an assertion actionable as a program bug.
+Production code must return errors for malformed input and invalid frame lengths.
+The three crates ban `assert!`, `assert_eq!`, `assert_ne!` and `debug_assert!`
+in production, and deny `panic_in_result_fn`. CI forbids local overrides of these
+protections in production builds. Tests may allow the lints locally.
+
 The panic hook records the SHAs, last sequence, nonterminal orders and state
 digest. Exclude secrets because reports persist after the process exits.
 
