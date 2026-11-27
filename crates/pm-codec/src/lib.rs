@@ -1,12 +1,20 @@
-//! Pure core owns PMJ1 framing, CRC32C, payload encoding and corruption classification.
-//! Check lengths before borrowing bytes and report malformed frames to the caller.
-//! Classification must never modify a segment or consult the filesystem.
-//! A hand-written codec fixes the wire layout independently of Rust struct layout.
-//!
-//! M0 skeleton: implementation arrives in the PRs listed in DESIGN.md / LOG_FORMAT.md
+//! Encode PMJ1 records and borrow checksum-verified frames from caller-supplied bytes.
+//! Explicit little-endian fields keep the format independent of Rust struct layout.
+//! Oversized payloads return `EncodeError::PayloadTooBig` and leave the output buffer untouched.
+//! Decode returns the first error in order: `Short` (header), `BadMagic`, `LenTooBig`,
+//! `Short` (payload), then `BadCrc`.
 
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
 extern crate alloc;
+
+mod crc;
+mod frame;
+
+pub use crc::crc32c;
+pub use frame::{
+    decode_at, encode_record, DecodeError, EncodeError, Header, HeaderFields, RecordView,
+    HEADER_LEN, MAGIC, MAX_PAYLOAD,
+};

@@ -78,6 +78,22 @@ APIs in these crates. Use alloc's BTreeMap and Vec for deterministic iteration.
 Keep hashbrown and rand out of the pure-core dependency graph.
 Core Clippy configurations deny f32 and f64, and both crates deny float arithmetic.
 
+### PMJ1 framing in pm-codec (P7)
+
+The `crc` module builds the CRC32C table at compile time. Start
+`crc32c(init, &[u8])` with zero and pass its result to continue. The
+`frame` module defines `MAGIC`, `HEADER_LEN`, and `MAX_PAYLOAD`.
+`encode_record(&HeaderFields, &[u8], &mut Vec<u8>) -> Result<(), EncodeError>`
+appends one record or returns `EncodeError::PayloadTooBig` before appending.
+`decode_at(&[u8], usize) -> Result<RecordView<'_>, DecodeError>` returns
+a decoded `Header` and borrowed payload. It checks header bounds (`Short`),
+magic (`BadMagic`), the length cap (`LenTooBig`), payload bounds (`Short`),
+then the checksum (`BadCrc`). The CRC covers the length through the end of
+the payload, treating the CRC field as four zero bytes. R4 requires checked
+access to external bytes without indexing, unwrap or expect. The crate stays
+alloc-only with no I/O or clock. Classification (P8) and the writer (P9)
+follow in separate PRs.
+
 Pure signing bans I/O, threads and clocks because signatures must be reproducible.
 Std I/O bans std::net and std::thread. Confine std::fs to this layer so file
 access can be audited in one place. Apply `#![forbid(unsafe_code)]` everywhere
