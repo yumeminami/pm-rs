@@ -3,3 +3,6 @@
 pm-types core
 pm-codec core
 pm-journal stdio
+pm-oms core
+pm-risk core
+pm-ledger core

@@ -1,0 +1,13 @@
+[package]
+name = "pm-ledger"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pm-types = { path = "../pm-types" }
+
+[lints]
+workspace = true

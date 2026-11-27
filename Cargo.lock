@@ -78,6 +78,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "pm-ledger"
+version = "0.1.0"
+dependencies = [
+ "pm-types",
+]
+
+[[package]]
+name = "pm-oms"
+version = "0.1.0"
+dependencies = [
+ "pm-types",
+]
+
+[[package]]
+name = "pm-risk"
+version = "0.1.0"
+dependencies = [
+ "pm-types",
+]
+
+[[package]]
 name = "pm-types"
 version = "0.1.0"
 
