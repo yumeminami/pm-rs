@@ -449,3 +449,6 @@ fn known_on_disk_refuses_torn_zero_and_crc_damage() {
     fs::write(d.0.join(TMP), b"orphan").unwrap();
     check(&d, 0);
 }
+
+#[path = "journal/typed_append.rs"]
+mod typed_append;

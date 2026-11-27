@@ -358,9 +358,52 @@ Rejected: inferring Unknown on a live restart would let a bad-CRC fsynced
 last record be cut as a torn tail.
 
 Append takes the record class from LOG_FORMAT §5. An unassigned kind returns
-UnknownKind. Generic append of Prepared or Cancel returns WrongKind.
+UnknownKind. Generic `Writer::append` rejects kinds 3 (Prepared) and 8 (Cancel) with WrongKind.
 Seq increases by exactly one per successful append. A failed append consumes
 no seq (S5). Return RoundFull if the encoded round would exceed pm-codec's MAX_ROUND_BYTES.
+
+Only `append_prepared` and `append_cancel` write these kinds (slice B, ours).
+Each takes a typed, owned input, buffers a tab-separated key=value payload and returns the new seq.
+Prepared keeps the full caller-supplied signed V2 POST bytes in `signed_order` as lowercase hex.
+Slice D will build `signed_order`, `orderType` and `expiration` from one Intent.
+Its test `prepared_fields_must_match_signed_bytes` will check their agreement.
+The public GTC, expiring and FOK envelope variants share a digest and signature,
+so checking those values alone cannot establish agreement.
+The separate fields use `pm_types::UnixSeconds`, `pm_types::OrderType` and `pm_types::IntentId`.
+Encode `expiration` as decimal u64 from `UnixSeconds::seconds()`.
+Encode `order_type` as ASCII `Gtd`, `Fak` or `Fok`. Encode `intent_id` as decimal u64 from `IntentId::get()`.
+Store `order_hash` and `sig_sha256` as lowercase hex. Both are 32-byte digests.
+The latter hashes only the signature bytes. Never add a separate raw signature field.
+Expiration is outside the V2 EIP-712 hash (Helm: `v2_expiration_signed` is false).
+Slice B preserves a golden vector's public fields bit-for-bit on replay. It does no parsing of the signed bytes.
+Golden-vector hash recomputation follows when pm-sign exists.
+
+Allow one Prepared per `IntentId` (ours). Fresh starts with an empty `BTreeSet<IntentId>`.
+Known, KnownOnDisk and acknowledged opens load the set from durable kind-3 records in the sole segment.
+Include buffered intents in the duplicate check. A repeat returns DuplicateIntent even in the same
+unsynced round or in a new process after KnownOnDisk reopen. Cancel has no uniqueness constraint.
+Cancel owns a Target, either OrderHash([u8; 32]) or OrderId (up to 128 UTF-8 bytes).
+Its optional owned `request` holds the exact cancel POST body. Empty is allowed.
+
+On reopen, decode every Prepared and Cancel in the kept prefix before writing a backup,
+creating a cut note or truncating the segment. A malformed typed payload or a second durable
+Prepared for the same IntentId returns `OpenError::Io(InvalidData)`. Cancels add no intent IDs.
+
+As in `Intent::new`, `Gtd` requires positive expiration. `Fak` and `Fok` require zero.
+`Prepared::new` returns `JournalError::MalformedRequest` for a mismatch, empty `signed_order`,
+or an encoded payload over `MAX_PAYLOAD`. Decode applies the same checks and error.
+Decode rejects empty decimal fields and leading zeros in `expiration` and `intent_id`.
+It also rejects a non-decimal ID, a value that does not fit u64, or zero (rejected by `IntentId::new`).
+It rejects unknown order types and odd-length, uppercase or non-hex values in hex fields.
+Cancel rejects an empty OrderId, invalid UTF-8 or more than 128 bytes in OrderId, or an encoded payload over MAX_PAYLOAD.
+Every failed typed append consumes no seq and leaves the round unchanged.
+After commit, drop and KnownOnDisk or Known reopen, public `decode_prepared` and `decode_cancel`
+reconstruct the same owned fields from the payload. Replay never sends.
+PlaceOrder, CancelOrder, Pending, SendPermit, Outbox, queue and release stay in P10 (slice D).
+Paper Prepared with empty order_hash and omitted sig_sha256 stays later.
+Rejected: embedding a full `Intent` or parsing Price, Qty or Side from `signed_order` in slice B.
+Rejected: checking uniqueness only in-process. The check must survive reopen.
+Rejected: replacing `signed_order` with digest-only metadata. Rebuilding after restart gives a new salt or timestamp (Antirez 4).
 
 Commit a round due for sync with one write followed by fdatasync. Only then
 issue Committed, which has no public constructor. The first I/O error returns
@@ -388,7 +431,7 @@ Rejected: a fault-injection trait would have only one implementation (R12).
 - P9b2 adds backup name grammar and listing (UnknownEntry for invalid entries in backup/), whole-directory orphan backup tmp cleanup, ack validity, OpenReport.unacked_cuts, ack-aware generation, the pm-ctl ack action (.ack publication and .ack.bad-<k> quarantine), and the check_layers OperatorAck rule.
 - P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison. open_reopen_fsync_trace checks sync ordering during Known reopen. poison_issues_no_further_io pins the no-further-I/O promise.
 - P9d verifies the manifest and segment chain with incremental SHA-256.
-- P9e adds typed Prepared and Cancel appends and rejects malformed requests before P10.
+- Slice B lands typed Prepared and Cancel appends before SendPermit (P10 / slice D, ours).
 
 ### Fixed-point types in pm-types (slice C)
 
