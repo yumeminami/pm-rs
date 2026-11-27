@@ -445,13 +445,71 @@ chain 137 and select the binary's domain with `--chain-id 137`.
 client hash has no live verification. The mock returns orderID = hash. A live
 check requires explicit user approval and is outside this slice.
 
-**Later, not in E1.** E2 adds fault knobs through configuration or a control
-endpoint. Drop the reply, lag the list by configurable seconds, fill during
-cancel, or return GET 200 with a null body. S5c returns 404 or null on the
-first GET and exposes the order later. S5d persists the pending POST in the
-state file and applies it only after the trader restarts. P3-3 returns a
-user-scoped 404 for a real order with the wrong key, or exposes INVALID status.
-Holding the connection makes kill points K1–K2 reachable.
+**E2 fault knobs.** The existing mock process provides one behaviour for the
+crash-recovery demo: deterministic faults for S5/S3/S4 and the delayed-visibility,
+user-scoped and INVALID rows. Select knobs with CLI flags on `pm-mock-exchange`.
+All flags default to off or unset. E1 tests must pass without new flags.
+
+- `--drop-reply` persists the accepted mutation, appends the request log, then
+  closes the socket without writing an HTTP response.
+- `--list-lag SECS` takes an unsigned count of seconds from configuration.
+  `GET /data/orders` omits LIVE orders accepted less than SECS ago.
+  `GET /data/order/{hash}` already shows them. Persist the accept time so lag
+  survives a mock restart. `POST /pm-control/catch-up` makes every currently
+  lagged order visible immediately. Tests use this route without wall-clock sleeps.
+- `--fill-during-cancel` fully matches a LIVE order on `DELETE /order`.
+  Set the status to MATCHED and `size_matched = taker_amount`, then persist.
+  Follow the existing MATCHED cancel path, leaving MATCHED and returning 200.
+  GET-by-hash shows MATCHED and the full matched size. An already MATCHED order
+  receives no second fill.
+- `--get-null` returns HTTP 200 with a JSON `null` body on GET-by-hash for an
+  existing order. Absent IDs still return 404.
+- `--s5c 404` or `--s5c null` hides an accepted order on the first GET-by-hash.
+  Return 404 or HTTP 200 with JSON `null`, respectively. The next GET for that
+  hash returns the real OpenOrder. Track the first GET per hash in memory.
+  A mock restart may hide the order once more. List lag is independent.
+- `--s5d` persists the accepted POST as PENDING before the client is done.
+  PENDING survives a mock restart. GET-by-hash returns 404 and the list omits
+  the order. At the start of the first request received after the POST's client
+  connection closes, apply every PENDING order to LIVE and persist before
+  serving the request. This is the trader restart hook. The new process's first
+  call applies the order and can see it. `POST /pm-control/apply-pending` also
+  applies all PENDING orders immediately. Return `orderID` as LIVE only after
+  application, except as needed for that POST's dropped or held reply. The log
+  may record the hash. The reply remains subject to `--drop-reply` and
+  `--hold-until`.
+- `--user-scoped-404` checks `X-Pm-Owner` against the stored `owner` after
+  authenticating the fixed credential. A missing or mismatched owner header
+  gets 404 `{"error":"Order not found"}` on GET-by-hash. The list omits that
+  order. The order stays in the snapshot. A wrong `POLY-API-KEY` still gets 401.
+- `--invalid-status` stores accepted POSTs with the reserved INVALID status.
+  GET-by-hash returns 200 with `"status":"INVALID"`. The LIVE list omits them.
+  Cancel follows the MATCHED no-op path, leaving INVALID and returning 200.
+- `--hold-until PATH` holds the HTTP body after the handler produces its
+  response and completes any required persistence. Poll PATH in the
+  single-threaded accept loop. Write the body when PATH exists. If PATH never
+  appears, the connection stays open. The demo can SIGKILL the mock while the
+  client is blocked. Use no second listener or thread. `--drop-reply` takes
+  precedence and closes the socket without a response or a wait.
+
+**Control routes.** `POST /pm-control/*` routes exist only on the mock's
+loopback listener and require the same `POLY-API-KEY`. Success returns 200
+with `{}`. Unknown control paths return 404. Control routes are never held,
+dropped or lagged.
+
+**Snapshot and implementation bounds.** The snapshot header can remain
+`pm-mock-exchange-v1`. Add the PENDING status token and an optional trailing
+accept-time column for list lag. A missing column means the order is already
+visible. A corrupt or unknown status still refuses to open the snapshot.
+The mock never starts empty on that error.
+
+Keep added production lines well under roughly 600. Aim much smaller with a
+knobs module, a little state, CLI flags and hooks in the API and binary. If the
+implementation would clearly exceed that bound, stop and report the count.
+Keep E2 as one behaviour. Add no crate or third-party dependency. Use no serde,
+hyper or tokio. Keep the default panic strategy and workspace clippy denies.
+The implementation commit adds one test for each knob. OI-1 stays open. S6 Void
+policy remains undecided and out of scope. WS stalls (S9) are also out of scope.
 
 ## 4. Toolchain and release profile
 
