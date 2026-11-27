@@ -190,6 +190,7 @@ fn nonzero_overlong_tail_refused() {
 }
 #[test]
 fn zero_tail_longer_than_round_refused() {
+    assert_eq!(inspect(&vec![0; 4_194_305]), mid(0, 0, ZeroTailUnproven));
     let bytes = vec![0; 4_194_305];
     assert_eq!(run(&[&bytes], sync(0, 0)), mid(0, 0, TailTooLong));
 }
@@ -264,4 +265,27 @@ fn damage_in_later_segment_reports_its_segment() {
     let zero_bytes = [&bytes[s[2]..s[3]], &[0; 10]].concat();
     let verdict = run(&[first, &zero_bytes], bound);
     assert_eq!(verdict, tail!(ZeroTail, 1, end, 10));
+}
+
+#[test]
+fn seq_gap_before_durable_damage() {
+    let (mut bytes, s) = records(2);
+    append(&mut bytes, 5, b"x=5");
+    let verdict = run(&[&bytes], sync(0, s[2] + 1));
+    assert_eq!(verdict, mid(0, s[2], SeqGap));
+}
+
+#[test]
+fn durable_damage_before_later_valid_record() {
+    let (mut bytes, s) = records(3);
+    bytes[s[1] + HEADER_LEN] ^= 1;
+    assert_eq!(run(&[&bytes], sync(0, s[3])), mid(0, s[1], DurableDamage));
+    assert_eq!(inspect(&bytes), mid(0, s[1], LaterValidRecord));
+}
+
+#[test]
+fn later_valid_record_in_non_adjacent_segment() {
+    let (bytes, s) = records(3);
+    let segments = [&bytes[..s[1] + 1], &[], &bytes[s[2]..]];
+    assert_eq!(run(&segments, Unknown), mid(0, s[1], LaterValidRecord));
 }

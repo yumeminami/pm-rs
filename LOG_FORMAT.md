@@ -77,16 +77,20 @@ bound a nonzero torn tail can still qualify for truncation.
 L is the exclusive end of the last fsynced
 prefix recorded in the newest checkpoint or manifest (M1c). M0 takes L
 from the caller. Compare positions as (segment, offset).
+A checkpoint or manifest records L = (n, offset) only after the segment file holding its SegmentStart has been fdatasynced and its parent directory fsynced, and offset lies within that synced prefix; never record L inside a segment whose start is not yet durable.
+classify protects L.segment and later segments only. It cannot detect an earlier segment shortened exactly at a record boundary because it checks only L.segment's length against L.offset. The P9 chain check covers that gap.
+The caller verifies sealed earlier segments against the §9 chain and manifest before calling classify, and passes the real, un-compacted segment list.
 L is a stale lower bound. Checkpoints run every 10 minutes or 100,000 records.
 D >= L does not prove that bytes after L were never synced.
 
 Check L before returning Clean, TornTail or ZeroTail. If any of D,
 `truncate_at` or `Clean.end` lies before known L, return
 `MidCorruption(DurableDamage)`. Refuse startup and keep the bytes.
-Also refuse if segment L.segment is shorter than L.offset, even when a later segment exists.
-Check its length when traversal of that segment ends.
-Refusal reasons take precedence in this order: FreshNotEmpty, SeqGap, DurableDamage, LaterValidRecord, NotLastSegment, then ZeroTailUnproven or TailTooLong.
 This catches a synced file shortened exactly at a record boundary.
+
+Before decoding each segment, Fresh rejects nonempty bytes with FreshNotEmpty. At the first bad start D, check SeqGap (CRC-valid frame with unexpected seq), DurableDamage (D before known L), LaterValidRecord (any later candidate in this or any later segment), then NotLastSegment.
+For an all-zero tail, check ZeroTailUnproven (L unknown) before TailTooLong (over MAX_ROUND_BYTES). For a nonzero tail, return TailTooLong if it exceeds its record limit.
+DurableDamage arises only at D before L or at a clean segment end: when L.segment ends short of L.offset, even when a later segment exists, or when the final end precedes L.
 
 Apply the F50/F77 exception before rule 3. An all-zero suffix in the
 last segment qualifies as `ZeroTail` only if the scan found nothing,
@@ -96,7 +100,7 @@ Rejected (ours): an exact durable end in a side mark file fsynced every
 round. It doubles fsyncs per round on the latency path. Revisit if M0
 latency measurements allow.
 
-A non-zero TornTail spans at most 44 + 1 MiB bytes. It can cover two records only under two independent faults.
+A non-zero TornTail spans at most 44 + 1 MiB bytes. It can cover more than one record only if the damaged len happens to describe a longer record and no later frame survives. A single flipped bit or byte cannot do this. A contiguous overwrite of adjacent small records could, so the cut is backed up and raised as P1.
 ZeroTail is bounded by bytes (MAX_ROUND_BYTES = 4 MiB). It may cover
 several already-synced records or rounds. R5 still fdatasyncs money-path
 records before send. The residual risk is post-sync tail damage after a
@@ -414,8 +418,9 @@ target. Each segment begins with SegmentStart carrying format_ver,
 schema_ver, run_id, first_seq and prev_segment_sha256. SegmentStart and
 RunStart also carry release_sha and config_sha to identify the producing run.
 
-Create every new segment under §4. Persist its SegmentStart and parent
-directory entry before issuing its first Committed or SendPermit.
+Create every new segment under §4. fdatasync the segment file holding its SegmentStart, then
+fsync its parent directory before issuing its first Committed or SendPermit.
+A recorded L offset must lie within that synced prefix.
 
 Rotate in this order (L540–L548). Each step establishes the next one's input.
 
