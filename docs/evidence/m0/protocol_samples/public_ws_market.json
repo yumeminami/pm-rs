@@ -1,0 +1,65 @@
+{
+  "captured_at_utc": "2026-11-27T15:46:59Z",
+  "captured_at_asia_shanghai": "2026-11-27T23:46:59+0800",
+  "url": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+  "subscribe_payload": {
+    "type": "market",
+    "assets_ids": [
+      "32338220190071351435772801779725302244575775216413325951443816017994629993401"
+    ]
+  },
+  "status": "ok",
+  "error": null,
+  "messages": [
+    {
+      "message": {
+        "_list_len": 1,
+        "items": [
+          {
+            "market": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+            "asset_id": "32338220190071351435772801779725302244575775216413325951443816017994629993401",
+            "timestamp": "1795794380289",
+            "hash": "51d1a0b2788d0e40e85475d5f383a90d2e0a70d3",
+            "bids": [
+              {
+                "price": "0.001",
+                "size": "239574.44"
+              },
+              {
+                "price": "0.002",
+                "size": "108301.24"
+              },
+              {
+                "price": "0.003",
+                "size": "132885.51"
+              }
+            ],
+            "asks": [
+              {
+                "price": "0.999",
+                "size": "2192890.32"
+              },
+              {
+                "price": "0.998",
+                "size": "383971.97"
+              },
+              {
+                "price": "0.997",
+                "size": "60654.19"
+              }
+            ],
+            "tick_size": "0.001",
+            "event_type": "book",
+            "last_trade_price": "",
+            "bids_total": 14,
+            "asks_total": 137
+          }
+        ]
+      }
+    },
+    {
+      "note": "timed out waiting for further messages"
+    }
+  ],
+  "note": "Public market-channel WebSocket only. Book arrays trimmed to 3 levels. No auth."
+}
