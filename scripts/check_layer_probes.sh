@@ -36,6 +36,8 @@ probe() {
     local out rc=0
     if [[ $checker == purity ]]; then
         out=$("$tmp/scripts/check_core_purity.sh" 2>&1) || rc=$?
+    elif [[ $checker == production-release ]]; then
+        out=$(python3 "$tmp/scripts/check_production.py" --release "$crate" 2>&1) || rc=$?
     elif [[ $checker == production ]]; then
         out=$(python3 "$tmp/scripts/check_production.py" "$crate" 2>&1) || rc=$?
     elif [[ $checker == compile ]]; then
@@ -85,6 +87,7 @@ method_probe() {
     probe "$crate" "disallowed method \`$1\`" "$1" "pub fn probe() { let _ = $1($2); }"
 }
 
+# The probe harness copies the workspace and exercises these specific M0 crates.
 for crate in pm-types pm-codec pm-journal; do
     vec=alloc::vec::Vec
     if [[ $crate == pm-journal ]]; then vec=Vec; fi
@@ -288,6 +291,73 @@ for crate in pm-types pm-codec; do
     probe "$crate" PASS std-presence-control "extern crate std;
 $(cat "$tmp/$crate.std.rs")" compile
 done
+for crate in pm-types pm-codec; do
+    lib="$tmp/crates/$crate/src/lib.rs"
+    sed -i.bak '/^#!\[no_std\]$/d' "$lib"
+    for snippet in '/* #![no_std] */' '//! #![no_std]' 'const S: &str = "#![no_std]";' \
+        'const S: &str = r#"#![no_std]"#;' 'macro_rules! m { () => { #![no_std] } }'; do
+        probe "$crate" 'core src/lib.rs requires #![no_std]' "$snippet" "$snippet" purity
+    done
+    missing_attr='core src/lib.rs requires #![no_std]'
+    probe "$crate" "$missing_attr" nested-comment '/* /* x */ #![no_std] */' purity
+    probe "$crate" "$missing_attr" raw-inner-quote 'const S: &str = r#"a"b #![no_std]"#;' purity
+    probe "$crate" "$missing_attr" char-quote "const C: char = '\"'; const S: &str = \"#![no_std]\";" purity
+    chars="pub const A: [char; 2] = ['\x22','\"'];"
+    probe "$crate" "$missing_attr" desync-no_std-decoy "$chars"' pub const S: &str = "
+] #![no_std]
+";' purity
+    probe "$crate" "$missing_attr" desync-u-escape "pub const A: [char; 2] = ['\u{22}','\"'];"' pub const S: &str = "
+] #![no_std]
+";' purity
+    probe "$crate" "$missing_attr" br-raw-inner-quote 'const S: &str = br#"a"b #![no_std]"#;' purity
+    probe "$crate" "$missing_attr" cr-raw-inner-quote 'const S: &str = cr#"a"b #![no_std]"#;' purity
+    macro='macro_rules! m { ($($t:tt)*) => {} }'
+    probe "$crate" "$missing_attr" macro-paren-nostd "$macro m!(#![no_std]);" purity
+    probe "$crate" "$missing_attr" macro-bracket-nostd "$macro m![#![no_std]];" purity
+    cp "$lib" "$tmp/no_std_deleted.rs"
+    sed -i '1i #!/usr/bin/env #![no_std]' "$lib"
+    probe "$crate" 'disallowed shebang' shebang-decoy '' purity
+    for variant in nbsp ideographic bom-nbsp; do
+        case $variant in
+            nbsp) prefix=$'#!\u00a0' ;;
+            ideographic) prefix=$'#!\u3000' ;;
+            bom-nbsp) prefix=$'\ufeff#!\u00a0' ;;
+        esac
+        { printf '%s[] #![no_std]\n' "$prefix"; cat "$tmp/no_std_deleted.rs"; } >"$lib"
+        probe "$crate" 'disallowed shebang' "shebang-$variant" '' purity
+    done
+    mv "$tmp/no_std_deleted.rs" "$lib"
+    sed -i '1i mod m { #![no_std] }' "$lib"
+    probe "$crate" 'core src/lib.rs requires #![no_std]' 'mod m { #![no_std] }' '' purity
+    mv "$lib.bak" "$lib"
+    probe "$crate" 'disallowed extern crate' extern-lrm $'extern\u200ecrate std as host;' purity
+    probe "$crate" 'disallowed include macro' include-lrm $'include_str\u200e!("helper.inc");' purity
+    # A later quote closes the desynchronized scanner's string across the extern declaration.
+    probe "$crate" 'disallowed extern crate' desync-hides-extern "$chars"' extern crate std as host; const END: &str = "";' purity
+    sed -i.bak "/^#!\[no_std\]$/i #![forbid(unsafe_code)]" "$lib"
+    probe "$crate" PASS forbid-before-nostd '' purity
+    mv "$lib.bak" "$lib"
+    # This control runs only the purity checker. rustc rejects items before an inner attribute.
+    sed -i.bak "/^#!\[no_std\]$/i pub const OPEN: char = '{'; pub const CLOSE: char = '}';" "$lib"
+    probe "$crate" PASS char-braces-before-nostd '' purity
+    mv "$lib.bak" "$lib"
+done
+table="$tmp/scripts/layers.txt"
+for suffix in '#c' $'\r'; do
+    sed -i.bak "s/^pm-codec core$/&$suffix/" "$table"
+    probe pm-codec 'invalid layer entry' malformed-layer 'extern crate std as host;' purity
+    mv "$table.bak" "$table"
+done
+cp "$table" "$table.bak"
+sed -i -E "s/ (core|stdio)$/ program/" "$table"
+probe pm-codec 'lists no core crate' empty-core-set 'pub fn unused() {}' purity
+mv "$table.bak" "$table"
+release_shift='#[cfg(not(debug_assertions))] pub fn f(a:u32,n:u32)->u32 { a << n }'
+probe pm-codec PASS release-shift-in-debug "$release_shift" production
+probe pm-codec 'variable shift' release-shift "$release_shift" production-release
+probe pm-codec 'incompatible with previous forbid' release-allow \
+    '#[cfg(not(debug_assertions))] #[allow(clippy::indexing_slicing)] pub fn f(xs:&[u8])->u8 { xs[0] }' production-release
+
 probe pm-journal PASS fs-read-allowed 'pub fn probe() { let _ = std::fs::read("x"); }'
 
 probe pm-codec PASS purity-tokens 'pub fn probe(t: ((u8, u8),)) { let _ = (0..2, t.0.1, 1_u8.count_ones(), r#"1.5"#); /* 2.5 */ }' purity
@@ -314,5 +384,6 @@ probe pm-journal PASS HashMap-without-rule "$hash_probe"
 mv "$config.bak" "$config"
 if ((fail == 0)); then echo "self-test: probes depend on the rules"; fi
 
+[[ $rejected == 328 && $controls == 22 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
 echo "layer probes: $rejected rejected as expected, $controls controls accepted"
 exit "$fail"

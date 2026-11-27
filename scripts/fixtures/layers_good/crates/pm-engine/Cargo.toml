@@ -1,0 +1,7 @@
+[package]
+name = "pm-engine"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pm-venue = { path = "../pm-venue" }
