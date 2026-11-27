@@ -14,7 +14,7 @@ Review release graph changes on every lockfile change to catch feature creep.
 
 ## Measurement
 
-Run the plan 3.2 count from the workspace for the Linux release target.
+Run the plan 3.2 count from the workspace for the x86_64 Linux release target.
 
 ```sh
 cargo tree -p pm-engine -p pm-ctl -p pm-kill -p pm-recorder -e normal --target x86_64-unknown-linux-gnu --prefix none | sed 's/ (\*)//' | sort -u | awk 'NF {n++} END {print n+0}'
@@ -26,16 +26,17 @@ evidence. Until the four binary packages exist, the command has no complete
 graph to measure. A missing package is never evidence of a zero count. Until then
 `scripts/dep_count.sh` (P4) measures the whole workspace normal-edge graph,
 a superset of the release graph. It applies the 100-package ceiling to the
-full tree count and reports the third-party subset separately. At M0 the tree
+full tree count and reports the third-party subset separately. At M0 the x86_64 Linux tree
 contains 3 workspace packages and 8 third-party packages (sha2 =0.10.9 and
-7 transitive packages (generic-array instead of hybrid-array)). The direct third-party count is 1.
+7 transitive packages), totaling 11/100. On aarch64-unknown-linux-gnu, cpufeatures
+also depends on libc 0.2.191, bringing the total to 12/100. The direct third-party count is 1.
 
 ## M0 ledger
 
 | Scope | Entry | Reason |
 |---|---|---|
-| Release third-party | 1 direct, 8 in the Linux tree | Only pm-codec depends directly on sha2. |
-| SHA-256 | sha2 =0.10.9 (default-features = false) in pm-codec | The long-lived 0.10 line of RustCrypto's most widely used SHA-256 crate. It supports no_std without alloc and costs 8 packages in the Linux tree. Licenses are MIT OR Apache-2.0, except generic-array (MIT only). The lockfile also lists libc 0.2.191 (cpufeatures, non-x86_64) and version_check 0.9.5 (a generic-array build-dependency); neither is in the Linux normal tree. One pin serves pm-codec and later pm-sign. A hand-written FIPS 180-4 implementation would need its own audit, about 120 lines of crypto code and 700 lines of vectors and differential tests for no benefit. Default features enable alloc and oid. pm-codec needs neither and uses no std features of sha2. |
+| Release third-party | 1 direct, 8 in the x86_64 Linux tree, 9 on aarch64 Linux | Only pm-codec depends directly on sha2. |
+| SHA-256 | sha2 =0.10.9 (default-features = false) in pm-codec | The long-lived 0.10 line of RustCrypto's most widely used SHA-256 crate. It supports no_std without alloc and costs 8 packages in the x86_64 Linux tree. Licenses are MIT OR Apache-2.0, except generic-array (MIT only). version_check 0.9.5 is a generic-array build-dependency and is excluded from both normal trees. One pin serves pm-codec and later pm-sign. A hand-written FIPS 180-4 implementation would need its own audit, about 120 lines of crypto code and 700 lines of vectors and differential tests for no benefit. The only default feature is std, which enables digest/std. pm-codec disables defaults and leaves the optional oid feature off. |
 | Dev only, planned | trybuild | The journal PR tests that invalid SendPermit use fails to compile (2.2). |
 | Host tool | cargo-deny | Installed in user space on the dev host. CI checks policy without linking the tool. |
 
@@ -59,7 +60,7 @@ features and consumers so a later PR can explain the cost of a graph change.
 
 | Consumer | Dependency and features | What we get / what we pay / why enough / rejected alternative |
 |---|---|---|
-| Pure core and std I/O | Core uses only sha2 (pm-codec, =x.y.z, default-features = false). Std I/O has no third-party dependencies. | Deterministic formats / hand-written codecs / inputs are specified / serde in core and a TOML parser. |
+| Pure core and std I/O | Core uses only sha2 (pm-codec, =0.10.9, default-features = false). Std I/O has no third-party dependencies. | Deterministic formats / hand-written codecs / inputs are specified / serde in core and a TOML parser. |
 | feeds, venue, control | tokio (rt, net, time, sync, io-util), current_thread | Network I/O / a runtime / one event loop suffices / building our own loop. |
 | Same | hyper 1 (client, http1), hyper-util (tokio only, TokioIo), http-body-util | HTTP/1.1 and raw replies / we manage connections / client::conn::http1 suffices / reqwest, a hand-written HTTP parser and the legacy pooled client. |
 | Same | tokio-rustls (ring, tls12), webpki-roots | TLS with pinned roots / root updates require a build / hosts agree / aws-lc-rs, OpenSSL and the host trust store. |

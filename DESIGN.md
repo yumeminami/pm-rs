@@ -64,7 +64,7 @@ Dependencies point inward. Programs compose the layers. Test packages may
 exercise the product without becoming release dependencies (plan 2.0.1, 4.2).
 
 - Pure core depends only on pure core and one no_std dependency in pm-codec,
-  sha2 (exact pin, default-features = false, no extra features). All inputs, including time, arrive as
+  sha2 (crates.io pin `=0.10.9`, default-features = false, no extra features). All inputs, including time, arrive as
   values so replay can reproduce the result.
 - Pure signing may use pure core and k256, sha3, sha2 and hmac. The caller
   supplies bytes and keys so signing needs no I/O or async runtime.
@@ -118,7 +118,7 @@ Purity and production obtain core source directories from
 `scripts/check_layers.sh --print-core`. `scripts/check_layers.sh` checks
 declared Cargo metadata dependencies, including optional and target-specific
 edges. Core may depend only on core and the allowlisted no_std sha2 in pm-codec
-(exact pin, default-features = false, no extra features). Signing may use core and third-party
+(crates.io pin `=0.10.9`, default-features = false, no extra features). Signing may use core and third-party
 k256, sha3, sha2 and hmac. Standard I/O may use core and standard I/O. Core,
 signing and standard I/O may also use trybuild and sha2 as dev-dependencies.
 Edge may use third parties and all workspace layers except program and test.
