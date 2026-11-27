@@ -125,6 +125,8 @@ def order_vector(name, signer, config, owner, revision, side, neg_risk,
         "typed_data": typed, "digest": hex_value(digest), "struct_hash": hex_value(encoded.body),
         "signature": signature, "signed_order": {**signed_fields, "signature": signature},
     }
+    if revision == 1:
+        vector["legacy"] = True
     if serializer is not None:
         vector["envelope"] = serializer(signed, owner, "GTC")
     if deposit_wallet is not None:
@@ -203,6 +205,22 @@ def generate_vectors():
             "str(int(random.random() * (time.time_ns() // 1_000_000))). "
             "Range is [0, current_epoch_ms). These vectors inject a fixed salt instead."
         ),
+        "signature_notes": {
+            "v2_expiration_signed": False,
+            "v2_expiration_note": (
+                "In py-clob-client-v2 1.0.2, expiration is not in "
+                "CTF_EXCHANGE_V2_ORDER_STRUCT or the EIP-712 message built by "
+                "ExchangeOrderBuilderV2.build_order_typed_data. It is stored on "
+                "the OrderV2 object and in the outer POST envelope only, so "
+                "v2_buy_normal and v2_buy_normal_exp share the same digest. "
+                "V1 does include expiration in CTF_EXCHANGE_ORDER_STRUCT."
+            ),
+            "v1_vectors": (
+                "legacy. The four version=1 vectors are fixtures for the "
+                "legacy V1 exchange and must not be used as golden inputs "
+                "for production V2 signing."
+            ),
+        },
         "endpoints": {
             name: value for name, value in sorted(vars(endpoints).items())
             if not name.startswith("_") and isinstance(value, str) and value.startswith("/")

@@ -2,7 +2,11 @@
 
 Public, unauthenticated captures only. No Ireland log export. No
 credentials. Arrays are trimmed to a representative prefix; `_trim`
-or `*_total` records the original length.
+or `*_total` records the original length. Third-party profile fields
+(`name`, `pseudonym`, `bio`, `profile_image`,
+`profile_image_optimized`, and the same names in camelCase) have been
+stripped from every file under `protocol_samples/`. Each JSON file
+sets `"redacted": true`.
 
 Captured from the bot box (not Ireland) at the times recorded in each
 file (Asia/Shanghai and UTC). Token used for CLOB book / price /

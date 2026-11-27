@@ -589,11 +589,6 @@
             "event_slug": "",
             "outcome": "Yes",
             "outcome_index": 999,
-            "name": "vtcchampion52",
-            "pseudonym": "Ultimate-Underpass",
-            "bio": "rank 1 fiora",
-            "profile_image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/profile-image-8942959-44f27cd3-68a9-4428-98b4-4ce8fb4e6ad1.gif",
-            "profile_image_optimized": "",
             "transaction_hash": "0x65faeb1197e2399114e5d22c72172ca937593887351f1acc895931dcf944a25f"
           },
           {
@@ -604,17 +599,12 @@
             "size": 24.63,
             "price": 0.18,
             "timestamp": 1795794398,
-            "title": "Will the highest temperature in Shanghai be 16\u00b0C on November 29?",
+            "title": "Will the highest temperature in Shanghai be 16°C on November 29?",
             "slug": "highest-temperature-in-shanghai-on-november-29-2026-16c",
             "icon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/shanghai-98a00e357b.png",
             "event_slug": "",
             "outcome": "Yes",
             "outcome_index": 999,
-            "name": "messyfalcon5490",
-            "pseudonym": "Big-Attachment-Gig",
-            "bio": "",
-            "profile_image": "",
-            "profile_image_optimized": "",
             "transaction_hash": "0xa5f6e3a7c087ef72407a85a02a19516457343d0d291c371700fe6c3837861042"
           },
           {
@@ -631,11 +621,6 @@
             "event_slug": "",
             "outcome": "Yes",
             "outcome_index": 999,
-            "name": "Flaznorp",
-            "pseudonym": "Brisk-Clockwork-Behalf",
-            "bio": "Chris Cook's personal betting account",
-            "profile_image": "",
-            "profile_image_optimized": "",
             "transaction_hash": "0x8a7995f76c395f83fa72c455adb34a1edf4a71971f1fe3b9471c7af5efdd4ea1"
           }
         ],
@@ -696,8 +681,6 @@
             "end_date": "2026-11-27",
             "last_event_at": 1795789280,
             "first_entry_at": 1795788877,
-            "name": "vtcchampion52",
-            "profile_image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/profile-image-8942959-44f27cd3-68a9-4428-98b4-4ce8fb4e6ad1.gif",
             "verified": false
           },
           {
@@ -722,13 +705,13 @@
             "mergeable": false,
             "negative_risk": true,
             "archived": false,
-            "title": "Will Pedro S\u00e1nchez be the next Prime Minister of Spain?",
+            "title": "Will Pedro Sánchez be the next Prime Minister of Spain?",
             "slug": "will-pedro-sanchez-be-the-next-prime-minister-of-spain-20260625005710096",
             "icon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/spain-pm-fade3-pedro-sanchez-b30c281cfa.jpg",
             "event_id": "637442",
             "event_slug": "next-prime-minister-of-spain-20260625005215443",
             "event_title": "Next Prime Minister of Spain?",
-            "group_item_title": "Pedro S\u00e1nchez",
+            "group_item_title": "Pedro Sánchez",
             "outcome": "Yes",
             "outcome_index": 0,
             "opposite_outcome": "No",
@@ -736,8 +719,6 @@
             "end_date": "2026-11-30",
             "last_event_at": 1795793812,
             "first_entry_at": 1795793812,
-            "name": "vtcchampion52",
-            "profile_image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/profile-image-8942959-44f27cd3-68a9-4428-98b4-4ce8fb4e6ad1.gif",
             "verified": false
           }
         ],
@@ -776,11 +757,6 @@
             "event_slug": "uefa-champions-league-2027-champion-20260701202025549",
             "outcome": "Yes",
             "outcome_index": 0,
-            "name": "vtcchampion52",
-            "pseudonym": "Ultimate-Underpass",
-            "bio": "rank 1 fiora",
-            "profile_image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/profile-image-8942959-44f27cd3-68a9-4428-98b4-4ce8fb4e6ad1.gif",
-            "profile_image_optimized": "",
             "transaction_hash": "0x65faeb1197e2399114e5d22c72172ca937593887351f1acc895931dcf944a25f"
           },
           {
@@ -797,11 +773,6 @@
             "event_slug": "uefa-champions-league-2027-champion-20260701202025549",
             "outcome": "Yes",
             "outcome_index": 0,
-            "name": "vtcchampion52",
-            "pseudonym": "Ultimate-Underpass",
-            "bio": "rank 1 fiora",
-            "profile_image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/profile-image-8942959-44f27cd3-68a9-4428-98b4-4ce8fb4e6ad1.gif",
-            "profile_image_optimized": "",
             "transaction_hash": "0x1367104a55e1035a452fcfeb308b08d95b6a6a7119911ce9e9844a4576cc4a8d"
           }
         ],
@@ -817,5 +788,6 @@
         }
       }
     }
-  }
+  },
+  "redacted": true
 }

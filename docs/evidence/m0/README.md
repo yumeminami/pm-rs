@@ -40,3 +40,24 @@ order-state table, redacted public protocol samples).
    The Codex sandbox cannot write on rd001, so the diff was applied
    with `git apply`.
 4. The script was run twice; the two JSON outputs were identical.
+
+After any `py-clob-client-v2` bump, regenerate the vectors with this
+generator (same pinned inputs) and diff them against the committed
+JSON. Do not bump the client pin without a reviewed digest/HMAC
+diff.
+
+## Signature notes
+
+In `py-clob-client-v2` 1.0.2, V2 EIP-712 `Order` does **not** include
+`expiration`. The field is absent from `CTF_EXCHANGE_V2_ORDER_STRUCT`
+and from the message built by
+`ExchangeOrderBuilderV2.build_order_typed_data`. It lives on the
+`OrderV2` object and in the outer POST envelope only, so
+`v2_buy_normal` and `v2_buy_normal_exp` share the same digest. V1
+*does* sign `expiration` (`CTF_EXCHANGE_ORDER_STRUCT`).
+
+The four `version=1` vectors (`v1_buy_normal_fee0`,
+`v1_buy_normal_fee100`, `v1_sell_negrisk_exp`,
+`v1_buy_normal_nonce7`) are **legacy** V1-exchange fixtures. Do not
+use them as golden inputs for production V2 signing. They are marked
+`"legacy": true` in the JSON.
