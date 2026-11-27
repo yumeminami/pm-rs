@@ -144,6 +144,25 @@ fn open_cut_backup_link_eexist_verified() {
     mismatch("link-different");
 }
 #[test]
+fn open_note_mismatch_names_sidecar() {
+    let t = Torn::new("note-collision");
+    t.place(&t.image);
+    let path = t.backup.with_added_extension("note");
+    let wrong = format!("backup_sha256={:064}\tnote=repair\n", 0);
+    fs::write(&path, &wrong).unwrap();
+    let expected = OpenError::BackupExists { path: path.clone() };
+    assert_eq!(t.open("repair").err().unwrap(), expected);
+    assert!(t.segment() == t.image && fs::read_to_string(&path).unwrap() == wrong);
+    let original = text(&t.image, "A");
+    fs::write(&path, &original).unwrap();
+    let e = t.open("B").err().unwrap();
+    assert_eq!(e.to_string(),format!("{}: holds a different note; retry with the original note (the exact text stored there)",path.display()));
+    assert_eq!(e, OpenError::BackupExists { path: path.clone() });
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+    assert_eq!(t.segment(), t.image);
+    assert_eq!(t.open("A").unwrap().1.cut.unwrap().backup, t.backup);
+}
+#[test]
 fn open_cut_replaces_stale_publish_tmp() {
     let t = Torn::new("stale-publish");
     fs::create_dir(t.dir.0.join("backup")).unwrap();
