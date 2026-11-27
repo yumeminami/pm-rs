@@ -232,8 +232,8 @@ Open in this order:
    `<final>.note.tmp`, `<final>.ack`, `<final>.ack.tmp` and `<final>.ack.bad-<k>`. Return UnknownEntry untouched for any other name.
    On every open under LOCK, validate the names before cleanup. Before classify, remove every
    segment tmp and every *.tmp in backup/. Fsync each directory changed by cleanup.
-   The orphan/ directory arrives with M1c. More than one segment returns MultiSegment in P9a-c.
-   After LOCK, empty means no segment entry. P9a-c requires no manifest. A sole segment
+   The orphan/ directory arrives with M1c. More than one segment returns MultiSegment from P9a2 through P9c.
+   From P9a2, empty means no segment entry. P9a-c requires no manifest. A sole segment
    must be seg-00000000000000000001.pmj with SegmentStart.first_seq and frame seq both 1
    and all-zero prev_segment_sha256. The filename and header must match expected_first_seq,
    the genesis constant 1 supplied to classify. Refuse other singletons with NonGenesisSegment,
@@ -298,8 +298,8 @@ Open in this order:
    Write SegmentStart, fdatasync the tmp, publish with std::fs::hard_link(tmp, final),
    fsync the journal directory, remove the tmp and fsync the directory again before the first proof.
    The journal filesystem must support hard links (ours). A link error other than AlreadyExists
-   returns Io and poisons the writer with no proof. A directory
-   fsync failure poisons the writer. Before the link only the tmp exists. Between link
+   returns Io and poisons the writer with no proof. A directory fsync failure poisons an existing writer. Inside open_live it returns Io because no writer exists to poison.
+   After create() succeeds, failure in the final OpenOptions::open or Writer::new leaves a valid genesis. The next Fresh open returns FreshNotEmpty. No history is rewritten. Before the link only the tmp exists. Between link
    and removal both names exist and the final is complete. Under LOCK keep a surviving
    final, remove stale temporaries and fsync the directory before issuing a proof.
    Rejected: creating under the final name leaves partial segments indistinguishable from damage.
@@ -318,14 +318,14 @@ On clean reopen, open_live fdatasyncs the segment and fsyncs the journal directo
 Only then does synced_point() start at Clean.end. Bytes read from the page cache lack durability proof until then.
 The M1c manifest and checkpoint writers live in pm-journal and read RecordedSync through pub(crate) fields.
 There is no public accessor. M0 uses RecordedSync only in the process that obtained it (ours).
-Rejected for now: a directory identity check. Revisit in M1c when L crosses processes.
+Rejected for now: a directory identity check. RecordedSync stays Clone + Copy. In M1c open_live checks the genesis frame hash and segment index under LOCK.
 See `recorded_sync_bound_to_directory` in LOG_FORMAT section 11.
 LiveBound and DurableBound have no Default impl.
 
 Writer::open_acknowledged consumes OperatorAck by value and maps to UnknownOperatorAcked.
 OperatorAck is #[non_exhaustive] with a private note and no Clone, Copy, Default, From,
 FromStr or Deserialize (the std layer takes no serde). OperatorAck::new rejects an empty
-or whitespace-only note with EmptyOperatorNote. Otherwise CR, LF or tab returns BadOperatorNote. In P9b a check_layers.sh rule with a
+or whitespace-only note with EmptyOperatorNote. Otherwise any char::is_control character or a note over 512 bytes returns BadOperatorNote. In P9b a check_layers.sh rule with a
 self-test mutation allows only pm-ctl, pm-journal and its tests to name OperatorAck or
 open_acknowledged.
 
@@ -360,8 +360,9 @@ It extends the release coverage of #13 (d12-f6/f8, closed for core) to feature-g
 Rejected: a fault-injection trait would have only one implementation (R12).
 
 - P9a is delivered as two PRs because R12 caps each at 400 net lines.
-  - P9a1: LOCK, tmp-then-link segment create with orphan-tmp discard before a Fresh create, the kind table, append, commit, poison, synced_point, RecordedSync, LiveBound, OperatorAck and OperatorAck::new, and open_live for LiveBound::Fresh on an empty directory (a recorded bound returns Io(Unsupported) until P9a2). It adds the paired compile-fail doctest fallbacks. The poison unit test lives in the crate. It replaces the segment handle with a read-only one and checks that synced_point returns Poisoned. Fault hooks arrive in P9c.
-  - P9a2: open of an existing directory: classify and the Known bound, TailNeedsRecovery, reopen with segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link crash window, and the reopen tests.
+  - P9a1: LOCK, tmp-then-link segment create, orphan tmp discard, the kind table, append, commit, poison, synced_point, RecordedSync and LiveBound. open_live(Fresh) uses the empty-directory allow-list below. Its paired compile-fail doctests cover RecordedSync and the bounds. Its in-crate poison test covers write and fdatasync failures. Fault hooks arrive in P9c. A recorded bound returns Io(Unsupported) until P9a2.
+    After LOCK and before cleanup, list the directory once. Only LOCK and seg-00000000000000000001.pmj.tmp may exist. Any other entry returns Refused{FreshNotEmpty} untouched. This listing is the empty-directory check. In create(), hard_link EEXIST is the only race detector. It is unreachable under LOCK after the listing. Rejected: a separate exists() pre-check.
+  - P9a2: OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests. P9b is the first OperatorAck consumer.
 - P9b adds idempotent whole-segment backup, cut and post-truncate syncs, unacked cut reporting and open_acknowledged with the OperatorAck check_layers rule and hard_link publish.
 - P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison. poison_issues_no_further_io pins the no-further-I/O promise.
 - P9d verifies the manifest and segment chain with incremental SHA-256.

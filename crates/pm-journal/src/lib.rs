@@ -17,5 +17,5 @@ mod kinds;
 mod open;
 mod writer;
 
-pub use open::{LiveBound, OpenError, OpenReport, OperatorAck};
-pub use writer::{Committed, JournalError, RecordedSync, Writer, WriterId};
+pub use open::{LiveBound, OpenError, OpenReport};
+pub use writer::{Committed, JournalError, RecordedSync, Writer};
