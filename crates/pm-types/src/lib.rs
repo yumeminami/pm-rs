@@ -4,7 +4,7 @@
 //! Reject invalid external values. Floating-point prices and ambient clocks would
 //! make rounding or replay depend on the host. This layer must never perform I/O.
 //!
-//! M0 skeleton: implementation arrives in the PRs listed in DESIGN.md / LOG_FORMAT.md
+//! See DESIGN.md §3, "Fixed-point types in pm-types (slice C)".
 
 #![no_std]
 #![forbid(unsafe_code)]
