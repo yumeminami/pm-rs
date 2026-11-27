@@ -306,6 +306,10 @@ for suffix in '#c' $'\r'; do
     probe pm-codec 'invalid layer entry' malformed-layer 'extern crate std as host;' purity
     mv "$table.bak" "$table"
 done
+cp "$table" "$table.bak"
+sed -i 's/ core$/ edge/' "$table"
+probe pm-codec 'lists no core crate' empty-core-set 'pub fn unused() {}' purity
+mv "$table.bak" "$table"
 release_shift='#[cfg(not(debug_assertions))] pub fn f(a:u32,n:u32)->u32 { a << n }'
 probe pm-codec PASS release-shift-in-debug "$release_shift" production
 probe pm-codec 'variable shift' release-shift "$release_shift" production-release
