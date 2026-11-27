@@ -103,3 +103,38 @@ fn sell_holds_and_returns_shares() {
         Ok(Hold::Shares(Some(Qty::new(3_000_000).unwrap())))
     );
 }
+
+#[test]
+fn booked_buy_fills_spend_the_same_collateral_from_the_reservation() {
+    // First fill is at the limit. The second fills two shares at 0.39 or 0.44.
+    for (second_collateral, residual, closing_cash) in
+        [(780_000, 100_000, 900_000), (880_000, 0, 800_000)]
+    {
+        let order = intent(Side::Buy, "0.44", "5.00").unwrap();
+        let RiskDecision::Reserved(mut reservation) = reserve(&order) else {
+            panic!("expected buy reservation")
+        };
+        assert_eq!(reservation.held(), cash(2_200_000));
+        let mut ledger = pm_ledger::Ledger::new(Micros::new(3_000_000)).unwrap();
+        for (collateral, shares) in [(1_320_000, 3_000_000), (second_collateral, 2_000_000)] {
+            let collateral = Micros::new(collateral);
+            ledger
+                .apply(order.side(), collateral, Qty::new(shares).unwrap())
+                .unwrap();
+            reservation.apply(Hold::Cash(collateral)).unwrap();
+        }
+        let released = reservation.release(ReleaseReason::Matched);
+        if residual == 0 {
+            assert_eq!(released, Ok(cash(0)));
+        } else {
+            let ReleaseError::ResidualHold(reservation) = released.unwrap_err();
+            assert_eq!(reservation.held(), cash(residual));
+            assert_eq!(
+                reservation.release(ReleaseReason::Returned),
+                Ok(cash(residual))
+            );
+        }
+        assert_eq!(ledger.cash(), Micros::new(closing_cash));
+        assert_eq!(ledger.inventory(), Some(order.size()));
+    }
+}

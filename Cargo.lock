@@ -111,6 +111,7 @@ dependencies = [
 name = "pm-risk"
 version = "0.1.0"
 dependencies = [
+ "pm-ledger",
  "pm-types",
 ]
 

@@ -644,18 +644,21 @@ A journaled GET LIVE, 404 or 200-null is a no-op whenever it does not change
 the local state. Replay skips these stale observations against terminal orders
 without aborting or sending a request.
 
-**SendPermit (P10, ours).** Later pm-journal work wraps B's append seq and
-the exact request in a process-local Pending<PlaceOrder> or Pending<CancelOrder>.
-B's record layout stays the same. Only the originating writer issues its typed
-outbox. Queue consumes Pending. Only Outbox::release(&Committed) mints permits
-after successful commit. Check writer identity before touching the queue. Move
-out only entries in the proof's seq range and remove them. SendPermit has
-private fields, no public constructor from bytes or seq, and neither Clone nor
-Copy. into_request(self) consumes the permit. Reopen cannot reconstruct a
-Pending or permit from an unacknowledged Prepared. Replay never sends (P3-2).
-Planned P10 compile_fail/trybuild cases: permit_literal, permit_constructor,
+**SendPermit (P10, ours).** Slice D2 implements P10 in pm-journal without changing B's
+record layout. `Prepared::from_intent` takes the order type and expiration from
+the intent and checks them against the signed envelope. A mismatch is rejected
+before append can issue a Pending. Append wraps the sequence and exact request
+in a process-local Pending<PlaceOrder> or Pending<CancelOrder>.
+Writer::outbox creates a typed outbox for that writer. Queue consumes Pending.
+Outbox::release(&Committed) checks writer identity before touching the queue,
+removes entries in the proof's seq range and mints permits for those entries.
+A failed commit cannot mint a permit. SendPermit has private fields, no public
+constructor from bytes or seq, and neither Clone nor Copy. into_request(self)
+consumes the permit. Replay never sends (P3-2).
+
+The compile_fail doctests cover permit_literal, permit_constructor,
 permit_struct_update, permit_clone, permit_reuse and permit_from_replay.
-The last starts from the reopened record. P10 owns the trybuild dev-dependency.
+The submit_missing_permit cases show that sending requires a permit.
 
 **Risk and ledger (ours).** A BUY reserves cash equal to the exact limit notional. A SELL
 reserves shares equal to the intent size. Apply spends and return balances in
@@ -712,7 +715,7 @@ fn price_on_market_tick(price: Price, tick: Price) -> Result<(), TypesError>;
 // engine/signer boundary (validated price only)
 fn maker_taker_amounts(side: Side, price: Price, qty: Qty) -> Result<(Micros, Micros), TypesError>;
 
-// pm-journal, later P10 implementation
+// pm-journal, Slice D2 (P10)
 struct Pending<T> { /* private */ }
 struct SendPermit<T> { /* private */ }
 struct Outbox<T> { /* private */ }
