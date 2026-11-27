@@ -88,6 +88,10 @@ def self_test():
                     out.write("fn sample() {}\n")
             output = subprocess.check_output([sys.executable, script, "HEAD"], cwd=directory)
             assert output.splitlines()[-1].decode() == f"{expected} 0 {expected} TOTAL"
+        path.write_text("".join(f"x{i}=1\n" for i in range(400)))
+        limit = subprocess.run([sys.executable, script, "HEAD"], cwd=directory, capture_output=True)
+        assert limit.returncode == 0
+        assert limit.stdout.splitlines()[-1] == b"400 0 400 TOTAL"
         path.write_text("".join(f"x{i}=1\n" for i in range(401)))
         over = subprocess.run([sys.executable, script, "HEAD"], cwd=directory, capture_output=True)
         assert over.returncode == 1

@@ -133,8 +133,9 @@ checker, like `#[cfg(test)]` code in `src/`. Until a
 Until a `check_production.py` source rule covers each API, reviewers keep
 asking “new panicking std API?”.
 
-`scripts/check_venue_words.sh` scans every source file in the current core crates,
-`crates/pm-types/src` and `crates/pm-codec/src`, including strings and comments.
+`scripts/check_venue_words.sh` scans every source file in every core crate listed in
+`scripts/layers.txt`, including strings and comments. It gets the source directories
+from `scripts/check_layers.sh --print-core`. A missing source directory is an error.
 The stdio layer `pm-journal` is outside this scan.
 Exclude tests/ and fixtures because real venue samples belong there.
 Split whole identifiers at snake_case and camelCase boundaries before matching.

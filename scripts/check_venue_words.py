@@ -1,4 +1,5 @@
 import re
+import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,7 +9,6 @@ ROOT = SCRIPTS.parent
 BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 NAMES = {"polymarket", "pusd", "clob"}
 STATES = {"MATCHED", "MINED", "RETRYING", "CONFIRMED", "FAILED"}
-CORE = ["crates/pm-types/src", "crates/pm-codec/src"]
 
 
 def words(line):
@@ -33,7 +33,12 @@ def words(line):
 
 
 def hits(line):
-    tokens = list(words(line))
+    for ident in re.findall(r"\w+", line):
+        yield from hits_in(ident)
+
+
+def hits_in(ident):
+    tokens = list(words(ident))
     for i, word in enumerate(tokens):
         first = word.lower()
         second = tokens[i + 1].lower() if i + 1 < len(tokens) else ""
@@ -54,6 +59,8 @@ def scan(root, trees, allow):
                 raise ValueError(f"invalid allow entry: {entry}")
             exceptions.add(tuple(fields[:3]))
     for tree in trees:
+        if not (root / tree).is_dir():
+            raise ValueError(f"missing core source tree {tree}")
         for path in sorted((root / tree).rglob("*")):
             rel = path.relative_to(root)
             if not path.is_file() or {"fixtures", "tests"} & set(path.relative_to(root / tree).parts[:-1]):
@@ -86,7 +93,7 @@ def self_test():
                           for i, row in enumerate(expected, 1) for word in row.split()]
         rejected = len(output)
         controls = len((fixtures / "venue_words_good/sample.rs").read_text().splitlines())
-        assert rejected == 12 and controls == 5
+        assert rejected == 12 and controls == 10
         (root / "src").mkdir()
         (root / "src/copy").write_text("// token_id\n")
         for entry, status in [("src/copy:1:token_id:test:R1", 0),
@@ -95,11 +102,13 @@ def self_test():
             output.clear()
             assert check(root, ["src"], allow, output.append) == status
             assert output == (["error: src/copy:1: token_id"] if status else [])
-    assert CORE == ["crates/pm-types/src", "crates/pm-codec/src"]
     print("venue words self-test passed")
 
 
 if sys.argv[1:] == ["--self-test"]:
     self_test()
 else:
+    CORE = subprocess.run([str(SCRIPTS / "check_layers.sh"), "--print-core"], check=True,
+                          capture_output=True, text=True, cwd=ROOT).stdout.split()
+    assert CORE
     sys.exit(check(ROOT, CORE, SCRIPTS / "venue_words_allow.txt"))
