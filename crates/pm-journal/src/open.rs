@@ -1,4 +1,11 @@
 //! Publish a synced genesis with a hard link to avoid exposing a partial frame.
+//! KnownOnDisk can discard a nonzero short frame at EOF when no later frame validates.
+//! Acknowledgment follows sync of the whole frame, so the partial frame was never acked.
+//! [etcd WAL Repair](https://github.com/etcd-io/etcd/blob/v3.5.17/server/wal/repair.go)
+//! repairs unexpected EOF only in the last segment. Earlier-segment damage is fatal.
+//! [SQLite WAL recovery](https://sqlite.org/fileformat2.html#walformat) ignores an
+//! incomplete final frame. A complete frame that fails its checksum is invalid;
+//! KnownOnDisk refuses it.
 use crate::{backup::cut, kinds::SEGMENT_START, writer::header, RecordedSync, Writer};
 use pm_codec::{
     classify, decode_at, encode_record, CorruptReason, DurableBound, SyncPoint, Verdict,
@@ -77,7 +84,13 @@ pub struct Cut {
     pub backup_sha256: [u8; 32],
 }
 #[derive(Debug, PartialEq, Eq)]
+pub struct DroppedTorn {
+    pub at: u64,
+    pub len: u64,
+}
+#[derive(Debug, PartialEq, Eq)]
 pub struct OpenReport {
+    pub dropped_torn: Option<DroppedTorn>,
     pub cut: Option<Cut>,
     pub last_seq: Option<u64>,
 }
@@ -257,17 +270,7 @@ impl Writer {
                 );
             }
             LiveBound::KnownOnDisk => {
-                let bytes = segment(dir)?;
-                let offset = u64::try_from(bytes.len())
-                    .map_err(|_| OpenError::Io(ErrorKind::InvalidData))?;
-                return reopen_bytes(
-                    dir,
-                    lock,
-                    run_id,
-                    DurableBound::Known(SyncPoint { segment: 0, offset }),
-                    None,
-                    bytes,
-                );
+                return reopen_on_disk(dir, lock, run_id);
             }
             LiveBound::Fresh => {}
         }
@@ -293,12 +296,13 @@ impl Writer {
             writer,
             OpenReport {
                 last_seq: Some(1),
+                dropped_torn: None,
                 cut: None,
             },
         ))
     }
 }
-fn segment(dir: &Path) -> Result<Vec<u8>, OpenError> {
+fn segment(dir: &Path) -> Result<(Vec<u8>, Vec<PathBuf>), OpenError> {
     let (mut finals, mut temps) = (Vec::new(), Vec::new());
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -345,13 +349,72 @@ fn segment(dir: &Path) -> Result<Vec<u8>, OpenError> {
         [_] => return Err(OpenError::NonGenesisSegment),
         _ => return Err(OpenError::MultiSegment),
     };
+    Ok((bytes, temps))
+}
+fn clean_temps(dir: &Path, temps: Vec<PathBuf>) -> Result<(), OpenError> {
     if !temps.is_empty() {
         for path in temps {
             fs::remove_file(path)?;
         }
         File::open(dir)?.sync_all()?;
     }
-    Ok(bytes)
+    Ok(())
+}
+fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
+    let (bytes, temps) = segment(dir)?;
+    clean_temps(dir, temps)?;
+    let mut tail = bytes.as_slice();
+    let mut seq = 0u64;
+    let mut at = 0u64;
+    let mut dropped_torn = None;
+    while !tail.is_empty() {
+        let reason = match decode_at(tail, 0) {
+            Ok(frame) if seq.checked_add(1) == Some(frame.header.seq) => {
+                seq = frame.header.seq;
+                tail = tail
+                    .get(frame.total_len()..)
+                    .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
+                at = u64::try_from(bytes.len().saturating_sub(tail.len()))
+                    .map_err(|_| OpenError::Io(ErrorKind::InvalidData))?;
+                continue;
+            }
+            Ok(_) => CorruptReason::SeqGap,
+            Err(pm_codec::DecodeError::Short)
+                if tail.iter().any(|&b| b != 0)
+                    && !(1..tail.len()).any(|i| decode_at(tail, i).is_ok()) =>
+            {
+                dropped_torn = Some(DroppedTorn {
+                    at,
+                    len: u64::try_from(tail.len())
+                        .map_err(|_| OpenError::Io(ErrorKind::InvalidData))?,
+                });
+                break;
+            }
+            Err(_) => CorruptReason::DurableDamage,
+        };
+        return Err(OpenError::Refused {
+            segment: 0,
+            offset: at,
+            reason,
+        });
+    }
+    let file = File::options().append(true).open(dir.join(GENESIS))?;
+    if dropped_torn.is_some() {
+        file.set_len(at)?;
+    }
+    file.sync_data()?;
+    File::open(dir)?.sync_all()?;
+    if let Some(DroppedTorn { at, len }) = dropped_torn {
+        eprintln!("pm-journal: dropping torn tail at offset={at} len={len}");
+    }
+    Ok((
+        Writer::new(lock, file, run_id, seq, at),
+        OpenReport {
+            last_seq: Some(seq),
+            cut: None,
+            dropped_torn,
+        },
+    ))
 }
 fn reopen(
     dir: &Path,
@@ -360,7 +423,9 @@ fn reopen(
     bound: DurableBound,
     ack: Option<OperatorAck>,
 ) -> OpenResult {
-    reopen_bytes(dir, lock, run_id, bound, ack, segment(dir)?)
+    let (bytes, temps) = segment(dir)?;
+    clean_temps(dir, temps)?;
+    reopen_bytes(dir, lock, run_id, bound, ack, bytes)
 }
 fn reopen_bytes(
     dir: &Path,
@@ -435,6 +500,7 @@ fn reopen_bytes(
         Writer::new(lock, file, run_id, seq, end),
         OpenReport {
             last_seq: Some(seq),
+            dropped_torn: None,
             cut,
         },
     ))

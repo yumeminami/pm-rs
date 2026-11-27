@@ -151,6 +151,7 @@ fn open_discards_orphan_segment_tmp() {
         OpenReport {
             last_seq: Some(1),
             cut: None,
+            dropped_torn: None,
         }
     );
     assert!(!tmp.exists());
@@ -474,7 +475,7 @@ fn known_on_disk_lock_held_by_live_process_refused() {
 }
 
 #[test]
-fn known_on_disk_refuses_torn_zero_and_crc_damage() {
+fn known_on_disk_refuses_zero_crc_and_missing_segment() {
     fn check(d: &Dir, offset: u64) {
         let before = snapshot(d);
         let err = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).err();
@@ -488,7 +489,7 @@ fn known_on_disk_refuses_torn_zero_and_crc_damage() {
         );
         assert_eq!(snapshot(d), before);
     }
-    for suffix in [b"bad", b"\0\0\0"] {
+    for suffix in [&[0; 3][..], &[0; 64][..]] {
         let (d, w) = fresh("disk-tail");
         drop(w);
         let at = d.0.join(SEG).metadata().unwrap().len();
@@ -510,4 +511,73 @@ fn known_on_disk_refuses_torn_zero_and_crc_damage() {
     fs::remove_file(path).unwrap();
     fs::write(d.0.join(TMP), b"orphan").unwrap();
     check(&d, 0);
+}
+
+#[test]
+fn known_on_disk_drops_partial_frame() {
+    for len in [3, HEADER_LEN + 1] {
+        let (d, mut w) = fresh("disk-partial");
+        w.append(6, 0, 0, b"kept").unwrap();
+        assert_eq!(commit(&mut w), (2, 2));
+        let point = w.synced_point().unwrap();
+        drop(w);
+        let path = d.0.join(SEG);
+        let kept = fs::read(&path).unwrap();
+        let at = path.metadata().unwrap().len();
+        let next = frame(3, 6, 1, 0, 7);
+        let partial = next.get(..len).unwrap();
+        assert!(matches!(
+            decode_at(partial, 0),
+            Err(pm_codec::DecodeError::Short)
+        ));
+        tail(&d, partial);
+        fs::write(d.0.join(TMP), b"orphan").unwrap();
+        let (mut w, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+        assert_eq!(
+            report.dropped_torn,
+            Some(DroppedTorn {
+                at,
+                len: len.try_into().unwrap()
+            })
+        );
+        assert_eq!(report.cut, None);
+        assert_eq!(report.last_seq, Some(2));
+        assert_eq!(w.synced_point(), Ok(point));
+        assert!(!d.0.join(TMP).exists());
+        assert_eq!(fs::read(path).unwrap(), kept);
+        assert!(!d.0.join("backup").exists());
+        assert_eq!(w.append(6, 0, 0, b"next"), Ok(3));
+        assert_eq!(commit(&mut w), (3, 3));
+        drop(w);
+        let (_, report) = Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).unwrap();
+        assert_eq!(report.last_seq, Some(3));
+        assert_eq!(report.dropped_torn, None);
+    }
+}
+
+#[test]
+fn known_on_disk_refuses_short_or_zero_region_before_valid_frame() {
+    // The first header claims a payload larger than the remaining segment.
+    let mut short = frame(2, 6, 1, 0, 7);
+    short.truncate(HEADER_LEN);
+    *short.get_mut(5).unwrap() = 16; // Add 4096 to the little-endian payload length.
+    for region in [short, vec![0; 64]] {
+        let (d, w) = fresh("disk-mid");
+        drop(w);
+        tail(&d, &region);
+        // Even a checksum-valid frame with a stale sequence prevents a drop.
+        tail(&d, &frame(1, 6, 1, 0, 7));
+        fs::write(d.0.join(TMP), b"orphan").unwrap();
+        let path = d.0.join(SEG);
+        let before = fs::read(&path).unwrap();
+        assert!(matches!(
+            Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk),
+            Err(Refused {
+                reason: pm_codec::CorruptReason::DurableDamage,
+                ..
+            })
+        ));
+        assert!(!d.0.join(TMP).exists());
+        assert_eq!(fs::read(path).unwrap(), before);
+    }
 }

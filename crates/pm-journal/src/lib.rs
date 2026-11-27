@@ -7,10 +7,9 @@
 //!
 //! The Writer holds LOCK for its life.
 //! Live open cannot express an unknown bound or a fabricated durable point L.
-//! In slice A, KnownOnDisk derives L by classify from disk with no RecordedSync.
-//! A second process given only the directory can reopen a clean journal and append.
-//! KnownOnDisk refuses torn tails, zero tails, zero-segment directories and damaged journals.
-//! The whole-segment backup is durable and verified before any cut.
+//! KnownOnDisk walks the sole genesis segment and drops a short nonzero EOF suffix
+//! with no later valid frame. It refuses zero tails, missing segments and corruption.
+//! Operator cuts require a durable and verified whole-segment backup.
 //! Until the chain check, open refuses multiple segments or a non-genesis segment.
 //! A poisoned writer issues no further I/O.
 
@@ -23,7 +22,7 @@ mod writer;
 
 #[cfg(test)]
 use crate as pm_journal;
-pub use open::{Cut, CutKind, LiveBound, OpenError, OpenReport, OperatorAck};
+pub use open::{Cut, CutKind, DroppedTorn, LiveBound, OpenError, OpenReport, OperatorAck};
 pub use writer::{Committed, JournalError, RecordedSync, Writer, WriterId};
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]

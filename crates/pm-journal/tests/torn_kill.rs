@@ -1,0 +1,200 @@
+//! Re-execute writer and checker in isolated processes. Only the writer is killed.
+#![allow(
+    clippy::unwrap_used,
+    clippy::disallowed_macros,
+    clippy::disallowed_methods
+)]
+use pm_journal::{self, LiveBound, Writer};
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, Write},
+    os::unix::process::ExitStatusExt,
+    path::PathBuf,
+    process::Stdio,
+    sync::Mutex,
+    thread,
+    time::Duration,
+};
+#[allow(dead_code)]
+mod common;
+#[allow(dead_code)]
+#[path = "common/reopen.rs"]
+mod reopen_helpers;
+use reopen_helpers::SEG;
+static SERIAL: Mutex<()> = Mutex::new(());
+const DIR: &str = "PM_JOURNAL_KILL_DIR";
+fn run_id() -> u32 {
+    env::var("PM_JOURNAL_KILL_RUN").unwrap().parse().unwrap()
+}
+
+#[test]
+fn child_writer() {
+    let _guard = SERIAL.lock().unwrap();
+    let Some(path) = env::var_os(DIR).map(PathBuf::from) else {
+        return;
+    };
+    let size = env::var("PM_JOURNAL_KILL_SIZE").unwrap().parse().unwrap();
+    let per: usize = env::var("PM_JOURNAL_KILL_PER").unwrap().parse().unwrap();
+    let bound = if path.join(SEG).exists() {
+        LiveBound::KnownOnDisk
+    } else {
+        LiveBound::Fresh
+    };
+    let (mut writer, _) = Writer::open_live(&path, run_id(), bound).unwrap();
+    let payload = vec![7; size];
+    loop {
+        for _ in 0..per {
+            writer.append(6, 0, 0, &payload).unwrap();
+        }
+        let committed = writer.commit().unwrap().unwrap();
+        println!("ACK {}", committed.last_seq());
+        io::stdout().flush().unwrap();
+    }
+}
+
+#[test]
+fn child_check() {
+    let _guard = SERIAL.lock().unwrap();
+    let Some(path) = env::var_os(DIR).map(PathBuf::from) else {
+        return;
+    };
+    let (writer, report) = match Writer::open_live(&path, run_id(), LiveBound::KnownOnDisk) {
+        Ok(open) => open,
+        Err(err) => {
+            println!("CHECK err {err:?}");
+            return;
+        }
+    };
+    let bytes = fs::read(path.join(SEG)).unwrap();
+    let (mut end, mut walked) = (0, 0u64);
+    let mut bad = Vec::new();
+    while end < bytes.len() {
+        match pm_codec::decode_at(&bytes, end) {
+            Ok(frame) if Some(frame.header.seq) == walked.checked_add(1) => {
+                walked = frame.header.seq;
+                end = end.checked_add(frame.total_len()).unwrap();
+            }
+            _ => {
+                bad.push(end);
+                break;
+            }
+        }
+    }
+    // RecordedSync deliberately has no public offset accessor.
+    let point = format!("{:?}", writer.synced_point().unwrap());
+    let offset: u64 = point
+        .strip_prefix("RecordedSync { segment: 0, offset: ")
+        .unwrap()
+        .strip_suffix(" }")
+        .unwrap()
+        .parse()
+        .unwrap();
+    println!(
+        "CHECK ok {} {walked} {} {offset} {end} {bad:?}",
+        report.last_seq.unwrap(),
+        bytes.len()
+    );
+}
+
+#[allow(
+    clippy::disallowed_types,
+    reason = "Re-execute this integration test in a separate process"
+)]
+fn child(name: &str, dir: &common::Dir) -> std::process::Command {
+    let mut cmd = std::process::Command::new(env::current_exe().unwrap());
+    cmd.args(["--exact", name, "--nocapture"])
+        .env(DIR, &dir.0)
+        .env("PM_JOURNAL_KILL_RUN", "7");
+    cmd
+}
+
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "Counters are bounded by 500 rounds and delay windows are 30–80 ms"
+)]
+fn matrix(rounds: [usize; 3]) {
+    let _guard = SERIAL.lock().unwrap();
+    let mut seed = u64::from(std::process::id());
+    for ((size, per, window), count) in [(64, 10, 30), (4000, 50, 40), (300000, 10, 80)]
+        .into_iter()
+        .zip(rounds)
+    {
+        let (mut ok, mut refused, mut violations, mut skipped) = (0, 0, 0, 0);
+        for round in 0..count {
+            let d = common::dir(&format!("kill-{size}-{round}"));
+            let mut writer = child("child_writer", &d)
+                .env("PM_JOURNAL_KILL_SIZE", size.to_string())
+                .env("PM_JOURNAL_KILL_PER", per.to_string())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut lines = BufReader::new(writer.stdout.take().unwrap()).lines();
+            let ack = |line: String| {
+                line.strip_prefix("ACK ")
+                    .map(|seq| seq.parse::<u64>().unwrap())
+            };
+            // Exercise at least one observed durable ACK per size even on slow debug builds.
+            let first = if round == 0 {
+                Some(lines.by_ref().find_map(|line| ack(line.unwrap())).unwrap())
+            } else {
+                None
+            };
+            let reader = thread::spawn(move || {
+                lines
+                    .filter_map(|line| ack(line.unwrap()))
+                    .chain(first)
+                    .max()
+            });
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            thread::sleep(Duration::from_micros((seed >> 16) % (window * 1000)));
+            writer.kill().unwrap();
+            assert_eq!(writer.wait().unwrap().signal(), Some(9));
+            let max_ack = reader.join().unwrap().unwrap_or(0);
+            if !d.0.join(SEG).exists() {
+                assert_eq!(max_ack, 0);
+                skipped += 1;
+                continue;
+            }
+            let check = child("child_check", &d).output().unwrap();
+            assert!(check.status.success(), "{check:?}");
+            let stdout = String::from_utf8(check.stdout).unwrap();
+            let result = stdout
+                .lines()
+                .find_map(|s| s.strip_prefix("CHECK "))
+                .unwrap();
+            let fields: Vec<_> = result.split_whitespace().collect();
+            match fields.as_slice() {
+                ["ok", last, walked, len, offset, end, "[]"]
+                    if last == walked
+                        && len == offset
+                        && len == end
+                        && last.parse::<u64>().unwrap() >= max_ack =>
+                {
+                    ok += 1
+                }
+                ["err", ..] => {
+                    refused += 1;
+                    eprintln!("{result}");
+                }
+                _ => {
+                    violations += 1;
+                    eprintln!("{result}, max_ack={max_ack}");
+                }
+            }
+        }
+        println!("RESULT size={size} per={per} kills={count} ok={ok} refused={refused} violations={violations} skipped={skipped}");
+        assert!(ok > 0);
+        assert_eq!((refused, violations), (0, 0));
+    }
+}
+
+#[test]
+fn kill_smoke() {
+    matrix([5, 5, 5]);
+}
+/// Full evidence run: 500 small, 300 medium, and 300 large commits interrupted.
+#[test]
+#[ignore]
+fn kill_full_matrix() {
+    matrix([500, 300, 300]);
+}

@@ -232,7 +232,7 @@ Open in this order:
    `<final>.note.tmp`, `<final>.ack`, `<final>.ack.tmp` and `<final>.ack.bad-<k>`. Return UnknownEntry untouched for any other name.
    Known opens validate names under LOCK. P9a2 allows backup/ by name and leaves it untouched.
    MultiSegment and NonGenesisSegment precede tmp cleanup and touch nothing.
-   With a valid genesis, remove segment temporaries and fsync the changed directory before classify, even on tail refusal.
+   After validating genesis, Known and KnownOnDisk remove segment temporaries and fsync the changed directory before examining the tail. This cleanup also applies when KnownOnDisk refuses mid-file damage, a zero suffix or a bad CRC, or drops a short EOF suffix.
    P9b2 validates regular files in backup/ before genesis validation and removes backup temporaries before classify. Fsync each directory changed by cleanup. The quarantine index k is a canonical positive u64.
    The orphan/ directory arrives with M1c. More than one segment returns MultiSegment from P9a2 through P9c.
    With no final segment Known refuses before any tmp removal and returns Refused{segment: 0, offset: 0, reason: DurableDamage}. A lost segment under a Known bound is lost durable evidence. The typed refusal prevents a Fresh fallback. P9a-c requires no manifest. A sole segment
@@ -311,21 +311,30 @@ Writer::open_live takes LiveBound::Fresh, LiveBound::Known(RecordedSync) or Live
 returns it before M1c. The point advances only after successful fdatasync and returns Poisoned
 on a poisoned writer. pm-journal converts it internally to pm-codec's plain SyncPoint.
 KnownOnDisk takes no argument. In M0 a new OS process given only the journal directory
-uses KnownOnDisk to derive L by classify from disk alone (ours).
+uses KnownOnDisk to derive the append position from disk.
 The Writer holds LOCK for its life. Any second open returns Locked and touches nothing.
 Under LOCK, KnownOnDisk uses the Known segment name grammar and the same UnknownEntry,
 MultiSegment and NonGenesisSegment refusals. Either open may create an empty LOCK before refusal.
 With no final segment, both return Refused{segment: 0, offset: 0, reason: DurableDamage}
 before removing any tmp. Both clean up the orphan tmp only after finding a valid genesis.
-Read the sole genesis segment. Map KnownOnDisk to DurableBound::Known(SyncPoint { segment: 0,
-offset: <exclusive end of those bytes> }) and call classify. On Clean, L is Clean.end.
+Walk consecutive CRC-valid frames in the sole genesis segment. If the first decode error is
+`Short`, the remaining bytes extend to EOF, at least one byte is nonzero, and no later
+offset decodes as a CRC-valid frame, truncate to the start of the short frame.
+A frame is acknowledged only after the whole frame is synced, so a partial EOF frame was never acked.
+After fdatasync of the segment and fsync of the directory, warn with the offset and byte count
+and return them in `OpenReport.dropped_torn`. The writer resumes at the kept end and sequence.
+This drop creates no backup. Every other successful open reports `dropped_torn: None`.
+
+etcd repairs `io.ErrUnexpectedEOF` only in the last WAL segment. Unexpected EOF in an earlier
+segment is hard damage. SQLite recovery ignores an incomplete final WAL frame and checks the
+checksum of each complete frame. KnownOnDisk refuses a complete frame with a bad CRC, even at EOF.
+[etcd WAL Repair](https://github.com/etcd-io/etcd/blob/v3.5.17/server/wal/repair.go) · [SQLite WAL format](https://sqlite.org/fileformat2.html#walformat)
+
 Rejected: inferring UnknownOperatorAcked on live restart. LiveBound has no such variant.
-Without a recorded L, a new process cannot prove the suffix is cuttable. A bad-CRC
+Without a recorded L, a new process cannot prove a complete frame with a bad CRC is cuttable. A bad-CRC
 fsynced last record could otherwise look like TornTail.
-With L at the end of the bytes present, torn tails, zero tails and CRC or mid-file damage
-return OpenError::Refused. The reason is DurableDamage when D precedes L, or another
-MidCorruption reason such as SeqGap or TailTooLong. The bytes stay untouched.
-KnownOnDisk returns no TailNeedsRecovery and makes no cut.
+All-zero suffixes, mid-file damage, sequence gaps and other corruption return
+OpenError::Refused with the original bytes and mtimes intact.
 Fresh on an intact nonempty directory yields FreshNotEmpty. M1c adds the manifest/checkpoint
 reader that constructs RecordedSync for cross-process live restart.
 OpenError carries no unacked_cuts.
