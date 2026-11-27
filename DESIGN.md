@@ -590,7 +590,11 @@ Before signing, slice F calls `price_on_market_tick(price, tick)` with the
 market's tick. Both inputs must be valid prices and the price must be an
 integer multiple of the tick. `Intent::new` and `maker_taker_amounts` reject
 sizes off the 0.01-share grid with Precision, without rounding. Fill quantities
-retain micro-share precision.
+retain micro-share precision. A remainder below 0.01 share (fewer than 10_000
+share-micros, e.g. the 80 left after selling 8.13 of an 8.13008 fill) is dust
+that cannot be sold (py-clob-client-v2 also rounds size down to two decimals)
+and clears at redemption outside the order path, so G’s flat check must allow
+fewer than 10_000 share-micros.
 Limit amounts follow the exact documented integer rule behind
 `OrderBuilder.get_order_amounts` (py-clob-client-v2 1.0.2). BUY maker is
 size × price in collateral micros and taker is size in share micros. SELL
@@ -647,13 +651,16 @@ give no proof that an ambiguous send left the book.
 | CancelUnknown | Agreeing GET LIVE | Live. Keep the hold. |
 | CancelUnknown | Partial or inconclusive evidence | Stay CancelUnknown. Book any new fill once and keep the remaining hold. |
 | Ack, Live, PartiallyFilled or CancelInFlight | Agreeing GET LIVE | Keep the current state and hold. |
-| No order, Matched, Canceled or Released | Adopted or Inconclusive | Keep the current state, including None. |
+| No order | Adopted | Return UnknownOrder. |
+| No order | Inconclusive | Keep None. |
+| Matched, Canceled or Released | Adopted or Inconclusive | Keep the current state. |
 | Released | PreparedCommitted | Reject duplicate preparation with InvalidTransition. |
 | Released | Any other event | Stay Released. No further credit. |
 | Any | Missing from lagging open-order list | No transition, release or resend. F owns S3 lookup policy. |
 
-A journaled GET LIVE, 404 or 200-null is a no-op whenever it does not change
-the local state. Replay skips these stale observations against terminal orders
+A journaled GET LIVE for a hash with no Prepared returns UnknownOrder because
+the exchange order lacks a local reservation. Replay skips stale GET LIVE,
+404 and 200-null observations against terminal orders
 without aborting or sending a request.
 
 **SendPermit (P10, ours).** Slice D2 implements P10 in pm-journal without changing B's

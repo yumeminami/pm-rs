@@ -138,3 +138,14 @@ fn booked_buy_fills_spend_the_same_collateral_from_the_reservation() {
         assert_eq!(ledger.inventory(), Some(order.size()));
     }
 }
+
+#[test]
+fn fully_spent_sell_releases_no_shares_on_match() {
+    let order = intent(Side::Sell, "0.44", "5").unwrap();
+    let RiskDecision::Reserved(mut r) = reserve(&order) else {
+        panic!("expected reservation")
+    };
+    r.apply(Hold::Shares(Some(order.size()))).unwrap();
+    assert_eq!(r.held(), Hold::Shares(None));
+    assert_eq!(r.release(ReleaseReason::Matched), Ok(Hold::Shares(None)));
+}
