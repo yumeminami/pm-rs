@@ -462,10 +462,20 @@ non-empty line for `//!`, requires ticket numbers on TODO and FIXME, and detects
 commented-out Rust statements in tracked and non-ignored untracked Rust files
 under `crates/`, excluding UI tests (`tests/ui/`).
 
-`scripts/count_lines.sh` enforces the R12 budget of 400 net code lines from
-the merge base with origin/main (or a supplied base) through the working tree.
-Tests and fixtures count. Markdown, Cargo.lock, blank lines and lines starting
-with `//!`, `//` or `#` after whitespace are excluded.
+R12 measures additions minus removals from the merge base with origin/main
+(or a supplied ref) through the working tree. The 400-line combined limit is
+retired. Production has a hard limit of 400 net lines. Up to 400 net test
+lines pass. For 401–430, the PR body must contain a line starting at column
+zero with `R12-tests-justification:` followed by a nonblank reason. Above
+430 test lines the check fails. The counter reads an explicit `--pr-body FILE`
+first, then `R12_PR_BODY`, then `pull_request.body` from `GITHUB_EVENT_PATH`.
+
+Test lines include code under any directory named `tests`, code in inline
+Rust `#[cfg(test)]` modules, and nonblank lines inside triple-backtick fences
+in Rust `///` and `//!` comments (including hidden `#` lines). Each line
+counts once. Elsewhere the counter skips blank lines and lines starting with
+`//` or `#` after whitespace. Markdown and Cargo.lock are excluded.
+`#[rustfmt::skip]` remains banned.
 Explain files above 1,000 code lines or functions above 100 (both ours) in
 their design comments so a reviewer can judge the cost of keeping them whole.
 
