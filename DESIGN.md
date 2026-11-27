@@ -362,7 +362,7 @@ and `cargo test --all-features -p pm-journal` to compile, lint and test the gate
 It extends the release coverage of #13 (d12-f6/f8, closed for core) to feature-gated std I/O code.
 Rejected: a fault-injection trait would have only one implementation (R12).
 
-- P9a is delivered as two PRs because R12 caps each at 400 net lines.
+- P9a was delivered as two PRs (P9a1 and P9a2) so each stayed reviewable. R12 guides review and imposes no gate.
   - P9a1: LOCK, tmp-then-link segment create, orphan tmp discard, the kind table, append, commit, poison, synced_point, RecordedSync and LiveBound. open_live(Fresh) uses the empty-directory allow-list below. Its paired compile-fail doctests cover RecordedSync and the bounds. Its in-crate poison test covers write and fdatasync failures. Fault hooks arrive in P9c. A recorded bound returns Io(Unsupported) until P9a2.
     After LOCK and before cleanup, list the directory once. Only LOCK and seg-00000000000000000001.pmj.tmp may exist. Any other entry returns Refused{FreshNotEmpty} untouched. This listing is the empty-directory check. In create(), hard_link EEXIST is the only race detector. It is unreachable under LOCK after the listing. Rejected: a separate exists() pre-check.
   - P9a2: WriterId and the Committed issuer field (`Committed.writer`) land before the P10 release check. Writer::new is infallible. It takes a WriterId from a process-wide atomic counter with fetch_add. P9a2 also adds OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests. P9b1 is the first OperatorAck consumer.
@@ -891,7 +891,7 @@ fences, blank lines and lines prefixed with `//`, `//!` or `#` after
 whitespace are skipped. All other code counts once as production.
 
 Split PRs by complete behaviour and include each implementation's tests in
-the same PR. Reviewers judge size. The `#[rustfmt::skip]` ban, fmt, clippy,
+the same PR. Reviewers judge size. `ci.sh` now rejects `#[rustfmt::skip]` in `*.rs`. Fmt, clippy,
 deny and tests still gate.
 Explain files above 1,000 code lines or functions above 100 (both ours) in
 their design comments so a reviewer can judge the cost of keeping them whole.

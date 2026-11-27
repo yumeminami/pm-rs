@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
-use pm_types::Qty;
+use pm_types::{notional, Micros, Price, Qty, Side, TypesError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OrderState {
@@ -35,4 +35,59 @@ pub enum OrderEvent {
     CancelCommitted,
     CancelReplyLost,
     OperatorReleased,
+}
+
+pub fn apply(
+    state: Option<OrderState>,
+    event: OrderEvent,
+) -> Result<Option<OrderState>, TypesError> {
+    use OrderEvent as E;
+    use OrderState::*;
+    let next = match (state, event) {
+        (None, E::PreparedCommitted) => Unknown,
+        (Some(Unknown), E::PlaceAccepted) => Ack,
+        (Some(Unknown | UnknownHeld | CancelUnknown), E::Adopted) => Live,
+        (
+            Some(current @ (Unknown | UnknownHeld | CancelInFlight | CancelUnknown)),
+            E::Inconclusive,
+        ) => current,
+        (Some(Unknown), E::BoundExhausted) => UnknownHeld,
+        (Some(UnknownHeld), E::OperatorReleased) => return Ok(None),
+        (
+            Some(Unknown | UnknownHeld | Ack | Live | PartiallyFilled | CancelUnknown),
+            E::Partial(_),
+        ) => PartiallyFilled,
+        (Some(Ack | Live | PartiallyFilled), E::CancelCommitted)
+        | (Some(CancelInFlight), E::Partial(_)) => CancelInFlight,
+        (Some(CancelInFlight), E::CancelReplyLost) => CancelUnknown,
+        (
+            Some(
+                Unknown | UnknownHeld | Ack | Live | PartiallyFilled | CancelInFlight
+                | CancelUnknown,
+            ),
+            E::Full(_),
+        ) => Matched,
+        (
+            Some(
+                Unknown | UnknownHeld | Ack | Live | PartiallyFilled | CancelInFlight
+                | CancelUnknown,
+            ),
+            E::Canceled(_),
+        ) => Canceled,
+        _ => return Err(TypesError::InvalidTransition),
+    };
+    Ok(Some(next))
+}
+
+pub fn maker_taker_amounts(
+    side: Side,
+    price: Price,
+    qty: Qty,
+) -> Result<(Micros, Micros), TypesError> {
+    let collateral = notional(price, qty)?;
+    let shares = Micros::new(qty.micros());
+    Ok(match side {
+        Side::Buy => (collateral, shares),
+        Side::Sell => (shares, collateral),
+    })
 }
