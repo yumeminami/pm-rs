@@ -75,8 +75,9 @@ reject 'pm-missing: table entry is not a workspace member' append layers.txt 'pm
 reject 'pm-codec: duplicate layer entry' append layers.txt 'pm-codec core'
 invalid() {
     local value=$1 repr=$2
-    reject "invalid layer entry on line 9: '$repr'" append layers.txt "$value"
+    reject "invalid layer entry on line 10: '$repr'" append layers.txt "$value"
 }
+invalid $'# comment\r' '# comment\r'
 invalid 'pm-codec core extra' 'pm-codec core extra'
 invalid 'pm-codec core#c' 'pm-codec core#c'
 invalid $'pm-codec core\r' 'pm-codec core\r'
@@ -112,5 +113,5 @@ move_core() {
     checker=(check --print-core)
 }
 reject 'pm-types: core crate must live at crates/pm-types' move_core
-[[ $rejected == 28 && $controls == 2 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
+[[ $rejected == 29 && $controls == 2 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
 echo "layer checks: $rejected rejected as expected, $controls controls accepted"

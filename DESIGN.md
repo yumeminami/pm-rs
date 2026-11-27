@@ -115,7 +115,7 @@ Core crates live at `crates/<name>` and require exactly one lib target at
 `src/lib.rs`. Core forbids bin, example, proc-macro, cdylib, dylib, staticlib
 and build-script targets. The purity scanner requires a real `#![no_std]`
 crate attribute by matching its tokens at depth zero. Core libraries have no
-`[build-dependencies]` or `[features]` (d12-f6). Core tests that use std live
+`[build-dependencies]` or `[features]` (d12-f6). Core crates may declare `[[test]]` and `[[bench]]` targets with `harness = false` outside `src/`; those targets are not part of the library artifact and are allowed. Core tests that use std live
 in `tests/` because Cargo compiles them separately from the library. The purity
 scan rejects `extern crate std` even inside a `#[cfg(test)]` module under `src/`.
 

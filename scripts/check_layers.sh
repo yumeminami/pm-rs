@@ -34,6 +34,9 @@ member_dirs = {name: str(Path(p["manifest_path"]).parent) for name, p in members
 layers = {}
 errors = []
 for number, line in enumerate(lines, 1):
+    if "\r" in line:
+        errors.append(f"invalid layer entry on line {number}: {line!r}")
+        continue
     if not line or line.startswith("#"):
         continue
     if not re.fullmatch(r"[A-Za-z0-9_-]+ (core|sign|stdio|edge|program|test)", line):

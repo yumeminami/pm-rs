@@ -20,6 +20,7 @@ perl -MFile::Find -e '
         local $/;
         my $source = <$file>;
         my ($depth, $no_std) = (0, 0);
+        if ($source =~ /\A\x{FEFF}?#!(?!\s*\[)/) { print "error: disallowed shebang at $_:1\n"; $found = 1; }
         my $line = 1;
         while ($source =~ m{
             (?(DEFINE)
@@ -30,7 +31,7 @@ perl -MFile::Find -e '
           | //[^\n]*
           | \b(?:br|cr|r)(?<hash>\#*)" .*? "\k<hash>
           | "(?:\\.|[^"\\])*"
-          | \x27(?:\\.|[^\x27\\\n])\x27
+          | \x27(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f_]+\}|.)|[^\x27\\\n])\x27
           | \bextern\b (?&gap) crate\b (?&gap) (?:r\#)?alloc\b
           | (?<external> \bextern\b (?&gap) crate\b )
           | (?<include> \binclude(?:_str|_bytes)?\b (?&gap) ! )
