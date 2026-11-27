@@ -411,16 +411,19 @@ fn known_refused_passthrough_seqgap_tailtoolong() {
     }
 }
 
+// Only one spawn test may own a Dir while waiting for the other Dirs to drop.
+static SPAWN_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[expect(
     clippy::disallowed_types,
     reason = "Re-execute this integration test in a second process."
 )]
 fn run_child(test: &str, mode: &str, dir: &Dir) {
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--nocapture"])
-        .env(mode, &dir.0)
-        .status()
-        .unwrap();
+    let status = child_status(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--no-capture", "--test-threads=1"])
+            .env(mode, &dir.0),
+    );
     assert_eq!(status.code(), Some(0));
 }
 
@@ -444,6 +447,7 @@ fn known_on_disk_second_process_reopens_and_appends() {
         assert_eq!(commit(&mut w), (3, 3));
         std::process::exit(0);
     }
+    let _spawn_test = SPAWN_TEST.lock().unwrap();
     let (d, mut w) = fresh("disk-append");
     assert_eq!(w.append(6, 0, 0, b"parent"), Ok(2));
     assert_eq!(commit(&mut w), (2, 2));
@@ -466,6 +470,7 @@ fn known_on_disk_lock_held_by_live_process_refused() {
         assert_eq!(result.err(), Some(Locked));
         std::process::exit(0);
     }
+    let _spawn_test = SPAWN_TEST.lock().unwrap();
     let (d, w) = fresh("disk-lock");
     let before = snapshot(&d);
     run_child("known_on_disk_lock_held_by_live_process_refused", MODE, &d);
