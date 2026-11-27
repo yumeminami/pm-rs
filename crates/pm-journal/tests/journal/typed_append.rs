@@ -1,6 +1,7 @@
 //! Typed Prepared and Cancel append, uniqueness and replay tests.
 use super::*;
 use pm_codec::sha256;
+use pm_types::{IntentId, OrderType, UnixSeconds};
 
 const SIG: &str = "48443b5248f79eee02c8a8d48cf8589d0dc69c270cda13f7061792c975e19d6a262ce34a6c4f8ec55a0e1bf3f4b66008d09a9322f1ba588d2a8fd9f347032c2e1c";
 const HASH: &str = "e581c528f2d1ea9d2706b099c400ca7dd836f049a273e78b3541103d3c57d909";
@@ -27,12 +28,12 @@ fn bytes(s: &str) -> Vec<u8> {
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
-fn prepared(id: &[u8]) -> Prepared {
+fn prepared(id: u64) -> Prepared {
     Prepared::new(
         signed(),
-        0,
-        b"GTC".to_vec(),
-        id.to_vec(),
+        UnixSeconds::new(0),
+        OrderType::Fak,
+        IntentId::new(id).unwrap(),
         bytes(HASH).try_into().unwrap(),
         sha256(&bytes(SIG)),
     )
@@ -64,7 +65,7 @@ fn generic_append_still_rejects_prepared_and_cancel() {
     }
     assert!(w.commit().unwrap().is_none());
     assert_eq!(snapshot(&d), before);
-    assert_eq!(w.append_prepared(0, 0, prepared(b"a")), Ok(2));
+    assert_eq!(w.append_prepared(0, 0, prepared(1)), Ok(2));
 }
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -72,19 +73,19 @@ fn hex(b: &[u8]) -> String {
 #[test]
 fn append_prepared_persists_signed_bytes_and_separate_fields() {
     let (d, mut w) = fresh("typed-fields");
-    let id = b"intent\t\xff";
+    let id = u64::MAX;
     assert_eq!(w.append_prepared(1, 2, prepared(id)), Ok(2));
     assert_eq!(commit(&mut w), (2, 2));
     let rows = records(&d);
     let (seq, kind, p) = rows.last().unwrap();
     assert_eq!((*seq, *kind), (2, 3));
     let sig = sha256(&bytes(SIG));
-    assert_eq!(p.as_slice(),format!("signed_order={}\texpiration=0\torder_type=475443\tintent_id={}\torder_hash={HASH}\tsig_sha256={}",hex(&signed()),hex(id),hex(&sig)).as_bytes());
+    assert_eq!(p.as_slice(),format!("signed_order={}\texpiration=0\torder_type=Fak\tintent_id={id}\torder_hash={HASH}\tsig_sha256={}",hex(&signed()),hex(&sig)).as_bytes());
     let v = decode_prepared(p).unwrap();
     assert_eq!(v.signed_order(), signed());
-    assert_eq!(v.expiration(), 0);
-    assert_eq!(v.order_type(), b"GTC");
-    assert_eq!(v.intent_id(), id);
+    assert_eq!(v.expiration(), UnixSeconds::new(0));
+    assert_eq!(v.order_type(), OrderType::Fak);
+    assert_eq!(v.intent_id(), IntentId::new(id).unwrap());
     assert_eq!(v.order_hash().as_slice(), bytes(HASH));
     assert_eq!(v.sig_sha256(), &sig);
 }
@@ -129,9 +130,9 @@ fn append_cancel_round_trips_target_and_request() {
 #[test]
 fn append_prepared_rejects_duplicate_intent() {
     let (d, mut w) = fresh("typed-duplicate");
-    assert_eq!(w.append_prepared(0, 0, prepared(b"a")), Ok(2));
+    assert_eq!(w.append_prepared(0, 0, prepared(1)), Ok(2));
     assert_eq!(
-        w.append_prepared(0, 0, prepared(b"a")),
+        w.append_prepared(0, 0, prepared(1)),
         Err(J::DuplicateIntent)
     );
     assert_eq!(commit(&mut w), (2, 2));
@@ -139,17 +140,17 @@ fn append_prepared_rejects_duplicate_intent() {
     drop(w);
     let mut w = disk(&d);
     assert_eq!(
-        w.append_prepared(0, 0, prepared(b"a")),
+        w.append_prepared(0, 0, prepared(1)),
         Err(J::DuplicateIntent)
     );
     assert!(w.commit().unwrap().is_none());
-    assert_eq!(w.append_prepared(0, 0, prepared(b"b")), Ok(3));
+    assert_eq!(w.append_prepared(0, 0, prepared(2)), Ok(3));
 }
 #[test]
 fn replay_decodes_typed_owned_prepared_and_cancel() {
     let (d, mut w) = fresh("typed-replay");
     let cancel = || Cancel::new(Target::OrderId("order".into()), Some(vec![0, 9, 255])).unwrap();
-    w.append_prepared(0, 0, prepared(b"id")).unwrap();
+    w.append_prepared(0, 0, prepared(42)).unwrap();
     w.append_cancel(0, 0, cancel()).unwrap();
     assert_eq!(commit(&mut w), (2, 3));
     drop(w);
@@ -161,7 +162,7 @@ fn replay_decodes_typed_owned_prepared_and_cancel() {
     let (seq, kind, c) = durable.next().unwrap();
     assert_eq!((*seq, *kind), (3, 8));
     assert!(durable.next().is_none());
-    assert_eq!(decode_prepared(p).unwrap(), prepared(b"id"));
+    assert_eq!(decode_prepared(p).unwrap(), prepared(42));
     assert_eq!(decode_cancel(c).unwrap(), cancel());
 }
 #[test]
@@ -169,16 +170,40 @@ fn typed_append_malformed_consumes_no_seq() {
     let (d, mut w) = fresh("typed-malformed");
     let before = snapshot(&d);
     let max = usize::try_from(MAX_PAYLOAD).unwrap();
-    for (len, t, id) in [
-        (1, 1, 0),
-        (0, 1, 1),
-        (1, 0, 1),
-        (max, 1, 1),
-        (1, 129, 1),
-        (1, 1, 129),
+    let id = IntentId::new(1).unwrap();
+    for (len, order_type, seconds) in [
+        (0, OrderType::Fak, 0),
+        (1, OrderType::Gtd, 0),
+        (1, OrderType::Fak, 1),
+        (1, OrderType::Fok, 1),
+        (max, OrderType::Fak, 0),
     ] {
         assert_eq!(
-            Prepared::new(vec![0; len], 0, vec![0; t], vec![0; id], [0; 32], [0; 32]),
+            Prepared::new(
+                vec![0; len],
+                UnixSeconds::new(seconds),
+                order_type,
+                id,
+                [0; 32],
+                [0; 32]
+            ),
+            Err(J::MalformedRequest)
+        );
+    }
+    let digest = "ab".repeat(32);
+    let valid = format!("signed_order=ff\texpiration=0\torder_type=Fak\tintent_id=1\torder_hash={digest}\tsig_sha256={digest}");
+    assert!(decode_prepared(valid.as_bytes()).is_ok());
+    for (field, invalid) in [
+        ("intent_id=1", "intent_id=0"),
+        ("intent_id=1", "intent_id=+1"),
+        ("intent_id=1", "intent_id=18446744073709551616"),
+        ("order_type=Fak", "order_type=GTC"),
+        ("signed_order=ff", "signed_order=f"),
+        ("signed_order=ff", "signed_order=FF"),
+        ("signed_order=ff", "signed_order=fg"),
+    ] {
+        assert_eq!(
+            decode_prepared(valid.replace(field, invalid).as_bytes()),
             Err(J::MalformedRequest)
         );
     }
@@ -188,7 +213,7 @@ fn typed_append_malformed_consumes_no_seq() {
     );
     assert!(w.commit().unwrap().is_none());
     assert_eq!(snapshot(&d), before);
-    assert_eq!(w.append_prepared(0, 0, prepared(b"a")), Ok(2));
+    assert_eq!(w.append_prepared(0, 0, prepared(1)), Ok(2));
 }
 #[test]
 fn malformed_durable_prepared_refuses_reopen() {

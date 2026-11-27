@@ -5,6 +5,7 @@
 use crate::kinds::*;
 use crate::{Cancel, Prepared};
 use pm_codec::{encode_record, HeaderFields, MAX_ROUND_BYTES};
+use pm_types::IntentId;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, ErrorKind, Write};
@@ -89,7 +90,7 @@ pub struct Writer {
     file: File,
     run_id: u32,
     round: Vec<u8>,
-    intents: BTreeSet<Vec<u8>>,
+    intents: BTreeSet<IntentId>,
     last_seq: u64,
     synced_seq: u64,
     needs_sync: bool,
@@ -106,7 +107,7 @@ impl Writer {
         run_id: u32,
         last_seq: u64,
         offset: u64,
-        intents: BTreeSet<Vec<u8>>,
+        intents: BTreeSet<IntentId>,
     ) -> Self {
         Self {
             id: WriterId(IDS.fetch_add(1, Relaxed)),
@@ -138,7 +139,7 @@ impl Writer {
         prepared: Prepared,
     ) -> Result<u64> {
         self.synced_point()?;
-        if self.intents.contains(prepared.intent_id()) {
+        if self.intents.contains(&prepared.intent_id()) {
             return Err(DuplicateIntent);
         }
         let seq = self.buffer(

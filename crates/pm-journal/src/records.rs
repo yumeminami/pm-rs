@@ -2,6 +2,7 @@
 //! Expiration (UnixSeconds) and intent_id (IntentId) use decimal. OrderType uses its ASCII name.
 use crate::{kinds::PREPARED, JournalError, JournalError::MalformedRequest};
 use pm_codec::{decode_at, MAX_PAYLOAD};
+use pm_types::{IntentId, OrderType, UnixSeconds};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 
@@ -10,9 +11,9 @@ type Result<T> = std::result::Result<T, JournalError>;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Prepared {
     signed_order: Vec<u8>,
-    expiration: u64,
-    order_type: Vec<u8>,
-    intent_id: Vec<u8>,
+    expiration: UnixSeconds,
+    order_type: OrderType,
+    intent_id: IntentId,
     order_hash: [u8; 32],
     sig_sha256: [u8; 32],
 }
@@ -76,19 +77,31 @@ fn digest(s: &str) -> Result<[u8; 32]> {
     unhex(s)?.try_into().map_err(|_| MalformedRequest)
 }
 
+fn order_type_name(order_type: OrderType) -> &'static str {
+    match order_type {
+        OrderType::Gtd => "Gtd",
+        OrderType::Fak => "Fak",
+        OrderType::Fok => "Fok",
+    }
+}
+
+fn decimal(value: &str) -> Result<u64> {
+    if !value.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(MalformedRequest);
+    }
+    value.parse().map_err(|_| MalformedRequest)
+}
+
 impl Prepared {
     pub fn new(
         signed_order: Vec<u8>,
-        expiration: u64,
-        order_type: Vec<u8>,
-        intent_id: Vec<u8>,
+        expiration: UnixSeconds,
+        order_type: OrderType,
+        intent_id: IntentId,
         order_hash: [u8; 32],
         sig_sha256: [u8; 32],
     ) -> Result<Self> {
-        if signed_order.is_empty()
-            || !(1..=128).contains(&intent_id.len())
-            || !(1..=128).contains(&order_type.len())
-        {
+        if signed_order.is_empty() || (order_type == OrderType::Gtd) != (expiration.seconds() > 0) {
             return Err(MalformedRequest);
         }
         const FIXED: usize =
@@ -97,9 +110,9 @@ impl Prepared {
         fits(
             [
                 hex_len(&signed_order),
-                expiration.to_string().len(),
-                hex_len(&order_type),
-                hex_len(&intent_id),
+                expiration.seconds().to_string().len(),
+                order_type_name(order_type).len(),
+                intent_id.get().to_string().len(),
             ]
             .into_iter()
             .fold(FIXED, usize::saturating_add),
@@ -116,14 +129,14 @@ impl Prepared {
     pub fn signed_order(&self) -> &[u8] {
         &self.signed_order
     }
-    pub fn expiration(&self) -> u64 {
+    pub fn expiration(&self) -> UnixSeconds {
         self.expiration
     }
-    pub fn order_type(&self) -> &[u8] {
-        &self.order_type
+    pub fn order_type(&self) -> OrderType {
+        self.order_type
     }
-    pub fn intent_id(&self) -> &[u8] {
-        &self.intent_id
+    pub fn intent_id(&self) -> IntentId {
+        self.intent_id
     }
     pub fn order_hash(&self) -> &[u8; 32] {
         &self.order_hash
@@ -131,11 +144,19 @@ impl Prepared {
     pub fn sig_sha256(&self) -> &[u8; 32] {
         &self.sig_sha256
     }
-    pub(crate) fn into_intent_id(self) -> Vec<u8> {
+    pub(crate) fn into_intent_id(self) -> IntentId {
         self.intent_id
     }
     pub(crate) fn payload(&self) -> String {
-        format!("signed_order={}\texpiration={}\torder_type={}\tintent_id={}\torder_hash={}\tsig_sha256={}",hex(&self.signed_order),self.expiration,hex(&self.order_type),hex(&self.intent_id),hex(&self.order_hash),hex(&self.sig_sha256))
+        format!(
+            "signed_order={}\texpiration={}\torder_type={}\tintent_id={}\torder_hash={}\tsig_sha256={}",
+            hex(&self.signed_order),
+            self.expiration.seconds(),
+            order_type_name(self.order_type),
+            self.intent_id.get(),
+            hex(&self.order_hash),
+            hex(&self.sig_sha256),
+        )
     }
 }
 
@@ -201,15 +222,16 @@ pub fn decode_prepared(payload: &[u8]) -> Result<Prepared> {
         ],
     )?;
     let get = |k: &str| f.get(k).copied().ok_or(MalformedRequest);
-    let exp = get("expiration")?;
-    if !exp.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(MalformedRequest);
-    }
     Prepared::new(
         unhex(get("signed_order")?)?,
-        exp.parse().map_err(|_| MalformedRequest)?,
-        unhex(get("order_type")?)?,
-        unhex(get("intent_id")?)?,
+        UnixSeconds::new(decimal(get("expiration")?)?),
+        match get("order_type")? {
+            "Gtd" => OrderType::Gtd,
+            "Fak" => OrderType::Fak,
+            "Fok" => OrderType::Fok,
+            _ => return Err(MalformedRequest),
+        },
+        IntentId::new(decimal(get("intent_id")?)?).map_err(|_| MalformedRequest)?,
         digest(get("order_hash")?)?,
         digest(get("sig_sha256")?)?,
     )
@@ -230,7 +252,7 @@ pub fn decode_cancel(payload: &[u8]) -> Result<Cancel> {
 
 pub(crate) fn durable_intents(
     mut bytes: &[u8],
-) -> std::result::Result<BTreeSet<Vec<u8>>, ErrorKind> {
+) -> std::result::Result<BTreeSet<IntentId>, ErrorKind> {
     let mut ids = BTreeSet::new();
     while !bytes.is_empty() {
         let record = decode_at(bytes, 0).map_err(|_| ErrorKind::InvalidData)?;
