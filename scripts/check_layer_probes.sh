@@ -307,7 +307,7 @@ for suffix in '#c' $'\r'; do
     mv "$table.bak" "$table"
 done
 cp "$table" "$table.bak"
-sed -i 's/ core$/ edge/' "$table"
+sed -i -E "s/ (core|stdio)$/ program/" "$table"
 probe pm-codec 'lists no core crate' empty-core-set 'pub fn unused() {}' purity
 mv "$table.bak" "$table"
 release_shift='#[cfg(not(debug_assertions))] pub fn f(a:u32,n:u32)->u32 { a << n }'
