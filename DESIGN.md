@@ -386,6 +386,118 @@ Rejected: a fault-injection trait would have only one implementation (R12).
 - P9d verifies the manifest and segment chain with incremental SHA-256.
 - P9e adds typed Prepared and Cancel appends and rejects malformed requests before P10.
 
+### Fixed-point types in pm-types (slice C)
+
+pm-types owns the values that slices D, E and F persist and compare. It also owns
+the empty `PlaceOrder` and `CancelOrder` markers promised by LOG_FORMAT.md (F52a).
+The crate uses `#![no_std]`. It permits `extern crate alloc` and prefers stack
+buffers. It has no third-party dependencies.
+
+Units follow plan §2.5 (ours). `Price` counts pips in a u32 at 1e-4 (0.44 is
+4400). Valid prices span 1..=9999 pips, or [0.0001, 0.9999]. `Price::new`
+accepts raw pips. `Price::from_decimal_str`, `Intent::new` and `notional` each
+reject pips outside this interval with `TypesError::OutOfRange`. Tick-specific
+bounds stay in the venue layer. `Qty` counts positive share sizes in i64 micros at 1e-6 (5 is 5_000_000).
+`Micros` counts signed cash in i64 micros at 1e-6. Arithmetic uses i128
+intermediates. Workspace release overflow checks stay on.
+
+Venue decimals enter through `from_decimal_str` and leave through `write_decimal`.
+Later crates use the parsed values. For price and size, accept ASCII digits with
+at most one point and at least one integer digit. Reject empty input, a lone or
+leading point, multiple points, signs, exponents, whitespace and storage overflow.
+Beyond four fractional digits for price or six for size, accept only zeros (ours).
+Write into the caller's buffer and return the written str slice. A short buffer
+returns an error. Parsing the output recovers every accepted value. Use no plus
+sign or leading integer zeros. Keep one zero for a zero integer part. Drop
+trailing fractional zeros and an empty point. Valid prices render as `0.0001`, `0.9999` or
+`0.44`, for example. The demo size renders as `5`.
+
+Notional is `pips * qty_micros / 10_000` in i128. Reject a nonzero remainder
+(ours) or a quotient outside i64. Five shares at 0.44 cost 2_200_000 micros.
+At 0.39 they cost 1_950_000 micros.
+
+`RunId` and `IntentId` wrap nonzero u64 values. An `OrderKey` pairs a run with
+a nonzero local counter (ours). One intent ID identifies exactly one `Intent`
+and later exactly one `Prepared`. Later crates sign and persist it.
+`InstrumentId` stores a venue-neutral unsigned integer in 32 big-endian bytes.
+Adoption compares instrument, side, price and size. Parse instrument IDs as
+unsigned decimal integers and write them without leading zeros. Reject zero
+in every constructor and reject values above 2^256 − 1.
+
+`UnixSeconds` counts whole seconds in a caller-supplied u64. The crate never
+reads a clock or names `UNIX_EPOCH`. An intent requires an in-range price and a
+positive size. `Gtd` requires positive expiration. `Fak` and `Fok` require zero
+for their unused expiration (ours). The plan gates GTC on `allow_gtc`; slice C
+adds no such option.
+
+Fields are private. The signatures below show constructors, getters and decimal
+conversion. Each small value derives Clone, Copy, Debug, Eq, PartialEq, Ord and
+PartialOrd. TypesError needs only Clone, Copy, Debug, Eq and PartialEq. Return
+one error variant per rejection class. Library code never panics, calls unwrap
+or expect, or indexes external input.
+
+```rust
+pub struct Price(u32);
+pub struct Qty(i64);
+pub struct Micros(i64);
+pub struct UnixSeconds(u64);
+pub struct InstrumentId([u8; 32]);
+pub struct IntentId(u64);
+pub struct RunId(u64);
+pub struct OrderKey(RunId, u64);
+pub enum Side { Buy, Sell }
+pub enum OrderType { Gtd, Fak, Fok }
+pub struct Intent { /* private fields as in new */ }
+pub enum PlaceOrder {}
+pub enum CancelOrder {}
+pub enum TypesError { Format, Precision, Overflow, OutOfRange, Zero, BadExpiration, BufferTooSmall }
+
+// Associated signatures. Each method listed here is public.
+impl Price { fn new(pips: u32) -> Self; fn pips(self) -> u32; }
+impl Qty { fn new(micros: i64) -> Result<Self, TypesError>; fn micros(self) -> i64; }
+impl Micros { fn new(micros: i64) -> Self; fn micros(self) -> i64; }
+impl UnixSeconds { fn new(seconds: u64) -> Self; fn seconds(self) -> u64; }
+impl InstrumentId {
+    fn new(bytes: [u8; 32]) -> Result<Self, TypesError>;
+    fn bytes(self) -> [u8; 32];
+}
+// Price, Qty and InstrumentId each expose these two methods:
+pub fn from_decimal_str(input: &str) -> Result<Self, TypesError>;
+pub fn write_decimal(self, buf: &mut [u8]) -> Result<&str, TypesError>;
+
+impl RunId { fn new(id: u64) -> Result<Self, TypesError>; fn get(self) -> u64; }
+impl IntentId { fn new(id: u64) -> Result<Self, TypesError>; fn get(self) -> u64; }
+impl OrderKey {
+    fn new(run: RunId, local_counter: u64) -> Result<Self, TypesError>;
+    fn run(self) -> RunId; fn local_counter(self) -> u64;
+}
+impl Intent {
+    fn new(id: IntentId, instrument: InstrumentId, side: Side, price: Price,
+           size: Qty, order_type: OrderType, expiration: UnixSeconds) -> Result<Self, TypesError>;
+    fn id(self) -> IntentId; fn instrument(self) -> InstrumentId; fn side(self) -> Side;
+    fn price(self) -> Price; fn size(self) -> Qty; fn order_type(self) -> OrderType;
+    fn expiration(self) -> UnixSeconds;
+}
+pub fn notional(price: Price, qty: Qty) -> Result<Micros, TypesError>;
+```
+
+Rejected: parsing through f32 or f64, storing decimal strings as values, and
+venue identifiers (`token_id`, `asset_id`, `condition_id`). Rejected: a `Gtc`
+variant, clock reads and I/O. Signing, hashing, OMS state, risk reservations and
+permits belong to later crates.
+
+The implementation commit adds these tests.
+
+| Exact test name | Required observation |
+|---|---|
+| `price_qty_decimal_round_trip` | Accepted decimals write canonically, including inputs with only zeros beyond the scale. `0.44`, `5` and `0.39` round-trip. |
+| `price_qty_reject_invalid_decimal` | Empty input, `.`, `+1`, `-1`, `0.44.1`, whitespace, exponents, nonzero excess digits and storage overflow return Err. Price strings `0`, `000.`, `1`, `1.0`, `1.0000`, `10` and `429496.7295` return `OutOfRange`. |
+| `notional_demo_values_exact` | Five shares at 0.44 and 0.39 yield 2_200_000 and 1_950_000 micros respectively. |
+| `notional_checks_range_and_precision` | Raw out-of-range prices and inexact products return typed errors. An exact product near the quantity limit yields the expected cash. |
+| `intent_new_rejects_zero_and_bad_expiration` | `Price::new(0)`, `10000` and `u32::MAX` pips return `OutOfRange`. 1 and 9999 pips are accepted. Zero size, zero Gtd expiration and positive Fak or Fok expiration return Err. A Gtd Buy of 5 at 0.44 with positive expiration returns Ok. Its getters return the inputs. |
+| `instrument_id_decimal_round_trip` | A nonzero decimal yields the expected 32 big-endian bytes and canonical decimal. Zero and values above 2^256 − 1 return Err. |
+| `order_key_and_ids_reject_zero` | `RunId::new(0)`, `IntentId::new(0)` and `OrderKey::new(run, 0)` return Err. Nonzero inputs construct values equal to themselves. |
+
 ## 4. Toolchain and release profile
 
 The workspace rust-toolchain.toml pins stable 1.93.0 (ours), already installed
