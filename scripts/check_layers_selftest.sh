@@ -49,12 +49,12 @@ dep() {
 sha2_dep() {
     dep "$1" "$2" sha2 ../../vendor/sha2 "$3"
 }
-pinned='version = "=0.11.2", default-features = false'
+pinned='version = "=0.10.9", default-features = false'
 sha2_dep pm-codec dependencies "$pinned"
 check
 controls=$((controls + 1))
-reject 'pm-codec: core requires sha2 pinned with an exact =x.y.z version' sha2_dep pm-codec dependencies 'version = "0.11", default-features = false'
-reject 'pm-codec: core requires sha2 with default-features = false' sha2_dep pm-codec dependencies 'version = "=0.11.2"'
+reject 'pm-codec: core requires sha2 pinned with an exact =x.y.z version' sha2_dep pm-codec dependencies 'version = "0.10", default-features = false'
+reject 'pm-codec: core requires sha2 with default-features = false' sha2_dep pm-codec dependencies 'version = "=0.10.9"'
 reject 'pm-codec: core requires sha2 without extra features' sha2_dep pm-codec dependencies "$pinned, features = [\"oid\"]"
 reject 'pm-codec: core forbids normal dependency sha2' sha2_dep pm-codec dependencies "$pinned, optional = true"
 reject 'pm-codec: core forbids normal dependency sha2' sha2_dep pm-codec 'target."cfg(windows)".dependencies' "$pinned"

@@ -27,15 +27,15 @@ graph to measure. A missing package is never evidence of a zero count. Until the
 `scripts/dep_count.sh` (P4) measures the whole workspace normal-edge graph,
 a superset of the release graph. It applies the 100-package ceiling to the
 full tree count and reports the third-party subset separately. At M0 the tree
-contains 3 workspace packages and 8 third-party packages (sha2 =0.11.2 and
-7 transitive packages). The direct third-party count is 1.
+contains 3 workspace packages and 8 third-party packages (sha2 =0.10.9 and
+7 transitive packages (generic-array instead of hybrid-array)). The direct third-party count is 1.
 
 ## M0 ledger
 
 | Scope | Entry | Reason |
 |---|---|---|
 | Release third-party | 1 direct, 8 in the Linux tree | Only pm-codec depends directly on sha2. |
-| SHA-256 | sha2 =0.11.2 (default-features = false) in pm-codec | RustCrypto's most widely used SHA-256 crate benefits from scrutiny through wide use. It supports no_std without alloc, is MIT OR Apache-2.0, and costs 8 packages. One pin serves pm-codec and later pm-sign. A hand-written FIPS 180-4 implementation would need its own audit, about 120 lines of crypto code and 700 lines of vectors and differential tests for no benefit. Default features enable alloc and oid. pm-codec needs neither and uses no std features of sha2. |
+| SHA-256 | sha2 =0.10.9 (default-features = false) in pm-codec | The long-lived 0.10 line of RustCrypto's most widely used SHA-256 crate. It supports no_std without alloc and costs 8 packages in the Linux tree. Licenses are MIT OR Apache-2.0, except generic-array (MIT only). The lockfile also lists libc 0.2.191 (cpufeatures, non-x86_64) and version_check 0.9.5 (a generic-array build-dependency); neither is in the Linux normal tree. One pin serves pm-codec and later pm-sign. A hand-written FIPS 180-4 implementation would need its own audit, about 120 lines of crypto code and 700 lines of vectors and differential tests for no benefit. Default features enable alloc and oid. pm-codec needs neither and uses no std features of sha2. |
 | Dev only, planned | trybuild | The journal PR tests that invalid SendPermit use fails to compile (2.2). |
 | Host tool | cargo-deny | Installed in user space on the dev host. CI checks policy without linking the tool. |
 

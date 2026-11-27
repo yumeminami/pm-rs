@@ -459,7 +459,7 @@ paper 和 live 走同一套代码，只在最底下换交易所适配器：paper
   - [v6.2] `pm-journal::commit()` 只有在 write 和 fdatasync 都成功后，才返回带有签发者 WriterId 和闭区间 first_seq、last_seq 的 `Committed`。字段私有，没有公开的构造函数。 (pm-rs#3 复审 F1/F2/F3)
   - [v6.2] 每个 writer 对每种请求类型只签发一个 outbox，唯一入口是 `Writer::outbox<T>(&self) -> Outbox<T>` (ours)。`Writer::id()` 仅限 crate 内使用。弃用公开的 id() 加 Outbox::new(WriterId)，以免重复创建。
   - [v6.3] 通用 append 只写非请求记录。append_prepared 和 append_cancel 均接收 utc_ns: u64、mono_ns: u64、request: Vec<u8> 和 各自的类型化 PreparedMeta 或 CancelMeta。writer 从唯一的 request 缓冲区计算 request_sha256（原始出站字节的 SHA-256，小写十六进制）和 request_len（字节数），写入记录后将同一缓冲区移入 Pending.request。meta 无法覆盖这两个字段。成功时分别返回 Pending<PlaceOrder> 和 Pending<CancelOrder> (ours)。令牌绑定本次追加的 writer、seq、kind 和请求字节，字段和构造函数私有，不实现 Clone 或 Copy。
-  - [v6.5] pm-codec 依赖 sha2 =0.11.2（default-features = false），不自己写 SHA-256。烟雾测试只覆盖几条 NIST 向量。增量 update/finalize 留给 P9 做分段摘要时再加。取消原 P6c 的独立 PR、完整 CAVP、差分测试和 120 行上限。
+  - [v6.5] pm-codec 依赖 sha2 =0.10.9（default-features = false；Linux 树 8 个第三方包，共 11/100），不自己写 SHA-256。烟雾测试只覆盖几条 NIST 向量。增量 update/finalize 留给 P9 做分段摘要时再加。取消原 P6c 的独立 PR、完整 CAVP、差分测试和 120 行上限。
   - [v6.3] Prepared 记录 pm-sign 的 EIP-712 order_hash，Cancel 记录调用方的目标（order_hash 或 orderID）。仅在哈希门开启时，Prepared 的 order_hash 才可授权 pm-kill 按 ID 撤单和类别 2 孤儿按 ID 撤单。交易所回复的 orderID（a0）不受哈希门约束，始终可作授权。Cancel 目标只记录意图，永不进入可证明集合。M1b 向量和 M2 探针共同建立门禁。每次实盘下单 POST 和每次回放都执行 F81(c)：HttpExchange 携带 Prepared 的 seq 和 request_sha256，将回复绑定到已提交的请求字节，再核对回复 orderID 与声明。一次失败即关闭门禁，所有声明失去授权效力，停止新单并报 P0。关闭后，放行任何后续发送前必须先提交并 fsync GateClosed（事实编号 17），再持久化 manifest 的 hash_gate_closed 字段。pm-kill 重启时读取最后一条 GateClosed 和该字段，任一指示关闭即维持关闭。重启和开始新 run 后仍维持关闭，只有记录新的 `hash_gate_evidence` 和批准后才能重新开门（门槛 E）。pm-kill 无法读取日志或 manifest 中的任一项时，按关门处理，禁止使用集合（a）。恢复以 request_sha256 + request_len 标识已发送的字节，不使用声明。request_sha256 是出站正文的摘要；对含签名的正文取摘要不会暴露签名（R15）。
     - 构造器必须通过 PreparedMeta 提供 unsigned_fields、order_hash 和 sig_sha256（只传摘要），或通过 CancelMeta 提供目标。pm-journal 不解析正文，不计算 Keccak 或 EIP-712。paper/resimulate 的 order_hash 留空，省略 sig_sha256；恢复 paper 日志从不查询交易所（paper_prepared_has_no_claim）。
     - P10 的 SendPermit 携带记录的声明和 request_sha256。S7 增补（M2，venue_refuses_claim_mismatch）：写套接字前，pm-venue 将 permit 字节的 SHA-256 与 request_sha256 核对，并只解码一次正文。下单时将恢复所用的全部字段（含价格、数量、方向、token、到期时间）逐项与 unsigned_fields 核对，将 salt 与 OrderKey 核对，将正文签名的 SHA-256 与 sig_sha256 核对，再用 pm-sign 从解码的订单重算 EIP-712 order_hash 并核对 Prepared 声明，撤单则逐字符串比较正文目标和记录目标，不算 Keccak。任一不符均不发送，关闭门禁、停止新单并报 P0。
@@ -808,7 +808,7 @@ SDK 能帮上的地方：
 
 | crate（我们的） | 第三方依赖和特性 | 为什么 | 否决的替代 |
 |---|---|---|---|
-| [v6.5] `pm-codec` | `sha2` | request_sha256、分段摘要 | 自己写 SHA-256（已取消） |
+| [v6.5] `pm-codec` | `sha2 =0.10.9`（default-features = false） | request_sha256、分段摘要；Linux 树 8 个第三方包、共 11/100 | 自己写 SHA-256（已取消）；sha2 0.11.2（生命周期更短） |
 | [v6.5] 纯核心：types、config（只解析）、clock、strategy、oms、risk、ledger、sim、reconcile；std I/O 层：journal、config-load（[v4] F52 d，和 2.0.1 的四层对齐） | 无（只用标准库） | 确定性；日志格式不随依赖升级变化 | serde（核心不用）；配置用 TOML（引入解析器） |
 | `pm-feeds`、`pm-venue`、`pm-control` | `tokio`（rt、net、time、sync、io-util；current_thread） | 网络 I/O | 自己写事件循环（工作量和风险不值） |
 | 同上 | `hyper` 1（client、http1）、`hyper-util`（只开 tokio，提供 `TokioIo`）、`http-body-util`（收集回复体） | HTTP/1.1；用低层的 `hyper::client::conn::http1`，自己管理连接 | reqwest（隐藏超时和原始字节，体积大）；手写 HTTP 解析；hyper-util 的 legacy 客户端（自带连接池，行为不透明） |
