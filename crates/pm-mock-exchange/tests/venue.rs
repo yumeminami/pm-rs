@@ -433,7 +433,7 @@ fn failed_outcome_append_prevents_acknowledgement() -> TestResult {
     // The snapshot fits under this per-file limit. Only the log starts
     // almost full, with exactly enough space for the ATTEMPT record.
     let padding = BLOCKS * 512 - attempt.len();
-    fs::File::create(&log)?.set_len(padding as u64)?;
+    fs::File::create(&log)?.set_len(u64::try_from(padding)?)?;
     let mut socket = official_buy_socket(&server)?;
     let mut byte = [0];
     assert_eq!(socket.read(&mut byte)?, 0, "response began before OUTCOME");
