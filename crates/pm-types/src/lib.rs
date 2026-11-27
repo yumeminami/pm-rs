@@ -17,6 +17,7 @@ pub enum TypesError {
     Format,
     Precision,
     Overflow,
+    OutOfRange,
     Zero,
     BadExpiration,
     BufferTooSmall,
@@ -48,6 +49,13 @@ impl Price {
     pub fn new(pips: u32) -> Self {
         Self(pips)
     }
+    fn validate(self) -> Result<Self, TypesError> {
+        if (1..=9999).contains(&self.pips()) {
+            Ok(self)
+        } else {
+            Err(TypesError::OutOfRange)
+        }
+    }
 }
 impl Micros {
     pub fn new(micros: i64) -> Self {
@@ -78,7 +86,7 @@ positive!(RunId, u64);
 positive!(IntentId, u64);
 
 pub fn notional(price: Price, qty: Qty) -> Result<Micros, TypesError> {
-    let product = i128::from(price.pips())
+    let product = i128::from(price.validate()?.pips())
         .checked_mul(i128::from(qty.micros()))
         .ok_or(TypesError::Overflow)?;
     if product % 10_000 != 0 {
@@ -143,9 +151,7 @@ impl Intent {
         order_type: OrderType,
         expiration: UnixSeconds,
     ) -> Result<Self, TypesError> {
-        if price.pips() == 0 {
-            return Err(TypesError::Zero);
-        }
+        price.validate()?;
         if (order_type == OrderType::Gtd) != (expiration.seconds() > 0) {
             return Err(TypesError::BadExpiration);
         }

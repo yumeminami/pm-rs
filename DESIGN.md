@@ -378,7 +378,10 @@ The crate uses `#![no_std]`. It permits `extern crate alloc` and prefers stack
 buffers. It has no third-party dependencies.
 
 Units follow plan §2.5 (ours). `Price` counts pips in a u32 at 1e-4 (0.44 is
-4400). `Qty` counts positive share sizes in i64 micros at 1e-6 (5 is 5_000_000).
+4400). Valid prices span 1..=9999 pips, or [0.0001, 0.9999]. `Price::new`
+accepts raw pips. `Price::from_decimal_str`, `Intent::new` and `notional` each
+reject pips outside this interval with `TypesError::OutOfRange`. Tick-specific
+bounds stay in the venue layer. `Qty` counts positive share sizes in i64 micros at 1e-6 (5 is 5_000_000).
 `Micros` counts signed cash in i64 micros at 1e-6. Arithmetic uses i128
 intermediates. Workspace release overflow checks stay on.
 
@@ -390,8 +393,8 @@ Beyond four fractional digits for price or six for size, accept only zeros (ours
 Write into the caller's buffer and return the written str slice. A short buffer
 returns an error. Parsing the output recovers every accepted value. Use no plus
 sign or leading integer zeros. Keep one zero for a zero integer part. Drop
-trailing fractional zeros and an empty point. Zero renders as `0`; the demo
-price and size render as `0.44` and `5`.
+trailing fractional zeros and an empty point. Valid prices render as `0.0001`, `0.9999` or
+`0.44`, for example. The demo size renders as `5`.
 
 Notional is `pips * qty_micros / 10_000` in i128. Reject a nonzero remainder
 (ours) or a quotient outside i64. Five shares at 0.44 cost 2_200_000 micros.
@@ -406,7 +409,7 @@ unsigned decimal integers and write them without leading zeros. Reject zero
 in every constructor and reject values above 2^256 − 1.
 
 `UnixSeconds` counts whole seconds in a caller-supplied u64. The crate never
-reads a clock or names `UNIX_EPOCH`. An intent requires a nonzero price and a
+reads a clock or names `UNIX_EPOCH`. An intent requires an in-range price and a
 positive size. `Gtd` requires positive expiration. `Fak` and `Fok` require zero
 for their unused expiration (ours). The plan gates GTC on `allow_gtc`; slice C
 adds no such option.
@@ -431,7 +434,7 @@ pub enum OrderType { Gtd, Fak, Fok }
 pub struct Intent { /* private fields as in new */ }
 pub enum PlaceOrder {}
 pub enum CancelOrder {}
-pub enum TypesError { Format, Precision, Overflow, Zero, BadExpiration, BufferTooSmall }
+pub enum TypesError { Format, Precision, Overflow, OutOfRange, Zero, BadExpiration, BufferTooSmall }
 
 // Associated signatures. Each method listed here is public.
 impl Price { fn new(pips: u32) -> Self; fn pips(self) -> u32; }
@@ -472,10 +475,10 @@ The implementation commit adds these tests.
 | Exact test name | Required observation |
 |---|---|
 | `price_qty_decimal_round_trip` | Accepted decimals write canonically, including inputs with only zeros beyond the scale. `0.44`, `5` and `0.39` round-trip. |
-| `price_qty_reject_invalid_decimal` | Empty input, `.`, `+1`, `-1`, `0.44.1`, whitespace, exponents, nonzero excess digits and storage overflow return Err. |
+| `price_qty_reject_invalid_decimal` | Empty input, `.`, `+1`, `-1`, `0.44.1`, whitespace, exponents, nonzero excess digits and storage overflow return Err. Price strings `0`, `000.`, `1`, `1.0`, `1.0000`, `10` and `429496.7295` return `OutOfRange`. |
 | `notional_demo_values_exact` | Five shares at 0.44 and 0.39 yield 2_200_000 and 1_950_000 micros respectively. |
-| `notional_rejects_inexact_and_overflow` | A product with a remainder modulo 10_000 or a quotient outside i64 returns Err. |
-| `intent_new_rejects_zero_and_bad_expiration` | Zero price, zero size, zero Gtd expiration and positive Fak or Fok expiration return Err. A Gtd Buy of 5 at 0.44 with positive expiration returns Ok. Its getters return the inputs. |
+| `notional_checks_range_and_precision` | Raw out-of-range prices and inexact products return typed errors. An exact product near the quantity limit yields the expected cash. |
+| `intent_new_rejects_zero_and_bad_expiration` | `Price::new(0)`, `10000` and `u32::MAX` pips return `OutOfRange`. 1 and 9999 pips are accepted. Zero size, zero Gtd expiration and positive Fak or Fok expiration return Err. A Gtd Buy of 5 at 0.44 with positive expiration returns Ok. Its getters return the inputs. |
 | `instrument_id_decimal_round_trip` | A nonzero decimal yields the expected 32 big-endian bytes and canonical decimal. Zero and values above 2^256 − 1 return Err. |
 | `order_key_and_ids_reject_zero` | `RunId::new(0)`, `IntentId::new(0)` and `OrderKey::new(run, 0)` return Err. Nonzero inputs construct values equal to themselves. |
 

@@ -23,10 +23,10 @@ fn price_qty_decimal_round_trip() {
     }
     round_trip!(Price, "000.440000", "0.44");
     round_trip!(Price, "0.39", "0.39");
-    round_trip!(Price, "000.", "0");
+    round_trip!(Price, "0.0001", "0.0001");
+    round_trip!(Price, "0.9999", "0.9999");
     round_trip!(Qty, "005.000000000", "5");
     round_trip!(Qty, "9223372036854.775807", "9223372036854.775807");
-    round_trip!(Price, "429496.7295", "429496.7295");
     let mut short = [b'x'; 2];
     assert_eq!(
         Price::new(4400).write_decimal(&mut short),
@@ -40,6 +40,9 @@ fn price_qty_reject_invalid_decimal() {
     for input in ["", ".", ".4", "+1", "-1", "0.44.1", " 1", "1 ", "1e2", "１"] {
         assert_eq!(Price::from_decimal_str(input), Err(Format));
         assert_eq!(Qty::from_decimal_str(input), Err(Format));
+    }
+    for input in ["0", "000.", "1", "1.0", "1.0000", "10", "429496.7295"] {
+        assert_eq!(Price::from_decimal_str(input), Err(OutOfRange));
     }
     assert_eq!(Price::from_decimal_str("1.00001"), Err(Precision));
     assert_eq!(Qty::from_decimal_str("1.0000001"), Err(Precision));
@@ -59,7 +62,7 @@ fn notional_demo_values_exact() {
 }
 
 #[test]
-fn notional_rejects_inexact_and_overflow() {
+fn notional_checks_range_and_precision() {
     assert_eq!(
         notional(Price::new(1), Qty::new(1).unwrap()),
         Err(Precision)
@@ -69,9 +72,18 @@ fn notional_rejects_inexact_and_overflow() {
         Err(Precision)
     );
     assert_eq!(
-        notional(Price::new(20_000), Qty::new(i64::MAX).unwrap()),
-        Err(Overflow)
+        notional(Price::new(9999), Qty::new(i64::MAX).unwrap()),
+        Err(Precision)
     );
+    let qty_units = i64::MAX / 10_000;
+    let qty = Qty::new(qty_units * 10_000).unwrap();
+    assert_eq!(
+        notional(Price::new(9999), qty),
+        Ok(Micros::new(qty_units * 9999))
+    );
+    for pips in [0, 10_000, u32::MAX] {
+        assert_eq!(notional(Price::new(pips), qty), Err(OutOfRange));
+    }
 }
 
 #[test]
@@ -93,7 +105,12 @@ fn intent_new_rejects_zero_and_bad_expiration() {
     };
     assert_eq!(Qty::new(0), Err(Zero));
     assert_eq!(Qty::new(-1), Err(Zero));
-    assert_eq!(make(Price::new(0), OrderType::Gtd, 1), Err(Zero));
+    for pips in [0, 10_000, u32::MAX] {
+        assert_eq!(make(Price::new(pips), OrderType::Gtd, 1), Err(OutOfRange));
+    }
+    for pips in [1, 9999] {
+        assert!(make(Price::new(pips), OrderType::Gtd, 1).is_ok());
+    }
     assert_eq!(make(price, OrderType::Gtd, 0), Err(BadExpiration));
     for kind in [OrderType::Fok, OrderType::Fak] {
         assert_eq!(make(price, kind, 1), Err(BadExpiration));

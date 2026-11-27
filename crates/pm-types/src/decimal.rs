@@ -78,9 +78,7 @@ fn write_fixed(mut value: u64, mut scale: u8, buf: &mut [u8]) -> Result<&str, Ty
 
 impl Price {
     pub fn from_decimal_str(input: &str) -> Result<Self, TypesError> {
-        u32::try_from(parse_fixed(input, 4)?)
-            .map(Self)
-            .map_err(|_| Overflow)
+        Self(u32::try_from(parse_fixed(input, 4)?).map_err(|_| Overflow)?).validate()
     }
     /// Eleven bytes accommodate every price.
     pub fn write_decimal(self, buf: &mut [u8]) -> Result<&str, TypesError> {
