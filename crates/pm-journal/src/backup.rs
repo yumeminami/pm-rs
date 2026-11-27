@@ -1,9 +1,14 @@
 //! Publish durable, immutable cut evidence.
+//! Sync the journal directory once before writing any backup file.
+//! Publish with hard_link without an exists() check so a final name is never replaced.
+//! On AlreadyExists, reuse a backup only for a regular file with one link and matching length and SHA-256.
+//! Re-read and verify the backup before publishing the note. Call set_len only after both are durable.
 use crate::open::{Cut, CutKind, OpenError, GENESIS};
 use pm_codec::sha256;
 use std::{
     fs::{self, File},
     io::{self, ErrorKind, Write},
+    os::unix::fs::MetadataExt,
     path::Path,
 };
 
@@ -35,7 +40,11 @@ fn publish(
     match fs::hard_link(&tmp, path) {
         Ok(()) => dir.sync_all().map_err(failed)?,
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-            if !matches(&fs::read(path).map_err(failed)?) {
+            let metadata = fs::symlink_metadata(path).map_err(failed)?;
+            if !metadata.is_file()
+                || metadata.nlink() != 1
+                || !matches(&fs::read(path).map_err(failed)?)
+            {
                 let _ = fs::remove_file(tmp);
                 return Err(collision(path));
             }

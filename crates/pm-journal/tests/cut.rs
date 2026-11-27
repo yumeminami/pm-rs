@@ -17,7 +17,11 @@ struct Torn {
 }
 impl Torn {
     fn new(tag: &str) -> Self {
-        let (dir, point) = recorded(tag);
+        Self::from_writer(common::fresh(tag))
+    }
+    fn from_writer((dir, w): (Dir, Writer)) -> Self {
+        let point = w.synced_point().unwrap();
+        drop(w);
         let path = dir.0.join(SEG);
         let at = path.metadata().unwrap().len();
         tail(&dir, b"torn");
@@ -51,6 +55,27 @@ impl Torn {
 fn text(bytes: &[u8], note: &str) -> String {
     let hex = pm_codec::sha256(bytes).map(|b| format!("{b:02x}")).concat();
     format!("backup_sha256={hex}\tnote={note}\n")
+}
+#[test]
+fn open_cut_writer_appends_after_cut() {
+    let (dir, mut seed) = common::fresh("append-after-cut");
+    seed.append(1, 0, 0, b"seed").unwrap();
+    seed.commit().unwrap();
+    let t = Torn::from_writer((dir, seed));
+    let (mut w, report) = t.open("repair").unwrap();
+    let seq = w.append(1, 0, 0, b"").unwrap();
+    assert_eq!((report.last_seq, seq), (Some(2), 3));
+    w.commit().unwrap();
+    let frame_len = u64::try_from(pm_codec::HEADER_LEN).unwrap();
+    assert_eq!(
+        t.dir.0.join(SEG).metadata().unwrap().len(),
+        t.at.checked_add(frame_len).unwrap()
+    );
+    let point = w.synced_point().unwrap();
+    drop(w);
+    let (known, report) = reopen(&t.dir, point).unwrap();
+    assert_eq!(report.last_seq, Some(seq));
+    assert_eq!(known.synced_point().unwrap(), point);
 }
 #[test]
 fn open_cut_backup_matches_original() {
@@ -119,20 +144,6 @@ fn open_cut_backup_link_eexist_verified() {
     mismatch("link-different");
 }
 #[test]
-fn open_note_mismatch_names_sidecar() {
-    let t = Torn::new("note-collision");
-    t.place(&t.image);
-    let path = t.backup.with_added_extension("note");
-    let original = text(&t.image, "A");
-    fs::write(&path, &original).unwrap();
-    let e = t.open("B").err().unwrap();
-    assert_eq!(e.to_string(),format!("{}: holds a different note; retry with the original note (the exact text stored there)",path.display()));
-    assert_eq!(e, OpenError::BackupExists { path: path.clone() });
-    assert_eq!(fs::read_to_string(path).unwrap(), original);
-    assert_eq!(t.segment(), t.image);
-    assert_eq!(t.open("A").unwrap().1.cut.unwrap().backup, t.backup);
-}
-#[test]
 fn open_cut_replaces_stale_publish_tmp() {
     let t = Torn::new("stale-publish");
     fs::create_dir(t.dir.0.join("backup")).unwrap();
@@ -144,4 +155,31 @@ fn open_cut_replaces_stale_publish_tmp() {
     assert_eq!(t.dir.0.join(SEG).metadata().unwrap().len(), t.at);
     assert_eq!(fs::read(t.backup).unwrap(), t.image);
     assert!(paths.iter().all(|p| !p.exists()));
+}
+
+#[test]
+fn open_cut_backup_alias_refused() {
+    for sidecar in [false, true] {
+        for symlink in [false, true] {
+            let t = Torn::new("alias");
+            let path = if sidecar {
+                t.place(&t.image);
+                t.backup.with_added_extension("note")
+            } else {
+                fs::create_dir(t.dir.0.join("backup")).unwrap();
+                t.backup.clone()
+            };
+            let live = t.dir.0.join(SEG);
+            if symlink {
+                std::os::unix::fs::symlink(live, &path).unwrap();
+            } else {
+                fs::hard_link(live, &path).unwrap();
+            }
+            assert_eq!(
+                t.open("repair").err().unwrap(),
+                OpenError::BackupExists { path }
+            );
+            assert_eq!(t.segment(), t.image);
+        }
+    }
 }

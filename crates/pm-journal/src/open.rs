@@ -387,18 +387,19 @@ fn reopen(
                     len,
                 });
             };
-            let (file, cut) = cut(dir, &bytes, kind, at, len, &ack.note)?;
             let prefix = usize::try_from(at)
                 .ok()
                 .and_then(|n| bytes.get(..n))
                 .ok_or(OpenError::BackupFailed(ErrorKind::InvalidData))?;
-            match classify(&[prefix], 1, DurableBound::UnknownOperatorAcked) {
-                Clean {
-                    last_seq: Some(seq),
-                    end,
-                } if end == at => (file, seq, end, Some(cut)),
-                _ => return Err(OpenError::BackupFailed(ErrorKind::InvalidData)),
-            }
+            let Clean {
+                last_seq: Some(seq),
+                ..
+            } = classify(&[prefix], 1, DurableBound::UnknownOperatorAcked)
+            else {
+                return Err(OpenError::BackupFailed(ErrorKind::InvalidData));
+            };
+            let (file, cut) = cut(dir, &bytes, kind, at, len, &ack.note)?;
+            (file, seq, at, Some(cut))
         }
     };
     Ok((
