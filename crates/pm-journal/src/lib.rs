@@ -2,9 +2,10 @@
 //! Only a successful write and sync can produce Committed.
 //! A short write or sync failure poisons the writer because retrying cannot establish durability.
 //! In the slice B design, generic append rejects Prepared and Cancel. Only append_prepared
-//! and append_cancel write those kinds. They take owned inputs and return the new seq.
+//! and append_cancel write those kinds. They take owned inputs and return a typed Pending.
 //! One Prepared per `IntentId` holds across unsynced appends and reopen. Replay decodes
-//! both payloads into owned values. Pending, SendPermit and Outbox follow in P10.
+//! both payloads into owned values. Replay never sends. In slice D2 / P10, Outbox consumes Pending and releases
+//! a SendPermit only for a matching Committed. A failed commit cannot mint a permit.
 //! Use std::fs for storage. Never open network connections or start worker threads.
 //! A background writer would separate sequence assignment from the commit decision.
 //!
@@ -20,8 +21,11 @@
 #![forbid(unsafe_code)]
 
 mod backup;
+mod envelope;
 mod kinds;
 mod open;
+mod outbox;
+pub use outbox::{Claim, Digest, Outbox, Pending, QueueError, ReleaseError, SendPermit};
 mod records;
 mod writer;
 pub use records::{decode_cancel, decode_prepared, Cancel, Prepared, Target};

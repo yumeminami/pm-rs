@@ -38,3 +38,8 @@ pub fn tail(d: &Dir, bytes: &[u8]) {
         .write_all(bytes)
         .unwrap();
 }
+
+pub fn commit(w: &mut Writer) -> (u64, u64) {
+    let p = w.commit().unwrap().unwrap();
+    (p.first_seq(), p.last_seq())
+}

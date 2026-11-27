@@ -2,7 +2,7 @@
 //! Expiration (UnixSeconds) and intent_id (IntentId) use decimal. OrderType uses its ASCII name.
 use crate::{kinds::PREPARED, JournalError, JournalError::MalformedRequest};
 use pm_codec::{decode_at, MAX_PAYLOAD};
-use pm_types::{IntentId, OrderType, UnixSeconds};
+use pm_types::{Intent, IntentId, OrderType, UnixSeconds};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 
@@ -93,6 +93,32 @@ fn decimal(value: &str) -> Result<u64> {
 }
 
 impl Prepared {
+    pub fn from_intent(
+        intent: Intent,
+        signed_order: Vec<u8>,
+        order_hash: [u8; 32],
+        sig_sha256: [u8; 32],
+    ) -> Result<Self> {
+        let prepared = Self::new(
+            signed_order,
+            intent.expiration(),
+            intent.order_type(),
+            intent.id(),
+            order_hash,
+            sig_sha256,
+        )?;
+        prepared.check_envelope()?;
+        Ok(prepared)
+    }
+
+    pub(crate) fn check_envelope(&self) -> Result<()> {
+        crate::envelope::check(
+            &self.signed_order,
+            self.order_type,
+            self.expiration.seconds(),
+        )
+    }
+
     pub fn new(
         signed_order: Vec<u8>,
         expiration: UnixSeconds,
@@ -144,8 +170,8 @@ impl Prepared {
     pub fn sig_sha256(&self) -> &[u8; 32] {
         &self.sig_sha256
     }
-    pub(crate) fn into_intent_id(self) -> IntentId {
-        self.intent_id
+    pub(crate) fn into_signed_order(self) -> Vec<u8> {
+        self.signed_order
     }
     pub(crate) fn payload(&self) -> String {
         format!(
@@ -179,6 +205,9 @@ impl Cancel {
     }
     pub fn target(&self) -> &Target {
         &self.target
+    }
+    pub(crate) fn into_request(self) -> Vec<u8> {
+        self.request.unwrap_or_default()
     }
     pub fn request(&self) -> Option<&[u8]> {
         self.request.as_deref()
@@ -260,7 +289,7 @@ pub(crate) fn durable_intents(
             ids.insert(
                 decode_prepared(record.payload)
                     .map_err(|_| ErrorKind::InvalidData)?
-                    .into_intent_id(),
+                    .intent_id(),
             );
         }
         bytes = bytes

@@ -3,9 +3,9 @@
 //! poisons the file because a retry cannot establish which bytes are durable.
 //! WriterId is a process-local counter; ids restart at 1 per process, the issuer check is in-process only, and 2^64 opens are unreachable so wrap is ignored.
 use crate::kinds::*;
-use crate::{Cancel, Prepared};
+use crate::{outbox::Queues, Cancel, Pending, Prepared};
 use pm_codec::{encode_record, HeaderFields, MAX_ROUND_BYTES};
-use pm_types::IntentId;
+use pm_types::{CancelOrder, IntentId, PlaceOrder};
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, ErrorKind, Write};
@@ -29,8 +29,7 @@ pub enum JournalError {
 }
 #[derive(Debug)]
 pub struct Committed {
-    #[expect(dead_code, reason = "P10 release checks the issuer")]
-    writer: WriterId,
+    pub(crate) writer: WriterId,
     first_seq: u64,
     last_seq: u64,
 }
@@ -85,6 +84,7 @@ pub(crate) fn header(run_id: u32, seq: u64, kind: u16, utc_ns: u64, mono_ns: u64
     }
 }
 pub struct Writer {
+    pub(crate) queues: Queues,
     id: WriterId,
     _lock: File,
     file: File,
@@ -110,6 +110,7 @@ impl Writer {
         intents: BTreeSet<IntentId>,
     ) -> Self {
         Self {
+            queues: Queues::default(),
             id: WriterId(IDS.fetch_add(1, Relaxed)),
             _lock: lock,
             file,
@@ -124,6 +125,9 @@ impl Writer {
             poisoned: false,
         }
     }
+    pub(crate) fn id(&self) -> WriterId {
+        self.id
+    }
     pub fn synced_point(&self) -> Result<RecordedSync> {
         (!self.poisoned).then_some(self.synced).ok_or(Poisoned)
     }
@@ -137,8 +141,9 @@ impl Writer {
         utc_ns: u64,
         mono_ns: u64,
         prepared: Prepared,
-    ) -> Result<u64> {
+    ) -> Result<Pending<PlaceOrder>> {
         self.synced_point()?;
+        prepared.check_envelope()?;
         if self.intents.contains(&prepared.intent_id()) {
             return Err(DuplicateIntent);
         }
@@ -149,18 +154,28 @@ impl Writer {
             mono_ns,
             prepared.payload().as_bytes(),
         )?;
-        self.intents.insert(prepared.into_intent_id());
-        Ok(seq)
+        self.intents.insert(prepared.intent_id());
+        Ok(Pending::buffered(
+            self.id,
+            seq,
+            prepared.into_signed_order(),
+        ))
     }
-    pub fn append_cancel(&mut self, utc_ns: u64, mono_ns: u64, cancel: Cancel) -> Result<u64> {
+    pub fn append_cancel(
+        &mut self,
+        utc_ns: u64,
+        mono_ns: u64,
+        cancel: Cancel,
+    ) -> Result<Pending<CancelOrder>> {
         self.synced_point()?;
-        self.buffer(
+        let seq = self.buffer(
             CANCEL,
             Class::Fact,
             utc_ns,
             mono_ns,
             cancel.payload().as_bytes(),
-        )
+        )?;
+        Ok(Pending::buffered(self.id, seq, cancel.into_request()))
     }
     fn buffer(
         &mut self,

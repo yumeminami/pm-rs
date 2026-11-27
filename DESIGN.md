@@ -386,7 +386,13 @@ Cancel rejects invalid UTF-8 or more than 128 bytes in OrderId, or an encoded pa
 Every failed typed append consumes no seq and leaves the round unchanged.
 After commit, drop and KnownOnDisk or Known reopen, public `decode_prepared` and `decode_cancel`
 reconstruct the same owned fields from the payload. Replay never sends.
-PlaceOrder, CancelOrder, Pending, SendPermit, Outbox, queue and release stay in P10 (slice D).
+Slice D2 implements the P10 send boundary (Writer::outbox, queue, release and
+into_request) as specified in LOG_FORMAT.md. The record layout is unchanged.
+Slice B does not cross-check the signed body against the separate fields. In D2,
+the caller builds signed_order, order_type and expiration from one Intent.
+A mismatch is rejected before a Pending or SendPermit can be issued
+(`prepared_fields_must_match_signed_bytes`). Recomputing the order hash from the
+stored bytes is deferred to pm-sign.
 Paper Prepared with empty order_hash and omitted sig_sha256 stays later.
 Rejected: embedding a full `Intent` or parsing Price, Qty or Side from `signed_order` in slice B.
 Rejected: checking uniqueness only in-process. The check must survive reopen.
