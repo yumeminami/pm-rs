@@ -86,6 +86,15 @@ for name, package in members.items():
                 (layer == "stdio" and layers.get(target) == "stdio") or
                 (layer == "edge" and layers.get(target) not in {"program", "test"})
             )
+        elif (layer == "core" and name == "pm-codec" and kind == "normal" and target == "sha2"
+              and not dep["optional"] and dep["target"] is None):
+            if not re.fullmatch(r"=\d+\.\d+\.\d+", dep["req"]):
+                errors.append(f"{name}: core requires sha2 pinned with an exact =x.y.z version")
+            if dep["uses_default_features"]:
+                errors.append(f"{name}: core requires sha2 with default-features = false")
+            if dep["features"]:
+                errors.append(f"{name}: core requires sha2 without extra features")
+            continue
         else:
             allowed = (layer == "edge" or
                        (layer == "sign" and target in {"k256", "sha3", "sha2", "hmac"}) or

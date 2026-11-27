@@ -44,8 +44,23 @@ dep() {
     local crate=$1 section=$2 name=$3 path=$4
     local manifest="crates/$crate/Cargo.toml"
     if ! grep -Fxq "[$section]" "$root/$manifest"; then append "$manifest" "[$section]"; fi
-    append "$manifest" "$name = { path = \"$path\" }"
+    append "$manifest" "$name = { path = \"$path\"${5:+, $5} }"
 }
+sha2_dep() {
+    dep "$1" "$2" sha2 ../../vendor/sha2 "$3"
+}
+pinned='version = "=0.11.2", default-features = false'
+sha2_dep pm-codec dependencies "$pinned"
+check
+controls=$((controls + 1))
+reject 'pm-codec: core requires sha2 pinned with an exact =x.y.z version' sha2_dep pm-codec dependencies 'version = "0.11", default-features = false'
+reject 'pm-codec: core requires sha2 with default-features = false' sha2_dep pm-codec dependencies 'version = "=0.11.2"'
+reject 'pm-codec: core requires sha2 without extra features' sha2_dep pm-codec dependencies "$pinned, features = [\"oid\"]"
+reject 'pm-codec: core forbids normal dependency sha2' sha2_dep pm-codec dependencies "$pinned, optional = true"
+reject 'pm-codec: core forbids normal dependency sha2' sha2_dep pm-codec 'target."cfg(windows)".dependencies' "$pinned"
+reject 'pm-types: core forbids normal dependency sha2' sha2_dep pm-types dependencies "$pinned"
+reject 'pm-codec: core forbids normal dependency k256' dep pm-codec dependencies k256 ../../vendor/k256
+reject 'pm-codec: core forbids build dependency sha2' sha2_dep pm-codec build-dependencies "$pinned"
 new_member() {
     cp -R "$root/crates/pm-types" "$root/crates/pm-bad"
     sed -i 's/pm-types/pm-bad/' "$root/crates/pm-bad/Cargo.toml"
@@ -113,5 +128,5 @@ move_core() {
     checker=(check --print-core)
 }
 reject 'pm-types: core crate must live at crates/pm-types' move_core
-[[ $rejected == 29 && $controls == 2 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
+[[ $rejected == 37 && $controls == 3 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
 echo "layer checks: $rejected rejected as expected, $controls controls accepted"

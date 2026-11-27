@@ -27,61 +27,39 @@ graph to measure. A missing package is never evidence of a zero count. Until the
 `scripts/dep_count.sh` (P4) measures the whole workspace normal-edge graph,
 a superset of the release graph. It applies the 100-package ceiling to the
 full tree count and reports the third-party subset separately. At M0 the tree
-contains 3 workspace packages and 0 third-party packages. The direct
-third-party count is also 0.
+contains 3 workspace packages and 8 third-party packages (sha2 =0.11.2 and
+7 transitive packages). The direct third-party count is 1.
 
 ## M0 ledger
 
 | Scope | Entry | Reason |
 |---|---|---|
-| Release third-party | 0 | The M0 crates need only std and workspace crates. |
-| SHA-256 | In-tree in pm-codec | Follow FIPS 180-4 and verify against official test vectors. Use `#![no_std]` + alloc from the start. |
+| Release third-party | 1 direct, 8 in the Linux tree | Only pm-codec depends directly on sha2. |
+| SHA-256 | sha2 =0.11.2 (default-features = false) in pm-codec | RustCrypto's most widely used SHA-256 crate benefits from scrutiny through wide use. It supports no_std without alloc, is MIT OR Apache-2.0, and costs 8 packages. One pin serves pm-codec and later pm-sign. A hand-written FIPS 180-4 implementation would need its own audit, about 120 lines of crypto code and 700 lines of vectors and differential tests for no benefit. Default features enable alloc and oid. pm-codec needs neither and uses no std features of sha2. |
 | Dev only, planned | trybuild | The journal PR tests that invalid SendPermit use fails to compile (2.2). |
 | Host tool | cargo-deny | Installed in user space on the dev host. CI checks policy without linking the tool. |
 
-M0 needs SHA-256 before pm-sign exists for request_sha256 (paired with request_len)
-and later for segment SHA-256. The engine builder computes sig_sha256 with
-pm-codec and supplies it for diagnostics. It never authorises cancellation.
-pm-sign must not call pm-codec's hasher. pm-journal calls pm-codec on raw slices.
-Adding sha2 to either crate in M0 would spend dependency budget early and violate the
-“Pure core and std I/O | None” inventory entry. The M1b+ sign/venue entry for sha2,
-hmac and base64 rejects implementing SHA-256 in the signing stack. Keccak (sha3)
-stays in pm-sign. pm-sign must use sha2 and must not call pm-codec's SHA-256.
-Two implementations after M1b are an accepted cost. The in-process differential
-checks that both produce identical digests.
+One SHA-256 implementation serves request_sha256, segment SHA-256 and later pm-sign.
+RustCrypto sha2 and a smoke test of NIST vectors in pm-codec replace P6c's separate
+implementation PR, full CAVP suite and differentials. P9 adds incremental
+update/finalize when segment hashing needs it. Keccak (sha3) stays in pm-sign.
 
-The separate `m0-codec-sha256` PR lands after P6b and before P9. Treat the in-tree
-digest as crypto code. pm-codec uses `#![no_std]` + alloc from the start. Limit the
-implementation to 120 code lines excluding tests and fixtures. Use no unsafe code
-and allow no indexing or arithmetic panics (use chunks_exact, iterators, `wrapping_*`
-and rotate_right). Provide incremental update/finalize for segment hashing. Prefer
-updating the digest as records are appended to avoid a whole-segment reread on the main loop.
+## Before hand-writing a primitive
 
-Copy the full official NIST CAVP SHA256ShortMsg.rsp, SHA256LongMsg.rsp and SHA256Monte.rsp
-(Monte Carlo) from the NIST archive into fixtures as hex text with the archive URL and
-copy date. Preserve the originals without regeneration and assert every pair. The three
-FIPS 180-4 examples alone are insufficient. Cover 0, 1, 55, 56, 57, 63, 64, 65, 119,
-120 and 128 bytes, 1 MiB (journal maximum payload), and one million 'a' bytes.
-For messages up to 1 KiB, check update/finalize at every byte split. For larger
-messages, test in-range splits at each block boundary −1/0/+1 and at offsets
-55/56/63/64/65 from the starts of the first and last blocks. Also feed each
-large message in fixed chunks of 1, 7, 63, 64, 65 and 4096 bytes.
+For hashing, crypto, Keccak/EIP-712, encodings such as hex and base64, CRC and
+similar primitives, first look for a mature crate. Propose its exact version,
+direct and transitive package counts, license and no_std status in the PR.
+Hand-written code requires a recorded reason, such as the lack of a mature
+no_std crate or a shipped wire format. The CRC32C framing shipped in P7 stays.
 
-Require two dev/test-only differentials on identical inputs: Python hashlib.sha256
-(including empty, short and long buffers), and committed sha256sum/openssl dgst
-fixtures regenerated and compared by a CI script like `scripts/check_*.sh`. From M1b,
-also compare in-process against sha2 as a dev-dependency outside the R2 release count,
-like trybuild. Keep the oracle tooling out of release builds. Run external tools in
-the harness or CI only: pm-codec tests must never spawn a process (std::process::Command is banned).
-
-## Plan 3.2 inventory, not yet added
+## Plan 3.2 inventory
 
 The plan projects 14 direct dependencies. The table separates intended
 features and consumers so a later PR can explain the cost of a graph change.
 
 | Consumer | Dependency and features | What we get / what we pay / why enough / rejected alternative |
 |---|---|---|
-| Pure core and std I/O | None | Deterministic formats / hand-written codecs / inputs are specified / serde in core and a TOML parser. |
+| Pure core and std I/O | Core uses only sha2 (pm-codec, =x.y.z, default-features = false). Std I/O has no third-party dependencies. | Deterministic formats / hand-written codecs / inputs are specified / serde in core and a TOML parser. |
 | feeds, venue, control | tokio (rt, net, time, sync, io-util), current_thread | Network I/O / a runtime / one event loop suffices / building our own loop. |
 | Same | hyper 1 (client, http1), hyper-util (tokio only, TokioIo), http-body-util | HTTP/1.1 and raw replies / we manage connections / client::conn::http1 suffices / reqwest, a hand-written HTTP parser and the legacy pooled client. |
 | Same | tokio-rustls (ring, tls12), webpki-roots | TLS with pinned roots / root updates require a build / hosts agree / aws-lc-rs, OpenSSL and the host trust store. |

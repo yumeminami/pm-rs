@@ -63,7 +63,8 @@ Check: `git check-ignore -v <path>` must print nothing for every fixture.
 Dependencies point inward. Programs compose the layers. Test packages may
 exercise the product without becoming release dependencies (plan 2.0.1, 4.2).
 
-- Pure core depends only on pure core. All inputs, including time, arrive as
+- Pure core depends only on pure core and one no_std dependency in pm-codec,
+  sha2 (exact pin, default-features = false, no extra features). All inputs, including time, arrive as
   values so replay can reproduce the result.
 - Pure signing may use pure core and k256, sha3, sha2 and hmac. The caller
   supplies bytes and keys so signing needs no I/O or async runtime.
@@ -100,13 +101,15 @@ configuration permits HashMap in that layer.
 Purity and production obtain core source directories from
 `scripts/check_layers.sh --print-core`. `scripts/check_layers.sh` checks
 declared Cargo metadata dependencies, including optional and target-specific
-edges. Core may depend only on core. Signing may use core and third-party
+edges. Core may depend only on core and the allowlisted no_std sha2 in pm-codec
+(exact pin, default-features = false, no extra features). Signing may use core and third-party
 k256, sha3, sha2 and hmac. Standard I/O may use core and standard I/O. Core,
 signing and standard I/O may also use trybuild and sha2 as dev-dependencies.
 Edge may use third parties and all workspace layers except program and test.
 Program and test may compose freely. The layer self-test checks a good
 workspace and rejects individual mutations with rule-specific diagnostics.
 
+Before hand-writing a primitive, look for a mature crate and record the decision in DEPS.md.
 The allowlist checks k256, sha3, sha2, hmac and trybuild by name. Before the
 first sign crate, verify their source (registry plus checksum) and make
 `dep_count.sh` count any non-member path package as third-party (d13-f3).

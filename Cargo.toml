@@ -5,6 +5,9 @@
 resolver = "2"
 members = ["crates/pm-types", "crates/pm-codec", "crates/pm-journal"]
 
+[workspace.dependencies]
+sha2 = { version = "=0.11.2", default-features = false }
+
 [workspace.package]
 edition = "2021"
 rust-version = "1.93"
