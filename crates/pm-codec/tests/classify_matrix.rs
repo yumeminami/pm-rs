@@ -89,6 +89,10 @@ fn byte_flip_matrix() {
             .unwrap();
         }
     }
-    let golden = include_str!("../../../fixtures/pmj/byte_flip_matrix.txt");
+    let golden = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/pmj/byte_flip_matrix.txt",
+    ))
+    .unwrap();
     assert_eq!(actual, golden);
 }
