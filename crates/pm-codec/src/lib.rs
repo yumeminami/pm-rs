@@ -18,8 +18,8 @@ mod frame;
 pub use classify::{classify, CorruptReason, SyncPoint, Verdict};
 pub use crc::crc32c;
 pub use frame::{
-    decode_at, encode_record, DecodeError, EncodeError, Header, HeaderFields, RecordView,
-    HEADER_LEN, MAGIC, MAX_PAYLOAD,
+    decode_at, encode_record, header_len_at, DecodeError, EncodeError, Header, HeaderFields,
+    RecordView, HEADER_LEN, MAGIC, MAX_PAYLOAD,
 };
 
 /// Maximum byte count of a commit round and of a recoverable zero tail.

@@ -160,27 +160,44 @@ fn golden_corruption_and_truncation() {
     assert_eq!(decode_at(&original, usize::MAX).unwrap_err(), Short);
     for byte in 0..original.len() {
         assert_eq!(decode_at(&original[..byte], 0).unwrap_err(), Short);
-        for bit in 0..if byte < 8 { 8 } else { 1 } {
+        if (4..8).contains(&byte) {
+            continue; // Length mutations are covered by flip_each_len_byte_bad_crc.
+        }
+        for bit in 0..if byte < 4 { 8 } else { 1 } {
+            let mut frame = original.clone();
+            frame[byte] ^= 1 << bit;
+            let error = if byte < 4 { BadMagic } else { BadCrc };
+            assert_eq!(decode_at(&frame, 0), Err(error));
+        }
+    }
+}
+
+#[test]
+fn flip_each_len_byte_bad_crc() {
+    let original = fixture(GOLDEN);
+    for byte in 4..8 {
+        for bit in 0..8 {
             let mut frame = original.clone();
             frame[byte] ^= 1 << bit;
             let len = u32::from_le_bytes(frame[4..8].try_into().unwrap());
-            let error = if byte < 4 {
-                BadMagic
-            } else if len > MAX_PAYLOAD {
+            if len <= MAX_PAYLOAD {
+                frame.resize(HEADER_LEN + usize::try_from(len).unwrap(), 0);
+                assert_eq!(decode_at(&frame, 0), Err(DecodeError::BadCrc));
+            } else {
+                assert_eq!(decode_at(&frame, 0), Err(DecodeError::LenTooBig));
                 let stored = frame[8..12].to_vec();
                 frame[8..12].fill(0);
                 assert_ne!(crc32c(0, &frame[4..]).to_le_bytes()[..], stored);
-                LenTooBig
-            } else {
-                frame.resize(
-                    44usize.checked_add(usize::try_from(len).unwrap()).unwrap(),
-                    0,
-                );
-                BadCrc
-            };
-            assert_eq!(decode_at(&frame, 0).unwrap_err(), error);
+            }
         }
     }
+}
+
+#[test]
+fn declared_length_without_payload() {
+    let frame = fixture(GOLDEN);
+    assert_eq!(pm_codec::header_len_at(&frame[..HEADER_LEN], 0), Some(3));
+    assert_eq!(pm_codec::header_len_at(&frame[..HEADER_LEN - 1], 0), None);
 }
 
 #[test]

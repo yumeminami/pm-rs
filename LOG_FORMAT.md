@@ -455,7 +455,11 @@ pub struct Header { pub len: u32, pub crc: u32, pub seq: u64, pub kind: u16,
     pub schema_ver: u16, pub run_id: u32, pub utc_ns: u64, pub mono_ns: u64 }
 /// Append one framed payload to out.
 pub fn encode_record(h: &HeaderFields, payload: &[u8], out: &mut Vec<u8>) -> Result<(), EncodeError>;
+/// Return Some(declared little-endian length) if all 44 header bytes are present at off
+/// and the length is at most MAX_PAYLOAD. Otherwise return None. Payload bytes are optional.
+pub fn header_len_at(buf: &[u8], off: usize) -> Option<u32>;
 /// Borrow one complete record. Check bounds before slicing.
+/// Check order is Short (header), BadMagic, LenTooBig, Short (payload), then BadCrc.
 pub fn decode_at(buf: &[u8], off: usize) -> Result<RecordView<'_>, DecodeError>;
 pub enum DecodeError { Short, BadMagic, LenTooBig, BadCrc }
 /// Recorded lower bound on the exclusive durable end, measured from the segment start.

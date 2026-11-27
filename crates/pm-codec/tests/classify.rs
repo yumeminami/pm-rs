@@ -12,7 +12,8 @@
 )]
 
 use pm_codec::{
-    classify, encode_record, CorruptReason::*, HeaderFields, SyncPoint, Verdict, HEADER_LEN,
+    classify, decode_at, encode_record, CorruptReason::*, DecodeError, HeaderFields, SyncPoint,
+    Verdict, HEADER_LEN,
 };
 use std::fmt::Write;
 
@@ -39,30 +40,25 @@ fn records(n: u64) -> (Vec<u8>, Vec<usize>) {
     (bytes, starts)
 }
 
-fn inspect(bytes: &[u8]) -> Verdict {
-    classify(&[bytes], 1, None)
-}
+#[rustfmt::skip]
+fn inspect(bytes: &[u8]) -> Verdict { classify(&[bytes], 1, None) }
+#[rustfmt::skip]
 fn torn(start: usize, len: usize) -> Verdict {
-    Verdict::TornTail {
-        segment: 0,
-        truncate_at: start as u64,
-        tail_len: len as u64,
-    }
+    Verdict::TornTail { segment: 0, truncate_at: start as u64, tail_len: len as u64 }
 }
+#[rustfmt::skip]
 fn mid(start: usize, reason: pm_codec::CorruptReason) -> Verdict {
-    Verdict::MidCorruption {
-        segment: 0,
-        offset: start as u64,
-        reason,
-    }
+    Verdict::MidCorruption { segment: 0, offset: start as u64, reason }
 }
-fn sync(segment: usize, end: usize) -> Option<SyncPoint> {
-    let offset = end as u64;
-    Some(SyncPoint { segment, offset })
-}
-fn clean(last_seq: Option<u64>, end: usize) -> Verdict {
-    let end = end as u64;
-    Verdict::Clean { last_seq, end }
+#[rustfmt::skip]
+fn sync(segment: usize, end: usize) -> Option<SyncPoint> { Some(SyncPoint { segment, offset: end as u64 }) }
+#[rustfmt::skip]
+fn clean(last_seq: Option<u64>, end: usize) -> Verdict { Verdict::Clean { last_seq, end: end as u64 } }
+#[test]
+fn decode_at_buffer_end_is_clean() {
+    let (bytes, _) = records(1);
+    assert_eq!(decode_at(&bytes, bytes.len()), Err(DecodeError::Short));
+    assert_eq!(inspect(&bytes), clean(Some(1), bytes.len()));
 }
 #[test]
 fn truncate_last_record_every_offset() {

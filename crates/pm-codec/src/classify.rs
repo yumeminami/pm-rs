@@ -5,7 +5,7 @@
 //! Report the first damaged start without changing bytes. Skipping by a
 //! damaged length could miss a later valid frame, so scan every byte.
 
-use crate::{decode_at, HEADER_LEN, MAX_PAYLOAD};
+use crate::{decode_at, header_len_at, HEADER_LEN};
 
 /// Lower bound on the exclusive durable end, ordered by segment and then local offset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -160,13 +160,7 @@ impl SyncPoint {
 }
 
 fn tail_limit(tail: &[u8]) -> u64 {
-    let len = tail
-        .get(..HEADER_LEN)
-        .and_then(|header| header.get(4..8))
-        .and_then(|bytes| bytes.try_into().ok())
-        .map(u32::from_le_bytes)
-        .filter(|&len| len <= MAX_PAYLOAD)
-        .unwrap_or(0);
+    let len = header_len_at(tail, 0).unwrap_or(0);
     byte_count(HEADER_LEN).saturating_add(u64::from(len))
 }
 
