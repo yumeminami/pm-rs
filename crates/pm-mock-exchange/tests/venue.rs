@@ -16,12 +16,12 @@ use std::{
     time::Duration,
 };
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
-const ID: &str = "0x962c97b18bea292cc94b9479272aa74fb59a905e84a621a40eb339131e9fb6ba";
+const ID: &str = "0xe581c528f2d1ea9d2706b099c400ca7dd836f049a273e78b3541103d3c57d909";
 fn envelope() -> String {
-    let maker = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+    let maker = "0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1";
     let zero = "0".repeat(64);
     format!(
-        r#"{{"order":{{"salt":479249096354,"maker":"{maker}","signer":"{maker}","tokenId":"1234","makerAmount":"100000000","takerAmount":"50000000","side":"BUY","expiration":"0","signatureType":0,"timestamp":"1710000000000","metadata":"0x{zero}","builder":"0x{zero}","signature":"0x00"}},"owner":"tester","orderType":"GTC"}}"#
+        r#"{{"order":{{"salt":123456789012345,"maker":"{maker}","signer":"{maker}","tokenId":"12345678900000000000000000000000000000000000000000000000000000000000000000001","makerAmount":"5500000","takerAmount":"10000000","side":"BUY","expiration":"0","signatureType":0,"timestamp":"1700000000000","metadata":"0x{zero}","builder":"0x{zero}","signature":"0x00"}},"owner":"tester","orderType":"GTC"}}"#
     )
 }
 struct Server {
@@ -37,7 +37,7 @@ impl Drop for Server {
 impl Server {
     fn start(dir: &Path) -> TestResult<Self> {
         let mut child = Command::new(env!("CARGO_BIN_EXE_pm-mock-exchange"))
-            .args(["--bind", "127.0.0.1:0", "--state"])
+            .args(["--chain-id", "137", "--bind", "127.0.0.1:0", "--state"])
             .arg(dir.join("snapshot"))
             .arg("--log")
             .arg(dir.join("request-log.txt"))
@@ -116,10 +116,10 @@ fn durable_order_lifecycle_and_request_log() -> TestResult {
     let path = format!("/data/order/{ID}");
     let open = s.request("GET", &path, "", key, 200)?;
     for field in [
-        r#""asset_id":"1234""#,
+        r#""asset_id":"12345678900000000000000000000000000000000000000000000000000000000000000000001""#,
         r#""side":"BUY""#,
-        r#""price":"2.000000""#,
-        r#""original_size":"50.000000""#,
+        r#""price":"0.550000""#,
+        r#""original_size":"10.000000""#,
         r#""status":"LIVE""#,
     ] {
         assert!(open.contains(field), "{open}");
@@ -163,7 +163,7 @@ fn durable_order_lifecycle_and_request_log() -> TestResult {
     s.request("DELETE", "/order", &cancel, key, 200)?;
     let matched = s.request("GET", &path, "", key, 200)?;
     assert!(matched.contains(r#""status":"MATCHED""#));
-    assert!(matched.contains(r#""size_matched":"50.000000""#));
+    assert!(matched.contains(r#""size_matched":"10.000000""#));
     Ok(())
 }
 
@@ -180,7 +180,10 @@ fn framed_requests_reload_and_failed_snapshot() -> TestResult {
             http::parse(&mut wire.as_bytes())
         };
         let mut post = request("POST", "/order", &envelope())?;
-        let domain = Domain::default();
+        let domain = Domain {
+            chain_id: 137,
+            ..Domain::default()
+        };
         assert_eq!(post.intent.as_deref(), Some("intent-1"));
         for key in [None, Some("wrong".into())] {
             post.credential = key;

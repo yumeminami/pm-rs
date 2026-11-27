@@ -129,7 +129,6 @@ mod tests {
     use crate::{
         hash::digest,
         numbers::{bytes, hex, word},
-        state::{Status, StoredOrder},
         Domain, Order,
     };
     use crate::{
@@ -141,59 +140,62 @@ mod tests {
     #[allow(clippy::panic_in_result_fn)]
     #[test]
     fn golden_hashes_and_unsigned_expiration() -> Result<()> {
-        let fixture = include_bytes!("../../../fixtures/pm-mock-exchange/eip712_v2_golden.json");
-        let root = json::parse(fixture)?;
-        let common = root.field("common")?;
-        let n = |k| word(common.field(k)?.number()?);
-        let Value::Array(vectors) = root.field("vectors")? else {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/evidence/m0/signing_hmac_vectors.json");
+        let evidence = std::fs::read_to_string(path)?;
+        let (_, tail) = evidence.split_once(r#""orders""#).ok_or(BadRequest)?;
+        let array = tail.trim_start().strip_prefix(':').ok_or(BadRequest)?;
+        let Value::Array(vectors) = json::parse_prefix(array)? else {
             return Err(BadRequest);
         };
-        assert_eq!(vectors.len(), 3);
+        let mut hashes = std::collections::BTreeMap::new();
         for v in vectors {
+            if v.field("version")?.number()? != "2" {
+                continue;
+            }
+            let fields = v.field("fields")?;
+            let n = |key| word(fields.field(key)?.number()?);
             let num = |key| {
-                v.field(key)?
+                fields
+                    .field(key)?
                     .number()?
                     .parse::<u8>()
                     .map_err(|_| BadRequest)
             };
-            let mut domain = Domain {
-                chain_id: v
+            let typed_domain = v.field("typed_data")?.field("domain")?;
+            let domain = Domain {
+                chain_id: typed_domain
                     .field("chainId")?
                     .number()?
                     .parse()
                     .map_err(|_| BadRequest)?,
-                ..Domain::default()
+                exchange: bytes(typed_domain.field("verifyingContract")?.string()?)?,
             };
-            domain.set_exchange(root.field("verifyingContract")?.string()?)?;
             let order = Order {
                 salt: n("salt")?,
-                maker: bytes(v.field("maker")?.string()?)?,
-                signer: bytes(v.field("signer")?.string()?)?,
+                maker: bytes(fields.field("maker")?.string()?)?,
+                signer: bytes(fields.field("signer")?.string()?)?,
                 token_id: n("tokenId")?,
                 maker_amount: n("makerAmount")?,
                 taker_amount: n("takerAmount")?,
-                side: common
-                    .field("side")?
-                    .number()?
-                    .parse()
-                    .map_err(|_| BadRequest)?,
+                side: num("side")?,
                 signature_type: num("signatureType")?,
                 timestamp: n("timestamp")?,
-                metadata: bytes(common.field("metadata")?.string()?)?,
-                builder: bytes(common.field("builder")?.string()?)?,
+                metadata: bytes(fields.field("metadata")?.string()?)?,
+                builder: bytes(fields.field("builder")?.string()?)?,
             };
-            let mut stored = StoredOrder {
-                order,
-                owner: String::new(),
-                expiration: "0".into(),
-                status: Status::Live,
-                size_matched: [0; 32],
-            };
-            let hash = digest(&domain, &stored.order)?;
-            assert_eq!(hex(&hash), v.field("hash")?.string()?);
-            stored.expiration = "12345".into();
-            assert_eq!(digest(&domain, &stored.order)?, hash);
+            let name = v.field("name")?.string()?;
+            let hash = hex(&digest(&domain, &order)?);
+            assert_eq!(hash, v.field("digest")?.string()?, "{name}");
+            hashes.insert(name.to_owned(), hash);
         }
+        assert_eq!(hashes.len(), 8);
+        let normal = hashes.get("v2_buy_normal").ok_or(BadRequest)?;
+        assert_eq!(
+            normal,
+            "0xe581c528f2d1ea9d2706b099c400ca7dd836f049a273e78b3541103d3c57d909"
+        );
+        assert_eq!(Some(normal), hashes.get("v2_buy_normal_exp"));
         Ok(())
     }
 }

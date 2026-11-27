@@ -149,6 +149,10 @@ fn value(i: &mut Input<'_>, depth: u8) -> Result<Value> {
         _ => Err(BadRequest),
     }
 }
+#[cfg(test)]
+pub fn parse_prefix(input: &str) -> Result<Value> {
+    value(&mut input.chars().peekable(), 0)
+}
 pub fn parse(bytes: &[u8]) -> Result<Value> {
     let mut i = std::str::from_utf8(bytes)
         .map_err(|_| BadRequest)?

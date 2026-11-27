@@ -434,20 +434,12 @@ Ethereum Keccak-256. The domain type is
 Use name `Polymarket CTF Exchange` and version `2`. Default to Amoy chainId
 80002 and exchange_v2 `0xE111180000d2663C0091e4f400237545B87B996B`. Polygon 137 uses the same contract.
 
-The vectors share salt 479249096354, timestamp 1710000000000, tokenId 1234,
-makerAmount 100000000, takerAmount 50000000, side 0 (BUY), and 32 zero bytes
-each for metadata and builder. The upstream test contains an expected POLY_1271 signature and no expected hash literals. These hashes were computed from its fixed fields and the indicated variants by the documented EIP-712 procedure. The Amoy domain separator
-`0xa440cbd865bc0c6243d7a8df9a8bf48a8827b0a4abbb61c30e96d305423af148` appears in the expected signature.
-[Upstream order builder test, fetched 2026-11-28](https://github.com/Polymarket/py-clob-client-v2/blob/main/tests/order_utils/test_exchange_order_builder_v2.py).
-
-| Chain | Maker and signer | signatureType | Computed digest |
-|---|---|---|---|
-| 80002 | `0x1111111111111111111111111111111111111111` | 3 | `0x2afca94626db91b2d556c351584a4cd93e13da32e377dc48c7983e43afa5ab47` |
-| 80002 | `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` | 0 | `0x962c97b18bea292cc94b9479272aa74fb59a905e84a621a40eb339131e9fb6ba` |
-| 137 | `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` | 0 | `0x10124949f84e9f7438c88d02bfd546ceb27ed6eb1fdb0175137af535b6e2513d` |
-
-The implementation tests will use `fixtures/pm-mock-exchange/eip712_v2_golden.json`.
-The adjacent `helm_vectors.json` is an empty array reserved for Helm-produced vectors.
+The hash test reads the [official M0 signing vectors](docs/evidence/m0/signing_hmac_vectors.json)
+at runtime. Antirez independently reproduced all eight V2 vectors from
+py-clob-client-v2 1.0.2. The test skips the four legacy V1 entries.
+`v2_buy_normal` and `v2_buy_normal_exp` share a digest because expiration
+is absent from the V2 signed struct. The venue tests use the normal BUY on
+chain 137 and select the binary's domain with `--chain-id 137`.
 
 **OI-1.** The documented relationship between the live server orderID and the
 client hash has no live verification. The mock returns orderID = hash. A live
