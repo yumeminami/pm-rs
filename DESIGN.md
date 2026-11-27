@@ -94,6 +94,28 @@ access to external bytes without indexing, unwrap or expect. The crate stays
 alloc-only with no I/O or clock. Classification (P8) and the writer (P9)
 follow in separate PRs.
 
+### Corruption classification in pm-codec (P8)
+
+`classify(segments: &[&[u8]], expected_first_seq: u64, durable_lower_bound: Option<SyncPoint>) -> Verdict`
+reads caller-supplied bytes and never reads or writes files. It orders
+`SyncPoint { segment, offset }` by segment, then by local byte offset.
+Decode consecutive frames. A CRC-valid frame at the first bad start D with
+an unexpected sequence gives `MidCorruption(SeqGap)`. If D or the clean end
+precedes the durable lower bound L, return `MidCorruption(DurableDamage)`.
+Otherwise a traversal ending on a record boundary is `Clean`.
+
+From D+1 scan each byte through the remaining segments. A complete valid
+frame with seq >= expected gives `LaterValidRecord`. Skipping by a damaged
+length could hide that frame. Worst-case cost is O(bytes × record size).
+Without a candidate, refuse damage outside the final segment (`NotLastSegment`).
+An all-zero tail requires known L (`ZeroTailUnproven`) and at most
+`MAX_ROUND_BYTES` for `ZeroTail`. A nonzero tail qualifies as `TornTail` up to
+44 + len bytes for a complete header with bounded len, otherwise 44 bytes.
+Overlong tails give `TailTooLong`. pm-codec owns `MAX_ROUND_BYTES` (4 MiB,
+u64) for classification. The P9 pm-journal writer must reuse it because
+pm-codec cannot depend on pm-journal.
+
+
 Pure signing bans I/O, threads and clocks because signatures must be reproducible.
 Std I/O bans std::net and std::thread. Confine std::fs to this layer so file
 access can be audited in one place. Apply `#![forbid(unsafe_code)]` everywhere
