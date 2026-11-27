@@ -238,6 +238,24 @@ for crate in pm-types pm-codec; do
         probe "$crate" 'compiled source outside src' "outside-$ext" "$snippet" production
         rm "$tmp/crates/$crate/x.$ext"
     done
+    src="$tmp/crates/$crate/src"
+    for ext in inc txt; do
+        echo 'pub struct Helper;' > "$src/helper.$ext"
+        probe "$crate" 'compiled source outside src' "outside-$ext-in-src" \
+            "#[cfg_attr(all(), path = \"helper.$ext\")] pub mod helper;" production
+        rm "$src/helper.$ext"
+    done
+    echo 'pub struct Helper;' > "$src/helper.inc"
+    probe "$crate" 'compiled source outside src' include-inc-in-src \
+        'macro_rules! m { ($i:ident) => { $i!("helper.inc"); } } m!(include);' production
+    rm "$src/helper.inc"
+    sub=$'sub\u2028'
+    mkdir "$src/$sub"
+    echo 'pub struct Outside;' > "$tmp/crates/$crate/outside.rs"
+    probe "$crate" "compiled source outside src in $crate: $tmp/crates/$crate/outside.rs" outside-unicode \
+        "#[cfg_attr(all(), path = \"$sub/../../outside.rs\")] pub mod helper;" production
+    rm "$tmp/crates/$crate/outside.rs"
+    rmdir "$src/$sub"
     for ty in f32 f64; do type_probe "$ty"; done
     probe "$crate" 'disallowed type `f64`' parse-float 'pub fn probe() { let _ = "1.5".parse::<f64>(); }'
     for method in read_dir metadata remove_dir_all create_dir symlink_metadata remove_dir canonicalize read_link; do method_probe "std::fs::$method" '"x"'; done

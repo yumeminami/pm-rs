@@ -96,7 +96,11 @@ Mutation controls verify that removing the unsafe rules permits unsafe code,
 restoring std in pm-codec permits HashMap, and removing the pm-journal Clippy
 configuration permits HashMap in that layer.
 The planned check_layers.sh reads Cargo metadata and checks the dependency
-edges above.
+edges above. Before P9, P5 must also forbid `build.rs` and
+`[build-dependencies]` in core crates (d12-f6), cover release-only code such
+as `cfg(not(debug_assertions))`, and close the remaining gaps in the
+panicking-API denylist (d12-f8). Until then, P7+ reviewers must check
+release-only `cfg` and new panicking std APIs.
 
 The venue-word check scans pure-core src/, including strings and comments.
 Exclude tests/ and fixtures because real venue samples belong there.
@@ -179,7 +183,7 @@ The list is best-effort. Reviewers should ask “new panicking std API?”
 Use checked access and checked shifts for variable counts (`checked_shl` and
 `checked_shr`). Use `wrapping_shl` to mask the count without panicking, integer
 `rotate_*` for rotations, or `to_be_bytes` for big-endian encoding. The ban on
-`slice::rotate_*` applies to slice rotations. CI rejects variable shifts even
+`slice::rotate_*` applies to slice rotations. In the dev build, CI rejects variable shifts even
 inside loops or with a mask such as `a << (n & 31)`. There is no local allow.
 An exception requires a reviewer-approved edit of `check_production.py`.
 

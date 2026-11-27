@@ -43,14 +43,14 @@ def check_sources(crate, mir):
     config = {root / "Cargo.toml", crate_dir / "clippy.toml"}
     prefix = f"{mir}: "
     for dep_info in deps.glob(crate.replace("-", "_") + "-*.d"):
-        for line in dep_info.read_text().splitlines():
+        for line in dep_info.read_text().split("\n"):
             if not line.startswith(prefix):
                 continue
             for name in re.split(r"(?<!\\) ", line[len(prefix):]):
                 source = (root / name.replace(r"\ ", " ")).resolve()
                 if source in config or source.is_relative_to(sysroot):
                     continue
-                if not source.is_relative_to(crate_dir / "src"):
+                if not source.is_relative_to(crate_dir / "src") or source.suffix != ".rs":
                     sys.exit(f"error: compiled source outside src in {crate}: {source}")
             return
     sys.exit(f"error: missing dep-info for {crate} MIR")
