@@ -3,3 +3,4 @@
 pm-types core
 pm-codec core
 pm-journal stdio
+pm-mock-exchange test
