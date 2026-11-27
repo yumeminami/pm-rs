@@ -354,9 +354,38 @@ Rejected: inferring Unknown on a live restart would let a bad-CRC fsynced
 last record be cut as a torn tail.
 
 Append takes the record class from LOG_FORMAT §5. An unassigned kind returns
-UnknownKind. Generic append of Prepared or Cancel returns WrongKind.
+UnknownKind. Generic `Writer::append` rejects kinds 3 (Prepared) and 8 (Cancel) with WrongKind.
 Seq increases by exactly one per successful append. A failed append consumes
 no seq (S5). Return RoundFull if the encoded round would exceed pm-codec's MAX_ROUND_BYTES.
+
+Only `append_prepared` and `append_cancel` write these kinds (slice B, ours).
+Each takes a typed, owned input, buffers a tab-separated key=value payload and returns the new seq.
+Prepared keeps the full caller-supplied signed V2 order bytes in `signed_order` (Antirez item 4).
+These are the exact bytes the engine will POST. Store `expiration` separately as decimal u64.
+Store `order_type` from the POST envelope and `intent_id` separately. All three byte fields are opaque and length-checked.
+Store `order_hash` and `sig_sha256` as lowercase hex. Both are 32-byte digests.
+The latter hashes only the signature bytes. Never add a separate raw signature field.
+Expiration is outside the V2 EIP-712 hash (Helm: `v2_expiration_signed` is false).
+Slice B preserves a golden vector's public fields bit-for-bit on replay. It does no parsing of the signed bytes.
+Golden-vector hash recomputation follows when pm-sign exists.
+
+Allow one Prepared per intent_id (ours). Fresh starts with an empty BTreeSet.
+Known, KnownOnDisk and acknowledged opens load the set from durable Prepared records in the sole segment.
+Include buffered intents in the duplicate check. A repeat returns DuplicateIntent even in the same
+unsynced round or in a new process after KnownOnDisk reopen. Cancel has no uniqueness constraint.
+Cancel owns a Target, either OrderHash([u8; 32]) or OrderId (up to 128 UTF-8 bytes).
+Its optional owned `request` holds the exact cancel POST body. Empty is allowed.
+
+Constructors return MalformedRequest for empty intent_id, signed_order or order_type, overlong fields,
+invalid UTF-8 in OrderId, or an encoded payload over MAX_PAYLOAD.
+Every failed typed append consumes no seq and leaves the round unchanged.
+After commit, drop and KnownOnDisk or Known reopen, public `decode_prepared` and `decode_cancel`
+reconstruct the same owned fields from the payload. Replay never sends.
+PlaceOrder, CancelOrder, Pending, SendPermit, Outbox, queue and release stay in P10 (slice D).
+Paper Prepared with empty order_hash and omitted sig_sha256 stays later.
+Rejected: waiting for slice C pm-types (Price/Qty/Intent). Opaque bytes suffice here.
+Rejected: checking uniqueness only in-process. The check must survive reopen.
+Rejected: keeping only hashes. Rebuilding after restart gives a new salt or timestamp (Antirez 4).
 
 Commit a round due for sync with one write followed by fdatasync. Only then
 issue Committed, which has no public constructor. The first I/O error returns
@@ -384,7 +413,7 @@ Rejected: a fault-injection trait would have only one implementation (R12).
 - P9b2 adds backup name grammar and listing (UnknownEntry for invalid entries in backup/), whole-directory orphan backup tmp cleanup, ack validity, OpenReport.unacked_cuts, ack-aware generation, the pm-ctl ack action (.ack publication and .ack.bad-<k> quarantine), the check_layers OperatorAck rule, and the `open_note_mismatch_names_sidecar` test.
 - P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison. open_reopen_fsync_trace checks sync ordering during Known reopen. poison_issues_no_further_io pins the no-further-I/O promise.
 - P9d verifies the manifest and segment chain with incremental SHA-256.
-- P9e adds typed Prepared and Cancel appends and rejects malformed requests before P10.
+- Slice B lands typed Prepared and Cancel appends before SendPermit (P10 / slice D, ours).
 
 ## 4. Toolchain and release profile
 
