@@ -133,7 +133,10 @@ checker, like `#[cfg(test)]` code in `src/`. Until a
 Until a `check_production.py` source rule covers each API, reviewers keep
 asking “new panicking std API?”.
 
-The venue-word check scans pure-core src/, including strings and comments.
+`scripts/check_venue_words.sh` scans every source file in every core crate listed in
+`scripts/layers.txt`, including strings and comments. It gets the source directories
+from `scripts/check_layers.sh --print-core`. A missing source directory is an error.
+The stdio layer `pm-journal` is outside this scan.
 Exclude tests/ and fixtures because real venue samples belong there.
 Split whole identifiers at snake_case and camelCase boundaries before matching.
 
@@ -171,8 +174,13 @@ at the point of failure (plan 0.5, principle 5).
 scripts/ci.sh runs the following checks from the workspace. A failure
 stays visible so the reviewer's independent run tests the same claim.
 
+First run `scripts/check_tracked_target.sh`. CI runs each venue-word and design-comment
+self-test immediately before the corresponding check, then runs `scripts/count_lines.sh`
+on every invocation. After the tool version checks:
+
 1. `cargo fmt --check` detects formatting drift.
 2. `cargo clippy --all-targets -- -D warnings` checks tests and other targets too.
+   Core purity, production checks and layer probes follow Clippy.
 3. `cargo test` exercises the workspace.
 4. `cargo deny check` covers licenses, bans and sources. Include advisories
    when the network allows the database check. State when it was unavailable.
@@ -236,10 +244,15 @@ cancels and permits only risk reduction until approved to resume.
 Every .rs file starts with a //! comment giving its job, why it exists, its
 guarantees, failure behaviour and rejected alternatives. R1 makes the design
 reviewable at the point of change. Remove commented-out code and number TODOs
-so unfinished work can be traced.
+so unfinished work can be traced. `scripts/check_design_comments.sh` checks the first
+non-empty line for `//!`, requires ticket numbers on TODO and FIXME, and detects
+commented-out Rust statements in tracked and non-ignored untracked Rust files
+under `crates/`, excluding UI tests (`tests/ui/`).
 
-R12 counts net code lines, excluding //! and // comments and blank lines.
-Split a PR above 400 net added code lines (ours) or justify keeping it together.
+`scripts/count_lines.sh` enforces the R12 budget of 400 net code lines from
+the merge base with origin/main (or a supplied base) through the working tree.
+Tests and fixtures count. Markdown, Cargo.lock, blank lines and lines starting
+with `//!`, `//` or `#` after whitespace are excluded.
 Explain files above 1,000 code lines or functions above 100 (both ours) in
 their design comments so a reviewer can judge the cost of keeping them whole.
 
