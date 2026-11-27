@@ -22,7 +22,9 @@
 mod backup;
 mod kinds;
 mod open;
+mod records;
 mod writer;
+pub use records::{decode_cancel, decode_prepared, Cancel, Prepared, Target};
 
 #[cfg(test)]
 use crate as pm_journal;

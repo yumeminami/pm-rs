@@ -288,7 +288,7 @@ impl Writer {
         }
         let end = create(dir, run_id)?;
         let file = File::options().append(true).open(dir.join(GENESIS))?;
-        let writer = Self::new(lock, file, run_id, 1, end);
+        let writer = Self::new(lock, file, run_id, 1, end, Default::default());
         Ok((
             writer,
             OpenReport {
@@ -431,8 +431,13 @@ fn reopen_bytes(
             (file, seq, at, Some(cut))
         }
     };
+    let kept = usize::try_from(end)
+        .ok()
+        .and_then(|n| bytes.get(..n))
+        .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
+    let intents = crate::records::durable_intents(kept).map_err(OpenError::Io)?;
     Ok((
-        Writer::new(lock, file, run_id, seq, end),
+        Writer::new(lock, file, run_id, seq, end, intents),
         OpenReport {
             last_seq: Some(seq),
             cut,

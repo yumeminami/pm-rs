@@ -2,7 +2,9 @@
 //! poisons the file because a retry cannot establish which bytes are durable.
 //! WriterId is a process-local counter; ids restart at 1 per process, the issuer check is in-process only, and 2^64 opens are unreachable so wrap is ignored.
 use crate::kinds::*;
+use crate::{Cancel, Prepared};
 use pm_codec::{encode_record, HeaderFields, MAX_ROUND_BYTES};
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, ErrorKind, Write};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -18,6 +20,8 @@ pub enum JournalError {
     RoundFull,
     UnknownKind,
     WrongKind,
+    MalformedRequest,
+    DuplicateIntent,
     PayloadTooBig,
     SeqExhausted,
 }
@@ -84,6 +88,7 @@ pub struct Writer {
     file: File,
     run_id: u32,
     round: Vec<u8>,
+    intents: BTreeSet<Vec<u8>>,
     last_seq: u64,
     synced_seq: u64,
     needs_sync: bool,
@@ -94,13 +99,21 @@ pub struct Writer {
 use JournalError::*;
 type Result<T> = std::result::Result<T, JournalError>;
 impl Writer {
-    pub(crate) fn new(lock: File, file: File, run_id: u32, last_seq: u64, offset: u64) -> Self {
+    pub(crate) fn new(
+        lock: File,
+        file: File,
+        run_id: u32,
+        last_seq: u64,
+        offset: u64,
+        intents: BTreeSet<Vec<u8>>,
+    ) -> Self {
         Self {
             id: WriterId(IDS.fetch_add(1, Relaxed)),
             _lock: lock,
             file,
             run_id,
             round: Vec::new(),
+            intents,
             last_seq,
             synced_seq: last_seq,
             needs_sync: false,
@@ -115,6 +128,46 @@ impl Writer {
     pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64, payload: &[u8]) -> Result<u64> {
         self.synced_point()?;
         let class = append_class(kind)?;
+        self.buffer(kind, class, utc_ns, mono_ns, payload)
+    }
+    pub fn append_prepared(
+        &mut self,
+        utc_ns: u64,
+        mono_ns: u64,
+        prepared: Prepared,
+    ) -> Result<u64> {
+        self.synced_point()?;
+        if self.intents.contains(prepared.intent_id()) {
+            return Err(DuplicateIntent);
+        }
+        let seq = self.buffer(
+            PREPARED,
+            Class::Fact,
+            utc_ns,
+            mono_ns,
+            prepared.payload().as_bytes(),
+        )?;
+        self.intents.insert(prepared.into_intent_id());
+        Ok(seq)
+    }
+    pub fn append_cancel(&mut self, utc_ns: u64, mono_ns: u64, cancel: Cancel) -> Result<u64> {
+        self.synced_point()?;
+        self.buffer(
+            CANCEL,
+            Class::Fact,
+            utc_ns,
+            mono_ns,
+            cancel.payload().as_bytes(),
+        )
+    }
+    fn buffer(
+        &mut self,
+        kind: u16,
+        class: Class,
+        utc_ns: u64,
+        mono_ns: u64,
+        payload: &[u8],
+    ) -> Result<u64> {
         let seq = self.last_seq.checked_add(1).ok_or(SeqExhausted)?;
         let header = header(self.run_id, seq, kind, utc_ns, mono_ns);
         let mut frame = Vec::new();
