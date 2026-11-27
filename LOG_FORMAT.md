@@ -147,6 +147,12 @@ before the first Committed or SendPermit. This applies to every new M1c
 segment and the fallback cancel file. A directory fsync failure poisons
 the writer. Rejected: fdatasync alone cannot persist a new directory entry.
 
+Hold the S4 lock on `dir/LOCK` for the writer's life. Refuse multiple segments
+until the manifest and segment hash chain can be verified before classify (F13).
+An unknown bound requires an explicit operator acknowledgement (F10). Before
+any automatic cut, back up the suffix, fsync the backup file and directory,
+and record its SHA-256. Return the cut to the caller to raise P1 (d8b).
+
 Only `Writer::outbox<T>(&self) -> Outbox<T>` constructs an outbox (ours).
 The writer issues each request type's outbox only once. Writer::id() is
 crate-private. Rejected: Outbox::new(WriterId) plus a public id() allows
@@ -451,7 +457,7 @@ interrupts after backup so a retry must preserve evidence and reach the same res
 
 ## 10. Interface signatures
 
-P9 and P10 will tighten these sketches, which still use `Option` and free-string `unsigned_fields` and leave `Digest` and `Claim<T>` undefined here.
+P9-D tightened the pm-journal open, error and meta sketches. P10 defines `Digest` and `Claim<T>`.
 Design notation only. Private fields confine the durability proof to its issuer.
 
 ```rust
@@ -495,13 +501,22 @@ pub enum CorruptReason {
 // pm-journal
 // pm-journal reuses pm_codec::MAX_ROUND_BYTES.
 pub struct WriterId(u64);
-/// Sole file owner and sequence allocator.
+pub struct OperatorAck { note: String }
+impl OperatorAck { pub fn new(note: &str) -> Result<OperatorAck, OpenError>; } // non-empty operator note
+pub enum OpenBound { Fresh, Known(SyncPoint), Unknown(OperatorAck) } // no Default impl
+pub struct OpenReport { pub last_seq: Option<u64>, pub cut: Option<Cut> }
+pub struct Cut { pub kind: CutKind, pub segment: usize, pub at: u64, pub len: u64,
+                 pub backup: PathBuf, pub backup_sha256: [u8; 32] } // Some(cut) => caller raises P1
+pub enum CutKind { Torn, Zero }
+pub enum OpenError { Locked, Io(io::ErrorKind), Refused { segment: usize, offset: u64, reason: CorruptReason },
+                     MultiSegment /* until P9d */, BackupFailed(io::ErrorKind), EmptyOperatorNote }
+/// Sole owner of the directory lock, file and sequence allocator.
 pub struct Writer { .. }
 impl Writer {
     /// On create, sync SegmentStart and its parent directory before issuing a proof.
     /// Back up allowed tails under §3 before cutting. Report each cut as P1.
     /// Refuse MidCorruption untouched.
-    pub fn open(dir: &Path, run_id: u32, bound: DurableBound) -> Result<(Writer, OpenReport), OpenError>;
+    pub fn open(dir: &Path, run_id: u32, bound: OpenBound) -> Result<(Writer, OpenReport), OpenError>;
     pub fn outbox<T>(&self) -> Outbox<T>;
     /// Buffer a non-request record. Reject Prepared and Cancel.
     pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64,
@@ -513,12 +528,23 @@ impl Writer {
     /// None when the round has no fact and no flush is due.
     pub fn commit(&mut self) -> Result<Option<Committed>, JournalError>;
 }
-/// Live place requires unsigned_fields, order_hash and sig_sha256 (digest only).
-/// Paper leaves order_hash empty and omits sig_sha256. Meta cannot name
-/// request_sha256 or request_len.
-pub struct PreparedMeta { unsigned_fields: Vec<(String, String)>, order_hash: Option<[u8; 32]>, sig_sha256: Option<[u8; 32]> }
-/// Live cancel requires the target claim (order_hash or orderID).
-pub struct CancelMeta { target: String }
+/// Fields are private. Live requires both digests. Paper leaves order_hash empty and omits sig_sha256.
+pub struct PreparedMeta { .. }
+impl PreparedMeta {
+    pub fn live(unsigned_fields: Vec<(UnsignedField, String)>, order_hash: [u8; 32],
+                sig_sha256: [u8; 32]) -> Result<PreparedMeta, JournalError>;
+    pub fn paper(unsigned_fields: Vec<(UnsignedField, String)>) -> Result<PreparedMeta, JournalError>;
+}
+/// Duplicate fields return MalformedRequest. Reserved keys request_sha256, request_len,
+/// signature and owner are unrepresentable.
+pub enum UnsignedField { Salt, Maker, Signer, Taker, TokenId, MakerAmount, TakerAmount, Expiration,
+                         Nonce, FeeRateBps, Side, SignatureType, OrderType, PostOnly }
+/// Live cancel requires the target claim. The field is private.
+pub struct CancelMeta { target: Target }
+impl CancelMeta { pub fn new(target: Target) -> Result<CancelMeta, JournalError>; }
+/// Render OrderHash as canonical lowercase 0x hex. Reject OrderId over 128 bytes (ours)
+/// with MalformedRequest. Rejected: unbounded IDs permit unbounded target claims.
+pub enum Target { OrderHash([u8; 32]), OrderId(String) }
 /// Private range, issued after fdatasync.
 pub struct Committed { writer: WriterId, first_seq: u64, last_seq: u64 }
 impl Committed { pub fn first_seq(&self) -> u64; pub fn last_seq(&self) -> u64; }
@@ -536,7 +562,7 @@ pub enum ReleaseError { WrongWriter }
 pub struct SendPermit<T> { seq: u64, request: Vec<u8>, request_sha256: Digest, claim: Claim<T>, _t: PhantomData<T> }
 impl<T> SendPermit<T> { pub fn into_request(self) -> (u64, Digest, Claim<T>, Vec<u8>); }
 /// First I/O failure reports Io. Later calls report Poisoned.
-pub enum JournalError { Poisoned, Io(io::ErrorKind), RoundFull, UnknownKind }
+pub enum JournalError { Poisoned, Io(io::ErrorKind), RoundFull, UnknownKind, WrongKind, MalformedRequest }
 
 // pm-types
 /// Distinguish place and cancel at the send boundary.
@@ -618,6 +644,14 @@ journal client with real record classes, release and a counting stub venue.
 | `cancel_commit_io_failure` | Inject each failure at normal cancel commit. | FP19h/R5 |
 | `input_flush_io_failure` | Fail the 1 s flush, poison and stop. | FP20/R5 |
 | `side_file_io_failure` | A side-file write or sync error also stops the engine. | FP21/R5 |
+| `writer_lock_refuses_second_open` | A second open returns Locked until the first writer drops. | M0/S4 |
+| `append_failure_consumes_no_seq` | P9a covers RoundFull, UnknownKind and WrongKind. P9e extends the same test to MalformedRequest. The next successful append takes the expected seq. Commit and reopen without SeqGap. | M0/S5 |
+| `open_unknown_requires_operator_ack` | An empty note returns EmptyOperatorNote. Only an ack with a non-empty note constructs the Unknown bound. | F10 |
+| `open_cut_backup_before_truncate` | For both cut kinds the synced backup equals the original suffix. The reported Cut records its SHA-256. A backup failure preserves the segment. | d8b |
+| `open_refuses_multi_segment_until_chain` | Before the chain verifier lands, two segments return MultiSegment before classify. Both stay intact. | F13 |
+| `append_prepared_reserved_meta_key_rejected` | Reserved keys cannot be supplied as UnsignedField. Duplicate allowed fields return MalformedRequest. | r5 |
+| `append_cancel_target_too_long_rejected` | Accept a 128-byte OrderId. Reject 129 bytes with MalformedRequest. | r5 |
+| `append_prepared_malformed_request_rejected` | Malformed request bytes return MalformedRequest without buffering a Prepared record or issuing Pending. | r5 |
 | `seq_continues_across_reopen` | First append after reopen takes the successor of the last good seq. | R6/R8 |
 | `rotation_crash_matrix` | Crash after old sync, SHA, temp sync and rename. Recover authoritative chain, admit only contiguous orphan candidates. | FP22–FP25/R7 |
 | `checkpoint_fallback` | Tear checkpoint or alter state with valid CRC. Warn, use predecessor and reach baseline digest. | FP26/FP27/R6 |

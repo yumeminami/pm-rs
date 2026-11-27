@@ -204,6 +204,62 @@ Why enough / R3 review checks meaning, and recover and resimulate compare digest
 across optimization levels, environments and edge thread counts.
 Rejected alternative / treating a clean word scan as proof of portability.
 
+### Journal writer in pm-journal (P9)
+
+pm-journal owns all journal file I/O, fsync and locking in the stdio layer.
+pm-codec stays pure. Callers supply `utc_ns` and `mono_ns`. The writer reads no clock.
+
+`writer.rs` owns the writer, round buffer and commit. `open.rs` locks the
+directory, lists segments, calls classify and backs up cuts. `kinds.rs`
+holds the §5 kind table. `fault.rs` holds the test hooks (ours).
+Std tests live in `crates/pm-journal/tests/`. They create temporary directories
+only under `std::env::temp_dir()`. Avoid the ignored directory name `journal/`.
+
+Open in this order:
+
+1. Take `dir/LOCK` with `std::fs::File::try_lock` (S4). Hold it for the
+   Writer's life so two writers cannot allocate the same seq.
+2. List the segments. Refuse more than one with `MultiSegment` until P9d (ours).
+   Then verify the manifest and the `prev_segment_sha256` chain before classify
+   (F13). Rejected: classify alone protects only L's segment and later.
+3. Map the supplied bound to `DurableBound` and call classify. Its verdict
+   distinguishes a recoverable suffix from damage that requires inspection.
+4. Return `Refused` on `MidCorruption`. Leave the bytes untouched for inspection.
+5. For `TornTail` or `ZeroTail`, copy the cut suffix to `backup/` (ours).
+   Fsync the backup file and its directory and record its SHA-256 before
+   truncating. A backup failure leaves the original intact. Report the cut
+   as `Cut` so the caller raises P1 (d8b). Rejected: copying the whole
+   segment for an automatic cut also copies the retained prefix.
+6. Create each new segment, write SegmentStart, fdatasync the file and fsync
+   its parent directory (LOG_FORMAT §4). Both the record and its directory
+   entry must be durable before the first proof. A directory fsync error poisons the writer.
+
+Only `OpenBound::Unknown(OperatorAck)` admits an unknown bound (ours, F10).
+The operator note must be non-empty. Neither OpenBound nor DurableBound has a Default.
+Rejected: inferring Unknown on a live restart would let a bad-CRC fsynced
+last record be cut as a torn tail.
+
+Append takes the record class from LOG_FORMAT §5. An unassigned kind returns
+UnknownKind. Generic append of Prepared or Cancel returns WrongKind.
+Seq increases by exactly one per successful append. A failed append consumes
+no seq (S5). Return RoundFull if the encoded round would exceed pm-codec's MAX_ROUND_BYTES.
+
+Commit a round due for sync with one write followed by fdatasync. Only then
+issue Committed, which has no public constructor. The first I/O error returns
+Io. Later calls return Poisoned. Never retry on the same fd.
+
+The `fault-inject` Cargo feature is off by default. Never enable it in release
+builds or from a non-test crate. Hook write, fdatasync and directory fsync
+for EIO and ENOSPC. Inject short writes at write. A simulated crash drops
+unsynced bytes and adds random garbage at the sync boundary.
+Rejected: a fault-injection trait would have only one implementation (R12).
+
+- P9a adds the lock, segment creation, kind table, append, commit and poisoning. Open accepts only Clean.
+- P9b adds operator acknowledgement, tail backup and cut reporting, and crash recovery tests.
+- P9c adds fault injection and exercises commit, directory fsync and backup failures.
+- P9d verifies the manifest and segment chain with incremental SHA-256.
+- P9e adds typed Prepared and Cancel appends and rejects malformed requests before P10.
+
 ## 4. Toolchain and release profile
 
 The workspace rust-toolchain.toml pins stable 1.93.0 (ours), already installed

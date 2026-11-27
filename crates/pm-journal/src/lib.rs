@@ -5,6 +5,8 @@
 //! Use std::fs for storage. Never open network connections or start worker threads.
 //! A background writer would separate sequence assignment from the commit decision.
 //!
-//! M0 skeleton: implementation arrives in the PRs listed in DESIGN.md / LOG_FORMAT.md
+//! P9a adds the writer core. P9b adds open recovery. P9c adds fault injection.
+//! P9d verifies the segment chain. P9e adds typed request appends.
+//! See DESIGN.md, "Journal writer in pm-journal (P9)".
 
 #![forbid(unsafe_code)]
