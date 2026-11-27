@@ -29,9 +29,9 @@ enter the workspace in M0. Later packages appear with their implementation.
 | Pure core | pm-config | Parse and validate directive/value text, reject unknown directives | Later |
 | Pure core | pm-clock | Compute clock-offset intervals from whole-second readings and round trips | Later |
 | Pure core | pm-strategy | Compute strategy output from explicit inputs | Later |
-| Pure core | pm-oms | Apply order state transitions | Later |
-| Pure core | pm-risk | Decide risk from explicit state | Later |
-| Pure core | pm-ledger | Account for provisional and confirmed fills | Later |
+| Pure core | pm-oms | Apply order state transitions | Slice D (design) |
+| Pure core | pm-risk | Decide risk from explicit state | Slice D (design) |
+| Pure core | pm-ledger | Account for provisional and confirmed fills | Slice D (design) |
 | Pure core | pm-sim | Conservative and optimistic matching calibrated against fills | Later |
 | Pure core | pm-codec | Encode and decode journal payloads by hand | M0 |
 | Pure core | pm-reconcile | Compare account observations with local state | Later |
@@ -456,7 +456,7 @@ and `cargo test --all-features -p pm-journal` to compile, lint and test the gate
 It extends the release coverage of #13 (d12-f6/f8, closed for core) to feature-gated std I/O code.
 Rejected: a fault-injection trait would have only one implementation (R12).
 
-- P9a is delivered as two PRs because R12 caps each at 400 net lines.
+- P9a was delivered as two PRs (P9a1 and P9a2) so each stayed reviewable. R12 guides review and imposes no gate.
   - P9a1: LOCK, tmp-then-link segment create, orphan tmp discard, the kind table, append, commit, poison, synced_point, RecordedSync and LiveBound. open_live(Fresh) uses the empty-directory allow-list below. Its paired compile-fail doctests cover RecordedSync and the bounds. Its in-crate poison test covers write and fdatasync failures. Fault hooks arrive in P9c. A recorded bound returns Io(Unsupported) until P9a2.
     After LOCK and before cleanup, list the directory once. Only LOCK and seg-00000000000000000001.pmj.tmp may exist. Any other entry returns Refused{FreshNotEmpty} untouched. This listing is the empty-directory check. In create(), hard_link EEXIST is the only race detector. It is unreachable under LOCK after the listing. Rejected: a separate exists() pre-check.
   - P9a2: WriterId and the Committed issuer field (`Committed.writer`) land before the P10 release check. Writer::new is infallible. It takes a WriterId from a process-wide atomic counter with fetch_add. P9a2 also adds OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests. P9b1 is the first OperatorAck consumer.
@@ -577,6 +577,225 @@ The implementation commit adds these tests.
 | `intent_new_rejects_zero_and_bad_expiration` | `Price::new(0)`, `10000` and `u32::MAX` pips return `OutOfRange`. 1 and 9999 pips are accepted. Zero size, zero Gtd expiration and positive Fak or Fok expiration return Err. A Gtd Buy of 5 at 0.44 with positive expiration returns Ok. Its getters return the inputs. |
 | `instrument_id_decimal_round_trip` | A nonzero decimal yields the expected 32 big-endian bytes and canonical decimal. Zero and values above 2^256 − 1 return Err. |
 | `order_key_and_ids_reject_zero` | `RunId::new(0)`, `IntentId::new(0)` and `OrderKey::new(run, 0)` return Err. Nonzero inputs construct values equal to themselves. |
+
+### Slice D: pm-oms, pm-risk and pm-ledger
+
+**Scope (ours).** These three pure-core crates depend only on pm-types.
+They cover the money path for S5, S3, S4, K0–K5 and operator release.
+The caller passes time as UnixSeconds and supplies explicit utc_ns and mono_ns
+at append. Core has no clock, I/O or floats. Replay never sends.
+WS, tick-size rules, a pm-sign crate and a mock are outside this slice.
+
+**One intent, one Prepared (B1).** Record the same IntentId in Intent and
+Prepared. The engine consults the replayed intent index before building an
+order. An existing Prepared returns the existing record. That path cannot
+reach the signer or generate a salt, timestamp or hash. Deduplicate equivalent
+strategy emissions while Unknown, UnknownHeld, Ack, Live, PartiallyFilled or
+either cancel state exists. The engine/signer signs exactly once at Prepared
+construction on the core boundary. OMS refuses a second prepare for the id.
+On reopen verify the persisted hash from the persisted signed fields before
+lookup. F/G check the same fixture against a py-clob-client-v2 golden vector.
+Use signatureType 0 with a throwaway test key. Whether the server returns the
+client hash as orderID remains unverified live (OI-1). A miss keeps the hold.
+
+**Assumptions about B.** The local constructor is
+`Prepared::new(signed_order, expiration, order_type, intent_id: Vec<u8>, order_hash, sig_sha256)`,
+with getters for those fields. Use one canonical encoding of the IntentId in
+both records. The payload stores signed bytes, expiration and orderType
+separately. Expiration is outside the V2 hash.
+`Writer::append_prepared(utc_ns, mono_ns, prepared: Prepared)` and
+`append_cancel(utc_ns, mono_ns, cancel: Cancel)` return
+`Result<u64, JournalError>`. DuplicateIntent covers buffered appends and reopen.
+Cancel carries Target::OrderHash([u8; 32]) or Target::OrderId(String) and
+optional request bytes. Generic append rejects kinds 3 and 8.
+
+**Signing inputs and amounts (ours).** The signer takes the price only from
+`Intent::price` or `Price::from_decimal_str`, the two paths that already
+enforce 1..=9999 pips. It must never read `Price::new(pips).pips()`.
+`Price::new` stays a raw constructor and is not a signing input.
+Before signing, slice F calls `price_on_market_tick(price, tick)` with the
+market's tick. Both inputs must be valid prices and the price must be an
+integer multiple of the tick. `Intent::new` and `maker_taker_amounts` reject
+sizes off the 0.01-share grid with Precision, without rounding. Fill quantities
+retain micro-share precision. A remainder below 0.01 share (fewer than 10_000
+share-micros, e.g. the 80 left after selling 8.13 of an 8.13008 fill) is dust
+that cannot be sold (py-clob-client-v2 also rounds size down to two decimals)
+and clears at redemption outside the order path, so G’s flat check must allow
+fewer than 10_000 share-micros.
+Limit amounts follow the exact documented integer rule behind
+`OrderBuilder.get_order_amounts` (py-clob-client-v2 1.0.2). BUY maker is
+size × price in collateral micros and taker is size in share micros. SELL
+reverses these amounts. Antirez's #28 review notes that official-rule
+Decimal amounts already matched the integer formula 6000/6000 times.
+The official float helpers disagreed on about 7% of cases.
+The implementation PR tests V2 rows of
+`docs/evidence/m0/signing_hmac_vectors.json` (produced from
+`OrderBuilder.get_order_amounts` at size 10, price 0.55, tick 0.01; see
+`docs/evidence/m0/scripts/generate_signing_vectors.py`). Skip the four
+legacy `version=1` vectors. The slice stays on `signatureType` 0 with a
+throwaway test key.
+
+**Commit order (ours, B5).** At B append Intent, RiskDecision (the
+reservation), then Prepared in one round. Commit and fsync the round before
+releasing a permit or sending. Recovery folds only complete money rounds.
+A surviving prefix without its Prepared cannot establish an intent or hold.
+The separate pre-B risk commit in the general LOG_FORMAT recovery table is
+unreachable here. At C append HttpExchange (raw reply or timeout), then
+OrderUpdate and, for a booked fill, Trade. Commit and fsync before applying.
+If only HttpExchange survives at C, classify the recorded reply and finish its
+missing facts once before booking.
+For cancel, append_cancel and commit before sending. Record HttpExchange,
+then apply the journaled GET or trade evidence. For operator release, commit
+Control with the order hash and operator reason before releasing the hold.
+Fold each committed command once. A kill before commit leaves the hold intact.
+A kill after commit replays the release even if in-memory apply never finished.
+Rejected: releasing before journaling, or keeping a reservation or ledger file
+that can disagree with the journal.
+
+**Order transitions (ours).** Inputs below are committed facts. Check the
+instrument, side, price and original size on every GET hit for the hash.
+A fill is a Trade fact. The state describes the order. Python UNKNOWN, OPEN,
+FILLED and CANCELED describe order observations. REJECTED and ABSENT alone
+give no proof that an ambiguous send left the book.
+
+| From | Evidence | Next state and money effect |
+|---|---|---|
+| No order | B committed | Unknown. Hold the reservation. Query by hash. Never re-POST or re-sign. |
+| Unknown | Classified POST live/delayed from HttpExchange and OrderUpdate | Ack. Accepted and resting with zero matched. Hold. |
+| Unknown or UnknownHeld | Definitive GET live/open, zero matched, fields agree | Live. Adopt the resting order. Same hold as Ack. GET supplies the missing local reply in S5c/S5d. |
+| Unknown or UnknownHeld | GET hash hit with different instrument, side, price or size | Alarm. Keep the current state and hold. Do not adopt. |
+| Any active state | GET 404 (including user-scoped 404), 200-null, empty, garbage or INVALID | Keep the current state. Query again by hash. Keep the hold. |
+| Unknown | Queries exhausted at expiration plus caller-supplied margin, using caller time | Commit a BoundExhausted OrderUpdate. Enter UnknownHeld and raise P1. Block new risk on the key/market. Replay restores the hold after another SIGKILL. |
+| UnknownHeld | Further inconclusive evidence or expiry | Stay UnknownHeld. No automatic release or resend. |
+| UnknownHeld | Committed operator release | Enter terminal Released. Close the local hold once and retain the Prepared index. This makes no exchange cancellation claim. |
+| Unknown, UnknownHeld, Ack, Live or PartiallyFilled | Definitive partial fill, including GET adoption | PartiallyFilled. Order rests with 0 < size_matched < size. Book only the new fill and hold the balance. |
+| Unknown (classified POST or GET), UnknownHeld (definitive GET), Ack, Live or PartiallyFilled | Full fill | Matched. Book the remaining fill and consume the reservation. Terminal here. Wire MATCHED carries no chain settlement proof (P3-4). |
+| Any active state | Definitive GET canceled | Canceled. Book any newly matched quantity first. Release only the unfilled remainder, original size minus size_matched. Terminal. |
+| Ack, Live or PartiallyFilled | Committed Cancel | CancelInFlight. Cancel may have been sent. Keep the outstanding hold. |
+| CancelInFlight | Cancel ack alone, or partial trade during cancel | Remain CancelInFlight. Book any fill once. Hold the rest pending definitive evidence. |
+| CancelInFlight or CancelUnknown | Full fill then cancel-already-matched | Matched. Book the fill once. Spent risk stays consumed. |
+| CancelInFlight | Lost cancel reply | CancelUnknown. Query by hash. A second cancel gives no release. |
+| CancelUnknown | Agreeing GET LIVE | Live. Keep the hold. |
+| CancelUnknown | Partial or inconclusive evidence | Stay CancelUnknown. Book any new fill once and keep the remaining hold. |
+| Ack, Live, PartiallyFilled or CancelInFlight | Agreeing GET LIVE | Keep the current state and hold. |
+| No order | Adopted | Return UnknownOrder. |
+| No order | Inconclusive | Keep None. |
+| Matched, Canceled or Released | Adopted or Inconclusive | Keep the current state. |
+| Released | PreparedCommitted | Reject duplicate preparation with InvalidTransition. |
+| Released | Any other event | Stay Released. No further credit. |
+| Any | Missing from lagging open-order list | No transition, release or resend. F owns S3 lookup policy. |
+
+A journaled GET LIVE for a hash with no Prepared returns UnknownOrder because
+the exchange order lacks a local reservation. Replay skips stale GET LIVE,
+404 and 200-null observations against terminal orders
+without aborting or sending a request.
+
+**SendPermit (P10, ours).** Later pm-journal work wraps B's append seq and
+the exact request in a process-local Pending<PlaceOrder> or Pending<CancelOrder>.
+B's record layout stays the same. Only the originating writer issues its typed
+outbox. Queue consumes Pending. Only Outbox::release(&Committed) mints permits
+after successful commit. Check writer identity before touching the queue. Move
+out only entries in the proof's seq range and remove them. SendPermit has
+private fields, no public constructor from bytes or seq, and neither Clone nor
+Copy. into_request(self) consumes the permit. Reopen cannot reconstruct a
+Pending or permit from an unacknowledged Prepared. Replay never sends (P3-2).
+Planned P10 compile_fail/trybuild cases: permit_literal, permit_constructor,
+permit_struct_update, permit_clone, permit_reuse and permit_from_replay.
+The last starts from the reopened record. P10 owns the trybuild dev-dependency.
+
+**Risk and ledger (ours).** A BUY reserves cash equal to the exact limit notional. A SELL
+reserves shares equal to the intent size. Apply spends and return balances in
+the reserved unit. Reservation and RiskDecision are move-only. Release consumes
+the reservation. Canceled and OperatorCommand return the remaining hold.
+Spend the booked fills first. If price improvement leaves a residual, return it
+with Returned before treating the order as Matched. A Matched release requires
+zero held and returns the intact reservation in ResidualHold on failure.
+Fold committed records in seq order. Use cumulative matched quantity to
+deduplicate trade and GET evidence for the same fill. Only Trade changes balances.
+Book the venue's integer collateral and shares directly. For BUY subtract
+collateral and add shares. For SELL reverse the directions.
+`docs/evidence/m0/protocol_samples.md` specifies makerAmount and takerAmount
+in integer 1e-6 token units.
+Check both balances before applying either. This slice needs one instrument.
+Qty::new requires a positive amount. Represent flat by an absent position
+row. `Ledger::new` rejects negative opening cash. Materialize inventory on the
+first booked buy and clear it when a sell returns the position to flat.
+
+**Public signatures (ours, design only).** Struct fields are private. Rust
+paths below group the proposed methods by owner. Constructors return Result.
+The caller folds records per intent and instrument and supplies only newly
+booked fill deltas. Operator release retains Some(Released).
+
+```rust
+// pm-oms
+enum OrderState { Unknown, UnknownHeld, Ack, Live, PartiallyFilled, Matched,
+                  Canceled, CancelInFlight, CancelUnknown, Released }
+enum OrderEvent { PreparedCommitted, PlaceAccepted, Adopted, Partial(Qty), Full(Qty),
+                  Canceled(Option<Qty>), Inconclusive, BoundExhausted,
+                  CancelCommitted, CancelReplyLost, OperatorReleased }
+fn apply(state: Option<OrderState>, event: OrderEvent) -> Result<Option<OrderState>, TypesError>;
+
+// pm-risk
+enum RiskDecision { Reserved(Reservation), Rejected(TypesError) }
+enum Hold { Cash(Micros), Shares(Option<Qty>) } // None means zero shares
+struct Reservation { intent: IntentId, held: Hold }
+enum ReleaseError { ResidualHold(Reservation) }
+enum ReleaseReason { Canceled, Matched, OperatorCommand, Returned }
+fn reserve(intent: &Intent) -> RiskDecision;
+Reservation::apply(&mut self, spent: Hold) -> Result<(), TypesError>;
+Reservation::release(self, reason: ReleaseReason) -> Result<Hold, ReleaseError>;
+
+// pm-ledger
+struct Ledger { cash: Micros, inventory: Option<Qty> }
+Ledger::new(cash: Micros) -> Result<Self, TypesError>;
+Ledger::apply(&mut self, side: Side, collateral: Micros, shares: Qty) -> Result<(), TypesError>;
+Ledger::cash(&self) -> Micros;
+Ledger::inventory(&self) -> Option<Qty>;
+
+// pm-types
+fn price_on_market_tick(price: Price, tick: Price) -> Result<(), TypesError>;
+
+// engine/signer boundary (validated price only)
+fn maker_taker_amounts(side: Side, price: Price, qty: Qty) -> Result<(Micros, Micros), TypesError>;
+
+// pm-journal, later P10 implementation
+struct Pending<T> { /* private */ }
+struct SendPermit<T> { /* private */ }
+struct Outbox<T> { /* private */ }
+Writer::append_prepared(&mut self, utc_ns: u64, mono_ns: u64, prepared: Prepared)
+    -> Result<Pending<PlaceOrder>, JournalError>;
+Writer::append_cancel(&mut self, utc_ns: u64, mono_ns: u64, cancel: Cancel)
+    -> Result<Pending<CancelOrder>, JournalError>;
+Writer::outbox<T>(&self) -> Outbox<T>;
+Outbox<T>::queue(&mut self, p: Pending<T>) -> Result<(), QueueError>;
+Outbox<T>::release(&mut self, c: &Committed) -> Result<Vec<SendPermit<T>>, ReleaseError>;
+SendPermit<T>::into_request(self) -> (u64, Digest, Claim<T>, Vec<u8>);
+```
+
+**Scenario and crash checks (ours).** D specifies the fold. F exercises
+recovery and lookup. G kills at controlled boundaries and compares replay
+with hard-coded balances and the independent venue state file. Count POST
+attempts and accepted orders per intent in the independent log. Both are at most one.
+
+| Rule | Scenario | Expected F/G evidence |
+|---|---|---|
+| One Prepared and at most one place POST per intent | S5c/S5d | Exactly one POST across restart, including delayed acceptance. At least three early misses in S5c. Adopt by hash when visible. Hold $2.20 for 5 @ 0.44. |
+| Bounded misses and mismatched GET | S5/S5e | Mismatch alarms without adoption. Exhaustion holds $2.20 in UnknownHeld with P1 through another kill. |
+| Lookup by hash despite list lag | S3 | F queries by hash. G proves no extra POST and $2.20 held until flat or filled. |
+| Fill wins over cancel | S4 | 5 @ 0.39 consumes $1.95. BUY cash delta −1_950_000 Micros, inventory delta +5 shares (5_000_000 quantity micros). Lost cancel reply holds pending GET. |
+| Maker/taker amounts follow the documented integer rule | D unit test | V2 rows in `docs/evidence/m0/signing_hmac_vectors.json` agree for BUY and SELL. Price comes from Intent or `from_decimal_str`. |
+| Before B commit | K0 | No money record, no reservation, zero POST. |
+| After B fsync, before send | K1 / operator row | Zero POST. Unknown, held, no re-sign or new Prepared. Persistent 404 reaches UnknownHeld. Kill mid-command. F/G verify one journaled operator release and one credit. |
+| During send | K2 / S5 | Unknown after restart. GET 404, reservation held, never re-signed, no new Prepared. At most one POST attempt. |
+| After send, before the reply is persisted | K3 / S5 | Unknown. GET adopts if the order is visible, otherwise holds. At most one POST. |
+| After the reply, before the ack record is durable | K4 / S5 | Same as K3. |
+| After the ack record, before derived state is used | K5 | Replay equals the no-kill path. Order state, reservation and ledger come from the journal. |
+
+Rejected: Gtc, S6 Void, settlement reversal, treating MATCHED as settled,
+re-signing, a second Prepared for one intent, minting a permit from replay,
+list lag as proof of absence, sharing trader hash code with the mock, live
+keys and clocks in core. A cancel ack, 404, 200-null, INVALID or expiry alone
+never releases risk.
 
 ### Localhost mock exchange in pm-mock-exchange (slice E)
 
@@ -862,7 +1081,7 @@ fences, blank lines and lines prefixed with `//`, `//!` or `#` after
 whitespace are skipped. All other code counts once as production.
 
 Split PRs by complete behaviour and include each implementation's tests in
-the same PR. Reviewers judge size. The `#[rustfmt::skip]` ban, fmt, clippy,
+the same PR. Reviewers judge size. `ci.sh` now rejects `#[rustfmt::skip]` in `*.rs`. Fmt, clippy,
 deny and tests still gate.
 Explain files above 1,000 code lines or functions above 100 (both ours) in
 their design comments so a reviewer can judge the cost of keeping them whole.

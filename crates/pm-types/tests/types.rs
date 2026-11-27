@@ -158,3 +158,19 @@ fn order_key_and_ids_reject_zero() {
     assert_eq!(key.local_counter(), 3);
     assert_eq!(OrderKey::new(run, 3), Ok(key));
 }
+
+#[test]
+fn pre_sign_price_must_match_market_tick() {
+    for (price, tick, result) in [
+        (5550, 100, Err(TypesError::Precision)),
+        (5500, 100, Ok(())),
+        (1230, 10, Ok(())),
+        (5500, 0, Err(TypesError::OutOfRange)),
+        (5500, 10000, Err(TypesError::OutOfRange)),
+    ] {
+        assert_eq!(
+            pm_types::price_on_market_tick(Price::new(price), Price::new(tick)),
+            result
+        );
+    }
+}
