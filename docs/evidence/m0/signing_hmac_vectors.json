@@ -30,6 +30,11 @@
     }
   },
   "salt_generator_note": "py_clob_client_v2.order_utils.utils.generate_order_salt returns str(int(random.random() * (time.time_ns() // 1_000_000))). Range is [0, current_epoch_ms). These vectors inject a fixed salt instead.",
+  "signature_notes": {
+    "v2_expiration_signed": false,
+    "v2_expiration_note": "In py-clob-client-v2 1.0.2, expiration is not in CTF_EXCHANGE_V2_ORDER_STRUCT or the EIP-712 message built by ExchangeOrderBuilderV2.build_order_typed_data. It is stored on the OrderV2 object and in the outer POST envelope only, so v2_buy_normal and v2_buy_normal_exp share the same digest. V1 does include expiration in CTF_EXCHANGE_ORDER_STRUCT.",
+    "v1_vectors": "legacy. The four version=1 vectors are fixtures for the legacy V1 exchange and must not be used as golden inputs for production V2 signing."
+  },
   "endpoints": {
     "ARE_ORDERS_SCORING": "/orders-scoring",
     "CANCEL": "/order",
@@ -1364,6 +1369,7 @@
         "signatureType": 0,
         "signature": "0x419cc1b2cdbd17f532f4028e7bca35d2824eca71eb5c5bd678801fc9a8d86a3f435153f4aae12701fce6731c17eb7134374583e4cac4212f9de33ac3d9fed8c71b"
       },
+      "legacy": true,
       "envelope": {
         "order": {
           "salt": 123456789012345,
@@ -1518,6 +1524,7 @@
         "signatureType": 0,
         "signature": "0x73408a690a87827c68819139f4dba7eeb234646f5e84cd60d0925d3a130348ab3331992c0eeaffdb2e07e92ace9340b9945e6eb1b6e4514f5ffcc6c7701dae161c"
       },
+      "legacy": true,
       "envelope": {
         "order": {
           "salt": 123456789012345,
@@ -1672,6 +1679,7 @@
         "signatureType": 0,
         "signature": "0x360849517bb465bc11bf6cc5d13270de18567d548b3568123e47b12d7e74544237b36417a9727d22d5c50efc81d8296e23789641b8a7cadd5bca9c3c4f23ef741b"
       },
+      "legacy": true,
       "envelope": {
         "order": {
           "salt": 123456789012345,
@@ -1826,6 +1834,7 @@
         "signatureType": 0,
         "signature": "0x47faeb2d7fe1d784563dd2c73206f421daa258ddd4f94a7d7fb56bb55a82561c11f7e091b018227669d891c793f6b522186fb863ad4b592ccc135fd90bff5c691b"
       },
+      "legacy": true,
       "envelope": {
         "order": {
           "salt": 123456789012345,

@@ -59,7 +59,7 @@ A late `FAILED` after a pending status is treated as a void
 stateDiagram-v2
     [*] --> UNKNOWN: Ledger.add(intent)\nledger.py:219
     UNKNOWN --> OPEN: acknowledge(OPEN)\nledger.py:229-230
-    UNKNOWN --> REJECTED: acknowledge(REJECTED)\nledger.py:227-228
+    UNKNOWN --> REJECTED: apply_readback(view=REJECTED)\nledger.py:296
     UNKNOWN --> FILLED: apply_readback
     UNKNOWN --> CANCELED: apply_readback
     OPEN --> OPEN: apply_readback / note_open_or_accepted
@@ -73,6 +73,9 @@ stateDiagram-v2
     note right of UNKNOWN
         ABSENT is not a successful submit ack
         (ledger.py:225-226, probe.py:780-781).
+        acknowledge(REJECTED) at ledger.py:227-228
+        does not set order.state; the order
+        stays UNKNOWN until apply_readback.
     end note
 ```
 
@@ -81,6 +84,13 @@ Important rules:
 - `acknowledge` refuses `ABSENT` (`ledger.py:225-226`). A submit
   response must be acceptance (`OPEN`, or immediately `FILLED` /
   `CANCELED` if the adapter ever returned those) or `REJECTED`.
+- `acknowledge(REJECTED)` at `ledger.py:227-228` only skips
+  `note_open_or_accepted`. It does not assign `order.state`, so the
+  tracked order stays `UNKNOWN`. The only assignment of `REJECTED`
+  is `order.state = view.state` in `apply_readback` (`ledger.py:296`).
+  A POST "rejected" body is not a terminal ledger state until
+  readback. Verified at pinned SHA
+  `fbfaab16f9b1fa41137a2128de4c4acb075f4261`.
 - `apply_readback` copies `view.state` onto the tracked order
   (`ledger.py:294-296`) after `validate_readback`.
 - An order that was `OPEN` or `acknowledged_present` cannot later be
@@ -102,7 +112,7 @@ Important rules:
 | Outcome | Adapter result | Probe journal / ledger |
 |---|---|---|
 | HTTP 400 + collateral fields | `CollateralRejected` | journal `submit_collateral_rejected`; view `REJECTED`; halt `collateral_rejected` (`probe.py:783-790`) |
-| HTTP 400 + classified rejection | `OrderView(..., "REJECTED")` | `acknowledge(REJECTED)` |
+| HTTP 400 + classified rejection | `OrderView(..., "REJECTED")` | `acknowledge(REJECTED)` journals the view but leaves the ledger `UNKNOWN` until `apply_readback` (`ledger.py:296`) |
 | Retryable non-acceptance (425/429/503, or classified body) **before or with** `NotAccepted` | `NotAccepted` | temporary `_nonacceptance[id] = OrderView(..., "ABSENT")` (`probe.py:801`); may retry; if backoff exhausted, returns `None` → probe reports `REJECTED` unless a storage fault makes it `UNKNOWN` (`probe.py:872-873`) |
 | HTTP error after the wire permit, not classified as rejection / not-accepted | `AmbiguousSubmit` (`clob_adapter.py:884-891`) with sanitised `detail` (`cause`, `entered`, `http_status`, `body`) | journal `submit_unknown`; halt `ambiguous_submit`; return `"UNKNOWN"` (`probe.py:850-863`) |
 | Any other exception after permit | `AmbiguousSubmit` (`clob_adapter.py:895-899`), `cause` = exception class | same `submit_unknown` path |

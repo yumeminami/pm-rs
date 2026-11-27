@@ -61,5 +61,6 @@
       "note": "timed out waiting for further messages"
     }
   ],
-  "note": "Public market-channel WebSocket only. Book arrays trimmed to 3 levels. No auth."
+  "note": "Public market-channel WebSocket only. Book arrays trimmed to 3 levels. No auth.",
+  "redacted": true
 }
