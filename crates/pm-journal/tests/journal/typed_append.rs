@@ -662,6 +662,20 @@ fn permit_requires_live_reservation() {
         w.append_prepared(0, 0, p, &r).map(|p| p.seq()),
         Err(J::Reservation)
     );
+    // Same IntentId, different economics: the borrowed reservation must match the
+    // caller's Intent, not only the id stored on Prepared.
+    let same_id_sell = economics(1, OrderType::Fok, 0, Side::Sell, "0.55", "10");
+    let buy_r = reservation(intent(1, OrderType::Fok, 0));
+    assert_eq!(
+        Prepared::from_intent(
+            same_id_sell,
+            &buy_r,
+            signed(OrderType::Fok, 0),
+            [1; 32],
+            [0; 32],
+        ),
+        Err(J::Reservation)
+    );
     assert!(w.commit().unwrap().is_none());
 }
 #[test]
