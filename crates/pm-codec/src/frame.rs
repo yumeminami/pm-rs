@@ -132,6 +132,13 @@ fn field<const N: usize>(header: &[u8], off: usize) -> Result<[u8; N], DecodeErr
         .ok_or(DecodeError::Short)
 }
 
+/// Read the in-range declared length from a complete header, even if its payload is short.
+pub fn header_len_at(buf: &[u8], off: usize) -> Option<u32> {
+    let header = buf.get(off..)?.first_chunk::<HEADER_LEN>()?;
+    let len = u32::from_le_bytes(*header.get(4..)?.first_chunk()?);
+    (len <= MAX_PAYLOAD).then_some(len)
+}
+
 /// Borrow one complete, checksum-verified frame starting at the byte offset.
 pub fn decode_at(buf: &[u8], off: usize) -> Result<RecordView<'_>, DecodeError> {
     let record = buf.get(off..).ok_or(DecodeError::Short)?;

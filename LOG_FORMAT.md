@@ -70,7 +70,11 @@ Offsets are local to a segment. The reader never joins halves across files.
 4. Every other failure is `MidCorruption`. Refuse live startup and leave
    the bytes intact because this journal has no local replica.
 
-Let L be `durable_lower_bound`, the exclusive end of the last fsynced
+The caller supplies Fresh for a never-written journal (refuse the first nonempty
+segment at offset zero), Known(L) for a recorded bound, or UnknownOperatorAcked
+when the operator acknowledges that the bound is unavailable. With an unknown
+bound a nonzero torn tail can still qualify for truncation.
+L is the exclusive end of the last fsynced
 prefix recorded in the newest checkpoint or manifest (M1c). M0 takes L
 from the caller. Compare positions as (segment, offset).
 L is a stale lower bound. Checkpoints run every 10 minutes or 100,000 records.
@@ -79,6 +83,9 @@ D >= L does not prove that bytes after L were never synced.
 Check L before returning Clean, TornTail or ZeroTail. If any of D,
 `truncate_at` or `Clean.end` lies before known L, return
 `MidCorruption(DurableDamage)`. Refuse startup and keep the bytes.
+Also refuse if segment L.segment is shorter than L.offset, even when a later segment exists.
+Check its length when traversal of that segment ends.
+Refusal reasons take precedence in this order: FreshNotEmpty, SeqGap, DurableDamage, LaterValidRecord, NotLastSegment, then ZeroTailUnproven or TailTooLong.
 This catches a synced file shortened exactly at a record boundary.
 
 Apply the F50/F77 exception before rule 3. An all-zero suffix in the
@@ -89,7 +96,7 @@ Rejected (ours): an exact durable end in a side mark file fsynced every
 round. It doubles fsyncs per round on the latency path. Revisit if M0
 latency measurements allow.
 
-A non-zero TornTail spans at most one record (≤ 1 MiB + 44 bytes).
+A non-zero TornTail spans at most 44 + 1 MiB bytes. It can cover two records only under two independent faults.
 ZeroTail is bounded by bytes (MAX_ROUND_BYTES = 4 MiB). It may cover
 several already-synced records or rounds. R5 still fdatasyncs money-path
 records before send. The residual risk is post-sync tail damage after a
@@ -448,6 +455,7 @@ Design notation only. Private fields confine the durability proof to its issuer.
 pub const MAGIC: [u8;4] = *b"PMJ1";
 pub const HEADER_LEN: usize = 44;
 pub const MAX_PAYLOAD: u32 = 1 << 20;
+pub const MAX_ROUND_BYTES: u64 = 4 << 20;
 /// Pass 0 for a new digest or the previous return value to continue; returns the final-XOR digest.
 pub fn crc32c(init: u32, bytes: &[u8]) -> u32;
 /// Decoded little-endian fields. HeaderFields omits the derived len and crc.
@@ -455,13 +463,19 @@ pub struct Header { pub len: u32, pub crc: u32, pub seq: u64, pub kind: u16,
     pub schema_ver: u16, pub run_id: u32, pub utc_ns: u64, pub mono_ns: u64 }
 /// Append one framed payload to out.
 pub fn encode_record(h: &HeaderFields, payload: &[u8], out: &mut Vec<u8>) -> Result<(), EncodeError>;
+/// Return Some(declared little-endian length) if all 44 header bytes are present at off
+/// and the length is at most MAX_PAYLOAD. Otherwise return None. Payload bytes are optional.
+pub fn header_len_at(buf: &[u8], off: usize) -> Option<u32>;
 /// Borrow one complete record. Check bounds before slicing.
+/// Check order is Short (header), BadMagic, LenTooBig, Short (payload), then BadCrc.
 pub fn decode_at(buf: &[u8], off: usize) -> Result<RecordView<'_>, DecodeError>;
 pub enum DecodeError { Short, BadMagic, LenTooBig, BadCrc }
 /// Recorded lower bound on the exclusive durable end, measured from the segment start.
 pub struct SyncPoint { pub segment: usize, pub offset: u64 }
+/// Caller's knowledge of the durable end of the journal.
+pub enum DurableBound { Fresh, Known(SyncPoint), UnknownOperatorAcked }
 /// Inspect bytes without modifying them. Clean.end is the final segment offset.
-pub fn classify(segments: &[&[u8]], expected_first_seq: u64, durable_lower_bound: Option<SyncPoint>) -> Verdict;
+pub fn classify(segments: &[&[u8]], expected_first_seq: u64, bound: DurableBound) -> Verdict;
 pub enum Verdict {
     Clean { last_seq: Option<u64>, end: u64 },
     TornTail { segment: usize, truncate_at: u64, tail_len: u64 },
@@ -470,11 +484,11 @@ pub enum Verdict {
 }
 
 pub enum CorruptReason {
-    LaterValidRecord, SeqGap, DurableDamage, NotLastSegment, TailTooLong, ZeroTailUnproven,
+    FreshNotEmpty, LaterValidRecord, SeqGap, DurableDamage, NotLastSegment, TailTooLong, ZeroTailUnproven,
 }
 
 // pm-journal
-pub const MAX_ROUND_BYTES: usize = 4 << 20;
+// pm-journal reuses pm_codec::MAX_ROUND_BYTES.
 pub struct WriterId(u64);
 /// Sole file owner and sequence allocator.
 pub struct Writer { .. }
@@ -482,7 +496,7 @@ impl Writer {
     /// On create, sync SegmentStart and its parent directory before issuing a proof.
     /// Back up allowed tails under §3 before cutting. Report each cut as P1.
     /// Refuse MidCorruption untouched.
-    pub fn open(dir: &Path, run_id: u32, durable_lower_bound: Option<SyncPoint>) -> Result<(Writer, OpenReport), OpenError>;
+    pub fn open(dir: &Path, run_id: u32, bound: DurableBound) -> Result<(Writer, OpenReport), OpenError>;
     pub fn outbox<T>(&self) -> Outbox<T>;
     /// Buffer a non-request record. Reject Prepared and Cancel.
     pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64,

@@ -160,27 +160,58 @@ fn golden_corruption_and_truncation() {
     assert_eq!(decode_at(&original, usize::MAX).unwrap_err(), Short);
     for byte in 0..original.len() {
         assert_eq!(decode_at(&original[..byte], 0).unwrap_err(), Short);
-        for bit in 0..if byte < 8 { 8 } else { 1 } {
+        if (4..8).contains(&byte) {
+            continue; // flip_each_len_byte_bad_crc exercises length mutations.
+        }
+        for bit in 0..if byte < 4 { 8 } else { 1 } {
+            let mut frame = original.clone();
+            frame[byte] ^= 1 << bit;
+            let error = if byte < 4 { BadMagic } else { BadCrc };
+            assert_eq!(decode_at(&frame, 0), Err(error));
+        }
+    }
+}
+
+/// Checks error order: an in-range change gives BadCrc, an oversized length gives LenTooBig.
+/// Changing the payload extent also changes the checksum input, so this cannot prove CRC coverage of len.
+#[test]
+fn flip_each_len_byte_bad_crc() {
+    let original = fixture(GOLDEN);
+    for byte in 4..8 {
+        for bit in 0..8 {
             let mut frame = original.clone();
             frame[byte] ^= 1 << bit;
             let len = u32::from_le_bytes(frame[4..8].try_into().unwrap());
-            let error = if byte < 4 {
-                BadMagic
-            } else if len > MAX_PAYLOAD {
+            if len <= MAX_PAYLOAD {
+                frame.resize(HEADER_LEN + usize::try_from(len).unwrap(), 0);
+                assert_eq!(decode_at(&frame, 0), Err(DecodeError::BadCrc));
+            } else {
+                assert_eq!(decode_at(&frame, 0), Err(DecodeError::LenTooBig));
                 let stored = frame[8..12].to_vec();
                 frame[8..12].fill(0);
                 assert_ne!(crc32c(0, &frame[4..]).to_le_bytes()[..], stored);
-                LenTooBig
-            } else {
-                frame.resize(
-                    44usize.checked_add(usize::try_from(len).unwrap()).unwrap(),
-                    0,
-                );
-                BadCrc
-            };
-            assert_eq!(decode_at(&frame, 0).unwrap_err(), error);
+            }
         }
     }
+}
+
+#[test]
+fn declared_length_without_payload() {
+    use pm_codec::header_len_at;
+    let mut frame = Vec::new();
+    encode_record(&FIELDS, b"x=1", &mut frame).unwrap();
+    assert_eq!(header_len_at(&frame[..HEADER_LEN], 0), Some(3));
+    assert_eq!(header_len_at(&frame[..HEADER_LEN - 1], 0), None);
+    let mut buf = frame.clone();
+    for len in [MAX_PAYLOAD + 1, 5] {
+        buf.extend_from_slice(&frame[..4]);
+        buf.extend_from_slice(&len.to_le_bytes());
+        buf.extend_from_slice(&frame[8..]);
+    }
+    assert_eq!(header_len_at(&buf, 0), Some(3));
+    assert_eq!(header_len_at(&buf, frame.len()), None);
+    assert_eq!(header_len_at(&buf, 2 * frame.len()), Some(5));
+    assert_eq!(header_len_at(&buf, buf.len() + 1), None);
 }
 
 #[test]
