@@ -14,6 +14,7 @@ extern crate alloc;
 mod classify;
 mod crc;
 mod frame;
+mod sha256;
 
 pub use classify::{classify, CorruptReason, DurableBound, SyncPoint, Verdict};
 pub use crc::crc32c;
@@ -21,6 +22,7 @@ pub use frame::{
     decode_at, encode_record, header_len_at, DecodeError, EncodeError, Header, HeaderFields,
     RecordView, HEADER_LEN, MAGIC, MAX_PAYLOAD,
 };
+pub use sha256::sha256;
 
 /// Maximum byte count of a commit round and of a recoverable zero tail.
 pub const MAX_ROUND_BYTES: u64 = 4 << 20;
