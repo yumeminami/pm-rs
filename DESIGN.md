@@ -219,23 +219,34 @@ Open in this order:
 
 1. Take `dir/LOCK` with `std::fs::File::try_lock` (S4). Hold it for the
    Writer's life so two writers cannot allocate the same seq.
-2. List the segments. Refuse more than one with `MultiSegment` until P9d (ours).
-   Then verify the manifest and the `prev_segment_sha256` chain before classify
-   (F13). Rejected: classify alone protects only L's segment and later.
+2. List the segments. In P9a-c, refuse more than one with `OpenError::MultiSegment`
+   (ours). Section 11 of LOG_FORMAT tests this with `open_refuses_multi_segment_until_chain`.
+   P9d verifies the manifest and the `prev_segment_sha256` chain before classify
+   (F13). A verified multi-segment directory may then open.
+   Rejected: classify alone protects only L's segment and later.
 3. Map the supplied bound to `DurableBound` and call classify. Its verdict
    distinguishes a recoverable suffix from damage that requires inspection.
 4. Return `Refused` on `MidCorruption`. Leave the bytes untouched for inspection.
-5. For `TornTail` or `ZeroTail`, copy the cut suffix to `backup/` (ours).
-   Fsync the backup file and its directory and record its SHA-256 before
-   truncating. A backup failure leaves the original intact. Report the cut
-   as `Cut` so the caller raises P1 (d8b). Rejected: copying the whole
-   segment for an automatic cut also copies the retained prefix.
+5. For `TornTail` or `ZeroTail`, copy the whole segment to a new file.
+   Reserve `backup/<segment-file-name>` (ours). If it exists, return
+   `OpenError::BackupExists`. Leave the segment and existing backup untouched.
+   Fsync the backup file, then fsync the `backup/` directory. Record the backup's
+   SHA-256. Only then truncate. A write or fsync failure leaves the original intact.
+   Report `Cut` so the caller raises P1 (d8b).
+   Rejected: backing up only the cut suffix leaves the retained prefix without a pre-cut image.
+   Rejected: overwriting an existing backup would destroy earlier evidence.
 6. Create each new segment, write SegmentStart, fdatasync the file and fsync
    its parent directory (LOG_FORMAT §4). Both the record and its directory
    entry must be durable before the first proof. A directory fsync error poisons the writer.
 
-Only `OpenBound::Unknown(OperatorAck)` admits an unknown bound (ours, F10).
-The operator note must be non-empty. Neither OpenBound nor DurableBound has a Default.
+Only `OpenBound::Unknown(OperatorAck)` admits an unknown bound (ours). For F10,
+`OperatorAck` keeps its note private. Its only constructor, `OperatorAck::new`,
+returns `EmptyOperatorNote` for an empty or whitespace-only note.
+`OperatorAck`, `OpenBound` and `DurableBound` have no `Default` impl.
+`Writer::open` never constructs an `OperatorAck` or substitutes Unknown when
+L is missing or a live restart cannot supply a sync point. A live restart passes
+`OpenBound::Known(L)` from the last recorded L, or `OpenBound::Fresh` for a new
+empty directory. Fresh on a nonempty directory yields `MidCorruption::FreshNotEmpty`.
 Rejected: inferring Unknown on a live restart would let a bad-CRC fsynced
 last record be cut as a torn tail.
 
@@ -255,7 +266,7 @@ unsynced bytes and adds random garbage at the sync boundary.
 Rejected: a fault-injection trait would have only one implementation (R12).
 
 - P9a adds the lock, segment creation, kind table, append, commit and poisoning. Open accepts only Clean.
-- P9b adds operator acknowledgement, tail backup and cut reporting, and crash recovery tests.
+- P9b adds operator acknowledgement, whole-segment backup and cut reporting, and crash recovery tests.
 - P9c adds fault injection and exercises commit, directory fsync and backup failures.
 - P9d verifies the manifest and segment chain with incremental SHA-256.
 - P9e adds typed Prepared and Cancel appends and rejects malformed requests before P10.
