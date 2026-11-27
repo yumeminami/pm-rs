@@ -42,9 +42,20 @@ fn byte_flip_matrix() {
     for seq in 1..=50 {
         append(&mut bytes, seq, b"x=1");
     }
+    let rec_len = bytes.len() / 50;
+    assert_eq!(rec_len, 47);
+    assert_eq!(bytes.len(), 50 * rec_len);
+    assert_eq!(
+        classify(&[&bytes], 1, UnknownOperatorAcked),
+        Clean {
+            last_seq: Some(50),
+            end: 2350,
+        }
+    );
+
     let mut actual = String::new();
     for k in [1, 25, 49, 50] {
-        let start = (k - 1) * 47;
+        let start = (k - 1) * rec_len;
         let reason = if k == 50 {
             TailTooLong
         } else {
@@ -53,7 +64,7 @@ fn byte_flip_matrix() {
         let cut = TornTail {
             segment: 0,
             truncate_at: start as u64,
-            tail_len: 47,
+            tail_len: rec_len as u64,
         };
         for (field, range) in [
             ("magic", 0..4),
@@ -89,10 +100,19 @@ fn byte_flip_matrix() {
             .unwrap();
         }
     }
-    let golden = std::fs::read_to_string(concat!(
+    let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/pmj/byte_flip_matrix.txt",
-    ))
-    .unwrap();
-    assert_eq!(actual, golden);
+    );
+    #[expect(clippy::panic, reason = "Report the unreadable golden path.")]
+    let golden =
+        std::fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {path}: {e}"));
+    for (i, (got, expected)) in actual
+        .split_inclusive('\n')
+        .zip(golden.split_inclusive('\n'))
+        .enumerate()
+    {
+        assert_eq!(got, expected, "golden row {}", i + 1);
+    }
+    assert_eq!(actual.lines().count(), golden.lines().count(), "row count");
 }

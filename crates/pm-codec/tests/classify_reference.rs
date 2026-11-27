@@ -2,8 +2,7 @@
 //! must prevent a cut. Compare complete verdicts with an independent parser
 //! across generated cases, including the reason for each refusal.
 //! The reference and `classify` share an author and structure, so both could
-//! misread the spec the same way. Dali's separately written Python model
-//! provides an independent check: 90,000 cases with zero mismatches.
+//! misread the spec the same way.
 #![allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,
