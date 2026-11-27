@@ -1,0 +1,184 @@
+//! Allocate sequences in buffered rounds. A short write or sync error
+//! poisons the file because a retry cannot establish which bytes are durable.
+use crate::kinds::*;
+use pm_codec::{encode_record, HeaderFields, MAX_ROUND_BYTES};
+use std::fs::File;
+use std::io::{self, ErrorKind, Write};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum JournalError {
+    Poisoned,
+    Io(ErrorKind),
+    RoundFull,
+    UnknownKind,
+    WrongKind,
+    PayloadTooBig,
+    SeqExhausted,
+}
+#[derive(Debug)]
+pub struct Committed {
+    first_seq: u64,
+    last_seq: u64,
+}
+impl Committed {
+    pub fn first_seq(&self) -> u64 {
+        self.first_seq
+    }
+    pub fn last_seq(&self) -> u64 {
+        self.last_seq
+    }
+}
+/// recorded_sync_literal
+/// ```compile_fail
+/// use pm_journal::{RecordedSync, Writer};
+/// let _ = RecordedSync { segment: 0, offset: 0 };
+/// ```
+/// ```
+/// use pm_journal::{RecordedSync, Writer};
+/// let point = |w: &Writer| -> RecordedSync { w.synced_point().unwrap() };
+/// ```
+/// recorded_sync_literal (constructor)
+/// ```compile_fail
+/// use pm_journal::{RecordedSync, Writer};
+/// let _ = RecordedSync::new(0);
+/// ```
+/// ```
+/// use pm_journal::{RecordedSync, Writer};
+/// let point = |w: &Writer| -> RecordedSync { w.synced_point().unwrap() };
+/// ```
+/// recorded_sync_default
+/// ```compile_fail
+/// use pm_journal::{RecordedSync, Writer};
+/// let _ = RecordedSync::default();
+/// ```
+/// ```
+/// use pm_journal::{RecordedSync, Writer};
+/// let point = |w: &Writer| -> RecordedSync { w.synced_point().unwrap() };
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordedSync {
+    segment: usize,
+    offset: u64,
+}
+pub(crate) fn header(run_id: u32, seq: u64, kind: u16, utc_ns: u64, mono_ns: u64) -> HeaderFields {
+    HeaderFields {
+        seq,
+        kind,
+        schema_ver: 1,
+        run_id,
+        utc_ns,
+        mono_ns,
+    }
+}
+pub struct Writer {
+    _lock: File,
+    file: File,
+    run_id: u32,
+    round: Vec<u8>,
+    last_seq: u64,
+    synced_seq: u64,
+    needs_sync: bool,
+    end: u64,
+    synced: RecordedSync,
+    poisoned: bool,
+}
+use JournalError::*;
+type Result<T> = std::result::Result<T, JournalError>;
+impl Writer {
+    pub(crate) fn new(lock: File, file: File, run_id: u32, last_seq: u64, offset: u64) -> Self {
+        Self {
+            _lock: lock,
+            file,
+            run_id,
+            round: Vec::new(),
+            last_seq,
+            synced_seq: last_seq,
+            needs_sync: false,
+            end: offset,
+            synced: RecordedSync { segment: 0, offset },
+            poisoned: false,
+        }
+    }
+    pub fn synced_point(&self) -> Result<RecordedSync> {
+        (!self.poisoned).then_some(self.synced).ok_or(Poisoned)
+    }
+    pub fn append(&mut self, kind: u16, utc_ns: u64, mono_ns: u64, payload: &[u8]) -> Result<u64> {
+        self.synced_point()?;
+        let class = append_class(kind)?;
+        let seq = self.last_seq.checked_add(1).ok_or(SeqExhausted)?;
+        let header = header(self.run_id, seq, kind, utc_ns, mono_ns);
+        let mut frame = Vec::new();
+        encode_record(&header, payload, &mut frame).map_err(|_| PayloadTooBig)?;
+        let limit = usize::try_from(MAX_ROUND_BYTES).unwrap_or(usize::MAX);
+        if self.round.len().saturating_add(frame.len()) > limit {
+            return Err(RoundFull);
+        }
+        self.round.extend(frame);
+        self.last_seq = seq;
+        self.needs_sync |= !matches!(class, Class::Diagnostic);
+        Ok(seq)
+    }
+    pub fn commit(&mut self) -> Result<Option<Committed>> {
+        self.synced_point()?;
+        if self.round.is_empty() {
+            return Ok(None);
+        }
+        self.poisoned = true;
+        let io_error = |e: io::Error| Io(e.kind());
+        let written = self.file.write(&self.round).map_err(io_error)?;
+        if written != self.round.len() {
+            return Err(Io(ErrorKind::WriteZero));
+        }
+        let invalid = || Io(ErrorKind::InvalidData);
+        let written = u64::try_from(written).map_err(|_| invalid())?;
+        let end = self.end.checked_add(written).ok_or_else(invalid)?;
+        let proof = if std::mem::take(&mut self.needs_sync) {
+            self.file.sync_data().map_err(io_error)?;
+            self.synced.offset = end;
+
+            let previous = std::mem::replace(&mut self.synced_seq, self.last_seq);
+            Some(Committed {
+                first_seq: previous.saturating_add(1),
+                last_seq: self.last_seq,
+            })
+        } else {
+            None
+        };
+        self.end = end;
+        self.round.clear();
+        self.poisoned = false;
+        Ok(proof)
+    }
+}
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+#[cfg(test)]
+use crate as pm_journal;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::disallowed_macros)]
+mod tests {
+    use super::*;
+    #[test]
+    fn seq_exhausted_at_u64_max() {
+        let (_dir, mut w) = common::fresh("seq-max");
+        w.last_seq = u64::MAX - 1;
+        assert_eq!(w.append(6, 0, 0, b""), Ok(u64::MAX));
+        assert_eq!(w.append(6, 0, 0, b""), Err(SeqExhausted));
+        assert_eq!(w.last_seq, u64::MAX);
+    }
+    #[test]
+    fn failed_io_poisons_writer() {
+        for mode in [File::options().read(true), File::options().write(true)] {
+            let (_dir, mut w) = common::fresh("poison");
+            w.file = mode.open("/dev/null").unwrap();
+            let synced = w.synced;
+            w.append(6, 0, 0, b"").unwrap();
+            assert!(matches!(w.commit(), Err(Io(_))));
+            assert_eq!(w.synced, synced);
+            assert_eq!(w.append(6, 0, 0, b""), Err(Poisoned));
+            assert!(matches!(w.commit(), Err(Poisoned)));
+            assert_eq!(w.synced_point(), Err(Poisoned));
+        }
+    }
+}
