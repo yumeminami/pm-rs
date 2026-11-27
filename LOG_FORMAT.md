@@ -115,6 +115,12 @@ Report each truncation as a P1 alarm. After any cut, live startup must
 finish venue reconciliation (plan §§2.4 and 3.3 lookups) before any new placement.
 Hold new placements while the venue has orders or fills whose ownership
 the shortened journal cannot prove (ours). The operator must clear them.
+
+After any auto-cut of a torn or all-zero tail, #34 will expose a durable
+placement hold. D2's permit check will take the hold as an input and refuse
+to issue a `SendPermit` while it is set. Only a journaled operator release
+will clear the hold. Reconcile GETs bypass the check and are unaffected.
+
 F63 (a0) may need a cut HttpExchange. pm-ctl must decode backup/ to
 recover that proof. Rejected: resuming with unresolved venue activity.
 

@@ -676,6 +676,12 @@ removes entries in the proof's seq range and mints permits for those entries.
 A failed commit cannot mint a permit. SendPermit has private fields, no public
 constructor from bytes or seq, and neither Clone nor Copy. into_request(self)
 consumes the permit. Replay never sends (P3-2).
+With #34, the journal will set a durable placement hold after any auto-cut of
+a torn or all-zero tail. Until #34 exposes the hold type, the signature stays
+`release(&Committed)`. Then `Outbox::release` will take the hold alongside
+`&Committed`. While the hold is set, release will return an error and mint no
+`SendPermit`. Only a journaled operator release will clear the hold.
+Reconcile GETs bypass `Outbox::release` and are unaffected.
 
 The compile_fail doctests cover permit_literal, permit_constructor,
 permit_struct_update, permit_clone, permit_reuse and permit_from_replay.
