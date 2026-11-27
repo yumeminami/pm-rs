@@ -313,6 +313,9 @@ returns it before M1c. The point advances only after successful fdatasync and re
 on a poisoned writer. pm-journal converts it internally to pm-codec's plain SyncPoint.
 KnownOnDisk takes no argument. In M0 a new OS process given only the journal directory
 uses KnownOnDisk to derive L by classify from disk alone (ours).
+KnownOnDisk trusts the bytes present: losing a whole durable record or restoring an older directory
+copy can silently reissue sequence numbers and cause a lost Prepared to be re-prepared.
+M1c closes this gap with a recorded L or an identity check.
 The Writer holds LOCK for its life. Any second open returns Locked and touches nothing.
 Under LOCK, KnownOnDisk uses the Known segment name grammar and the same UnknownEntry,
 MultiSegment and NonGenesisSegment refusals. Either open may create an empty LOCK before refusal.
