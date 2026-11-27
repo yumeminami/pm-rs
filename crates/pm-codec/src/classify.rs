@@ -1,8 +1,8 @@
 //! Classify PMJ1 damage so recovery can decide whether to truncate.
 //! Records stay within segments and sequence numbers continue across them.
 //! Fresh journals must be empty. A known durable bound may be stale.
-//! An acknowledged unknown bound permits only nonzero tail cuts. The writer backs up cut bytes and raises
-//! an alarm because damage after the bound can resemble a torn write.
+//! An acknowledged unknown bound permits only nonzero tail cuts. The writer backs up cut bytes
+//! and raises an alarm because damage after the bound can resemble a torn write.
 //! Report the first damaged start without changing bytes. Skipping by a
 //! damaged length could miss a later valid frame, so scan every byte.
 

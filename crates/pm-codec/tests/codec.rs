@@ -161,7 +161,7 @@ fn golden_corruption_and_truncation() {
     for byte in 0..original.len() {
         assert_eq!(decode_at(&original[..byte], 0).unwrap_err(), Short);
         if (4..8).contains(&byte) {
-            continue; // The check-order test exercises length mutations.
+            continue; // flip_each_len_byte_bad_crc exercises length mutations.
         }
         for bit in 0..if byte < 4 { 8 } else { 1 } {
             let mut frame = original.clone();
@@ -172,8 +172,10 @@ fn golden_corruption_and_truncation() {
     }
 }
 
+/// Checks error order: an in-range change gives BadCrc, an oversized length gives LenTooBig.
+/// Changing the payload extent also changes the checksum input, so this cannot prove CRC coverage of len.
 #[test]
-fn changed_length_checks_limit_before_crc() {
+fn flip_each_len_byte_bad_crc() {
     let original = fixture(GOLDEN);
     for byte in 4..8 {
         for bit in 0..8 {
@@ -195,9 +197,21 @@ fn changed_length_checks_limit_before_crc() {
 
 #[test]
 fn declared_length_without_payload() {
-    let frame = fixture(GOLDEN);
-    assert_eq!(pm_codec::header_len_at(&frame[..HEADER_LEN], 0), Some(3));
-    assert_eq!(pm_codec::header_len_at(&frame[..HEADER_LEN - 1], 0), None);
+    use pm_codec::header_len_at;
+    let mut frame = Vec::new();
+    encode_record(&FIELDS, b"x=1", &mut frame).unwrap();
+    assert_eq!(header_len_at(&frame[..HEADER_LEN], 0), Some(3));
+    assert_eq!(header_len_at(&frame[..HEADER_LEN - 1], 0), None);
+    let mut buf = frame.clone();
+    for len in [MAX_PAYLOAD + 1, 5] {
+        buf.extend_from_slice(&frame[..4]);
+        buf.extend_from_slice(&len.to_le_bytes());
+        buf.extend_from_slice(&frame[8..]);
+    }
+    assert_eq!(header_len_at(&buf, 0), Some(3));
+    assert_eq!(header_len_at(&buf, frame.len()), None);
+    assert_eq!(header_len_at(&buf, 2 * frame.len()), Some(5));
+    assert_eq!(header_len_at(&buf, buf.len() + 1), None);
 }
 
 #[test]
