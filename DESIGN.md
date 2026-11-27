@@ -233,7 +233,7 @@ Open in this order:
    `<final>.note.tmp`, `<final>.ack`, `<final>.ack.tmp` and `<final>.ack.bad-<k>`. Return UnknownEntry untouched for any other name.
    Known opens validate names under LOCK. P9a2 allows backup/ by name and leaves it untouched.
    MultiSegment and NonGenesisSegment precede tmp cleanup and touch nothing.
-   With a valid genesis, remove segment temporaries and fsync the changed directory before classify, even on tail refusal.
+   After validating genesis, Known and KnownOnDisk remove segment temporaries and fsync the changed directory before examining the tail. This cleanup also applies when KnownOnDisk refuses mid-file damage or a bad CRC, or cuts a qualifying EOF suffix.
    P9b2 validates regular files in backup/ before genesis validation and removes backup temporaries before classify. Fsync each directory changed by cleanup. The quarantine index k is a canonical positive u64.
    The orphan/ directory arrives with M1c. More than one segment returns MultiSegment from P9a2 through P9c.
    With no final segment Known refuses before any tmp removal and returns Refused{segment: 0, offset: 0, reason: DurableDamage}. A lost segment under a Known bound is lost durable evidence. The typed refusal prevents a Fresh fallback. P9a-c requires no manifest. A sole segment
@@ -250,12 +250,11 @@ Open in this order:
 3. Map the supplied bound to `DurableBound` and call classify. Its verdict
    distinguishes a recoverable suffix from damage that requires inspection.
 4. Return `OpenError::Refused` on `MidCorruption{reason}`. Leave the bytes untouched for inspection.
-5. Before M1c, open_live refuses TornTail and ZeroTail with TailNeedsRecovery { kind, segment, at, len }.
-   Leave bytes unchanged without truncating or creating backup/. From P9b1, only open_acknowledged may cut (d8b).
-   Before M1c no public entry point cuts a ZeroTail. open_live with a recorded L refuses a ZeroTail verdict with TailNeedsRecovery.
+5. Before M1c, open_live with a recorded L refuses TornTail and ZeroTail with TailNeedsRecovery { kind, segment, at, len }.
+   Leave bytes unchanged without truncating or creating backup/.
    open_acknowledged maps to UnknownOperatorAcked, which classify refuses as ZeroTailUnproven.
-   From M1c a ZeroTail cut requires Known L, from pm-ctl check --fix with a recorded L
-   or open_live with a RecordedSync. Zero-tail restarts need an operator before M1c (ours).
+   From M1c a classifier-based ZeroTail cut requires Known L, from pm-ctl check --fix with a recorded L
+   or open_live with a RecordedSync. KnownOnDisk uses the separate auto-cut rule above.
    Read the whole segment once under LOCK. Hash and back up exactly the classified bytes.
    In P9b2, for this segment and truncate_at, take the highest existing decimal generation.
    Start at 1 if none exists. Advance by one if that generation has a valid .ack.
@@ -312,24 +311,58 @@ Writer::open_live takes LiveBound::Fresh, LiveBound::Known(RecordedSync) or Live
 returns it before M1c. The point advances only after successful fdatasync and returns Poisoned
 on a poisoned writer. pm-journal converts it internally to pm-codec's plain SyncPoint.
 KnownOnDisk takes no argument. In M0 a new OS process given only the journal directory
-uses KnownOnDisk to derive L by classify from disk alone (ours).
-KnownOnDisk trusts the bytes present: losing a whole durable record or restoring an older directory
+uses KnownOnDisk to derive the append position from disk.
+KnownOnDisk trusts complete CRC-valid frames present on disk: losing a whole durable record or restoring an older directory
 copy can silently reissue sequence numbers and cause a lost Prepared to be re-prepared.
+A short partial frame at EOF is not treated as durable (see below).
 M1c closes this gap with a recorded L or an identity check.
 The Writer holds LOCK for its life. Any second open returns Locked and touches nothing.
 Under LOCK, KnownOnDisk uses the Known segment name grammar and the same UnknownEntry,
 MultiSegment and NonGenesisSegment refusals. Either open may create an empty LOCK before refusal.
 With no final segment, both return Refused{segment: 0, offset: 0, reason: DurableDamage}
 before removing any tmp. Both clean up the orphan tmp only after finding a valid genesis.
-Read the sole genesis segment. Map KnownOnDisk to DurableBound::Known(SyncPoint { segment: 0,
-offset: <exclusive end of those bytes> }) and call classify. On Clean, L is Clean.end.
+Walk consecutive CRC-valid, sequence-contiguous frames in the sole genesis segment.
+At the first failed frame boundary, check the entire suffix through EOF. A later
+CRC-valid frame at any offset rules out a cut, even if its sequence is stale.
+
+- **Zero** qualifies when every remaining byte is zero and the suffix is at most
+  `MAX_ROUND_BYTES` (4 MiB). A longer zero suffix returns `TailTooLong`.
+- **Torn** requires `Short`, a nonzero byte and the available prefix of `PMJ1`
+  (all four magic bytes when available). A single `P` qualifies as Torn and a
+  single zero qualifies as Zero. A single `0xff`, `P` followed by zeros, or a
+  sub-44-byte zero run followed by nonzero bytes within a short header all refuse.
+- A sequence gap returns `SeqGap`. Other damage, including a complete-length
+  frame with a partially zeroed payload and bad CRC, returns `DurableDamage`.
+  etcd's `isTornEntry` recognizes a zero-filled sector in the last entry. Here
+  only a zero suffix starting at a frame boundary qualifies as Zero. Refusing
+  the complete bad-CRC frame is deliberate. etcd Repair handles unexpected EOF
+  in the final segment. SQLite recovery checks complete frames and ignores an
+  incomplete final frame. [etcd isTornEntry](https://github.com/etcd-io/etcd/blob/v3.5.17/server/wal/decoder.go) · [etcd Repair](https://github.com/etcd-io/etcd/blob/v3.5.17/server/wal/repair.go) · [SQLite WAL format](https://sqlite.org/fileformat2.html#walformat)
+
+A damaged length field on an acknowledged record can look short. Before any
+backup or truncation, decode the typed Prepared and Cancel records in the kept
+prefix and reject duplicate Prepared intent IDs. The four durable steps use `backup::cut`.
+
+1. Publish, fsync and verify a copy of the **whole pre-cut segment**.
+2. Publish and fsync the `auto:` note with P1, offset, byte count, kind and last sequence kept.
+3. Truncate at the frame boundary, fdatasync the segment and fsync the journal directory.
+4. Emit the P1 warning with those four fields and report the cut and placement hold.
+
+After a crash, retry reuses matching evidence. If truncation already completed,
+KnownOnDisk reads the note, reports the outstanding cut and emits the warning again.
+`dropped_torn` describes bytes removed by this open. An unreleased auto note
+holds placements across reopens. D2 must refuse to mint a new `SendPermit` while
+`query_placement_hold` returns a hold. GETs and reconciliation remain available.
+After reconciliation, close the writer and call `release_placement_hold` with
+the specific hold and an operator acknowledgment. It publishes and fsyncs a
+sibling `.release` under LOCK. Query again for other outstanding holds. A later
+auto-cut at a released offset uses a new generation.
+
 Rejected: inferring UnknownOperatorAcked on live restart. LiveBound has no such variant.
-Without a recorded L, a new process cannot prove the suffix is cuttable. A bad-CRC
+Without a recorded L, a new process cannot prove a complete frame with a bad CRC is cuttable. A bad-CRC
 fsynced last record could otherwise look like TornTail.
-With L at the end of the bytes present, torn tails, zero tails and CRC or mid-file damage
-return OpenError::Refused. The reason is DurableDamage when D precedes L, or another
-MidCorruption reason such as SeqGap or TailTooLong. The bytes stay untouched.
-KnownOnDisk returns no TailNeedsRecovery and makes no cut.
+Mid-file damage, sequence gaps and other corruption return
+OpenError::Refused with the original bytes and mtimes intact.
 Fresh on an intact nonempty directory yields FreshNotEmpty. M1c adds the manifest/checkpoint
 reader that constructs RecordedSync for cross-process live restart.
 OpenError carries no unacked_cuts.
@@ -427,7 +460,7 @@ Rejected: a fault-injection trait would have only one implementation (R12).
   - P9a1: LOCK, tmp-then-link segment create, orphan tmp discard, the kind table, append, commit, poison, synced_point, RecordedSync and LiveBound. open_live(Fresh) uses the empty-directory allow-list below. Its paired compile-fail doctests cover RecordedSync and the bounds. Its in-crate poison test covers write and fdatasync failures. Fault hooks arrive in P9c. A recorded bound returns Io(Unsupported) until P9a2.
     After LOCK and before cleanup, list the directory once. Only LOCK and seg-00000000000000000001.pmj.tmp may exist. Any other entry returns Refused{FreshNotEmpty} untouched. This listing is the empty-directory check. In create(), hard_link EEXIST is the only race detector. It is unreachable under LOCK after the listing. Rejected: a separate exists() pre-check.
   - P9a2: WriterId and the Committed issuer field (`Committed.writer`) land before the P10 release check. Writer::new is infallible. It takes a WriterId from a process-wide atomic counter with fetch_add. P9a2 also adds OperatorAck, OperatorAck::new, OpenError::{EmptyOperatorNote, BadOperatorNote} and the paired OperatorAck doctests. Reopen adds classify and Known, TailNeedsRecovery, segment fdatasync and directory fsync, the genesis-only check, UnknownEntry, MultiSegment, the tmp-link window and reopen tests. P9b1 is the first OperatorAck consumer.
-- P9b1 (this PR) adds `open_acknowledged`, whole-segment backup and cut, and a durable `.note` before truncation. Under LOCK, each publish replaces its own stale tmp, syncs the new tmp, publishes with `hard_link`, fsyncs backup/, removes the tmp and fsyncs backup/ again. On EEXIST, verify the existing evidence or return `BackupExists`. On a non-collision publish error, `<final>.tmp` may remain until the next publish under LOCK replaces it or P9b2’s whole-directory cleanup removes it. Generation is fixed at 1, so a second cut at the same offset collides and returns `BackupExists` for different evidence. The Antirez F3/F4/F6 merge gates are `known_refused_passthrough_seqgap_tailtoolong`, `open_genesis_payload_run_id_mismatch` and `known_offset_boundary_refuses_past_end`. Mutation s09b stays equivalent. Gate: P9b2 merges before any crate depends on pm-journal; until then open_acknowledged has no production caller and an acked cut is reported only by OpenReport.cut.
+- P9b1 (this PR) adds `open_acknowledged`, whole-segment backup and cut, and a durable `.note` before truncation. Under LOCK, each publish replaces its own stale tmp, syncs the new tmp, publishes with `hard_link`, fsyncs backup/, removes the tmp and fsyncs backup/ again. On EEXIST, verify the existing evidence or return `BackupExists`. On a non-collision publish error, `<final>.tmp` may remain until the next publish under LOCK replaces it or P9b2’s whole-directory cleanup removes it. For open_acknowledged, generation is fixed at 1, so a second cut at the same offset collides and returns `BackupExists` for different evidence. The Antirez F3/F4/F6 merge gates are `known_refused_passthrough_seqgap_tailtoolong`, `open_genesis_payload_run_id_mismatch` and `known_offset_boundary_refuses_past_end`. Mutation s09b stays equivalent. Gate: P9b2 merges before any crate depends on pm-journal; until then open_acknowledged has no production caller and an acked cut is reported only by OpenReport.cut.
 - P9b2 adds backup name grammar and listing (UnknownEntry for invalid entries in backup/), whole-directory orphan backup tmp cleanup, ack validity, OpenReport.unacked_cuts, ack-aware generation, the pm-ctl ack action (.ack publication and .ack.bad-<k> quarantine), and the check_layers OperatorAck rule.
 - P9c adds fault-inject enforcement, the --all-features CI checks, fault hooks and trace tests for cut ordering, failures and poison. open_reopen_fsync_trace checks sync ordering during Known reopen. poison_issues_no_further_io pins the no-further-I/O promise.
 - P9d verifies the manifest and segment chain with incremental SHA-256.

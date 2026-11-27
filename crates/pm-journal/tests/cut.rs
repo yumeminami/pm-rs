@@ -63,6 +63,7 @@ fn open_cut_writer_appends_after_cut() {
     seed.commit().unwrap();
     let t = Torn::from_writer((dir, seed));
     let (mut w, report) = t.open("repair").unwrap();
+    assert_eq!(report.dropped_torn, None);
     let seq = w.append(1, 0, 0, b"").unwrap();
     assert_eq!((report.last_seq, seq), (Some(2), 3));
     w.commit().unwrap();
