@@ -78,6 +78,9 @@ impl Error {
     }
 }
 pub fn handle(request: &Request, state: &mut State, domain: &Domain) -> Result<Response> {
+    if request.method == "POST" && request.path == "/order" {
+        state.record_post()?;
+    }
     crate::auth::check(request.credential.as_deref())?;
     match (request.method.as_str(), request.path.as_str()) {
         ("POST", "/order") => {
@@ -150,7 +153,7 @@ pub fn handle(request: &Request, state: &mut State, domain: &Domain) -> Result<R
                 .orders
                 .get_mut(&key)
                 .ok_or_else(|| Error::NotFound(id.clone()))?;
-            let status = if s.status == Status::Live {
+            let body = if s.status == Status::Live {
                 s.status = Status::Canceled;
                 if let Err(e) = state.persist() {
                     if let Some(s) = state.orders.get_mut(&key) {
@@ -158,17 +161,13 @@ pub fn handle(request: &Request, state: &mut State, domain: &Domain) -> Result<R
                     }
                     return Err(Error::Snapshot(id, Box::new(e)));
                 }
-                Status::Canceled
+                format!(r#"{{"canceled":["{id}"],"not_canceled":{{}}}}"#)
             } else {
-                s.status
+                format!(
+                    r#"{{"canceled":[],"not_canceled":{{"{id}":"already canceled or matched"}}}}"#
+                )
             };
-            // Repeated cancel and matched orders report their current status.
-            let status = status.text();
-            Ok(response(
-                200,
-                format!(r#"{{"success":true,"status":"{status}"}}"#),
-                Some(id),
-            ))
+            Ok(response(200, body, Some(id)))
         }
         _ => Ok(response(404, r#"{"error":"Not found"}"#.into(), None)),
     }

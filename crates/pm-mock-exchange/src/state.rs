@@ -1,5 +1,8 @@
 //! Venue-owned snapshot. Replace through a synced temporary file and sync the parent directory.
-use crate::{hash::Word, Error, Order, Result};
+use crate::{
+    hash::{digest, Word},
+    Domain, Error, Order, Result,
+};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -36,17 +39,19 @@ pub struct StoredOrder {
 pub struct State {
     /// Destination for durable replacements.
     pub path: PathBuf,
+    /// All POST /order attempts, including rejected requests.
+    pub posts: u64,
     /// Includes both live and terminal orders.
     pub orders: BTreeMap<Word, StoredOrder>,
 }
 
 use crate::{
     json,
-    numbers::{bytes, hex},
+    numbers::{bytes, decimal, fixed, hex, price},
 };
 use std::{
     fs::{self, File, OpenOptions},
-    io::{BufRead, BufReader, Write},
+    io::Write,
 };
 
 impl Status {
@@ -60,20 +65,63 @@ impl Status {
     }
 }
 
-// Snapshot v1 is UTF-8 TSV: digest, signed fields in ABI order, expiration, owner,
+// Order row layout is UTF-8 TSV: digest, signed fields in ABI order, expiration, owner,
 // status and matched word. Fixed-width bytes use hex; arbitrary strings use JSON quoting.
-const HEADER: &str = "pm-mock-exchange-v1";
+const HEADER: &str = "pm-mock-exchange-v2";
 impl State {
-    pub fn open(path: &Path) -> Result<Self> {
-        let mut state = Self {
+    fn empty(path: &Path) -> Self {
+        Self {
             path: path.into(),
+            posts: 0,
             orders: BTreeMap::new(),
-        };
-        match state.reload() {
-            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => state.persist()?,
-            result => result?,
         }
+    }
+    pub fn init(path: &Path, domain: &Domain) -> Result<Self> {
+        match Self::open(path, domain) {
+            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut marker = path.as_os_str().to_owned();
+                marker.push(".initialized");
+                File::create_new(marker)?.sync_all()?;
+                let state = Self::empty(path);
+                state.persist()?;
+                Ok(state)
+            }
+            result => result,
+        }
+    }
+    pub fn open(path: &Path, domain: &Domain) -> Result<Self> {
+        let mut state = Self::empty(path);
+        state.reload(domain)?;
         Ok(state)
+    }
+    pub fn record_post(&mut self) -> Result<()> {
+        let previous = self.posts;
+        self.posts = previous.checked_add(1).ok_or(Error::BadRequest)?;
+        if let Err(e) = self.persist() {
+            self.posts = previous;
+            return Err(e);
+        }
+        Ok(())
+    }
+    fn book(orders: &BTreeMap<Word, StoredOrder>) -> Result<BTreeMap<String, u64>> {
+        let mut book = BTreeMap::new();
+        for stored in orders.values() {
+            let o = &stored.order;
+            let (side, cost, size) = if o.side == 0 {
+                ("BUY", o.maker_amount, o.taker_amount)
+            } else {
+                ("SELL", o.taker_amount, o.maker_amount)
+            };
+            let key = format!(
+                "{}\t{side}\t{}\t{}",
+                decimal(o.token_id),
+                price(cost, size)?,
+                fixed(&decimal(size))
+            );
+            let count = book.entry(key).or_insert(0u64);
+            *count = count.checked_add(1).ok_or(Error::BadRequest)?;
+        }
+        Ok(book)
     }
     pub fn persist(&self) -> Result<()> {
         let parent = self
@@ -89,11 +137,12 @@ impl State {
             .create(true)
             .truncate(true)
             .open(&temp)?;
-        writeln!(file, "{HEADER}")?;
+        let mut data = Vec::new();
+        writeln!(data, "{HEADER}\nposts\t{}", self.posts)?;
         for (id, s) in &self.orders {
             let o = &s.order;
             writeln!(
-                file,
+                data,
                 "{}",
                 [
                     hex(id),
@@ -116,19 +165,52 @@ impl State {
                 .join("\t")
             )?;
         }
+        for (key, count) in Self::book(&self.orders)? {
+            writeln!(data, "book\t{key}\t{count}")?;
+        }
+        let checksum = checksum(&data);
+        writeln!(data, "end\t{}\t{checksum}", self.orders.len())?;
+        file.write_all(&data)?;
         file.sync_all()?;
         fs::rename(temp, &self.path)?;
         File::open(parent)?.sync_all()?;
         Ok(())
     }
-    pub fn reload(&mut self) -> Result<()> {
-        let mut lines = BufReader::new(File::open(&self.path)?).lines();
-        if lines.next().transpose()?.as_deref() != Some(HEADER) {
+    pub fn reload(&mut self, domain: &Domain) -> Result<()> {
+        let data = fs::read_to_string(&self.path)?;
+        let (payload, trailer) = data
+            .strip_suffix('\n')
+            .and_then(|s| s.rsplit_once("end\t"))
+            .ok_or(Error::BadRequest)?;
+        let (count, sum) = trailer.split_once('\t').ok_or(Error::BadRequest)?;
+        if !payload.ends_with('\n') || sum != checksum(payload.as_bytes()) {
             return Err(Error::BadRequest);
         }
+        let mut lines = payload.lines();
+        if lines.next() != Some(HEADER) {
+            return Err(Error::BadRequest);
+        }
+        let posts: u64 = lines
+            .next()
+            .and_then(|s| s.strip_prefix("posts\t"))
+            .and_then(|s| s.parse().ok())
+            .ok_or(Error::BadRequest)?;
         let mut orders = BTreeMap::new();
+        let mut book = BTreeMap::new();
         for line in lines {
-            let line = line?;
+            if let Some(row) = line.strip_prefix("book\t") {
+                let (key, count) = row.rsplit_once('\t').ok_or(Error::BadRequest)?;
+                if book
+                    .insert(
+                        key.to_owned(),
+                        count.parse::<u64>().map_err(|_| Error::BadRequest)?,
+                    )
+                    .is_some()
+                {
+                    return Err(Error::BadRequest);
+                }
+                continue;
+            }
             let fields: Vec<_> = line.split('\t').collect();
             let [id, salt, maker, signer, token, maker_amount, taker_amount, side, signature_type, timestamp, metadata, builder, expiration, owner, status, matched] =
                 fields.as_slice()
@@ -155,6 +237,10 @@ impl State {
                 "INVALID" => Status::Invalid,
                 _ => return Err(Error::BadRequest),
             };
+            let id = bytes(id)?;
+            if digest(domain, &order)? != id {
+                return Err(Error::BadRequest);
+            }
             let stored = StoredOrder {
                 order,
                 status,
@@ -162,11 +248,23 @@ impl State {
                 owner: json::parse(owner.as_bytes())?.string()?.into(),
                 size_matched: bytes(matched)?,
             };
-            if orders.insert(bytes(id)?, stored).is_some() {
+            if orders.insert(id, stored).is_some() {
                 return Err(Error::BadRequest);
             }
         }
+        if count != orders.len().to_string()
+            || posts < u64::try_from(orders.len()).map_err(|_| Error::BadRequest)?
+            || book != Self::book(&orders)?
+        {
+            return Err(Error::BadRequest);
+        }
+        self.posts = posts;
         self.orders = orders;
         Ok(())
     }
+}
+
+fn checksum(data: &[u8]) -> String {
+    use sha3::{Digest, Keccak256};
+    hex(&Keccak256::digest(data))
 }

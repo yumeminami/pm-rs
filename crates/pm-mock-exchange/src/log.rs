@@ -1,8 +1,15 @@
-//! Append-only request ledger. Each line holds method, path, intent, hash and HTTP status.
+//! Durable tab-separated request ledger.
 use crate::Result;
 use std::{fs::OpenOptions, io::Write, path::Path};
 
-pub fn append(
+pub fn attempt(path: &Path, method: &str, target: &str, intent: Option<&str>) -> Result<()> {
+    append(
+        path,
+        format!("ATTEMPT\t{method}\t{target}\t{}\n", intent.unwrap_or("-")),
+    )
+}
+
+pub fn outcome(
     path: &Path,
     method: &str,
     target: &str,
@@ -10,13 +17,19 @@ pub fn append(
     hash: Option<&str>,
     status: u16,
 ) -> Result<()> {
+    append(
+        path,
+        format!(
+            "OUTCOME\t{method}\t{target}\t{}\t{}\t{status}\n",
+            intent.unwrap_or("-"),
+            hash.unwrap_or("-")
+        ),
+    )
+}
+
+fn append(path: &Path, line: String) -> Result<()> {
     let mut file = OpenOptions::new().append(true).create(true).open(path)?;
-    writeln!(
-        file,
-        "{method}\t{target}\t{}\t{}\t{status}",
-        intent.unwrap_or("-"),
-        hash.unwrap_or("-")
-    )?;
+    file.write_all(line.as_bytes())?;
     file.sync_all()?;
     Ok(())
 }
