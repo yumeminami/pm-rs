@@ -6,7 +6,7 @@
 //! See docs/ENGINE_SLICE.md, "Execution accounting transition".
 use pm_types::{Micros, Qty, Side, TypesError};
 mod portfolio;
-pub use portfolio::{PortfolioBook, PortfolioError, PortfolioTrade};
+pub use portfolio::{PortfolioBook, PortfolioError, PortfolioTrade, Redemption};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Settlement {

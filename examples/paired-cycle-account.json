@@ -1,0 +1,20 @@
+{
+  "paired_version": 1,
+  "policy": "r4-local-fixed-v1",
+  "parameter_ref": "example-uncalibrated-cycle-v1",
+  "cash_micros": 10000000,
+  "optimistic": false,
+  "markets": [],
+  "params": {
+    "shrink_ppt": 0,
+    "delta_ppt": 20000000000,
+    "maker_edge_ppt": 50000000000,
+    "taker_edge_ppt": 50000000000,
+    "fee_rate_ppt": 64000000000,
+    "base_qty_micros": 10000000,
+    "market_net_micros": 100000000,
+    "market_cost_micros": 100000000,
+    "total_net_micros": 200000000,
+    "total_cost_micros": 100000000
+  }
+}

@@ -36,11 +36,11 @@ fn symbol(s: ReferenceSymbol) -> Symbol {
     }
 }
 impl Bindings {
-    pub fn check(&self, config: &Config) -> Result<()> {
+    pub fn check_mode(&self, config: &Config, cycle: bool) -> Result<()> {
         require(
             self.version == 1
                 && self.reference_provider != [0; 32]
-                && !self.books.is_empty()
+                && (cycle || !self.books.is_empty())
                 && self.books.len() <= 16,
             "paired source binding bounds",
         )?;
@@ -74,7 +74,11 @@ impl Bindings {
             )?;
         }
         require(
-            symbols == self.symbols.iter().map(|s| symbol(*s)).collect(),
+            if cycle {
+                symbols.is_subset(&self.symbols.iter().map(|s| symbol(*s)).collect())
+            } else {
+                symbols == self.symbols.iter().map(|s| symbol(*s)).collect()
+            },
             "paired reference scope",
         )
     }
@@ -196,6 +200,41 @@ impl State {
         Ok(())
     }
     pub fn ingest_source(&mut self, input: &Input) -> Result<()> {
+        if let Input::StreamBooks { books } = input {
+            require(
+                self.cycle.is_some() && *books == self.cycle_books()?,
+                "paired cycle subscription scope",
+            )?;
+            let mut sources = self
+                .sources
+                .take()
+                .ok_or(Error::Invalid("paired sources"))?;
+            let mut bindings = sources.bindings.clone();
+            bindings.books = books.clone();
+            bindings.check_mode(&self.config, true)?;
+            let mut old = sources.books;
+            let mut next = Vec::new();
+            for b in books {
+                if let Some(index) = old.iter().position(|v| v.binding == *b) {
+                    next.push(old.remove(index));
+                } else {
+                    self.book_gap(b)?;
+                    next.push(Book {
+                        binding: b.clone(),
+                        tracker: BookTracker::new(b.book.clone())?,
+                        link: Link::default(),
+                        fenced: true,
+                    });
+                }
+            }
+            for removed in old {
+                self.book_gap(&removed.binding)?;
+            }
+            sources.books = next;
+            sources.bindings = bindings;
+            self.sources = Some(sources);
+            return Ok(());
+        }
         if let Input::StreamLinks { links } = input {
             require(
                 self.sources
@@ -214,7 +253,22 @@ impl State {
             return Ok(());
         }
         if let Input::StreamStart { uid, bindings } = input {
-            bindings.check(&self.config)?;
+            bindings.check_mode(&self.config, self.cycle.is_some())?;
+            if let Some(cycle) = &self.cycle {
+                require(
+                    bindings
+                        .symbols
+                        .iter()
+                        .map(|s| symbol(*s))
+                        .collect::<BTreeSet<_>>()
+                        == cycle.policy.symbols.iter().copied().collect(),
+                    "paired cycle reference scope",
+                )?;
+                require(
+                    bindings.books == self.cycle_books()?,
+                    "paired cycle restart books",
+                )?;
+            }
             let previous = self.sources.as_ref().map(|s| &s.runtime);
             let next = runtime::plan(
                 previous,
@@ -415,6 +469,10 @@ impl State {
                 let (action, reason) = match &request.action {
                     pm_ctl::Action::Pause { reason } => (runtime::Action::Pause, reason.as_str()),
                     pm_ctl::Action::Resume { approval } => {
+                        require(
+                            self.cycle.as_ref().is_none_or(|c| !c.halted),
+                            "paired lifecycle halted",
+                        )?;
                         (runtime::Action::Resume, approval.as_str())
                     }
                     pm_ctl::Action::Shutdown { reason } => {

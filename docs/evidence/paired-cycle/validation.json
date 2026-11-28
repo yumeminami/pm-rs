@@ -1,0 +1,200 @@
+{
+  "base_commit": "77041ff42566fa8c2d10b8310f69c73f700e2091",
+  "builds": {
+    "default_release": {
+      "bytes": 7524952,
+      "sha256": "5fc801b7811ee53cd07bad937f92dcdbd371d281594edfa597d35909c354cfe9"
+    },
+    "stream_debug": {
+      "bytes": 30807816,
+      "sha256": "a801d11d8affee230a5acbaf60d0032e01f9e5fa8e521ce97a3958005ed5aeb9"
+    },
+    "stream_fault_debug": {
+      "bytes": 30809800,
+      "sha256": "5132e56659dfb00b5115fa4ea7e591749bdffd0a6831f496151fc2506a7d004c"
+    },
+    "stream_release": {
+      "bytes": 10007016,
+      "sha256": "b50cc34fe8f3a8f63626ba4c4c07812f99f66e7ffaf4dada1af9dcf851fdf9a1"
+    }
+  },
+  "checks": [
+    {
+      "command": "bash scripts/ci.sh",
+      "ignored": 2,
+      "log_sha256": "5d471fe38bd9c6b016e0c0ef31df11ed1be9788666c62939e4f1581787915320",
+      "rust_pass_events": 495,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_market_stream.sh",
+      "ignored": 2,
+      "log_sha256": "8e8e5eb4812fb7686064922ccac023a5ae8a9a7cbcab50db2ccb0b0aa1d23e9e",
+      "rust_pass_events": 432,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_paper.sh",
+      "ignored": 2,
+      "log_sha256": "0e76165ec1afaffbcbe73ff07068cbbe82aa9fa7c7b7d0f65adb9a29e92700ee",
+      "rust_pass_events": 562,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_strategy.sh",
+      "ignored": 2,
+      "log_sha256": "92dc3a5c9f1db4cf44a8a698e63821b43fe26b157d0374c1f50b486baab826c9",
+      "rust_pass_events": 433,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_paired.sh",
+      "ignored": 2,
+      "log_sha256": "5842c72d7a3ee2ddd3ef467bcd98a3e2f070021f0fe379f3e140c50ba8de6835",
+      "rust_pass_events": 544,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_paired_stream.sh",
+      "ignored": 2,
+      "log_sha256": "e278e07f89e5cdcc0cbb662a14a47951067f45a3b995f06aeb77e2dd618ad0a9",
+      "rust_pass_events": 569,
+      "status": "passed"
+    }
+  ],
+  "compiler": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "date": "2026-11-29",
+  "dependency_graph": {
+    "default": {
+      "direct_external": 16,
+      "external_packages": 86,
+      "total_packages": 100
+    },
+    "manifest_and_lock_inputs_unchanged": true,
+    "new_packages": 0,
+    "paired-stream": {
+      "direct_external": 18,
+      "external_packages": 101,
+      "total_packages": 115
+    },
+    "scope": "workspace normal edges, x86_64-unknown-linux-gnu; graph inspection, not Linux execution"
+  },
+  "environment": {
+    "CARGO_INCREMENTAL": "0"
+  },
+  "intermittent_reference_retention": {
+    "assertion_retained": true,
+    "diagnostic_capture_added": true,
+    "failed_intermediate_release_assertion": true,
+    "failure_log_sha256": "fac6b9964bd6742a02a9ed3a6bfb250461f62a67e1940d037cdfafa5a313f3c6",
+    "isolated_rerun": {
+      "binary_sha256": "b50cc34fe8f3a8f63626ba4c4c07812f99f66e7ffaf4dada1af9dcf851fdf9a1",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 23.79,
+      "execution_count": 2,
+      "final_state_sha256": "665376267df2bc8173e8e9488c7a1ddf8d84d5e3545c9a64284893c66b3de42d",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    },
+    "original_failure_diagnostics_available": false,
+    "status": "unresolved",
+    "under_load_repeats": [
+      {
+        "binary_sha256": "b50cc34fe8f3a8f63626ba4c4c07812f99f66e7ffaf4dada1af9dcf851fdf9a1",
+        "conflict_paused": true,
+        "control_during_slow_http_ms": 8.91,
+        "execution_count": 2,
+        "final_state_sha256": "d1cfef2dea72a89673a4c171ba29779ac6965d2266b433034b5495d3a6ce7205",
+        "live_orders": false,
+        "offline_recovery": true,
+        "payout_once": true,
+        "prior_payout_micros": 6000000,
+        "profile": "normal",
+        "public_get_count": 14,
+        "reference_survived_rotation": true
+      },
+      {
+        "binary_sha256": "b50cc34fe8f3a8f63626ba4c4c07812f99f66e7ffaf4dada1af9dcf851fdf9a1",
+        "conflict_paused": true,
+        "control_during_slow_http_ms": 8.91,
+        "execution_count": 2,
+        "final_state_sha256": "53e805b8a14060ad75ff7f03e2330cd1fae4f3f9ae9470a0f3e95b1c8d2ae712",
+        "live_orders": false,
+        "offline_recovery": true,
+        "payout_once": true,
+        "prior_payout_micros": 6000000,
+        "profile": "normal",
+        "public_get_count": 14,
+        "reference_survived_rotation": true
+      },
+      {
+        "binary_sha256": "b50cc34fe8f3a8f63626ba4c4c07812f99f66e7ffaf4dada1af9dcf851fdf9a1",
+        "conflict_paused": true,
+        "control_during_slow_http_ms": 9.88,
+        "execution_count": 2,
+        "final_state_sha256": "dd15d995b649fa6a9b39608193b8d0f5ba0d1c2de949fbcb13445f22fbd61e96",
+        "live_orders": false,
+        "offline_recovery": true,
+        "payout_once": true,
+        "prior_payout_micros": 6000000,
+        "profile": "normal",
+        "public_get_count": 14,
+        "reference_survived_rotation": true
+      }
+    ]
+  },
+  "limitations": [
+    "Synthetic reference/book/result feeds and fake credentials; no live orders or transactions",
+    "One intermittent reference-retention assertion failure remains unexplained despite successful repeats",
+    "Public resolution endpoint returned 403; authenticated reference entitlement unverified",
+    "Indexer evidence drives an explicit paper finality/payout model, not finalized chain evidence",
+    "No Linux execution, fill calibration, long-duration archival or soak qualification; finite resource bounds remain",
+    "Optional stream dependency budget exception remains unresolved; local work not pushed"
+  ],
+  "new_tests": {
+    "paired_cycle": 4,
+    "portfolio_redemption": 4,
+    "public_lifecycle": 5
+  },
+  "normalized_paired_regression": {
+    "all_prior_states_unchanged": true,
+    "crash_prefix_count": 2,
+    "profiles_compared": 3,
+    "scenario_count": 6
+  },
+  "platform": {
+    "machine": "arm64",
+    "release": "27.2.0",
+    "system": "Darwin"
+  },
+  "public_discovery": {
+    "bytes": 4773,
+    "captured_at": "2026-11-28T15:33:48.336722+00:00",
+    "sha256": "8747c16b5492654e02eabdd9f619312e82945820549e982fe30e08a496cf70a3",
+    "url": "https://gamma-api.polymarket.com/markets/slug/btc-updown-5m-1795879800"
+  },
+  "public_resolution": {
+    "end_to_end_verified": false,
+    "http_status": 403,
+    "url": "https://data-api.polymarket.com/v2/resolutions?condition=0x8fd5e24bf3174f65e9b27c9fa4a2251ae93dead8087b933785e8d7e546464238"
+  },
+  "scope": "finite-multi-window-paired-paper",
+  "skipped": [
+    "random_differential_full (opt-in 600k-decode random loop)",
+    "kill_full_matrix"
+  ],
+  "source_comparison": {
+    "model_cases": 1047,
+    "model_output_sha256": "b3ca748f12b48464cb731bdf7a511b74c39d5ec5405753f3d509e5045223f338",
+    "policy_cases": 1409,
+    "policy_output_sha256": "05534536c871acc8677d0cd83bf205b893b07cf269b7e825efb1da9c1dc8d566"
+  },
+  "source_patch_scope": "git diff BASE --binary, excluding docs/evidence/paired-cycle; index at validation time",
+  "source_patch_sha256": "e8615383e9c3f4015e9d9e731e162971dd20c962a29d69227e9cf23ed073fd15",
+  "timezone": "Asia/Shanghai"
+}

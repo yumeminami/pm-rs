@@ -27,6 +27,17 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
+    CycleStart {
+        policy: super::cycle::Policy,
+    },
+    CycleReply {
+        reply: pm_feeds::LifecycleReply,
+        received_ms: u64,
+        age_ms: u64,
+    },
+    StreamBooks {
+        books: Vec<super::sources::PairedBinding>,
+    },
     StreamLinks {
         links: Vec<super::sources::Link>,
     },
@@ -186,6 +197,7 @@ impl Row {
 }
 #[derive(Clone)]
 pub struct State {
+    pub cycle: Option<super::cycle::Cycle>,
     pub sources: Option<super::sources::Sources>,
     pub config: Config,
     pub now: u64,
@@ -245,6 +257,7 @@ impl State {
             }
         }
         Ok(Self {
+            cycle: None,
             sources: None,
             ledger: PortfolioBook::new(
                 Micros::new(config.cash_micros),
@@ -282,6 +295,13 @@ impl State {
             .ok_or(Error::Invalid("paired unknown outcome"))
     }
     pub fn fresh(&self, market: u64) -> bool {
+        if self
+            .cycle
+            .as_ref()
+            .is_some_and(|c| !c.ready(market, self.now))
+        {
+            return false;
+        }
         [Leg::Up, Leg::Down].iter().all(|leg| {
             self.sources.as_ref().is_none_or(|s| s.ready(market, *leg))
                 && self.venue(market, *leg).is_ok_and(|v| {
@@ -374,7 +394,11 @@ impl State {
                         .ledger(m.token(Leg::Down)?)?
                         .inventory()?
                         .micros(),
-                    cost_micros: cost,
+                    cost_micros: if self.cycle.as_ref().is_some_and(|c| c.settled(m.id)) {
+                        0
+                    } else {
+                        cost
+                    },
                 })
             })
             .collect()
@@ -458,7 +482,15 @@ impl State {
         self.sequence = event.sequence;
         if matches!(
             event.input,
-            Input::StreamLinks { .. }
+            Input::CycleStart { .. } | Input::CycleReply { .. }
+        ) {
+            self.ingest_cycle(&event.input)?;
+            return self.advance();
+        }
+        if matches!(
+            event.input,
+            Input::StreamBooks { .. }
+                | Input::StreamLinks { .. }
                 | Input::StreamStart { .. }
                 | Input::StreamLink { .. }
                 | Input::StreamMarket { .. }
@@ -473,7 +505,10 @@ impl State {
             "paired normalized input after streaming session",
         )?;
         match &event.input {
-            Input::StreamLinks { .. }
+            Input::CycleStart { .. }
+            | Input::CycleReply { .. }
+            | Input::StreamBooks { .. }
+            | Input::StreamLinks { .. }
             | Input::StreamStart { .. }
             | Input::StreamLink { .. }
             | Input::StreamMarket { .. }

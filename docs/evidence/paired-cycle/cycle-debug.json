@@ -1,0 +1,14 @@
+{
+  "profile": "normal",
+  "binary_sha256": "a801d11d8affee230a5acbaf60d0032e01f9e5fa8e521ce97a3958005ed5aeb9",
+  "live_orders": false,
+  "prior_payout_micros": 6000000,
+  "control_during_slow_http_ms": 33.7,
+  "reference_survived_rotation": true,
+  "conflict_paused": true,
+  "offline_recovery": true,
+  "payout_once": true,
+  "final_state_sha256": "de9716bde8e607ae54c57ed23ebc4487b407ca3a052aa16c65c0bf4530fa8176",
+  "public_get_count": 14,
+  "execution_count": 2
+}

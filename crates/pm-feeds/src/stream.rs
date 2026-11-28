@@ -403,6 +403,12 @@ impl Drop for MarketStream {
         }
     }
 }
+impl MarketStream {
+    /// Signal every reader in a retiring group before joining any one reader.
+    pub fn request_stop(&mut self) {
+        self.requests.take();
+    }
+}
 
 #[cfg(test)]
 mod tests {

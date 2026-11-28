@@ -5,6 +5,7 @@
 mod book;
 mod book_parse;
 mod http;
+mod lifecycle;
 mod market;
 mod parse;
 mod reader;
@@ -27,6 +28,10 @@ mod stream_proxy;
 #[cfg(feature = "market-stream")]
 mod ws;
 pub use book::{BookBinding, BookSummary, BookTracker, MarketFact, StreamEvent, FRAME_LIMIT};
+pub use lifecycle::{
+    discover_market, parse_resolution, LifecycleClient, LifecycleReply, LifecycleRequest,
+    Resolution,
+};
 pub use market::{MarketBinding, MarketData, MarketFault, MarketObservation, Route, BODY_LIMIT};
 pub use parse::parse_market;
 pub use reader::{MarketClient, MarketRead};

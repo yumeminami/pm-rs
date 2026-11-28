@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "reference": {
+    "version": 1,
+    "endpoint": "wss://ws-live-v2.polymarket.com/ws",
+    "symbols": [
+      "btcusd"
+    ]
+  },
+  "credentials_file": "reference-credentials.json",
+  "markets": [],
+  "cycle": {
+    "gamma_origin": "https://gamma-api.polymarket.com",
+    "data_origin": "https://data-api.polymarket.com",
+    "market_endpoint": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+    "quote_delay_s": 0,
+    "quote_cutoff_s": 5,
+    "settlement_delay_ms": 10000
+  }
+}

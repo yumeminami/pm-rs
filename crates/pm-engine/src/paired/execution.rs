@@ -203,6 +203,7 @@ impl State {
         Ok(())
     }
     pub(super) fn advance(&mut self) -> Result<()> {
+        self.cycle_advance()?;
         let ending: Vec<_> = self
             .orders
             .values()

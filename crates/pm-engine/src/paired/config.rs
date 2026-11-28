@@ -114,7 +114,7 @@ impl Config {
             "paired parameter reference",
         )?;
         require(
-            self.cash_micros > 0 && !self.markets.is_empty() && self.markets.len() <= 128,
+            self.cash_micros > 0 && self.markets.len() <= 128,
             "paired account bounds",
         )?;
         let p = &self.params;

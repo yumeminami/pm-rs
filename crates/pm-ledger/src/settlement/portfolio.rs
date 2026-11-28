@@ -16,6 +16,9 @@ pub enum PortfolioError {
     ChangedInstrument,
     DuplicateInstrument,
     Capacity,
+    Unsettled,
+    ClosedInstrument,
+    ChangedPayout,
 }
 impl From<TypesError> for PortfolioError {
     fn from(value: TypesError) -> Self {
@@ -28,6 +31,13 @@ impl From<SettlementError> for PortfolioError {
     }
 }
 type Result<T> = core::result::Result<T, PortfolioError>;
+/// Terminal inventory conversion. Amounts are micro-units; payout is cash per share.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Redemption {
+    pub payout_micros: i64,
+    pub shares_micros: i64,
+    pub cash_micros: i64,
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PortfolioTrade {
     instrument: InstrumentId,
@@ -46,6 +56,7 @@ pub struct PortfolioBook {
     cash: Asset,
     inventories: BTreeMap<InstrumentId, Asset>,
     trades: BTreeMap<ExecutionKey, PortfolioTrade>,
+    redemptions: BTreeMap<InstrumentId, Redemption>,
     instrument_capacity: usize,
     execution_capacity: usize,
 }
@@ -74,6 +85,7 @@ impl PortfolioBook {
             cash,
             inventories,
             trades: BTreeMap::new(),
+            redemptions: BTreeMap::new(),
             instrument_capacity,
             execution_capacity,
         })
@@ -126,6 +138,54 @@ impl PortfolioBook {
     pub fn is_empty(&self) -> bool {
         self.trades.is_empty()
     }
+    /// Authority is supplied by the caller. No price, elapsed time or stream fact
+    /// establishes that authority here. Persist the evidence before visibility.
+    pub fn redeem(&mut self, instrument: InstrumentId, payout: Micros) -> Result<Redemption> {
+        if let Some(old) = self.redemptions.get(&instrument) {
+            return if old.payout_micros == payout.micros() {
+                Ok(*old)
+            } else {
+                Err(PortfolioError::ChangedPayout)
+            };
+        }
+        if !(0..=1_000_000).contains(&payout.micros()) {
+            return Err(TypesError::OutOfRange.into());
+        }
+        let mut shares = self.ledger(instrument)?.shares;
+        if shares.debit != 0
+            || shares.credit != 0
+            || shares.settled < 0
+            || self.trades.values().any(|r| {
+                r.instrument == instrument
+                    && !matches!(
+                        r.trade.state(),
+                        Some(Settlement::Final | Settlement::Reversed)
+                    )
+            })
+        {
+            return Err(PortfolioError::Unsettled);
+        }
+        let amount = i128::from(shares.settled)
+            .checked_mul(i128::from(payout.micros()))
+            .ok_or(TypesError::Overflow)?
+            / 1_000_000;
+        let row = Redemption {
+            payout_micros: payout.micros(),
+            shares_micros: shares.settled,
+            cash_micros: i64::try_from(amount).map_err(|_| TypesError::Overflow)?,
+        };
+        let mut cash = self.cash;
+        cash.settled = cash
+            .settled
+            .checked_add(row.cash_micros)
+            .ok_or(TypesError::Overflow)?;
+        cash.exposure()?;
+        shares.settled = 0;
+        self.cash = cash;
+        self.inventories.insert(instrument, shares);
+        self.redemptions.insert(instrument, row);
+        Ok(row)
+    }
     fn prepare(
         &self,
         instrument: InstrumentId,
@@ -143,6 +203,9 @@ impl PortfolioBook {
             }
             *old
         } else {
+            if self.redemptions.contains_key(&instrument) {
+                return Err(PortfolioError::ClosedInstrument);
+            }
             if self.trades.len() >= self.execution_capacity {
                 return Err(PortfolioError::Capacity);
             }

@@ -107,5 +107,8 @@ known monetary expectations, offline recovery/resimulation, startup permission
 checks, sequence/provider faults, heartbeat and a SIGKILL after committed fill.
 The default dependency graph remains 16 direct / 100 total packages. The optional
 WebSocket graph remains above that budget at 18 / 115; its exception is unresolved.
+For automatic discovery and finite market rotation, see the optional
+[cycle policy](PAIRED_CYCLE_RUNBOOK.md), which requires a fresh empty market registry.
+
 See [design](PAIRED_STREAM_DESIGN.md) for assumptions and [evidence](evidence/paired-stream/README.md)
 for the actual checked build, including environmental omissions.

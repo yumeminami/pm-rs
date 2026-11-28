@@ -35,6 +35,154 @@ fn account(cash: i64) -> PortfolioBook {
     .unwrap()
 }
 #[test]
+fn redemption_requires_finality_is_terminal_and_credits_exactly_once() {
+    let id = instrument("1");
+    let mut book = account(10_000_000);
+    let buy = execution(Side::Buy, 4_000_000, 10_000_000, 20_000);
+    book.observe(id, key(1), buy, Settlement::Provisional, Evidence::Direct)
+        .unwrap();
+    assert_eq!(
+        book.redeem(id, Micros::new(1_000_000)),
+        Err(PortfolioError::Unsettled)
+    );
+    assert_eq!(book.available_cash().unwrap().micros(), 5_980_000);
+    book.observe(id, key(1), buy, Settlement::Final, Evidence::Direct)
+        .unwrap();
+    let redeemed = book.redeem(id, Micros::new(1_000_000)).unwrap();
+    assert_eq!(redeemed.cash_micros, 10_000_000);
+    assert_eq!(book.settled_cash().micros(), 15_980_000);
+    assert_eq!(book.ledger(id).unwrap().inventory().unwrap().micros(), 0);
+    assert_eq!(book.cash_fees().micros(), 20_000);
+    assert_eq!(book.redeem(id, Micros::new(1_000_000)).unwrap(), redeemed);
+    assert_eq!(
+        book.observe(id, key(1), buy, Settlement::Final, Evidence::Direct)
+            .unwrap(),
+        Effect::Unchanged
+    );
+    assert_eq!(
+        book.observe(id, key(1), buy, Settlement::Provisional, Evidence::Stream)
+            .unwrap(),
+        Effect::IgnoredLate
+    );
+    assert_eq!(
+        book.observe(id, key(2), buy, Settlement::Final, Evidence::Direct),
+        Err(PortfolioError::ClosedInstrument)
+    );
+    assert_eq!(
+        book.redeem(id, Micros::new(0)),
+        Err(PortfolioError::ChangedPayout)
+    );
+    assert!(book
+        .observe(id, key(1), buy, Settlement::Reversed, Evidence::Direct)
+        .is_err());
+    assert_eq!(book.settled_cash().micros(), 15_980_000);
+}
+#[test]
+fn split_payout_rounds_down_and_zero_payout_burns_losing_inventory() {
+    let mut book = PortfolioBook::new(
+        Micros::new(7),
+        &[
+            (instrument("1"), Micros::new(1_000_003)),
+            (instrument("2"), Micros::new(7_000_000)),
+        ],
+        2,
+        2,
+    )
+    .unwrap();
+    assert_eq!(
+        book.redeem(instrument("1"), Micros::new(500_000))
+            .unwrap()
+            .cash_micros,
+        500_001
+    );
+    assert_eq!(
+        book.redeem(instrument("2"), Micros::new(0))
+            .unwrap()
+            .shares_micros,
+        7_000_000
+    );
+    assert_eq!(book.settled_cash().micros(), 500_008);
+    assert_eq!(
+        book.ledger(instrument("2"))
+            .unwrap()
+            .inventory()
+            .unwrap()
+            .micros(),
+        0
+    );
+}
+#[test]
+fn a_payout_does_not_unlock_another_instruments_provisional_debit() {
+    let mut book = account(10_000_000);
+    book.observe(
+        instrument("1"),
+        key(1),
+        execution(Side::Buy, 4_000_000, 10_000_000, 0),
+        Settlement::Final,
+        Evidence::Direct,
+    )
+    .unwrap();
+    book.observe(
+        instrument("2"),
+        key(2),
+        execution(Side::Buy, 3_000_000, 7_000_000, 0),
+        Settlement::Provisional,
+        Evidence::Direct,
+    )
+    .unwrap();
+    book.redeem(instrument("1"), Micros::new(1_000_000))
+        .unwrap();
+    assert_eq!(book.settled_cash().micros(), 16_000_000);
+    assert_eq!(book.available_cash().unwrap().micros(), 13_000_000);
+    assert_eq!(
+        book.ledger(instrument("2"))
+            .unwrap()
+            .available_shares()
+            .unwrap()
+            .micros(),
+        3_000_000
+    );
+    assert_eq!(
+        book.ledger(instrument("2"))
+            .unwrap()
+            .inventory()
+            .unwrap()
+            .micros(),
+        10_000_000
+    );
+}
+#[test]
+fn redemption_overflow_and_inventory_deficits_leave_both_assets_unchanged() {
+    let id = instrument("2");
+    let mut book = account(i64::MAX);
+    assert_eq!(
+        book.redeem(id, Micros::new(1_000_000)),
+        Err(PortfolioError::Amount(TypesError::Overflow))
+    );
+    assert_eq!(book.settled_cash().micros(), i64::MAX);
+    assert_eq!(
+        book.ledger(id).unwrap().inventory().unwrap().micros(),
+        3_000_000
+    );
+    let mut book = account(0);
+    book.observe(
+        id,
+        key(1),
+        execution(Side::Sell, 1_000_000, 4_000_000, 0),
+        Settlement::Final,
+        Evidence::Direct,
+    )
+    .unwrap();
+    assert_eq!(
+        book.redeem(id, Micros::new(0)),
+        Err(PortfolioError::Unsettled)
+    );
+    assert_eq!(
+        book.ledger(id).unwrap().inventory().unwrap().micros(),
+        -1_000_000
+    );
+}
+#[test]
 fn either_instrument_sees_the_same_cash_and_provisional_credits_cannot_fund_orders() {
     let (up, down) = (instrument("1"), instrument("2"));
     let mut book = account(10_000_000);

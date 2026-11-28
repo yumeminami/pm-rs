@@ -107,6 +107,11 @@ pub(crate) fn date(value: &str) -> Result<u64> {
 }
 pub fn parse_market(body: &[u8], binding: &MarketBinding) -> Result<MarketData> {
     binding.validate()?;
+    let data = decode(body, &binding.outcome)?;
+    data.validate(binding)?;
+    Ok(data)
+}
+pub(crate) fn decode(body: &[u8], outcome: &str) -> Result<MarketData> {
     require(body.len() <= BODY_LIMIT, "market body bound")?;
     let raw: RawMarket = serde_json::from_slice(body).map_err(|_| Error::Field("market JSON"))?;
     let labels = raw.outcomes.values()?;
@@ -127,7 +132,7 @@ pub fn parse_market(body: &[u8], binding: &MarketBinding) -> Result<MarketData> 
         .values()?;
     let selected = labels
         .iter()
-        .position(|s| s == &binding.outcome)
+        .position(|s| s == outcome)
         .ok_or(Error::Field("missing desired outcome"))?;
     let prices = raw.outcome_prices.values()?;
     let condition = hex::decode(
@@ -161,6 +166,5 @@ pub fn parse_market(body: &[u8], binding: &MarketBinding) -> Result<MarketData> 
         order_book: raw.enable_order_book,
         closed: raw.closed,
     };
-    data.validate(binding)?;
     Ok(data)
 }

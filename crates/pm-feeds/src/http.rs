@@ -18,6 +18,12 @@ pub(crate) struct Endpoint {
 }
 impl Endpoint {
     pub fn parse(origin: &str) -> Result<Self> {
+        Self::parse_for(origin, "gamma-api.polymarket.com")
+    }
+    pub fn parse_data(origin: &str) -> Result<Self> {
+        Self::parse_for(origin, "data-api.polymarket.com")
+    }
+    fn parse_for(origin: &str, allowed: &str) -> Result<Self> {
         require(
             origin.len() <= 512 && !origin.contains('#'),
             "metadata origin",
@@ -39,7 +45,7 @@ impl Endpoint {
             "metadata origin path/userinfo",
         )?;
         let tls = match uri.scheme_str() {
-            Some("https") if host == "gamma-api.polymarket.com" => true,
+            Some("https") if host == allowed => true,
             Some("http") if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) => false,
             _ => return Err(Error::Field("metadata origin allowlist")),
         };
@@ -95,9 +101,12 @@ where
     Ok(Reply { status, body })
 }
 pub(crate) fn fetch(endpoint: &Endpoint, id: &str) -> Result<Reply> {
+    fetch_path(endpoint, &format!("/markets/{id}"))
+}
+pub(crate) fn fetch_path(endpoint: &Endpoint, path: &str) -> Result<Reply> {
     let request = Request::builder()
         .method("GET")
-        .uri(format!("/markets/{id}"))
+        .uri(path)
         .header("Host", &endpoint.authority)
         .header("Connection", "close")
         .header("Cache-Control", "no-cache, no-store")

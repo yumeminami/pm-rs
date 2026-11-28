@@ -105,6 +105,12 @@ impl State {
             object.insert("sources".into(), sources.view()?);
             object.insert("ticks".into(), serde_json::to_value(ticks)?);
         }
+        if let Some(cycle) = &self.cycle {
+            value
+                .as_object_mut()
+                .ok_or(Error::Invalid("paired state object"))?
+                .insert("lifecycle".into(), serde_json::to_value(cycle)?);
+        }
         hash(&value)
     }
     pub fn plan(&self, event: Event) -> Result<(Self, Record)> {
@@ -248,6 +254,13 @@ impl Owner {
         if next.rows.len() > self.state.rows.len() {
             crate::checkpoint("after-paired-fill-commit")?;
         }
+        if next.cycle.as_ref().map_or(0, |c| {
+            c.markets.values().filter(|m| m.payout.is_some()).count()
+        }) > self.state.cycle.as_ref().map_or(0, |c| {
+            c.markets.values().filter(|m| m.payout.is_some()).count()
+        }) {
+            crate::checkpoint("after-paired-payout-commit")?;
+        }
         self.seen.insert(r.input.sequence, fingerprint);
         self.latest = Some(r.decisions);
         self.state = next;
@@ -255,16 +268,29 @@ impl Owner {
         Ok(())
     }
     pub(super) fn info(&self, resim: bool) -> Result<serde_json::Value> {
-        Ok(
-            serde_json::json!({"mode":"paired-paper","strategy_driven":true,
+        let mut value = serde_json::json!({"mode":"paired-paper","strategy_driven":true,
             "input":if self.state.sources.is_some() {"recorded-stream"} else {"recorded-normalized"},"calibration":"uncalibrated","finality":"explicit-simulated-evidence",
             "live_authority":false,"resimulation_verified":resim,"policy":self.state.config.policy,
             "parameter_ref":self.state.config.parameter_ref,"config_sha256":hex::encode(hash(&self.state.config)?),
             "state_sha256":hex::encode(self.state.digest()?),"clock_ms":self.state.now,"sequence":self.state.sequence,
             "paused":self.state.paused,"balances":self.state.balances()?,"orders":self.state.orders,
             "executions":self.state.rows,"valuations":self.state.valuations,"latest_decisions":self.latest,
-            "sources":self.state.sources.as_ref().map(|s|s.view()).transpose()?}),
-        )
+            "sources":self.state.sources.as_ref().map(|s|s.view()).transpose()?});
+        if let Some(cycle) = &self.state.cycle {
+            let object = value
+                .as_object_mut()
+                .ok_or(Error::Invalid("paired info object"))?;
+            object.insert("lifecycle".into(), serde_json::to_value(cycle)?);
+            object.insert(
+                "realized_pnl_micros".into(),
+                serde_json::json!(cycle.realized()?),
+            );
+            object.insert(
+                "finality".into(),
+                serde_json::json!("public-resolution-paper-model-v1"),
+            );
+        }
+        Ok(value)
     }
     #[cfg(feature = "paired-stream")]
     pub(super) fn control_info(&self) -> Result<serde_json::Value> {

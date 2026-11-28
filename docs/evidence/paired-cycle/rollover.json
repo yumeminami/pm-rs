@@ -1,0 +1,16 @@
+{
+  "profile": "rollover",
+  "binary_sha256": "a801d11d8affee230a5acbaf60d0032e01f9e5fa8e521ce97a3958005ed5aeb9",
+  "live_orders": false,
+  "prior_payout_micros": 6000000,
+  "control_during_slow_http_ms": 41.83,
+  "reference_survived_rotation": true,
+  "wall_clock_rollover": true,
+  "second_payout_cash_micros": 22000000,
+  "conflict_paused": true,
+  "offline_recovery": true,
+  "payout_once": true,
+  "final_state_sha256": "f983ad4be434afdd0d4e579959b5525e70838c865c21994d27b506224771263d",
+  "public_get_count": 34,
+  "execution_count": 2
+}
