@@ -273,12 +273,53 @@ impl Engine {
     }
     fn import_execution(&mut self, path: &Path) -> Result<()> {
         let raw = RawExecution::new(read_input(path)?)?;
+        self.import_raw_execution(raw)
+    }
+    fn import_raw_execution(&mut self, raw: RawExecution) -> Result<()> {
         self.account.plan_execution(0, &raw)?;
+        require(
+            payload(&raw)?.len() <= 950_000,
+            "execution evidence record bound",
+        )?;
         checkpoint("before-execution-evidence-commit")?;
         let seq = append(&mut self.writer, 13, &raw)?;
         commit(&mut self.writer)?;
         checkpoint("after-execution-evidence-commit")?;
         self.record_execution(seq, &raw)
+    }
+    fn settle(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
+        require(
+            self.account.opening.version == 2,
+            "receipt requires format 2",
+        )?;
+        let order = self
+            .account
+            .orders
+            .get(&id)
+            .ok_or(Error::Invalid("unknown receipt order"))?;
+        require(
+            order.receipt_source != Some(false),
+            "cannot mix receipt and normalized executions",
+        )?;
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Providers {
+            providers: [String; 2],
+        }
+        let providers: Providers = serde_json::from_slice(&read_input(config)?)?;
+        let tx: [u8; 32] = hex::decode(
+            tx.strip_prefix("0x")
+                .ok_or(Error::Invalid("transaction hash"))?,
+        )
+        .map_err(|_| Error::Invalid("transaction hash"))?
+        .try_into()
+        .map_err(|_| Error::Invalid("transaction hash"))?;
+        let evidence = pm_venue::fetch_receipt(&providers.providers, tx)?;
+        checkpoint("after-receipt-read")?;
+        let input = self.account.receipt_input(id, &evidence)?;
+        let mut raw = RawExecution::new(serde_json::to_vec(&input)?)?;
+        raw.receipt = Some(Box::new(evidence));
+        self.import_raw_execution(raw)
     }
     fn place(&mut self, addr: SocketAddr, input: Input) -> Result<()> {
         require(
@@ -404,7 +445,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init DIR CASH_MICROS TOKEN | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json";
+    let usage = "init DIR CASH_MICROS TOKEN | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -435,6 +476,11 @@ pub fn run(args: Vec<String>) -> Result<String> {
             )?;
         }
         ("execution", [file]) => engine.import_execution(Path::new(file))?,
+        ("settle", [id, tx, config]) => engine.settle(
+            id.parse().map_err(|_| Error::Invalid("id"))?,
+            tx,
+            Path::new(config),
+        )?,
         ("recover", [addr]) => engine.recover(network::address(addr)?)?,
         ("cancel", [addr, id]) => engine.cancel(
             network::address(addr)?,

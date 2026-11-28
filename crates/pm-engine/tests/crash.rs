@@ -19,6 +19,8 @@ use std::{
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const ENGINE: &str = env!("CARGO_BIN_EXE_pm-engine");
+#[path = "common/rpc.rs"]
+mod receipt_rpc;
 
 struct Process(Child);
 impl Drop for Process {
@@ -654,4 +656,110 @@ fn legacy_journal_keeps_its_limit_price_fold_and_rejects_new_accounting() {
     s.rejects("execution", &[s.execution(1, json!({})).to_str().unwrap()]);
     assert_eq!(s.run("info", &[]), canceled);
     assert_eq!(s.posts(), 1);
+}
+
+#[test]
+fn receipt_acquisition_is_journaled_once_and_recovery_does_not_contact_rpc() {
+    for point in [
+        "after-receipt-read",
+        "after-execution-evidence-commit",
+        "after-execution-commit",
+    ] {
+        let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
+        let input = s.input(1, "BUY");
+        edit(&input, json!({"cash_fee_cap":100_000}));
+        s.run("place", &[input.to_str().unwrap()]);
+        let progress = s.run("cancel", &["1"]);
+        let wallet = format!(
+            "0x{}",
+            hex::encode(
+                pm_sign::EoaSigner::new(&[1; 32])
+                    .unwrap()
+                    .address()
+                    .unwrap()
+            )
+        );
+        let reading =
+            receipt_rpc::reading(progress["orders"][0]["hash"].as_str().unwrap(), &wallet);
+        let (a, b) = (
+            receipt_rpc::Rpc::new(reading.clone()),
+            receipt_rpc::Rpc::new(reading),
+        );
+        let config = s.dir.join("providers.json");
+        fs::write(
+            &config,
+            json!({"providers":[a.endpoint,b.endpoint]}).to_string(),
+        )
+        .unwrap();
+        let tx = format!("0x{}", "33".repeat(32));
+        s.kill_at("settle", &["1", &tx, config.to_str().unwrap()], point);
+        assert_eq!(a.calls().len(), 4);
+        assert_eq!(b.calls().len(), 4);
+        if point == "after-receipt-read" {
+            assert_eq!(s.run("info", &[]), progress);
+            s.run("settle", &["1", &tx, config.to_str().unwrap()]);
+        }
+        // Drop the independent servers before replay to prove offline recovery.
+        drop(a);
+        drop(b);
+        let booked = s.run("info", &[]);
+        held(&booked, "Matched", 7_970_000, 5_000_000, 0);
+        assert_eq!(booked["cash_fees_micros"], 30_000);
+        assert_eq!(booked["alarm"], false);
+        assert_eq!(s.run("recover", &[]), booked);
+        assert_eq!(s.run("info", &[]), booked);
+        let next_reading =
+            receipt_rpc::reading(progress["orders"][0]["hash"].as_str().unwrap(), &wallet);
+        let (next_a, next_b) = (
+            receipt_rpc::Rpc::new(next_reading.clone()),
+            receipt_rpc::Rpc::new(next_reading),
+        );
+        fs::write(
+            &config,
+            json!({"providers":[next_a.endpoint,next_b.endpoint]}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            s.run("settle", &["1", &tx, config.to_str().unwrap()]),
+            booked
+        );
+        assert_eq!(next_a.calls().len(), 4);
+        assert_eq!(next_b.calls().len(), 4);
+        s.rejects("execution", &[s.execution(1, json!({})).to_str().unwrap()]);
+        assert_eq!(s.run("info", &[]), booked);
+        assert_eq!(s.posts(), 1);
+    }
+}
+
+#[test]
+fn receipt_disagreement_keeps_money_held_and_manual_accounting_cannot_be_mixed() {
+    let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
+    s.place(1, "BUY");
+    let progress = s.run("cancel", &["1"]);
+    let wallet = format!(
+        "0x{}",
+        hex::encode(
+            pm_sign::EoaSigner::new(&[1; 32])
+                .unwrap()
+                .address()
+                .unwrap()
+        )
+    );
+    let reading = receipt_rpc::reading(progress["orders"][0]["hash"].as_str().unwrap(), &wallet);
+    let mut bad = reading.clone();
+    bad["canonical"]=json!(json!({"jsonrpc":"2.0","id":4,"result":{"number":"0x64","hash":format!("0x{}","99".repeat(32))}}).to_string());
+    let (a, b) = (receipt_rpc::Rpc::new(reading), receipt_rpc::Rpc::new(bad));
+    let config = s.dir.join("providers.json");
+    fs::write(
+        &config,
+        json!({"providers":[a.endpoint,b.endpoint]}).to_string(),
+    )
+    .unwrap();
+    let tx = format!("0x{}", "33".repeat(32));
+    s.rejects("settle", &["1", &tx, config.to_str().unwrap()]);
+    assert_eq!(s.run("info", &[]), progress);
+    let manual = s.import(1, json!({}));
+    s.rejects("settle", &["1", &tx, config.to_str().unwrap()]);
+    assert_eq!(a.calls().len(), 4);
+    assert_eq!(s.run("info", &[]), manual);
 }

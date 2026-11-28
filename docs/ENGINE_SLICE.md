@@ -185,3 +185,77 @@ the unaccounted fill plus fee budget stayed reserved. After import, cash was
 mock recorded one POST. The crash-hook environment variable had no effect on
 the default release binary. This checks the import/ledger boundary, without
 establishing the authenticity of a live receipt or any performance guarantee.
+
+## Receipt acquisition and accounting
+
+The next integrated boundary retrieves a known transaction from two configured
+RPC providers, validates CTF V2 OrderFilled logs and feeds the existing journaled
+execution path. It makes read-only requests; venue order submission remains
+loopback-only. It does not infer a fee from a CLOB price or fee rate. This is a
+separate ReceiptCall whitelist (`eth_chainId`, `eth_getTransactionReceipt`, and
+`eth_getBlockByNumber` with finalized or an explicit height); the balance-only
+PolygonCall contract in the rebuild plan remains separate.
+
+Both providers must report chain 137, a successful receipt at the same block
+hash/height, and a canonical block at that height covered by their finalized
+heads. The selected logs must agree on transaction/log identity, contract,
+order hash, maker wallet, side, token, gross amounts, fees, builder and metadata.
+Only the exchange against which this order was signed is admissible. Aggregate
+all allocations for this order in this transaction with checked integer sums;
+one order/transaction key avoids assigning a taker's aggregate fee to each
+maker allocation. Receipt entries are final and use collateral fees as defined
+by the CTF V2 contract. V3 and unknown ABIs are rejected.
+
+The RPC clients trust TLS-authenticated providers and require two distinct
+configured provider origins. Agreement is not a cryptographic receipt-inclusion
+proof or a guarantee of provider independence. The transport has a fixed method
+allowlist, HTTP/1.1, body/time bounds, no redirects/retries and no signing or
+transaction-broadcast API. Plain HTTP is accepted only for numeric loopback
+test servers. Provider URLs may contain credentials; persist provider identity
+digests and original response bytes, not credential-bearing URLs.
+
+The first successfully applied execution fixes each order's accounting source:
+normalized offline records or verified receipts. Mixing them is refused, since
+their identifiers cannot prove that two records are different fills. Replay
+revalidates every receipt from recorded raw responses without network access.
+Surviving evidence is completed once, with the same crash boundaries as manual
+execution import. Absent, failed, unfinalized, inconsistent or oversized RPC
+responses do not become settlement evidence or an execution reversal.
+
+The implemented `settle DIR ID TX_HASH PROVIDERS.json` command accepts exactly
+two provider URLs. Each HTTP response has a bound (4 KiB chain ID, 128 KiB receipt,
+64 KiB block); the total encoded journal evidence is capped at 950,000 bytes.
+Calls have a 3-second deadline, connections 2 seconds and the entire round
+8 seconds. Finalized is read before canonical membership at the explicit receipt
+height. There is no `latest` read. The engine stores a digest of the entire
+proof in the generated execution and revalidates it on replay. Failed attempts
+currently return an error without recording a durable RPC fault; continuous
+scheduling, fault history and automated transaction discovery are still required.
+
+On 2026-11-28, a read-only HTTPS probe used dRPC and Allnodes/publicnode to verify
+[transaction cdae087d…](https://polygonscan.com/tx/0xcdae087deef81ef89b86797ef6fb6b671c9a47cf34beba03f041a5d3b75cfc64)
+at block 98,088,669. For its selected BUY order it decoded gross collateral
+24,999,993 micro-units, 27,777,770 share micro-units and cash fee 24,990.
+[Original RPC bodies and provenance](evidence/receipts/ctf-v2-public-20261128.json)
+are checked by an offline regression. The expected order fields were selected
+from that public event; this does not establish the original signed-order hash
+gate, wallet ownership, authenticated CLOB compatibility or account balance
+reconciliation. No private key or credential was used and no transaction was sent.
+
+The ABI interpretation follows the official [ITrading event](https://github.com/Polymarket/ctf-exchange-v2/blob/main/src/exchange/interfaces/ITrading.sol)
+and [settlement implementation](https://github.com/Polymarket/ctf-exchange-v2/blob/main/src/exchange/mixins/Trading.sol),
+with finality checked against Polygon's [finalized-tag contract](https://docs.polygon.technology/pos/concepts/finality/finality/).
+Synthetic BUY/SELL vectors are generated independently with PyCryptodome 3.23.0.
+Their tests include malformed ABI words, wrong identities, non-final/forked
+blocks, duplicate log indices, and matching totals with different allocations.
+Network tests cover method selection, origin separation, body/deadline limits,
+redirect rejection and an untrusted TLS certificate. Engine process tests kill
+after acquisition and both journal commits; recovery runs with RPC servers
+stopped, and re-reading via new provider instances does not double-book.
+
+Full `scripts/ci.sh` passes on the same Darwin/Rust host: 292 tests passed and
+the same two opt-in long tests skipped. All 337 forbidden layer probes and 25
+controls pass. All-feature Clippy and the dependency audit pass. Release engine
+and venue tests pass (44 total, including 21 engine process scenarios); the
+default release binary also passes the previous normalized-execution smoke.
+Linux-only tests and sustained live operation remain unverified.

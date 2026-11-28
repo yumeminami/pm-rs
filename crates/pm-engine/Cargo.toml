@@ -17,6 +17,7 @@ pm-oms = { path = "../pm-oms", version = "0.1.0" }
 pm-risk = { path = "../pm-risk", version = "0.1.0" }
 pm-ledger = { path = "../pm-ledger", version = "0.1.0" }
 pm-sign = { path = "../pm-sign", version = "0.1.0" }
+pm-venue = { path = "../pm-venue", version = "0.1.0" }
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.145"
 hex = "=0.4.3"

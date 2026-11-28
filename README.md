@@ -2,8 +2,9 @@
 
 Private Rust rebuild of the Polymarket trading system.
 
-The integration branch now contains an executable order lifecycle. It supports
-the independent **loopback mock only**: initialize an account, prepare and sign
+The integration branch now contains an executable order lifecycle and read-only
+chain receipt verification. Order submission supports the independent
+**loopback mock only**: initialize an account, prepare and sign
 an order, commit before sending, cancel, query by hash, and reconstruct cash,
 inventory and reservations after a crash. It is not ready for live funds.
 
@@ -73,12 +74,31 @@ BUY cash fees and SELL share fees add to the pre-send reservation. Actual fees
 above either cap are recorded and block new placements. The process tests cover
 price improvement, both fee assets, pending credits and reversal/restart paths.
 
-Current live blockers: authenticated retrieval of actual fill/fee/finality
-evidence, TLS and credentials, POLY_1271 signing, heartbeat/kill controls, feeds,
+For a known transaction, `settle DIR ID TX_HASH PROVIDERS.json` retrieves the
+receipt from two configured RPC endpoints, checks the signed order's exchange,
+wallet, token and amounts, and verifies canonical block membership covered by
+both finalized heads. `PROVIDERS.json` contains `{"providers":["https://provider-a/path","https://provider-b/path"]}`.
+HTTPS verifies Mozilla trust roots; numeric loopback HTTP is available for tests.
+The reader only issues chain-ID, receipt and block queries, with bounded replies,
+3-second calls and an 8-second round. No transaction is broadcast.
+
+The CTF V2 receipt supplies actual collateral fees. A successful import persists
+both raw readings and the derived execution; replay needs no RPC. Re-reading the
+same order/transaction does not book twice. Each order uses either receipt-based
+accounting or normalized offline records, since mixing their identifiers could
+double-book a fill. Failed or inconsistent reads return an error and retain the
+existing order risk. RPC failure history and continuous retry scheduling are
+not implemented yet. Provider agreement assumes trusted, independent endpoints.
+
+Current live blockers: authenticated venue order transport and credentials,
+automatic discovery of this account's transactions, persistent RPC fault handling,
+balance reconciliation, POLY_1271 signing, heartbeat/kill controls, feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
-charged fees by itself. The executable still accepts only loopback addresses and
-uses a public test key; it is not evidence of live exchange compatibility.
+charged fees by itself. Order submission still accepts only loopback addresses
+and uses a public test key. Receipt retrieval has passed a public mainnet read
+([recorded evidence](docs/evidence/receipts/ctf-v2-public-20261128.json)); this does
+not establish authenticated account trading or the live signing/hash gate.
 
 Implementation contracts and limits: [ENGINE_SLICE.md](docs/ENGINE_SLICE.md).
 

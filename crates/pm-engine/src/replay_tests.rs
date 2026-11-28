@@ -129,3 +129,45 @@ fn old_serialized_fields_and_limit_price_facts_replay_without_migration() {
     assert!(recovered.account.executions.is_empty());
     assert!(!recovered.account.financial_pending());
 }
+
+#[test]
+fn receipt_raw_bytes_are_bound_to_the_generated_execution_during_replay() {
+    for fault in ["amount", "extra-field"] {
+        let (dir, mut engine, hash) = prepared(2);
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/ctf_v2_receipts.json")).unwrap();
+        let mut proof: pm_venue::ReceiptEvidence =
+            serde_json::from_value(fixture["buy"].clone()).unwrap();
+        for reading in &mut proof.readings {
+            let mut receipt: serde_json::Value = serde_json::from_str(&reading.receipt).unwrap();
+            for log in receipt["result"]["logs"].as_array_mut().unwrap() {
+                log["topics"][1] = json!(format!("0x{}", hex::encode(hash)));
+                log["topics"][2] = json!(format!(
+                    "0x{}{}",
+                    "00".repeat(12),
+                    hex::encode(wire::signer().unwrap().address().unwrap())
+                ));
+            }
+            reading.receipt = receipt.to_string();
+        }
+        let input = engine.account.receipt_input(1, &proof).unwrap();
+        let mut raw = RawExecution::new(serde_json::to_vec(&input).unwrap()).unwrap();
+        for reading in &mut proof.readings {
+            let mut receipt: serde_json::Value = serde_json::from_str(&reading.receipt).unwrap();
+            if fault == "amount" {
+                receipt["result"]["logs"]
+                    .as_array_mut()
+                    .unwrap()
+                    .truncate(1);
+            } else {
+                receipt["result"]["additional_observer_field"] = json!("changed");
+            }
+            reading.receipt = receipt.to_string();
+        }
+        raw.receipt = Some(Box::new(proof));
+        append(&mut engine.writer, 13, &raw).unwrap();
+        commit(&mut engine.writer).unwrap();
+        drop(engine);
+        assert!(Engine::load(&dir.0).is_err(), "{fault}");
+    }
+}

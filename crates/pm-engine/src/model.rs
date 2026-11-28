@@ -93,6 +93,7 @@ pub struct Order {
     pub version: u8,
     pub executed: ExecutionStats,
     pub reconcile_needed: bool,
+    pub receipt_source: Option<bool>,
 }
 impl Order {
     pub fn terminal(&self) -> bool {
@@ -300,6 +301,7 @@ impl Account {
                 version: self.opening.version,
                 executed: ExecutionStats::default(),
                 reconcile_needed: false,
+                receipt_source: None,
             },
         );
         Ok(())

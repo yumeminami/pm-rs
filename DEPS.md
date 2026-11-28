@@ -6,7 +6,9 @@ The first engine follows the planned direct hyper HTTP/1.1 connection API,
 Tokio current-thread runtime and serde edge parsing. There is no pool, redirect
 handler or retry layer. Hyper is pinned at 1.7.0, hyper-util at 0.1.17 (Tokio
 adapter only), http-body-util at 0.1.3, and Tokio at 1.54.1 (rt/net/time only).
-TLS is not enabled: the executable rejects every non-loopback numeric address.
+That first milestone had no TLS and rejected every non-loopback numeric address.
+The receipt reader now enables the TLS configuration described below; order
+submission remains numeric-loopback-only.
 JSON uses serde 1.0.228 and serde_json 1.0.145. These are MIT/Apache-2.0 crates.
 hex 0.4.3 (MIT/Apache-2.0) handles edge encoding, avoiding another handwritten
 hex codec. Core crates gain no new dependencies.
@@ -37,10 +39,32 @@ that the complete trading system fits a budget it has not yet exercised.
 The execution-accounting component adds pm-venue, reusing the existing serde,
 serde_json and hex pins for bounded trade-page parsing. It adds no third-party
 package. The new settlement ledger uses alloc's BTreeMap with an explicit row
-capacity and remains no_std. HTTP transport and engine integration of these
-execution records are still pending.
+capacity and remains no_std. Format-2 engine integration now consumes normalized
+executions and verified CTF V2 receipts; authenticated CLOB discovery is pending.
 
 ## What R2 counts
+
+Receipt retrieval adds the planned TLS pair: tokio-rustls =0.26.6 with defaults
+off and ring/tls12 enabled, and webpki-roots =1.0.11 (Mozilla trust anchors).
+The venue reuses the engine's hyper, hyper-util and Tokio versions. Direct
+connection handshakes retain explicit deadlines and avoid a retry/pool layer.
+This rejects a new reqwest stack, host-dependent trust stores and hand-written
+TLS. No core dependency changes. aws-lc-rs must remain absent.
+
+The locked TLS addition measures 13 direct third-party dependencies and 90 total
+normal-edge packages on x86_64 Linux (80 third-party). aws-lc-rs remains absent.
+webpki-roots 1.0.11 licenses its root data under CDLA-Permissive-2.0; its section
+2.1 requires the license text alongside shared data. The repository retains
+that text in LICENSES/CDLA-Permissive-2.0.txt and release vendor archives must
+retain the crate's LICENSE. The cargo-deny permission is scoped to this exact
+package/version; no vulnerability is ignored. Other new TLS packages use the
+existing MIT/Apache/ISC allowlist.
+
+On Darwin 27.2.0 arm64 with Rust 1.93.0 and the existing release profile
+(debug=1, no stripping), the default-feature pm-engine executable grew from
+2,115,976 bytes at 8e49d5a to 4,452,168 bytes. The 2,336,192-byte delta includes
+the complete receipt/TLS integration, not just the TLS libraries. It is a size
+measurement, not a throughput or latency claim.
 
 Plan 3.2 calls a crate a direct third-party dependency if it is outside this
 repository and listed under `[dependencies]` in a release binary's Cargo.toml.

@@ -1,0 +1,11 @@
+[req]
+distinguished_name = subject
+x509_extensions = server
+prompt = no
+[subject]
+CN = localhost
+[server]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost,IP:127.0.0.1

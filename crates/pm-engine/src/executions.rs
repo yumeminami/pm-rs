@@ -56,12 +56,15 @@ impl ExecutionInput {
 pub struct RawExecution {
     pub body: Vec<u8>,
     pub sha256: [u8; 32],
+    #[serde(default)]
+    pub receipt: Option<Box<pm_venue::ReceiptEvidence>>,
 }
 impl RawExecution {
     pub fn new(body: Vec<u8>) -> Result<Self> {
         let result = Self {
             sha256: pm_codec::sha256(&body),
             body,
+            receipt: None,
         };
         result.input()?;
         Ok(result)
@@ -85,6 +88,8 @@ pub struct ExecutionDecision {
     pub reconcile_needed: bool,
     pub void_order: bool,
     pub alarm: bool,
+    #[serde(default)]
+    pub receipt: bool,
 }
 fn effect_name(effect: Effect) -> &'static str {
     match effect {
@@ -96,6 +101,54 @@ fn effect_name(effect: Effect) -> &'static str {
 }
 
 impl Account {
+    pub fn receipt_input(
+        &self,
+        id: u64,
+        evidence: &pm_venue::ReceiptEvidence,
+    ) -> Result<ExecutionInput> {
+        require(self.opening.version == 2, "receipt requires format 2")?;
+        let order = self
+            .orders
+            .get(&id)
+            .ok_or(Error::Invalid("unknown receipt order"))?;
+        require(
+            order.receipt_source != Some(false),
+            "cannot mix receipt and normalized executions",
+        )?;
+        let exchange = hex::decode(pm_venue::CTF_EXCHANGE.trim_start_matches("0x"))
+            .map_err(|_| Error::Invalid("exchange"))?
+            .try_into()
+            .map_err(|_| Error::Invalid("exchange"))?;
+        let checked = pm_venue::verify_receipt(
+            evidence,
+            &pm_venue::ExpectedReceipt {
+                order_hash: order.hash,
+                wallet: crate::wire::signer()?.address()?,
+                exchange,
+                instrument: order.intent.instrument(),
+                side: order.intent.side(),
+                builder: [0; 32],
+                metadata: [0; 32],
+            },
+        )?;
+        Ok(ExecutionInput {
+            id,
+            order_hash: format!("0x{}", hex::encode(order.hash)),
+            trade_id: format!("ctf-v2:137:0x{}", hex::encode(checked.transaction)),
+            token: order.input.token.clone(),
+            side: order.input.side.clone(),
+            collateral_micros: checked.collateral_micros,
+            quantity_micros: checked.quantity_micros,
+            cash_fee_micros: checked.cash_fee_micros,
+            share_fee_micros: 0,
+            status: "final".into(),
+            source: "direct".into(),
+            evidence_id: format!(
+                "receipt:{}",
+                hex::encode(pm_codec::sha256(&serde_json::to_vec(evidence)?))
+            ),
+        })
+    }
     pub fn plan_execution(&self, seq: u64, raw: &RawExecution) -> Result<ExecutionDecision> {
         require(
             self.opening.version == 2,
@@ -106,6 +159,18 @@ impl Account {
             .orders
             .get(&input.id)
             .ok_or(Error::Invalid("unknown execution order"))?;
+        require(
+            order
+                .receipt_source
+                .is_none_or(|source| source == raw.receipt.is_some()),
+            "cannot mix receipt and normalized executions",
+        )?;
+        if let Some(receipt) = &raw.receipt {
+            require(
+                input == self.receipt_input(input.id, receipt)?,
+                "execution differs from receipt",
+            )?;
+        }
         let hash = hex::decode(
             input
                 .order_hash
@@ -137,6 +202,7 @@ impl Account {
             reconcile_needed: order.reconcile_needed,
             void_order: false,
             alarm: false,
+            receipt: raw.receipt.is_some(),
         };
         let prior = self.executions.trade(&key).copied();
         let projection = self.executions.projected(key, terms, reported, source);
@@ -246,6 +312,7 @@ impl Account {
             "execution outcome drift",
         )?;
         order.executed = decision.counters;
+        order.receipt_source = Some(decision.receipt);
         order.reconcile_needed = decision.reconcile_needed;
         if decision.void_order {
             order.transition(pm_oms::OrderEvent::ExecutionReversed)?;

@@ -1,5 +1,6 @@
 //! A serial, journal-owned order lifecycle. See docs/ENGINE_SLICE.md.
-//! The executable presently accepts only the independent loopback venue.
+//! Order submission accepts only the independent loopback venue. Receipt
+//! verification can read HTTPS RPC providers without sending transactions.
 //! Replay never sends requests; all account state is derived from the journal.
 #![forbid(unsafe_code)]
 
@@ -19,6 +20,7 @@ pub enum Error {
     Types(pm_types::TypesError),
     Sign(pm_sign::SignError),
     Settlement(pm_ledger::SettlementError),
+    Venue(pm_venue::Error),
     Invalid(&'static str),
 }
 impl std::fmt::Display for Error {
@@ -43,6 +45,7 @@ convert!(pm_journal::OpenError, Open);
 convert!(pm_types::TypesError, Types);
 convert!(pm_sign::SignError, Sign);
 convert!(pm_ledger::SettlementError, Settlement);
+convert!(pm_venue::Error, Venue);
 pub type Result<T> = std::result::Result<T, Error>;
 
 fn require(condition: bool, why: &'static str) -> Result<()> {
