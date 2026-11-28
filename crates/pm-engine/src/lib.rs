@@ -1,0 +1,69 @@
+//! A serial, journal-owned order lifecycle. See docs/ENGINE_SLICE.md.
+//! The executable presently accepts only the independent loopback venue.
+//! Replay never sends requests; all account state is derived from the journal.
+#![forbid(unsafe_code)]
+
+mod engine;
+mod model;
+mod network;
+mod wire;
+pub use engine::run;
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    Journal(pm_journal::JournalError),
+    Open(pm_journal::OpenError),
+    Types(pm_types::TypesError),
+    Sign(pm_sign::SignError),
+    Invalid(&'static str),
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for Error {}
+macro_rules! convert {
+    ($ty:ty, $variant:ident) => {
+        impl From<$ty> for Error {
+            fn from(e: $ty) -> Self {
+                Self::$variant(e)
+            }
+        }
+    };
+}
+convert!(std::io::Error, Io);
+convert!(serde_json::Error, Json);
+convert!(pm_journal::JournalError, Journal);
+convert!(pm_journal::OpenError, Open);
+convert!(pm_types::TypesError, Types);
+convert!(pm_sign::SignError, Sign);
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn require(condition: bool, why: &'static str) -> Result<()> {
+    if condition {
+        Ok(())
+    } else {
+        Err(Error::Invalid(why))
+    }
+}
+
+fn checkpoint(name: &str) -> Result<()> {
+    #[cfg(feature = "fault-injection")]
+    if std::env::var("PM_ENGINE_PAUSE_AT").ok().as_deref() == Some(name) {
+        use std::io::Write;
+        println!("CHECKPOINT {name}");
+        std::io::stdout().flush()?;
+        let deadline = std::time::Instant::now()
+            .checked_add(std::time::Duration::from_secs(30))
+            .ok_or(Error::Invalid("crash hook deadline overflow"))?;
+        while std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        return Err(Error::Invalid("crash hook watchdog expired"));
+    }
+    let _ = name;
+    Ok(())
+}

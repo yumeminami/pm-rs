@@ -716,3 +716,28 @@ fn duplicate_hash_refused_across_intents_and_reopen() {
 pub(super) fn held_fixture(id: u64) -> (Prepared, Reservation) {
     fixtures::prepared(id)
 }
+
+#[test]
+fn token_and_signature_digest_must_match_the_reserved_request() {
+    let i = intent(77, OrderType::Fok, 0);
+    let r = reservation(i);
+    let body = String::from_utf8(signed(OrderType::Fok, 0)).unwrap();
+    let wrong_token = body.replace(
+        "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        "1234",
+    );
+    assert_eq!(
+        Prepared::from_intent(
+            i,
+            &r,
+            wrong_token.into_bytes(),
+            [0; 32],
+            sha256(&bytes(SIG))
+        ),
+        Err(J::MalformedRequest)
+    );
+    assert_eq!(
+        Prepared::from_intent(i, &r, body.into_bytes(), [0; 32], [0; 32]),
+        Err(J::MalformedRequest)
+    );
+}

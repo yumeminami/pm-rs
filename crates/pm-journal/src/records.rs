@@ -58,7 +58,7 @@ fn hex(bytes: &[u8]) -> String {
     }
     out
 }
-fn unhex(s: &str) -> Result<Vec<u8>> {
+pub(crate) fn unhex(s: &str) -> Result<Vec<u8>> {
     fn digit(b: u8) -> Result<u8> {
         match b {
             b'0'..=b'9' => Ok(b.wrapping_sub(b'0')),
@@ -164,6 +164,8 @@ impl Prepared {
             self.expiration.seconds(),
             intent.side(),
             amounts,
+            intent.instrument(),
+            &self.sig_sha256,
         )
     }
 

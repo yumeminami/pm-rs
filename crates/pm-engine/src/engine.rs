@@ -1,0 +1,401 @@
+//! Single writer orchestration. Every command opens, replays, completes any
+//! interrupted reply classification, acts once, then closes. Failures drop it.
+use crate::{
+    checkpoint,
+    model::{Account, Input, Observation, Opening},
+    network::{self, Reply},
+    require, wire, Error, Result,
+};
+use pm_journal::{Cancel, LiveBound, Prepared, Target, Writer};
+use pm_types::{CancelOrder, PlaceOrder};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, net::SocketAddr, path::Path};
+
+const SEGMENT: &str = "seg-00000000000000000001.pmj";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Control {
+    id: u64,
+    action: String,
+    reason: String,
+}
+struct Engine {
+    writer: Writer,
+    account: Account,
+    placement_hold: bool,
+}
+fn payload<T: Serialize>(value: &T) -> Result<Vec<u8>> {
+    let mut bytes = b"engine_json=".to_vec();
+    bytes.extend(serde_json::to_vec(value)?);
+    Ok(bytes)
+}
+fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    Ok(serde_json::from_slice(
+        bytes
+            .strip_prefix(b"engine_json=")
+            .ok_or(Error::Invalid("foreign engine record"))?,
+    )?)
+}
+fn append<T: Serialize>(writer: &mut Writer, kind: u16, value: &T) -> Result<u64> {
+    Ok(writer.append(kind, 0, 0, &payload(value)?)?)
+}
+fn commit(writer: &mut Writer) -> Result<pm_journal::Committed> {
+    writer.commit()?.ok_or(Error::Invalid("empty money commit"))
+}
+fn apply_control(account: &mut Account, command: &Control) -> Result<()> {
+    require(!command.reason.trim().is_empty(), "missing control reason")?;
+    let order = account
+        .orders
+        .get_mut(&command.id)
+        .ok_or(Error::Invalid("unknown intent"))?;
+    match command.action.as_str() {
+        "bound" => order.transition(pm_oms::OrderEvent::BoundExhausted)?,
+        "cancel-unknown" => order.transition(pm_oms::OrderEvent::CancelReplyLost)?,
+        "release" => {
+            order.transition(pm_oms::OrderEvent::OperatorReleased)?;
+            if let Some(r) = order.reservation.take() {
+                r.release(pm_risk::ReleaseReason::OperatorCommand)
+                    .map_err(|_| Error::Invalid("release"))?;
+            }
+        }
+        _ => return Err(Error::Invalid("unknown control")),
+    }
+    Ok(())
+}
+
+impl Engine {
+    fn initialize(dir: &Path, opening: Opening) -> Result<Self> {
+        let account = Account::new(opening.clone())?;
+        fs::create_dir_all(dir)?;
+        let (mut writer, _) = Writer::open_live(dir, 1, LiveBound::Fresh)?;
+        append(&mut writer, 515, &opening)?;
+        commit(&mut writer)?;
+        Ok(Self {
+            writer,
+            account,
+            placement_hold: false,
+        })
+    }
+
+    fn load(dir: &Path) -> Result<Self> {
+        let (writer, report) = Writer::open_live(dir, 1, LiveBound::KnownOnDisk)?;
+        let bytes = fs::read(dir.join(SEGMENT))?;
+        let mut tail = bytes.as_slice();
+        let mut account: Option<Account> = None;
+        let mut intents: BTreeMap<u64, Input> = BTreeMap::new();
+        let mut responses: BTreeMap<u64, Reply> = BTreeMap::new();
+        let mut reserved = None;
+        while !tail.is_empty() {
+            let frame =
+                pm_codec::decode_at(tail, 0).map_err(|_| Error::Invalid("journal frame"))?;
+            tail = tail
+                .get(frame.total_len()..)
+                .ok_or(Error::Invalid("frame length"))?;
+            let p = frame.payload;
+            if frame.header.kind == 1024 {
+                continue;
+            }
+            if frame.header.kind == 515 {
+                require(account.is_none(), "duplicate opening balance")?;
+                account = Some(Account::new(parse(p)?)?);
+                continue;
+            }
+            let a = account
+                .as_mut()
+                .ok_or(Error::Invalid("missing opening balance"))?;
+            match frame.header.kind {
+                1 => {
+                    let input: Input = parse(p)?;
+                    input.intent()?;
+                    intents.insert(input.id, input);
+                    reserved = None;
+                }
+                2 => reserved = Some(parse::<u64>(p)?),
+                3 => {
+                    let prepared = pm_journal::decode_prepared(p)?;
+                    let id = prepared.intent_id().get();
+                    require(reserved == Some(id), "Prepared without reservation")?;
+                    let input = intents
+                        .remove(&id)
+                        .ok_or(Error::Invalid("Prepared without intent"))?;
+                    wire::verify(&input, &prepared)?;
+                    a.prepared(input, *prepared.order_hash())?;
+                    reserved = None;
+                }
+                4 => {
+                    let reply: Reply = parse(p)?;
+                    require(a.orders.contains_key(&reply.id), "reply without order")?;
+                    responses.insert(frame.header.seq, reply);
+                }
+                5 | 7 => {
+                    let observed: Observation = parse(p)?;
+                    let reply = responses
+                        .remove(&observed.response_seq)
+                        .ok_or(Error::Invalid("duplicate or unbound observation"))?;
+                    let order = a
+                        .orders
+                        .get(&reply.id)
+                        .ok_or(Error::Invalid("unknown intent"))?;
+                    require(
+                        observed == wire::classify(observed.response_seq, &reply, order),
+                        "observation differs from evidence",
+                    )?;
+                    require(
+                        (frame.header.kind == 7) == (observed.matched > order.matched),
+                        "wrong observation kind",
+                    )?;
+                    a.observe(&observed)?;
+                }
+                8 => {
+                    let cancel = pm_journal::decode_cancel(p)?;
+                    let Target::OrderHash(hash) = cancel.target() else {
+                        return Err(Error::Invalid("cancel target"));
+                    };
+                    let order = a
+                        .orders
+                        .values_mut()
+                        .find(|o| &o.hash == hash)
+                        .ok_or(Error::Invalid("cancel without order"))?;
+                    order.transition(pm_oms::OrderEvent::CancelCommitted)?;
+                }
+                9 => apply_control(a, &parse(p)?)?,
+                _ => return Err(Error::Invalid("unsupported engine record")),
+            }
+        }
+        let mut engine = Self {
+            writer,
+            account: account.ok_or(Error::Invalid("journal was not initialized"))?,
+            placement_hold: report.placement_hold.is_some(),
+        };
+        // A complete response can survive a torn derived record. Finish from the
+        // original evidence exactly once, with no external request or new permit.
+        for (seq, reply) in responses {
+            engine.record_observation(seq, &reply)?;
+        }
+        let unfinished: Vec<_> = engine
+            .account
+            .orders
+            .values()
+            .filter(|o| o.state == pm_oms::OrderState::CancelInFlight)
+            .map(|o| o.input.id)
+            .collect();
+        for id in unfinished {
+            engine.control(Control {
+                id,
+                action: "cancel-unknown".into(),
+                reason: "restarted during cancellation; exact-order lookup required".into(),
+            })?;
+        }
+        Ok(engine)
+    }
+
+    fn record_observation(&mut self, seq: u64, reply: &Reply) -> Result<()> {
+        let order = self
+            .account
+            .orders
+            .get(&reply.id)
+            .ok_or(Error::Invalid("unknown intent"))?;
+        let observed = wire::classify(seq, reply, order);
+        let kind = if observed.matched > order.matched {
+            7
+        } else {
+            5
+        };
+        append(&mut self.writer, kind, &observed)?;
+        commit(&mut self.writer)?;
+        if kind == 7 {
+            checkpoint("after-trade-commit")?;
+        }
+        checkpoint("after-observation-commit")?;
+        self.account.observe(&observed)
+    }
+    fn record_reply(&mut self, reply: Reply) -> Result<()> {
+        checkpoint("after-http")?;
+        let seq = append(&mut self.writer, 4, &reply)?;
+        commit(&mut self.writer)?;
+        checkpoint("after-response-commit")?;
+        self.record_observation(seq, &reply)
+    }
+    fn place(&mut self, addr: SocketAddr, input: Input) -> Result<()> {
+        require(
+            !self.placement_hold
+                && !self.account.alarm
+                && !self
+                    .account
+                    .orders
+                    .values()
+                    .any(|o| o.state == pm_oms::OrderState::UnknownHeld),
+            "placements held",
+        )?;
+        let reservation = self.account.reserve(&input)?;
+        let (body, hash, sig) = wire::build(&input)?;
+        let prepared = Prepared::from_intent(input.intent()?, &reservation, body, hash, sig)?;
+        let mut outbox = self.writer.outbox::<PlaceOrder>();
+        append(&mut self.writer, 1, &input)?;
+        append(&mut self.writer, 2, &input.id)?;
+        let pending = self.writer.append_prepared(0, 0, prepared, &reservation)?;
+        outbox
+            .queue(pending)
+            .map_err(|_| Error::Invalid("outbox writer"))?;
+        checkpoint("before-prepared-commit")?;
+        let committed = commit(&mut self.writer)?;
+        self.account.prepared(input.clone(), hash)?;
+        checkpoint("after-prepared-commit")?;
+        let mut permits = outbox
+            .release(&committed)
+            .map_err(|_| Error::Invalid("outbox proof"))?;
+        require(permits.len() == 1, "place permit count")?;
+        let permit = permits.pop().ok_or(Error::Invalid("missing permit"))?;
+        let (_, _, _, bytes) = permit.into_request();
+        self.record_reply(network::request(addr, "POST", "/order", input.id, bytes)?)
+    }
+    fn lookup(&mut self, addr: SocketAddr, id: u64) -> Result<()> {
+        let order = self
+            .account
+            .orders
+            .get(&id)
+            .ok_or(Error::Invalid("unknown intent"))?;
+        if order.terminal() {
+            return Ok(());
+        }
+        let path = format!("/data/order/0x{}", hex::encode(order.hash));
+        self.record_reply(network::request(addr, "GET", &path, id, Vec::new())?)
+    }
+    fn recover(&mut self, addr: SocketAddr) -> Result<()> {
+        let ids: Vec<_> = self.account.orders.keys().copied().collect();
+        for id in ids {
+            for _ in 0..4 {
+                self.lookup(addr, id)?;
+                if self.account.orders.get(&id).is_some_and(|o| {
+                    !matches!(
+                        o.state,
+                        pm_oms::OrderState::Unknown
+                            | pm_oms::OrderState::UnknownHeld
+                            | pm_oms::OrderState::Ack
+                    )
+                }) {
+                    break;
+                }
+            }
+            if self
+                .account
+                .orders
+                .get(&id)
+                .is_some_and(|o| o.state == pm_oms::OrderState::Unknown)
+            {
+                self.control(Control {
+                    id,
+                    action: "bound".into(),
+                    reason: "four inconclusive direct queries; risk retained".into(),
+                })?;
+            }
+        }
+        Ok(())
+    }
+    fn cancel(&mut self, addr: SocketAddr, id: u64) -> Result<()> {
+        let order = self
+            .account
+            .orders
+            .get(&id)
+            .ok_or(Error::Invalid("unknown intent"))?;
+        if order.terminal() {
+            return Ok(());
+        }
+        pm_oms::apply(Some(order.state), pm_oms::OrderEvent::CancelCommitted)?;
+        let body = serde_json::to_vec(
+            &serde_json::json!({ "orderID": format!("0x{}", hex::encode(order.hash)) }),
+        )?;
+        let cancel = Cancel::new(Target::OrderHash(order.hash), Some(body))?;
+        let mut outbox = self.writer.outbox::<CancelOrder>();
+        outbox
+            .queue(self.writer.append_cancel(0, 0, cancel)?)
+            .map_err(|_| Error::Invalid("cancel queue"))?;
+        let committed = commit(&mut self.writer)?;
+        self.account
+            .orders
+            .get_mut(&id)
+            .ok_or(Error::Invalid("unknown intent"))?
+            .transition(pm_oms::OrderEvent::CancelCommitted)?;
+        checkpoint("after-cancel-commit")?;
+        let mut permits = outbox
+            .release(&committed)
+            .map_err(|_| Error::Invalid("cancel proof"))?;
+        require(permits.len() == 1, "cancel permit count")?;
+        let (_, _, _, bytes) = permits
+            .pop()
+            .ok_or(Error::Invalid("missing cancel permit"))?
+            .into_request();
+        self.record_reply(network::request(addr, "DELETE", "/order", id, bytes)?)?;
+        self.lookup(addr, id)
+    }
+    fn control(&mut self, control: Control) -> Result<()> {
+        append(&mut self.writer, 9, &control)?;
+        checkpoint("before-control-commit")?;
+        commit(&mut self.writer)?;
+        checkpoint("after-control-commit")?;
+        apply_control(&mut self.account, &control)
+    }
+}
+
+pub fn run(args: Vec<String>) -> Result<String> {
+    let usage = "init DIR CASH_MICROS TOKEN | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON";
+    let mut args = args.iter().map(String::as_str);
+    let command = args.next().ok_or(Error::Invalid(usage))?;
+    let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
+    let rest: Vec<_> = args.collect();
+    if command == "init" {
+        let [cash, token] = rest.as_slice() else {
+            return Err(Error::Invalid(usage));
+        };
+        let engine = Engine::initialize(
+            dir,
+            Opening {
+                version: 1,
+                cash: cash.parse().map_err(|_| Error::Invalid("cash"))?,
+                token: (*token).into(),
+                tick: "0.01".into(),
+            },
+        )?;
+        return engine.account.summary(false);
+    }
+    let mut engine = Engine::load(dir)?;
+    match (command, rest.as_slice()) {
+        ("info", []) => {}
+        ("place", [addr, input]) => {
+            let addr = network::address(addr)?;
+            require(
+                fs::metadata(input)?.len() <= 16_384,
+                "intent file too large",
+            )?;
+            engine.place(addr, serde_json::from_slice(&fs::read(input)?)?)?;
+        }
+        ("recover", [addr]) => engine.recover(network::address(addr)?)?,
+        ("cancel", [addr, id]) => engine.cancel(
+            network::address(addr)?,
+            id.parse().map_err(|_| Error::Invalid("id"))?,
+        )?,
+        ("release", [id, reason]) => {
+            let id = id.parse().map_err(|_| Error::Invalid("id"))?;
+            let order = engine
+                .account
+                .orders
+                .get(&id)
+                .ok_or(Error::Invalid("unknown intent"))?;
+            require(!reason.trim().is_empty(), "missing release reason")?;
+            if order.state != pm_oms::OrderState::Released {
+                require(
+                    order.state == pm_oms::OrderState::UnknownHeld,
+                    "release requires UnknownHeld",
+                )?;
+                engine.control(Control {
+                    id,
+                    action: "release".into(),
+                    reason: (*reason).into(),
+                })?;
+            }
+        }
+        _ => return Err(Error::Invalid(usage)),
+    }
+    engine.account.summary(engine.placement_hold)
+}

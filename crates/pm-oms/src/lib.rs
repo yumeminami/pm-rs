@@ -57,7 +57,7 @@ pub fn apply(
         (Some(Unknown | UnknownHeld | Ack | Live | PartiallyFilled), E::Partial(_)) => {
             PartiallyFilled
         }
-        (Some(Ack | Live | PartiallyFilled), E::CancelCommitted)
+        (Some(Ack | Live | PartiallyFilled | CancelUnknown), E::CancelCommitted)
         | (Some(CancelInFlight), E::Partial(_)) => CancelInFlight,
         (Some(CancelUnknown), E::Partial(_)) => CancelUnknown,
         (Some(CancelInFlight), E::CancelReplyLost) => CancelUnknown,

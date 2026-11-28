@@ -1,0 +1,254 @@
+//! The loopback envelope and observations bind instrument, account and economics.
+//! Parsing failures retain reservations. This model prices fills at the order
+//! limit; live operation must instead consume authoritative execution amounts.
+use crate::{
+    model::{Input, Observation, Order},
+    network::Reply,
+    require, Error, Result,
+};
+use pm_oms::OrderEvent;
+use pm_types::{InstrumentId, Price, Qty, Side, TypesError};
+use serde::Deserialize;
+
+#[cfg(test)]
+#[path = "wire_tests.rs"]
+mod tests;
+
+pub const OWNER: &str = "pm-rs-loopback";
+
+pub fn signer() -> Result<pm_sign::EoaSigner> {
+    // Public test material, never a live account or a configurable private key.
+    Ok(pm_sign::EoaSigner::new(&[1; 32])?)
+}
+fn digest(input: &Input) -> Result<[u8; 32]> {
+    let intent = input.intent()?;
+    let signer = signer()?;
+    let account = signer.address()?;
+    let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
+    let order = pm_sign::Order {
+        salt: pm_sign::word(&input.salt.to_be_bytes())?,
+        maker: account,
+        signer: account,
+        token_id: intent.instrument().bytes(),
+        maker_amount: pm_sign::word(&maker.micros().to_be_bytes())?,
+        taker_amount: pm_sign::word(&taker.micros().to_be_bytes())?,
+        side: u8::from(intent.side() == Side::Sell),
+        signature_type: 0,
+        timestamp: pm_sign::word(&input.timestamp_ms.to_be_bytes())?,
+        metadata: [0; 32],
+        builder: [0; 32],
+    };
+    let exchange = hex::decode("e111180000d2663c0091e4f400237545b87b996b")
+        .map_err(|_| Error::Invalid("exchange"))?
+        .try_into()
+        .map_err(|_| Error::Invalid("exchange"))?;
+    let hash = pm_sign::order_digest(
+        &pm_sign::Domain {
+            chain_id: 137,
+            exchange,
+        },
+        &order,
+    )?;
+    Ok(hash)
+}
+
+fn envelope(input: &Input, signature: &[u8; 65]) -> Result<Vec<u8>> {
+    let intent = input.intent()?;
+    let account = signer()?.address()?;
+    let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
+    let body = serde_json::json!({ "order": {
+        "salt": input.salt.to_string(), "maker": format!("0x{}", hex::encode(account)),
+        "signer": format!("0x{}", hex::encode(account)), "tokenId": input.token,
+        "makerAmount": maker.micros().to_string(), "takerAmount": taker.micros().to_string(),
+        "side": input.side, "signatureType": 0, "timestamp": input.timestamp_ms.to_string(),
+        "metadata": format!("0x{}", hex::encode([0; 32])), "builder": format!("0x{}", hex::encode([0; 32])),
+        "expiration": input.expiration.to_string(), "signature": format!("0x{}", hex::encode(signature)) },
+        "owner": OWNER, "orderType": input.order_type, "postOnly": false, "deferExec": false });
+    Ok(serde_json::to_vec(&body)?)
+}
+
+pub fn build(input: &Input) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    let hash = digest(input)?;
+    let signature = signer()?.sign(&hash)?;
+    Ok((
+        envelope(input, &signature)?,
+        hash,
+        pm_codec::sha256(&signature),
+    ))
+}
+
+/// Recovery verifies stored bytes and signatures, without creating a signature.
+pub fn verify(input: &Input, prepared: &pm_journal::Prepared) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Envelope {
+        order: Signature,
+    }
+    #[derive(Deserialize)]
+    struct Signature {
+        signature: String,
+    }
+    let value: Envelope = serde_json::from_slice(prepared.signed_order())?;
+    let signature: [u8; 65] = hex::decode(
+        value
+            .order
+            .signature
+            .strip_prefix("0x")
+            .ok_or(Error::Invalid("signature encoding"))?,
+    )
+    .map_err(|_| Error::Invalid("signature encoding"))?
+    .try_into()
+    .map_err(|_| Error::Invalid("signature length"))?;
+    let hash = digest(input)?;
+    pm_sign::verify_eoa(&hash, &signature, &signer()?.address()?)?;
+    require(
+        prepared.signed_order() == envelope(input, &signature)?
+            && prepared.order_hash() == &hash
+            && prepared.sig_sha256() == &pm_codec::sha256(&signature)
+            && prepared.expiration().seconds() == input.expiration
+            && prepared.order_type() == input.intent()?.order_type(),
+        "Prepared does not match intent",
+    )
+}
+
+#[derive(Deserialize)]
+struct Post {
+    success: bool,
+    #[serde(rename = "orderID")]
+    order_id: Option<String>,
+    status: String,
+}
+#[derive(Deserialize)]
+struct OpenOrder {
+    id: String,
+    status: String,
+    asset_id: String,
+    side: String,
+    price: String,
+    original_size: String,
+    size_matched: String,
+    expiration: String,
+    owner: String,
+    maker_address: String,
+    order_type: String,
+}
+fn matched(text: &str) -> Result<i64> {
+    match Qty::from_decimal_str(text) {
+        Ok(q) => Ok(q.micros()),
+        Err(TypesError::Zero) => Ok(0),
+        Err(e) => Err(e.into()),
+    }
+}
+fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
+    if order.terminal() {
+        return Ok(None);
+    }
+    if reply.method == "DELETE" {
+        return Ok((reply.status == 0).then_some((OrderEvent::CancelReplyLost, order.matched)));
+    }
+    if reply.status == 0 || reply.status == 404 || reply.status >= 500 {
+        return Ok(None);
+    }
+    if reply.status != 200 {
+        return Ok(None);
+    }
+    let hash = format!("0x{}", hex::encode(order.hash));
+    if reply.method == "POST" {
+        let post: Post = serde_json::from_slice(&reply.body)?;
+        if !post.success {
+            return Ok(None);
+        }
+        // Delayed acceptance can omit the id. It proves neither acceptance nor absence.
+        if post.order_id.is_none() {
+            return Ok(None);
+        }
+        require(
+            post.order_id.as_deref() == Some(&hash),
+            "POST hash mismatch",
+        )?;
+        return match post.status.to_ascii_uppercase().as_str() {
+            "LIVE" => Ok(Some((OrderEvent::PlaceAccepted, order.matched))),
+            "DELAYED" | "PENDING" | "MATCHED" => Ok(None),
+            _ => Err(Error::Invalid("POST status")),
+        };
+    }
+    require(reply.method == "GET", "unexpected HTTP method")?;
+    let Some(observed) = serde_json::from_slice::<Option<OpenOrder>>(&reply.body)? else {
+        return Ok(None);
+    };
+    require(
+        observed.id == hash
+            && observed.owner == OWNER
+            && observed
+                .maker_address
+                .eq_ignore_ascii_case(&format!("0x{}", hex::encode(signer()?.address()?))),
+        "order identity mismatch",
+    )?;
+    require(
+        InstrumentId::from_decimal_str(&observed.asset_id)? == order.intent.instrument()
+            && observed.side == order.input.side
+            && Price::from_decimal_str(&observed.price)? == order.intent.price()
+            && Qty::from_decimal_str(&observed.original_size)? == order.intent.size()
+            && observed.expiration.parse::<u64>().ok() == Some(order.input.expiration)
+            && observed.order_type == order.input.order_type,
+        "order economics mismatch",
+    )?;
+    let amount = matched(&observed.size_matched)?;
+    require(
+        amount >= order.matched && amount <= order.intent.size().micros(),
+        "cumulative fill mismatch",
+    )?;
+    require(
+        matches!(observed.status.as_str(), "LIVE" | "MATCHED" | "CANCELED"),
+        "invalid status",
+    )?;
+    let event = if amount == order.intent.size().micros() {
+        OrderEvent::Full(Qty::new(amount)?)
+    } else if observed.status == "CANCELED" {
+        OrderEvent::Canceled(Qty::new(amount).ok())
+    } else {
+        require(observed.status == "LIVE", "incomplete MATCHED order")?;
+        if amount > 0 {
+            OrderEvent::Partial(Qty::new(amount)?)
+        } else {
+            OrderEvent::Adopted
+        }
+    };
+    // Reject quantities whose exact micro-collateral cannot be represented.
+    if amount > order.matched {
+        pm_types::notional(
+            order.intent.price(),
+            Qty::new(
+                amount
+                    .checked_sub(order.matched)
+                    .ok_or(TypesError::Overflow)?,
+            )?,
+        )?;
+    }
+    Ok(Some((event, amount)))
+}
+pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
+    let mut observation = Observation {
+        response_seq: seq,
+        id: reply.id,
+        state: format!("{:?}", order.state),
+        matched: order.matched,
+        alarm: false,
+    };
+    match event(reply, order).and_then(|e| {
+        e.map(|(event, amount)| {
+            Ok((
+                pm_oms::apply(Some(order.state), event)?.ok_or(Error::Invalid("missing state"))?,
+                amount,
+            ))
+        })
+        .transpose()
+    }) {
+        Ok(Some((state, amount))) => {
+            observation.state = format!("{state:?}");
+            observation.matched = amount;
+        }
+        Ok(None) => {}
+        Err(_) => observation.alarm = true,
+    }
+    observation
+}

@@ -489,11 +489,16 @@ fn failed_outcome_append_prevents_acknowledgement() -> TestResult {
     let attempt = b"ATTEMPT\tPOST\t/order\tintent-1\n";
     // The snapshot fits under this per-file limit. Only the log starts
     // almost full, with exactly enough space for the ATTEMPT record.
-    let padding = BLOCKS * 512 - attempt.len();
+    let padding = FILE_LIMIT_BYTES - attempt.len();
     fs::File::create(&log)?.set_len(u64::try_from(padding)?)?;
     let mut socket = official_buy_socket(&server)?;
-    let mut byte = [0];
-    assert_eq!(socket.read(&mut byte)?, 0, "response began before OUTCOME");
+    let mut reply = String::new();
+    socket.read_to_string(&mut reply)?;
+    assert!(
+        reply.is_empty(),
+        "response began before OUTCOME: {reply}; log bytes={}",
+        log.metadata()?.len()
+    );
     assert_eq!(fs::read(log)?.get(padding..), Some(attempt.as_slice()));
     assert!(fs::read_to_string(dir.0.join("snapshot"))?.contains(ID));
     Ok(())
@@ -572,13 +577,15 @@ fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_pm-mock-exchange"))
 }
 
-// POSIX sh measures ulimit -f in 512-byte blocks.
-const BLOCKS: usize = 128;
+// Linux /bin/sh uses 512-byte blocks. Apple's /bin/sh uses 1024 even in
+// POSIX mode; keep the injected resource limit identical on both hosts.
+const FILE_LIMIT_BYTES: usize = 65_536;
+const SHELL_BLOCK_BYTES: usize = if cfg!(target_os = "macos") { 1024 } else { 512 };
 fn limited_command() -> Command {
     let mut command = Command::new("sh");
     command
         .args(["-c", r#"ulimit -f "$0" && exec "$@""#])
-        .arg(BLOCKS.to_string())
+        .arg((FILE_LIMIT_BYTES / SHELL_BLOCK_BYTES).to_string())
         .arg(env!("CARGO_BIN_EXE_pm-mock-exchange"));
     command
 }
@@ -587,10 +594,16 @@ fn limited_command() -> Command {
 fn failed_attempt_prevents_post() -> TestResult {
     let dir = Temp::new("attempt-limit")?;
     let server = Server::start_with(&dir.0, true, limited_command())?;
-    fs::File::create(dir.0.join("request-log.txt"))?.set_len(u64::try_from(BLOCKS * 512)?)?;
+    fs::File::create(dir.0.join("request-log.txt"))?.set_len(u64::try_from(FILE_LIMIT_BYTES)?)?;
     let snapshot = dir.0.join("snapshot");
     let before = fs::read(&snapshot)?;
-    assert_eq!(official_buy_socket(&server)?.read(&mut [0])?, 0);
+    let mut reply = String::new();
+    official_buy_socket(&server)?.read_to_string(&mut reply)?;
+    assert!(
+        reply.is_empty(),
+        "response began before ATTEMPT: {reply}; log bytes={}",
+        dir.0.join("request-log.txt").metadata()?.len()
+    );
     assert_eq!(fs::read(snapshot)?, before);
     Ok(())
 }

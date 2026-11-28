@@ -31,6 +31,11 @@ pub fn outcome(
 
 fn append(path: &Path, line: String) -> Result<()> {
     let mut file = OpenOptions::new().append(true).create(true).open(path)?;
+    // Darwin checks RLIMIT_FSIZE against the descriptor offset before applying
+    // O_APPEND. Start at EOF so file-size failure injection also works there.
+    // O_APPEND still determines the actual write position; the venue has one writer.
+    #[cfg(target_os = "macos")]
+    std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0))?;
     file.write_all(line.as_bytes())?;
     file.sync_all()?;
     Ok(())

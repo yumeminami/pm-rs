@@ -1,0 +1,11 @@
+{
+  "id": 1,
+  "token": "1234",
+  "side": "BUY",
+  "price": "0.44",
+  "size": "5",
+  "order_type": "GTD",
+  "expiration": 2000000000,
+  "salt": 1,
+  "timestamp_ms": 1700000000000
+}

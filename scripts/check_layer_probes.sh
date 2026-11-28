@@ -11,6 +11,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tmp=$(mktemp -d)
+# Match the canonical paths reported by Python and rustc (Darwin aliases /var).
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 tar -cf - Cargo.toml Cargo.lock rust-toolchain.toml crates scripts | tar -xf - -C "$tmp"
 # The injected Vec and String fixtures need alloc in the temporary pm-types crate.

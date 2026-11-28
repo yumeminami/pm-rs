@@ -42,7 +42,10 @@ pub(super) fn economics(
 ) -> Intent {
     Intent::new(
         IntentId::new(id).unwrap(),
-        InstrumentId::new([1; 32]).unwrap(),
+        InstrumentId::from_decimal_str(
+            "12345678900000000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .unwrap(),
         side,
         Price::from_decimal_str(price).unwrap(),
         Qty::from_decimal_str(size).unwrap(),

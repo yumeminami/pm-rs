@@ -84,7 +84,7 @@ fn committed_evidence_matrix_including_inconclusive_404() {
         ),
         (
             Some(CancelUnknown),
-            [err, err, l, x, m, c, c, x, err, err, err, err],
+            [err, err, l, x, m, c, c, x, err, i, err, err],
         ),
         (Some(Released), [err, r, r, r, r, r, r, r, r, r, r, r]),
     ];

@@ -1,5 +1,39 @@
 # Release dependencies
 
+## Executable engine integration
+
+The first engine follows the planned direct hyper HTTP/1.1 connection API,
+Tokio current-thread runtime and serde edge parsing. There is no pool, redirect
+handler or retry layer. Hyper is pinned at 1.7.0, hyper-util at 0.1.17 (Tokio
+adapter only), http-body-util at 0.1.3, and Tokio at 1.54.1 (rt/net/time only).
+TLS is not enabled: the executable rejects every non-loopback numeric address.
+JSON uses serde 1.0.228 and serde_json 1.0.145. These are MIT/Apache-2.0 crates.
+hex 0.4.3 (MIT/Apache-2.0) handles edge encoding, avoiding another handwritten
+hex codec. Core crates gain no new dependencies.
+
+pm-sign uses k256 0.14.0 (ecdsa, no defaults), sha3 0.10.8, hmac 0.12.1 and the
+existing sha2 0.10.9, all without default features. It is no_std and has no I/O.
+RustCrypto owns curve operations, RFC6979 and low-S signing; Python fixtures
+check eight V2 digests, seven EOA signatures and both HMAC messages. POLY_1271's
+order digest is covered but its wrapped signature is not implemented. base64
+0.22.1 is dev-only for the HMAC oracle.
+
+The integration audit rejected the initial k256 0.13.4 and Tokio 1.48.0 pins.
+[RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html)
+requires crypto-bigint >=0.7.6, outside elliptic-curve 0.13's permitted range;
+k256 0.14 upgrades that curve stack. Its newer digest dependencies coexist with
+the core's pinned SHA-256 implementation rather than changing the core for graph
+deduplication. [RUSTSEC-2026-0386](https://rustsec.org/advisories/RUSTSEC-2026-0386.html)
+requires a patched Tokio line. No advisory is suppressed. Signer byte vectors,
+process crash tests and cargo-deny gate these upgrades.
+
+`scripts/dep_count.sh` on this integration reports 11 direct third-party
+dependencies, 80 packages in the workspace normal-edge graph including 71
+third-party packages; aws-lc-rs is absent. The full release-root measurement
+remains incomplete because pm-ctl, pm-kill and pm-recorder do not exist yet.
+This graph is a superset for the currently implemented binaries, not evidence
+that the complete trading system fits a budget it has not yet exercised.
+
 ## What R2 counts
 
 Plan 3.2 calls a crate a direct third-party dependency if it is outside this

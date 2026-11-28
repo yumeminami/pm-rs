@@ -1,7 +1,7 @@
 //! P10 checks routing and signed economics before issuing a Pending. Walk skipped
 //! values as JSON too, so nested keys and malformed suffixes cannot pass.
 use crate::JournalError::{self, MalformedRequest};
-use pm_types::{Micros, OrderType, Side};
+use pm_types::{InstrumentId, Micros, OrderType, Side};
 use std::collections::BTreeSet;
 use std::str::Chars;
 
@@ -13,6 +13,8 @@ pub(crate) fn check(
     seconds: u64,
     side: Side,
     amounts: (Micros, Micros),
+    instrument: InstrumentId,
+    signature_sha256: &[u8; 32],
 ) -> Result<()> {
     let mut json = Json(
         std::str::from_utf8(bytes)
@@ -38,6 +40,8 @@ pub(crate) fn check(
                 "signatureType",
                 "makerAmount",
                 "takerAmount",
+                "tokenId",
+                "signature",
             ];
             let mut seen = BTreeSet::new();
             json.object(|json, key| {
@@ -53,6 +57,18 @@ pub(crate) fn check(
                     "signatureType" => require(json.eat('0')),
                     "makerAmount" => require(json.string()? == amounts.0.micros().to_string()),
                     "takerAmount" => require(json.string()? == amounts.1.micros().to_string()),
+                    "tokenId" => require(
+                        InstrumentId::from_decimal_str(&json.string()?)
+                            .map_err(|_| MalformedRequest)?
+                            == instrument,
+                    ),
+                    "signature" => {
+                        let signature = json.string()?;
+                        let bytes = crate::records::unhex(
+                            signature.strip_prefix("0x").ok_or(MalformedRequest)?,
+                        )?;
+                        require(bytes.len() == 65 && &pm_codec::sha256(&bytes) == signature_sha256)
+                    }
                     _ if fields.iter().any(|k| key.eq_ignore_ascii_case(k)) => {
                         Err(MalformedRequest)
                     }

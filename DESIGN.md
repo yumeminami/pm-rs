@@ -694,7 +694,7 @@ give no proof that an ambiguous send left the book.
 | Unknown, UnknownHeld, Ack, Live or PartiallyFilled | Definitive partial fill, including GET adoption | PartiallyFilled. Order rests with 0 < size_matched < size. Book only the new fill and hold the balance. |
 | Unknown (classified POST or GET), UnknownHeld (definitive GET), Ack, Live or PartiallyFilled | Full fill | Matched. Book the remaining fill and consume the reservation. Terminal here. Wire MATCHED carries no chain settlement proof (P3-4). |
 | Any active state | Definitive GET canceled | Canceled. Book any newly matched quantity first. Release only the unfilled remainder, original size minus size_matched. Terminal. |
-| Ack, Live or PartiallyFilled | Committed Cancel | CancelInFlight. Cancel may have been sent. Keep the outstanding hold. |
+| Ack, Live, PartiallyFilled or CancelUnknown | Committed Cancel | CancelInFlight. Cancel may have been sent. Keep the outstanding hold. Retrying a cancel never authorizes a new place POST or releases funds. |
 | CancelInFlight | Cancel ack alone, or partial trade during cancel | Remain CancelInFlight. Book any fill once. Hold the rest pending definitive evidence. |
 | CancelInFlight or CancelUnknown | Full fill then cancel-already-matched | Matched. Book the fill once. Spent risk stays consumed. |
 | CancelInFlight | Lost cancel reply | CancelUnknown. Query by hash. A second cancel gives no release. |
