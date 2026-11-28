@@ -1163,3 +1163,19 @@ the scan gate. Missing signing keys inhibit authorization but do not prevent
 receipt accounting or query/cancel. Runtime pause and latched balance-outage
 resume remain separate explicit controls. This does not provide continuous feeds,
 strategy orchestration, remote orphan reconciliation or full heartbeat/kill.
+
+## Public book observation
+
+The [market-stream extension](MARKET_STREAM.md) adds exact snapshot/delta books,
+a bounded continuous public WebSocket reader, independent connection status and
+durable input/decision replay. Only the service owner mutates and commits books.
+The reader loses readiness on transport loss/backpressure and requests a new
+snapshot after invalid input. Replay verifies recorded decisions without network
+I/O. Historical books do not grant current-process freshness or order authority.
+
+This closes the public CLOB book input gap for an experimental feature build.
+It does not port dual_mm/WVM, supply every external strategy input, cancel
+strategy quotes on FeedGap, qualify actual order-write freshness, reconcile
+remote orphans or qualify live funds. [Evidence](evidence/market-stream/README.md)
+separates local process oracles, public reads, default/enabled dependency graphs
+and remaining operational limits.

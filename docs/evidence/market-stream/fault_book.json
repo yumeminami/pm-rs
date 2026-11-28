@@ -1,0 +1,24 @@
+{
+  "live": false,
+  "crash_and_overflow": true,
+  "engine_sha256": "90319110926d73e5cc089924f80281207ec9984bbe99f6c0817c0a079da700b3",
+  "counts": {
+    "connections": 4,
+    "subscriptions": 4,
+    "pings": 1,
+    "control_pongs": 4,
+    "texts_sent": 113
+  },
+  "exact_book_digest": true,
+  "fragmented_message": true,
+  "invalid_input_resnapshot": true,
+  "oversized_frame_reconnected": true,
+  "ping_pong": true,
+  "offline_replay_identical": true,
+  "stale_book_not_refreshed_by_trade": true,
+  "heartbeat_timeout": false,
+  "proxy_refusal_timeout_and_tunnel": true,
+  "source_removal_refused": true,
+  "cash_micros": 10000000,
+  "orders": 0
+}

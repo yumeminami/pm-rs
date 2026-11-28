@@ -12,6 +12,8 @@ It also provides a persistent execution service with a local `pm-ctl` client,
 durable pause/resume and a STOP fence checked at actual socket writes.
 An optional bounded read worker continuously discovers trades, books finalized
 receipts and refreshes balances and wallet authorization while the service runs.
+An experimental `market-stream` build adds a public order-book reader with
+durable snapshot/delta replay; it currently observes data and does not run a strategy.
 It is not ready for live funds.
 
 Run the independent-process crash scenarios:
@@ -359,11 +361,20 @@ Enabling this mode is durable: later starts must supply maintenance configuratio
 Run `python3 scripts/smoke_maintenance.py` for the independent BUY, partial receipt,
 SIGKILL/restart, remaining receipt, funds/authorization refresh and SELL flow.
 
+For continuous public order books, build with `--features pm-engine/market-stream`
+and add the [book feed configuration](docs/MARKET_STREAM.md#operator-interface).
+`pm-ctl info` separates historical book state from the current connection and
+two-second observation age. Reconnect requires a new snapshot; queue overflow
+invalidates the connection. An explicit local CONNECT proxy is supported when
+direct egress is unavailable. This optional feature exceeds the default dependency
+budget (18 direct / 115 total versus 16 / 100), so default builds do not include it.
+See [measurements and remaining limits](docs/evidence/market-stream/README.md).
+
 Current live blockers: credential rotation/revocation, operator-controlled wallet
 and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and
 verification of authenticated discovery, balances and V3 budget order responses,
 CLOB balance-cache refresh, remote open-order/orphan reconciliation,
-independent heartbeat/kill controls, continuous feeds,
+independent heartbeat/kill controls, full strategy-input feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
 charged fees by itself. New order submission still accepts only loopback destinations

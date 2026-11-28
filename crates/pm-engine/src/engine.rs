@@ -35,6 +35,9 @@ mod market_commands;
 mod market_raw;
 #[path = "service.rs"]
 mod service;
+#[cfg(feature = "market-stream")]
+#[path = "stream_service.rs"]
+mod stream_service;
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
@@ -63,6 +66,8 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    #[cfg(feature = "market-stream")]
+    BookFeed(Box<crate::book_feed::Record>),
     Market(Box<crate::markets::Record>),
     Clock(Box<crate::clocks::Record>),
     Authorization(Box<crate::authorizations::Record>),
@@ -220,6 +225,8 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    #[cfg(feature = "market-stream")]
+                    ReconcileRecord::BookFeed(record) => a.apply_book_feed(&record)?,
                     ReconcileRecord::Market(record) => {
                         if let crate::markets::Event::Round { observation, .. } = &record.market {
                             let binding = &a

@@ -1,0 +1,5 @@
+{
+  "default_build_refuses_feature_journal": true,
+  "exit": 1,
+  "error": "Json(Error(\"data did not match any variant of untagged enum ReconcileRecord\", line: 0, column: 0))"
+}

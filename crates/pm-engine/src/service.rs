@@ -23,6 +23,9 @@ struct Config {
     transport: Route,
     #[serde(default)]
     maintenance: Option<maintenance::Config>,
+    #[cfg(feature = "market-stream")]
+    #[serde(default)]
+    book_feed: Option<pm_feeds::StreamConfig>,
 }
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
@@ -32,7 +35,13 @@ enum Route {
 }
 
 impl Engine {
-    fn runtime_control(&mut self, action: Action, uid: u32, id: &str, reason: &str) -> Result<()> {
+    pub(super) fn runtime_control(
+        &mut self,
+        action: Action,
+        uid: u32,
+        id: &str,
+        reason: &str,
+    ) -> Result<()> {
         let previous = self.account.runtime.as_ref();
         let old_session = previous.map_or(0, |r| r.session);
         let session = if action == Action::Start {
@@ -243,6 +252,11 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         "runtime requires format 2-5 and at most 512 orders",
     )?;
     let config: Config = serde_json::from_slice(&read_input(path)?)?;
+    #[cfg(feature = "market-stream")]
+    require(
+        engine.account.book_feed.is_none() || config.book_feed.is_some(),
+        "enrolled account requires book feed configuration",
+    )?;
     require(
         !engine
             .account
@@ -288,6 +302,11 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         "service startup requires explicit resume",
     )?;
     engine.service_active = true;
+    #[cfg(feature = "market-stream")]
+    let mut book_feed = config
+        .book_feed
+        .map(|config| stream_service::Feed::new(&mut engine, config))
+        .transpose()?;
     let mut maintenance = config
         .maintenance
         .map(|config| {
@@ -325,9 +344,16 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         if let Some(work) = maintenance.as_mut() {
             work.advance(&mut engine)?;
         }
+        #[cfg(feature = "market-stream")]
+        let had_feed = match book_feed.as_mut() {
+            Some(feed) => feed.advance(&mut engine)?,
+            None => false,
+        };
+        #[cfg(not(feature = "market-stream"))]
+        let had_feed = false;
         let wait = due
             .saturating_duration_since(Instant::now())
-            .min(Duration::from_millis(100));
+            .min(Duration::from_millis(if had_feed { 0 } else { 100 }));
         match requests.recv_timeout(wait) {
             Ok(work) => match engine.handle(
                 route,
@@ -338,6 +364,14 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
             ) {
                 Ok((mut response, shutdown)) => {
                     if response.ok {
+                        #[cfg(feature = "market-stream")]
+                        if let Some(feed) = &book_feed {
+                            response
+                                .data
+                                .as_object_mut()
+                                .ok_or(Error::Invalid("service response"))?
+                                .insert("book_stream".into(), feed.view(&engine.account)?);
+                        }
                         response
                             .data
                             .as_object_mut()

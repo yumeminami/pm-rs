@@ -1,0 +1,24 @@
+{
+  "mode": "session",
+  "live": false,
+  "execution_commit_crash": false,
+  "cursor_cycle_recovered": false,
+  "binary_sha256": "01bca9055abcc34573c7237f62e34d0ff56c273095f823f328b881bae85a251e",
+  "counts": {
+    "post": 2,
+    "get": 2,
+    "pages": 12,
+    "rpc": 176,
+    "missing_receipts": 1
+  },
+  "sessions": 2,
+  "cash_micros": 10260000,
+  "inventory_micros": 500000,
+  "cash_fees_micros": 40000,
+  "later_receipt_booked_first": true,
+  "keyless_receipt_recovery": true,
+  "duplicate_receipts_idempotent": true,
+  "sdk_order_bytes_verified": true,
+  "credential_canaries_absent": true,
+  "offline_replay_identical": true
+}

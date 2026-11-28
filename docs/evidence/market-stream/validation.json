@@ -1,0 +1,136 @@
+{
+  "date": "2026-11-28",
+  "platform": "macOS 27.2 arm64",
+  "rustc": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "python_versions": {
+    "initial_loopback": "3.9.6",
+    "CI_and_public_probe": "3.14.8"
+  },
+  "base_commit": "c72461e2e879dd02271fabff0349fca0c471259a",
+  "source_patch_paths": [
+    "Cargo.lock",
+    "crates",
+    "scripts",
+    ".github/workflows/ci.yml",
+    "docs/evidence/market-stream/public_frames.json"
+  ],
+  "source_patch_sha256": "4bd2fb7e0e7af08081736dd45c82ec29da5fa45e3309364842492cd3278670cd",
+  "default_ci": {
+    "workspace": {
+      "passed": 385,
+      "failed": 0,
+      "ignored": 2
+    },
+    "process": {
+      "passed": 73,
+      "failed": 0,
+      "ignored": 0
+    },
+    "all_checks_passed": true
+  },
+  "feature_ci": {
+    "workspace": {
+      "passed": 393,
+      "failed": 0,
+      "ignored": 2
+    },
+    "all_checks_passed": true,
+    "live_network_required": false
+  },
+  "release_library_tests": {
+    "passed": 82,
+    "failed": 0,
+    "ignored": 0
+  },
+  "release_book_integration_tests": {
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0
+  },
+  "default_release_binaries": {
+    "pm-engine": {
+      "bytes": 7522280,
+      "sha256": "c09386e36ca8d671df480318a80acd4ed404222162a57790767f7b2b7312b365"
+    },
+    "pm-ctl": {
+      "bytes": 1052360,
+      "sha256": "704c1b84dccab1d335afd52c3aa92fd099bd15058ce9cb9b22ebaea91a73da44"
+    },
+    "pm-mock-exchange": {
+      "bytes": 709200,
+      "sha256": "3d641cbd64c4d4ddfda39957dce904d57dbcc150d4a0962660ae710820b68a2d"
+    }
+  },
+  "feature_release_binaries": {
+    "pm-engine": {
+      "bytes": 8353816,
+      "sha256": "01bca9055abcc34573c7237f62e34d0ff56c273095f823f328b881bae85a251e"
+    },
+    "pm-ctl": {
+      "bytes": 1052360,
+      "sha256": "9f7218a4adb3fcf0a975f832ce56e71629f65ef19bab6a1c366352f5f066441b"
+    },
+    "pm-mock-exchange": {
+      "bytes": 709200,
+      "sha256": "3d641cbd64c4d4ddfda39957dce904d57dbcc150d4a0962660ae710820b68a2d"
+    }
+  },
+  "fault_debug_engine_sha256": "90319110926d73e5cc089924f80281207ec9984bbe99f6c0817c0a079da700b3",
+  "default_release_restored": true,
+  "dependency_graph": {
+    "default": {
+      "direct_external": 16,
+      "external": 86,
+      "including_workspace": 100
+    },
+    "market_stream": {
+      "direct_external": 18,
+      "external": 101,
+      "including_workspace": 115
+    },
+    "limit_raised": false,
+    "feature_promotion_exception": "pending",
+    "missing_release_roots": [
+      "pm-kill",
+      "pm-recorder"
+    ]
+  },
+  "live_orders": 0,
+  "public_frames": 7,
+  "independent_public_decimal_oracle": true,
+  "limitations": [
+    "Short public sample of one market; no throughput, long soak or profitability qualification",
+    "Local receipt age does not verify exchange event age or upstream sequence completeness",
+    "No dual_mm/WVM source port, FeedGap quote cancellation or actual-write book freshness qualification",
+    "No Linux/cross-uid or disk/power-loss runtime validation",
+    "random_differential_full and kill_full_matrix remain opt-in and unrun",
+    "Growing journal/replay cost and foreground synchronous order operations need capacity work",
+    "Remote orphan reconciliation, heartbeat/kill and live wallet/order qualification remain incomplete"
+  ],
+  "logs": {
+    "pm-rs-book-final-ci.log": "8d6ca11991fea8171ce0636cdcb443ea84e02d82ef01d33514f9595a027a6d67",
+    "pm-rs-book-feature-ci.log": "c38031c738963f3e007e3e6a149df2ce7833686406f4edfd24b08ca6b6be3f8e",
+    "pm-rs-book-release-library-tests.log": "cf86ff141cb76f3a7886db50d57ce51d5e6b16e15aabcdd8ab10ec10e8765e6c",
+    "pm-rs-book-release-integration-tests.log": "59a60e81760a3dab3e416cdb3a24803e8b3f5897c20adc8601fbccc97003d684",
+    "pm-rs-book-final-fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "pm-rs-book-release-final-build.log": "938e500038d27ad7509b7f8af4177ced70711c1e13152cdb1620d04a044326a8",
+    "pm-rs-book-default-release-build.log": "cadd5857217be69f7ae4b802fa5f178b2a32437fdcd9e70b2cd9e2ba210d8889",
+    "pm-rs-book-default-restore.log": "cb813e1404a61ab49d04a18bb831a42caa11edd69854109bbaa661f81b930ace",
+    "pm-rs-book-enabled-tree.txt": "56d9b1eb45be77ce940d9a22809911f25a32bc122b62a1f30c9c14879bb72107",
+    "pm-rs-book-default-tree.txt": "5da8b57da58bc6a0a9db399bf226713d4e10244d135522541208f015d6c9cca5"
+  },
+  "artifacts": {
+    "default_reject.json": "ae737962f3de8027d8182dbc229c0f676bb97531031b8ad4914892597dfbe24b",
+    "fault_book.json": "13898959c3ee95c49e05531bf057ef17309c555857743a028bcbf2864317c5e9",
+    "legacy_runtime.json": "f23ab29ba4be1a937cd306f1e19a195b74f7d2a0fa7a7eee263ad8742ca231b5",
+    "network_diagnostic.json": "15fa44451888111adb7e3ac72f15deb21eae7643acc2350354aaa6b532db9e10",
+    "public_direct_attempt.json": "2e491ada6ed3bae055ac7c91080239c3c4b3dfc08587b0c1ca6cbdf9a128aa28",
+    "public_frames.json": "83a7d3a4c526f51085dca811997a5a7cc0a6a5d3f4483f57a70d62bd337f19e3",
+    "public_metadata.json": "67a82399ce90c7bf8105d5f7bf7517ed9eee2cf39219ec06d28e35a03c90794f",
+    "public_proxy_release.json": "f29f0b4d65ba0a361ce50298e52f4d01e2c98f9fdbcaa9204c0cfb999f8a8296",
+    "public_reference.json": "558093be742d6f3942c29cd79a2d5afd6c409ca03f1187ae598c9aa069247145",
+    "release_book.json": "c9895057596f2accd5eda5073b47f004ff476a6250700e5b197563bca71b7ca9",
+    "release_book_direct.json": "8c74e580c48159e9c732eff62266dafce99c0630b669b3cb106a009f892d5835",
+    "release_maintenance.json": "ee4d3a526b9725bffa149969c75f742f881a2db8b1f79efd0f484a4df097a0a6"
+  }
+}

@@ -6,6 +6,8 @@
 
 mod authorizations;
 mod balances;
+#[cfg(feature = "market-stream")]
+mod book_feed;
 mod clocks;
 mod control_socket;
 mod discovery;

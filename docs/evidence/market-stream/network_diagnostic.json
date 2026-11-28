@@ -1,0 +1,16 @@
+[
+  {
+    "route": "direct",
+    "status": "000",
+    "exit": 28,
+    "elapsed_seconds": 3.03,
+    "error": "curl: (28) Failed to connect to ws-subscriptions-clob.polymarket.com port 443 after 3011 ms: Timeout was reached"
+  },
+  {
+    "route": "system-local-proxy",
+    "status": "101",
+    "exit": 28,
+    "elapsed_seconds": 5.02,
+    "error": "curl: (28) Operation timed out after 5003 milliseconds with 0 bytes received"
+  }
+]

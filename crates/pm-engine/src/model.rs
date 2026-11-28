@@ -259,6 +259,8 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 }
 
 pub struct Account {
+    #[cfg(feature = "market-stream")]
+    pub book_feed: Option<crate::book_feed::Tracking>,
     pub runtime: Option<crate::runtime_control::State>,
     pub market: Option<crate::markets::Tracking>,
     pub clock: Option<crate::clocks::Tracking>,
@@ -301,6 +303,8 @@ impl Account {
             binding.validate()?;
         }
         Ok(Self {
+            #[cfg(feature = "market-stream")]
+            book_feed: None,
             runtime: None,
             market: None,
             clock: None,
@@ -636,6 +640,16 @@ impl Account {
                 fields.insert("available_shares_micros".into(), serde_json::json!(0));
                 fields.insert("alarm".into(), serde_json::json!(true));
             }
+        }
+        #[cfg(feature = "market-stream")]
+        if let Some(feed) = &self.book_feed {
+            summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?
+                .insert(
+                    "book_feed".into(),
+                    serde_json::json!({"historical":feed.view()?}),
+                );
         }
         Ok(serde_json::to_string(&summary)?)
     }

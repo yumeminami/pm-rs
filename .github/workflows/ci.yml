@@ -1,8 +1,8 @@
 # Lean on purpose: this is a private repository on the free tier, so minutes
 # are a budget. Pull requests and manual runs (no push trigger, no duplicate runs), docs-only
 # changes skip the run, a newer push cancels the older run, and the cargo
-# registry and the cargo-deny binary are cached. scripts/ci.sh is the single
-# entry point; the rd001 run of it is the evidence of record.
+# registry and the cargo-deny binary are cached. scripts/ci.sh gates the default
+# build; ci_market_stream.sh separately exercises the experimental feature.
 name: ci
 on:
   workflow_dispatch:
@@ -40,3 +40,5 @@ jobs:
       - name: Install strace for mock durability tests
         run: sudo apt-get update && sudo apt-get install -y strace
       - run: scripts/ci.sh
+      - name: Experimental market stream (no live network)
+        run: bash scripts/ci_market_stream.sh

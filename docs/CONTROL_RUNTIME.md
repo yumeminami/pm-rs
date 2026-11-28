@@ -198,3 +198,19 @@ The new workspace member consumes the existing graph's last package slot:
 100 packages including workspace crates, 86 external, 16 direct external.
 No dependency limit was raised. Later executables require reducing the graph or
 reusing an existing package; they must not silently relax the cap.
+
+## Experimental public book observer
+
+The optional `market-stream` build accepts `book_feed` configuration alongside
+maintenance; see [configuration and constraints](MARKET_STREAM.md#operator-interface).
+The reader has no signing or order authority. It can run while paused, and does
+not turn operator order commands into a strategy. `INFO` adds `book_stream` for
+ephemeral connection/freshness and `book_feed.historical` for the durable fold.
+An enrolled account requires feed configuration on every start. Each new runtime
+session clears readiness and gets a fresh snapshot; offline `info` reports only
+the historical fold. Default builds reject the new configuration/journal records.
+
+This enabled build measures 18 direct / 115 total dependencies and is explicitly
+experimental pending the plan's dependency exception. The earlier 16 / 100 count
+still applies to default builds. Feed-driven quote cancellation and freshness
+checks at actual order writes remain prerequisites for strategy integration.

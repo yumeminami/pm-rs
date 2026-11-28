@@ -10,6 +10,11 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
+extern crate alloc;
+
+mod book;
+pub use book::{BookError, BookLevel, BookUpdate, DepthBook, BOOK_SIDE_LIMIT};
+
 mod budget;
 mod decimal;
 pub use budget::BuyBudget;

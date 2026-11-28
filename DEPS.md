@@ -1,5 +1,46 @@
 # Release dependencies
 
+## Experimental continuous public book
+
+`pm-engine/market-stream` enables two exact optional edge dependencies:
+`tokio-tungstenite =0.30.0` (MIT, default features disabled, `handshake` only) and
+`futures-util =0.3.34` (MIT OR Apache-2.0, defaults disabled, `sink` and `std`).
+They supply maintained WebSocket framing/upgrade and the sink/stream extension
+traits used to drive it. They are std edge dependencies; the bounded integer
+book adds only `alloc` to the existing no_std pm-types core.
+
+The reader reuses the existing Tokio runtime, ring-backed tokio-rustls and
+webpki-roots configuration. It does not enable tungstenite's default connection
+or TLS feature stacks. An explicit numeric-loopback HTTP proxy uses the already
+present Hyper CONNECT implementation and keeps TLS end-to-end. No proxy, TLS or
+HTTP crate is added by that routing option. aws-lc-rs remains absent.
+
+Measured normal-edge workspace graphs for x86_64 Linux are:
+
+| Build | Direct external | External packages | Including workspace |
+| --- | ---: | ---: | ---: |
+| Default | 16 | 86 | 100 |
+| Explicit market-stream feature | 18 | 101 | 115 |
+
+This is a workspace superset; pm-kill and pm-recorder are still missing release
+roots. The optional build exceeds the plan's 16 / 100 budget and is experimental,
+pending the exception procedure in [plan section 3.2](docs/RUST_REBUILD_PLAN.md#32-依赖表完整).
+No default feature or dependency limit is raised. Testing/auditing this feature
+does not approve it as a default production build.
+
+Rejected alternatives are handwritten WebSocket parsing (another framing,
+fragmentation and control-message implementation to audit), a broad SDK/client
+stack (unnecessary surface and cost), and replacing working cryptographic or
+calendar primitives simply to make the package count look smaller. Keeping a
+separately compiled prototype makes the implementation, dependency cost and
+public-network evidence reviewable before a promotion decision.
+
+The macOS arm64 release engine is 7,522,280 bytes by default and 8,353,816 bytes
+with the feature: +831,536 bytes (11.05%), with the repository's existing
+`debug=1` release symbols. [Validation and binary hashes](docs/evidence/market-stream/validation.json)
+record the corresponding default build, platform, exact graphs and checks.
+This is executable file size, not resident memory or a Linux size measurement.
+
 ## Executable engine integration
 
 The first engine follows the planned direct hyper HTTP/1.1 connection API,
