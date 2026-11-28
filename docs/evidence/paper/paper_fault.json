@@ -1,0 +1,35 @@
+{
+  "engine_sha256": "32f0f79c6d37f55d1ca877172af5d1c62c695adf48093e4aae9b3d10039f3b06",
+  "results": [
+    {
+      "model": "conservative",
+      "maker_shares": 2,
+      "expected_cash": 86748000,
+      "expected_shares": 28285714,
+      "decimal_oracle": true,
+      "offline_identical": true,
+      "gap_canceled": true,
+      "restart_paused": true,
+      "provisional_credit_rejected": true
+    },
+    {
+      "model": "optimistic",
+      "maker_shares": 3,
+      "expected_cash": 86344000,
+      "expected_shares": 29285714,
+      "decimal_oracle": true,
+      "offline_identical": true,
+      "gap_canceled": true,
+      "restart_paused": true,
+      "provisional_credit_rejected": true
+    },
+    {
+      "model": "optimistic",
+      "committed_fill_sigkill": true,
+      "duplicate_execution": false
+    }
+  ],
+  "credential_rejected": true,
+  "foreign_journal_rejected": true,
+  "public_connections": 6
+}

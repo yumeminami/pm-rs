@@ -165,6 +165,7 @@ impl Engine {
             .ok_or(Error::Invalid("service state"))?;
         let mut shutdown = false;
         match &request.action {
+            Command::PaperResolve { .. } => return error("paper-only-command"),
             Command::Info => {}
             Command::Pause { reason } => {
                 self.runtime_control(Action::Pause, work.uid, &request.request_id, reason)?

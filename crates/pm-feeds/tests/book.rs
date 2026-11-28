@@ -8,6 +8,53 @@
 use pm_feeds::{BookBinding, BookTracker, StreamEvent};
 use pm_types::InstrumentId;
 use serde_json::{json, Value};
+fn facts(s: &mut BookTracker, v: Value) -> Vec<pm_feeds::MarketFact> {
+    let sequence = s.summary().unwrap().sequence + 1;
+    s.apply_with_facts(&StreamEvent::Frame {
+        generation: s.generation(),
+        sequence,
+        received_ns: sequence,
+        text: v.to_string(),
+    })
+    .unwrap()
+}
+#[test]
+fn parser_versions_preserve_legacy_replay_and_new_frames_are_atomic() {
+    let trade = json!({"event_type":"last_trade_price","market":format!("0x{}",hex::encode([3;32])),"asset_id":"1234","timestamp":"1002","price":"0.43","side":"buy","size":""});
+    let mut legacy = state();
+    let mut snap = snapshot();
+    snap["tick_size"] = json!(42);
+    frame(&mut legacy, snap);
+    assert!(legacy.ready());
+    assert!(facts(&mut legacy, trade.clone()).is_empty());
+    assert!(!legacy.ready());
+    let mut binding = state().binding;
+    binding.version = 2;
+    let mut modern = BookTracker::new(binding).unwrap();
+    modern
+        .apply(&StreamEvent::Connected { generation: 1 })
+        .unwrap();
+    let mut snap = snapshot();
+    snap["tick_size"] = json!("0.01");
+    assert_eq!(facts(&mut modern, snap).len(), 2);
+    assert!(matches!(
+        facts(&mut modern, trade.clone()).first(),
+        Some(pm_feeds::MarketFact::Trade {
+            size: None,
+            side: pm_types::Side::Buy,
+            ..
+        })
+    ));
+    let mut change = change("2");
+    change["price_changes"][1]["side"] = json!("buy");
+    change["price_changes"][1]["best_bid"] = json!("");
+    assert_eq!(facts(&mut modern, change).len(), 1);
+    assert!(modern.ready());
+    let mut sized = trade;
+    sized["size"] = json!("1.234567");
+    assert!(facts(&mut modern, json!([sized,{"event_type":"unknown"}])).is_empty());
+    assert!(!modern.ready());
+}
 fn state() -> BookTracker {
     let mut s = BookTracker::new(BookBinding {
         version: 1,

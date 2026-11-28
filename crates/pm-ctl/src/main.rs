@@ -71,6 +71,7 @@ fn run(args: &[String]) -> Result<bool> {
                 ("shutdown", [reason]) => Action::Shutdown { reason: (*reason).into() },
                 ("cancel", [order]) => Action::Cancel { id: order.parse()? },
                 ("cancel-all", []) => Action::CancelAll,
+                ("paper-resolve", [payout, reference]) => Action::PaperResolve { payout_pips: payout.parse()?, reference: (*reference).into() },
                 ("place", [file]) => {
                     let mut bytes = Vec::new();
                     std::fs::File::open(file)?.take(16_385).read_to_end(&mut bytes)?;

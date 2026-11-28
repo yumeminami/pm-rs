@@ -15,7 +15,7 @@ pub const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
 pub const QUEUE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const CLIENT_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub version: u8,
@@ -23,13 +23,14 @@ pub struct Request {
     pub request_id: String,
     pub action: Action,
 }
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Action {
     Info,
     Pause { reason: String },
     Resume { approval: String },
     ResumeBalances { approval: String },
+    PaperResolve { payout_pips: u32, reference: String },
     Place { input: serde_json::Value },
     Cancel { id: u64 },
     CancelAll,
@@ -85,6 +86,10 @@ impl Request {
                 Action::Resume { approval } | Action::ResumeBalances { approval } => {
                     self.session > 0 && valid_id(approval)
                 }
+                Action::PaperResolve {
+                    payout_pips,
+                    reference,
+                } => self.session > 0 && [0, 10000].contains(payout_pips) && valid_id(reference),
                 Action::Cancel { id } => self.session > 0 && *id > 0,
                 Action::Place { .. } | Action::CancelAll => self.session > 0,
             }

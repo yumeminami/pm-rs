@@ -14,6 +14,10 @@ An optional bounded read worker continuously discovers trades, books finalized
 receipts and refreshes balances and wallet authorization while the service runs.
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.
+The experimental `paper` feature connects public inputs to conservative/optimistic
+simulated fills, risk holds and provisional/final/reversed accounting, with durable
+offline replay. It accepts unsigned manual intents and has no automatic strategy
+or real-fill calibration. [Run a paper experiment](docs/PAPER_RUNBOOK.md).
 It is not ready for live funds.
 
 Run the independent-process crash scenarios:
@@ -369,6 +373,11 @@ invalidates the connection. An explicit local CONNECT proxy is supported when
 direct egress is unavailable. This optional feature exceeds the default dependency
 budget (18 direct / 115 total versus 16 / 100), so default builds do not include it.
 See [measurements and remaining limits](docs/evidence/market-stream/README.md).
+
+For a credential-free execution experiment use `--features pm-engine/paper` and
+the [paper runbook](docs/PAPER_RUNBOOK.md). Paper and live journals reject each
+other. `python3 scripts/smoke_paper.py` runs an independent process/Decimal oracle.
+See the [paper validation evidence and limits](docs/evidence/paper/README.md).
 
 Current live blockers: credential rotation/revocation, operator-controlled wallet
 and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and

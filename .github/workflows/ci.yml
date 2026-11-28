@@ -42,3 +42,5 @@ jobs:
       - run: scripts/ci.sh
       - name: Experimental market stream (no live network)
         run: bash scripts/ci_market_stream.sh
+      - name: Experimental paper execution (no credentials)
+        run: bash scripts/ci_paper.sh

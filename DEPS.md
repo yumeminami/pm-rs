@@ -2,6 +2,14 @@
 
 ## Experimental continuous public book
 
+`pm-engine/paper` depends on `market-stream` and adds no packages. Its pure matching
+module remains under pm-oms; default dependency limits are unchanged. The pending
+market-stream exception also applies to the paper build.
+The measured macOS arm64 paper release executable is 8,783,096 bytes with
+`debug=1` symbols; [paper validation](docs/evidence/paper/validation.json) records
+the build hash, graph and restored default executable. No capacity/latency claim
+is inferred from executable size.
+
 `pm-engine/market-stream` enables two exact optional edge dependencies:
 `tokio-tungstenite =0.30.0` (MIT, default features disabled, `handshake` only) and
 `futures-util =0.3.34` (MIT OR Apache-2.0, defaults disabled, `sink` and `std`).

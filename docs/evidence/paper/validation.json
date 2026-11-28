@@ -1,0 +1,99 @@
+{
+  "recorded_at_utc": "2026-11-28T13:08:41.805497+00:00",
+  "base_commit": "e86bc510753cd60773c09ffcb02ec0fe8266a8ac",
+  "implementation_patch_sha256": "15af0ca3bef8f1c53fd5bb4417ce9b9212addb664d176d9a487e4c6435ae494a",
+  "implementation_patch_command": "git diff --binary BASE_COMMIT -- . :(exclude)docs/evidence/paper",
+  "host": {
+    "system": "Darwin",
+    "release": "27.2",
+    "machine": "arm64",
+    "rust": "rustc 1.93.0 (254b59607 2026-01-19)",
+    "python": "3.14.8"
+  },
+  "checks": {
+    "default_ci": {
+      "status": "passed",
+      "workspace_passed": 392,
+      "process_passed": 73,
+      "ignored": 2,
+      "log_sha256": "51acf8cdc2047f3348d6357fd8f9219376fd57528a3d02a499380027677a06cf"
+    },
+    "market_stream_ci": {
+      "status": "passed",
+      "workspace_passed": 401,
+      "ignored": 2,
+      "log_sha256": "7ffdfaacfda7f87bb0ddb85dc0d90c6679d58f9c639149fdfc045647097712c2"
+    },
+    "paper_ci": {
+      "status": "passed",
+      "workspace_passed": 410,
+      "release_selected_passed": 100,
+      "ignored": 2,
+      "release_process_oracles": 2,
+      "fault_process_oracles": 3,
+      "log_sha256": "35987b8e1de5270ceaced092226ca4cdd13388b874338cdcaf4c7f1f75d623b3"
+    },
+    "post_restore": {
+      "default_release_runtime": "passed",
+      "default_release_maintenance": "passed",
+      "fmt": "passed",
+      "design_comments": "passed",
+      "core_purity": "passed",
+      "venue_words": "passed",
+      "diff_check": "passed"
+    },
+    "initial_feature_lint": {
+      "status": "corrected",
+      "reason": "three forbidden indexing expressions in a test fixture; changed to checked access",
+      "log_sha256": "f6fdeb887c03b639b69bde5f35d25010bbbed14ccd9c0b8ee32eaa962649db09"
+    }
+  },
+  "binaries": {
+    "paper_release": {
+      "bytes": 8783096,
+      "sha256": "e11a7db2d6dc68de7a1e196d4d0387021fe48954bbbae95ae0ca9338d2b064e6",
+      "features": [
+        "paper"
+      ]
+    },
+    "paper_fault_debug": {
+      "bytes": 26236152,
+      "sha256": "32f0f79c6d37f55d1ca877172af5d1c62c695adf48093e4aae9b3d10039f3b06",
+      "features": [
+        "paper",
+        "fault-injection"
+      ]
+    },
+    "default_release": {
+      "bytes": 7524344,
+      "sha256": "7691aba95ef14516e62b5c4f806b60b6a56184a290ba95ecaed34adcec755cd5",
+      "features": []
+    }
+  },
+  "dependencies": {
+    "default": {
+      "direct": 16,
+      "total_with_workspace": 100,
+      "external": 86
+    },
+    "paper": {
+      "direct": 18,
+      "total_with_workspace": 115,
+      "external": 101
+    },
+    "new_packages": 0,
+    "experimental_exception": "pending, cap unchanged"
+  },
+  "limitations": [
+    "uncalibrated counterfactual matching",
+    "original strategy source and parameters unavailable",
+    "public trade aggressor-side interpretation is an assumption",
+    "no real-fill/fee calibration",
+    "no live orders or wallet transactions",
+    "no automatic resolution or redemption",
+    "no Linux/cross-uid execution",
+    "two pre-existing opt-in long tests not run",
+    "no sustained resource/latency/soak or power-loss qualification",
+    "one segment, conservative 64 MiB journal cap, 512 orders and 4096 executions"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "paper_version": 1,
+  "parser_version": 2,
+  "token": "1234",
+  "source": {
+    "version": 1,
+    "endpoint": "ws://127.0.0.1:1234/ws/market",
+    "condition_id": "0x0303030303030303030303030303030303030303030303030303030303030303"
+  },
+  "model": "conservative",
+  "cash_micros": 100000000,
+  "shares_micros": 0,
+  "tick_pips": 100,
+  "market_end_ms": 4102444800000,
+  "book_max_age_ms": 5000,
+  "submit_latency_ms": 50,
+  "cancel_latency_ms": 50,
+  "settlement_delay_ms": 1000,
+  "maker_fee_bps": 100,
+  "taker_fee_bps": 200,
+  "late_window_ms": 60000,
+  "profitable_rollback_bps": 10000,
+  "unprofitable_rollback_bps": 0,
+  "seed": 7
+}

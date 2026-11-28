@@ -16,12 +16,36 @@ pub struct BookBinding {
 impl BookBinding {
     pub fn validate(&self) -> Result<()> {
         require(
-            self.version == 1 && self.provider != [0; 32] && self.condition != [0; 32],
+            [1, 2].contains(&self.version) && self.provider != [0; 32] && self.condition != [0; 32],
             "book binding",
         )?;
         InstrumentId::new(self.instrument).map_err(|_| Error::Field("book instrument"))?;
         Ok(())
     }
+}
+/// Validated facts in wire order; returned only after the whole frame succeeds.
+/// Public trade side is raw venue side, not verified account execution evidence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MarketFact {
+    Snapshot {
+        at: u64,
+        bids: Vec<pm_types::BookLevel>,
+        asks: Vec<pm_types::BookLevel>,
+    },
+    Changes {
+        at: u64,
+        updates: Vec<pm_types::BookUpdate>,
+    },
+    Tick {
+        at: u64,
+        pips: u32,
+    },
+    Trade {
+        at: u64,
+        side: pm_types::Side,
+        price: pm_types::Price,
+        size: Option<pm_types::Qty>,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -119,6 +143,13 @@ impl BookTracker {
     pub fn generation(&self) -> u64 {
         self.generation
     }
+    /// Includes the trade timestamp used to suppress older prints, which is not
+    /// part of the legacy display summary. Existing summaries stay unchanged.
+    pub fn state_digest(&self) -> Result<[u8; 32]> {
+        let bytes = serde_json::to_vec(&(self.summary()?, self.last_trade))
+            .map_err(|_| Error::Field("book state digest"))?;
+        Ok(pm_codec::sha256(&bytes))
+    }
     pub(crate) fn observe_book(&mut self) {
         self.book_sequence = self.sequence;
     }
@@ -162,6 +193,10 @@ impl BookTracker {
         self.fault = Some(reason.into());
     }
     pub fn apply(&mut self, event: &StreamEvent) -> Result<()> {
+        self.apply_with_facts(event).map(|_| ())
+    }
+    pub fn apply_with_facts(&mut self, event: &StreamEvent) -> Result<Vec<MarketFact>> {
+        let mut facts = Vec::new();
         match event {
             StreamEvent::Connected { generation } => {
                 require(*generation > self.generation, "book connection generation")?;
@@ -205,16 +240,17 @@ impl BookTracker {
                 self.received_ns = *received_ns;
                 let mut next = self.clone();
                 match crate::book_parse::apply(&mut next, text) {
-                    Ok(()) => {
+                    Ok(parsed) => {
                         if next.book.timestamp_ms().is_some() {
                             next.fault = None;
                         }
                         *self = next;
+                        facts = parsed;
                     }
                     Err(_) => self.invalidate("invalid-market-message"),
                 }
             }
         }
-        Ok(())
+        Ok(facts)
     }
 }

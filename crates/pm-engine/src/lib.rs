@@ -17,6 +17,8 @@ mod identity;
 mod markets;
 mod model;
 mod network;
+#[cfg(feature = "paper")]
+mod paper;
 mod read_worker;
 mod runtime_control;
 mod transport;

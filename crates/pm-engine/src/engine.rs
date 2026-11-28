@@ -883,6 +883,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     pm_journal::StopDirectory::for_journal(dir)?
         .fence()?
         .check()?;
+    #[cfg(feature = "paper")]
+    if command.starts_with("paper-") {
+        return crate::paper::run(command, dir, &rest);
+    }
     if matches!(command, "init" | "init-account" | "init-clob") {
         let (cash, token, identity) = match (command, rest.as_slice()) {
             ("init", [cash, token]) => (*cash, *token, None),

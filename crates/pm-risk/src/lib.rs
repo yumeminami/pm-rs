@@ -59,15 +59,18 @@ pub enum ReleaseError {
     ResidualHold(Reservation),
 }
 
-pub fn reserve(intent: &Intent) -> RiskDecision {
-    let held = match intent.side() {
+/// Pure amount calculation; does not grant reservation ownership.
+pub fn requirement(intent: &Intent) -> Result<Hold, TypesError> {
+    match intent.side() {
         Side::Buy => match intent.budget() {
             Some(b) => Ok(Hold::Cash(b.cash())),
             None => notional(intent.price(), intent.signed_shares()).map(Hold::Cash),
         },
         Side::Sell => Ok(Hold::Shares(Some(intent.signed_shares()))),
-    };
-    match held {
+    }
+}
+pub fn reserve(intent: &Intent) -> RiskDecision {
+    match requirement(intent) {
         Ok(held) => RiskDecision::Reserved(Reservation {
             intent: *intent,
             held,

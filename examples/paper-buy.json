@@ -1,0 +1,11 @@
+{
+  "id": 1,
+  "token": "1234",
+  "side": "BUY",
+  "price": "0.40",
+  "size": "1.00",
+  "cash_budget": null,
+  "kind": "GTD",
+  "expiration": 4102444700,
+  "post_only": true
+}

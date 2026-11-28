@@ -7,8 +7,11 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
+extern crate alloc;
+
 use pm_types::{notional, Intent, Micros, Price, Qty, Side, TypesError};
 mod market;
+pub mod sim;
 pub use market::{
     check_market, check_market_terms, check_market_window, send_lead_ns, MarketRejection,
 };

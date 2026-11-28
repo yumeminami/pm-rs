@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 fault-injection = []
 market-stream = ["pm-feeds/market-stream"]
+paper = ["market-stream"]
 
 [dependencies]
 pm-ctl = { path = "../pm-ctl", version = "0.1.0" }

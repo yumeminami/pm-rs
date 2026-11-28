@@ -1,5 +1,5 @@
 //! Raw API schemas are validated here; exact numeric values enter the pure book.
-use crate::{require, BookTracker, Error, Result};
+use crate::{require, BookTracker, Error, MarketFact, Result};
 use pm_types::{BookLevel, BookUpdate, InstrumentId, Micros, Price, Qty, Side, BOOK_SIDE_LIMIT};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::value::RawValue;
@@ -21,6 +21,7 @@ struct Snapshot {
     bids: Vec<Level>,
     asks: Vec<Level>,
     hash: Option<String>,
+    tick_size: Option<Box<RawValue>>,
 }
 #[derive(Deserialize)]
 struct Change {
@@ -140,17 +141,43 @@ fn hint(value: Option<&str>, bid: bool, actual: Option<BookLevel>) -> Result<()>
     }
     Ok(())
 }
-fn message(state: &mut BookTracker, raw: &RawValue) -> Result<()> {
+fn optional(value: Option<&str>, version: u8) -> Option<&str> {
+    value.filter(|s| version == 1 || !s.is_empty())
+}
+fn side(value: &str, version: u8) -> Result<Side> {
+    if value == "BUY" || (version == 2 && value.eq_ignore_ascii_case("BUY")) {
+        Ok(Side::Buy)
+    } else if value == "SELL" || (version == 2 && value.eq_ignore_ascii_case("SELL")) {
+        Ok(Side::Sell)
+    } else {
+        Err(Error::Field("stream side"))
+    }
+}
+fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>) -> Result<()> {
+    let version = state.binding.version;
     match parse::<Header>(raw)?.event_type.as_str() {
         "book" => {
             let v: Snapshot = parse(raw)?;
             if selected(state, &v.market, &v.asset_id)? {
+                let at = timestamp(&v.timestamp)?;
+                let bids = levels(v.bids)?;
+                let asks = levels(v.asks)?;
                 state
                     .book
-                    .snapshot(timestamp(&v.timestamp)?, &levels(v.bids)?, &levels(v.asks)?)
+                    .snapshot(at, &bids, &asks)
                     .map_err(|_| Error::Field("stream snapshot"))?;
                 state.source_hash = hash(v.hash)?;
                 state.observe_book();
+                facts.push(MarketFact::Snapshot { at, bids, asks });
+                if version == 2 {
+                    let value = v.tick_size.as_deref().map(parse::<String>).transpose()?;
+                    if let Some(value) = optional(value.as_deref(), version) {
+                        let pips = price(value)?.pips();
+                        require([1, 10, 100, 1000].contains(&pips), "stream tick")?;
+                        state.tick_pips = Some(pips);
+                        facts.push(MarketFact::Tick { at, pips });
+                    }
+                }
             }
         }
         "price_change" => {
@@ -164,11 +191,7 @@ fn message(state: &mut BookTracker, raw: &RawValue) -> Result<()> {
             let mut last = None;
             for c in &v.price_changes {
                 if selected(state, &v.market, &c.asset_id)? {
-                    let side = match c.side.as_str() {
-                        "BUY" => Side::Buy,
-                        "SELL" => Side::Sell,
-                        _ => return Err(Error::Field("stream side")),
-                    };
+                    let side = side(&c.side, version)?;
                     updates.push(BookUpdate {
                         side,
                         price: price(&c.price)?,
@@ -182,38 +205,51 @@ fn message(state: &mut BookTracker, raw: &RawValue) -> Result<()> {
                     .book
                     .changes(at, &updates)
                     .map_err(|_| Error::Field("stream changes"))?;
-                hint(c.best_bid.as_deref(), true, state.book.best_bid())?;
-                hint(c.best_ask.as_deref(), false, state.book.best_ask())?;
+                hint(
+                    optional(c.best_bid.as_deref(), version),
+                    true,
+                    state.book.best_bid(),
+                )?;
+                hint(
+                    optional(c.best_ask.as_deref(), version),
+                    false,
+                    state.book.best_ask(),
+                )?;
                 state.source_hash = hash(c.hash.clone())?;
                 state.observe_book();
+                facts.push(MarketFact::Changes { at, updates });
             }
         }
         "tick_size_change" => {
             let v: Tick = parse(raw)?;
             if selected(state, &v.market, &v.asset_id)? {
-                timestamp(&v.timestamp)?;
-                if let Some(old) = v.old_tick_size {
-                    price(&old)?;
+                let at = timestamp(&v.timestamp)?;
+                if let Some(old) = optional(v.old_tick_size.as_deref(), version) {
+                    price(old)?;
                 }
                 let tick = price(&v.new_tick_size)?.pips();
                 require([1, 10, 100, 1000].contains(&tick), "stream tick")?;
                 state.tick_pips = Some(tick);
+                facts.push(MarketFact::Tick { at, pips: tick });
             }
         }
         "last_trade_price" => {
             let v: Trade = parse(raw)?;
             if selected(state, &v.market, &v.asset_id)? {
-                require(
-                    ["BUY", "SELL"].contains(&v.side.as_str()),
-                    "stream trade side",
-                )?;
-                if let Some(q) = v.size {
-                    require(size(&q)? > 0, "stream trade size")?;
-                }
+                let side = side(&v.side, version)?;
+                let size = optional(v.size.as_deref(), version)
+                    .map(|q| Qty::new(size(q)?).map_err(|_| Error::Field("stream trade size")))
+                    .transpose()?;
                 let at = timestamp(&v.timestamp)?;
                 let p = price(&v.price)?.pips();
                 if state.last_trade.is_none_or(|(old, _)| at >= old) {
                     state.last_trade = Some((at, p));
+                    facts.push(MarketFact::Trade {
+                        at,
+                        side,
+                        price: Price::new(p),
+                        size,
+                    });
                 }
             }
         }
@@ -221,7 +257,7 @@ fn message(state: &mut BookTracker, raw: &RawValue) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn apply(state: &mut BookTracker, text: &str) -> Result<()> {
+pub(crate) fn apply(state: &mut BookTracker, text: &str) -> Result<Vec<MarketFact>> {
     let values: Vec<Box<RawValue>> = if text.trim_start().starts_with('[') {
         serde_json::from_str(text).map_err(|_| Error::Field("stream batch"))?
     } else {
@@ -231,8 +267,9 @@ pub(crate) fn apply(state: &mut BookTracker, text: &str) -> Result<()> {
         !values.is_empty() && values.len() <= 64,
         "stream batch bound",
     )?;
+    let mut facts = Vec::new();
     for value in values {
-        message(state, &value)?;
+        message(state, &value, &mut facts)?;
     }
-    Ok(())
+    Ok(facts)
 }

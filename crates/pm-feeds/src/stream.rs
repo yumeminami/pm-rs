@@ -26,7 +26,7 @@ use tokio_tungstenite::{
 const QUEUE: usize = 64;
 const WAIT: Duration = Duration::from_millis(100);
 const NETWORK: Duration = Duration::from_secs(3);
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StreamConfig {
     pub version: u8,

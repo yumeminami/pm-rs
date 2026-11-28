@@ -33,6 +33,7 @@ impl ExecutionKey {
 
 /// One account/instrument; memory is bounded by a caller-supplied row capacity.
 /// Rebuild from the complete journal on recovery. No final row is discarded.
+#[derive(Clone)]
 pub struct ExecutionBook {
     ledger: SettlementLedger,
     trades: BTreeMap<ExecutionKey, Trade>,

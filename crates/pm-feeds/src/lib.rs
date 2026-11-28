@@ -15,7 +15,7 @@ mod stream;
 #[cfg(feature = "market-stream")]
 mod stream_proxy;
 #[cfg(feature = "market-stream")]
-pub use book::{BookBinding, BookSummary, BookTracker, StreamEvent, FRAME_LIMIT};
+pub use book::{BookBinding, BookSummary, BookTracker, MarketFact, StreamEvent, FRAME_LIMIT};
 pub use market::{MarketBinding, MarketData, MarketFault, MarketObservation, Route, BODY_LIMIT};
 pub use parse::parse_market;
 pub use reader::{MarketClient, MarketRead};
