@@ -4,6 +4,7 @@
 //! Replay never sends requests; all account state is derived from the journal.
 #![forbid(unsafe_code)]
 
+mod discovery;
 mod engine;
 mod executions;
 mod model;
@@ -25,7 +26,10 @@ pub enum Error {
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::Venue(error) => write!(f, "Venue({error})"),
+            _ => write!(f, "{self:?}"),
+        }
     }
 }
 impl std::error::Error for Error {}

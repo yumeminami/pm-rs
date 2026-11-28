@@ -214,8 +214,8 @@ transaction-broadcast API. Plain HTTP is accepted only for numeric loopback
 test servers. Provider URLs may contain credentials; persist provider identity
 digests and original response bytes, not credential-bearing URLs.
 
-The first successfully applied execution fixes each order's accounting source:
-normalized offline records or verified receipts. Mixing them is refused, since
+The first successfully applied execution, or a committed discovery start, fixes
+each order's accounting source: normalized offline records or verified receipts. Mixing them is refused, since
 their identifiers cannot prove that two records are different fills. Replay
 revalidates every receipt from recorded raw responses without network access.
 Surviving evidence is completed once, with the same crash boundaries as manual
@@ -259,3 +259,90 @@ controls pass. All-feature Clippy and the dependency audit pass. Release engine
 and venue tests pass (44 total, including 21 engine process scenarios); the
 default release binary also passes the previous normalized-execution smoke.
 Linux-only tests and sustained live operation remain unverified.
+
+## Authenticated trade discovery
+
+The next boundary is `sync-trades DIR ID CLOB.json PROVIDERS.json`: L2-authenticated
+GET /data/trades discovers transaction hashes for an already prepared order,
+then the existing receipt verifier supplies money. It does not submit orders or
+create credentials. CLOB.json names an endpoint and an operator-supplied API
+credential file; the signer address and maker wallet are separate concepts.
+The current engine still requires its public test signer. The venue reader
+itself supports arbitrary authenticated accounts for later live integration.
+
+Requirements: use the documented path-only GET HMAC, percent-encode cursors,
+follow every page up to a bounded round, retain unresolved work across restart,
+and never treat a missing trade or an incomplete scan as proof of no exposure.
+Start/page/fault records use kind 6 (Decision) with a tagged discovery payload.
+Each page is committed before receipt acquisition. A new invocation resumes an
+unfinished scan; after its end cursor, the next scan starts at the head to find
+late updates. The persistent trade-ID map deduplicates overlapping pages.
+Conflicting economics or finality stop placement. Discovery and manual execution
+identities cannot mix. Replaying a receipt does not require the credentials.
+
+Authenticated responses are untrusted and can echo secrets. Keep only validated,
+selected trade fields, request scope, response length and SHA-256 in the journal;
+discard unknown fields and all owner/API-key strings. Unparseable/error responses
+are never logged verbatim. Credentials have no Debug/Serialize implementation.
+The shared private HTTP transport supplies TLS, bounded reads and deadlines;
+the authenticated reader accepts the official CLOB HTTPS origin or numeric
+loopback tests, with no redirects or arbitrary credential destinations.
+
+Alternatives rejected: public activity data cannot establish API-account
+ownership; trusting REST fee hints recreates the accounting error; advancing
+a durable time watermark after a partial scan can permanently miss fills.
+This round leaves scheduler/backoff, live wallet configuration, WebSocket joins
+and account-wide balance reconciliation for subsequent integration.
+
+Implemented bounds are 16 pages and 16 outstanding receipt acquisitions per
+invocation, 1 MiB per trade response, 1000 rows per page and 4096 distinct trade
+IDs per order. Every call retains the shared 3-second deadline. The cursor is
+committed with its page and resumed after interruption; only reaching the end
+starts a new head scan. Offset pagination can shift while trading continues,
+so even a completed scan never authorizes an absence-based risk release.
+Repeated same-ID economics must agree. Pending transactions may change during
+retry; after a direct terminal report or an imported receipt, conflicting
+terminal reports/transactions fault durably. A failed trade remains unresolved:
+this discovery path does not infer zero fees or emit an execution reversal.
+
+Discovered but unaccounted quantity retains risk even when a direct order query
+previously said canceled with no fills. A final receipt accounts its full order
+allocation once; if its quantity is smaller than the discovered total, actual
+money is still booked and a durable alarm blocks placement. Missing/unfinalized
+receipts do not starve later confirmed transactions in a bounded batch. Monetary
+alarms prohibit placement but do not disable receipt accounting.
+
+Kind-6 discovery records store only normalized trade IDs, amounts, statuses,
+transaction hashes and request/response identity metadata. No API credential or
+auth header is serialized. Error replies retain status, length, SHA-256 and a
+fixed shape class; transport failures retain a static error tag. These are
+projections of a TLS-authenticated response, not replayable proofs of server
+authentication. Credentials are ordinary process memory, not a locked-memory
+secret store. The signer address in L2 authentication may differ from the maker
+wallet in the reusable reader; this engine's order/signing mode still uses its
+public test EOA. The standalone `trades` example exposes one official-origin
+read for a supplied account. No real credential or private account was queried
+as part of this implementation.
+
+Protocol references: [official GET /data/trades schema](https://docs.polymarket.com/api-reference/trade/get-trades.md),
+[L2 authentication](https://docs.polymarket.com/getting-started/api.md), and the
+[official Python client's path-only GET HMAC](https://github.com/Polymarket/py-clob-client/blob/main/py_clob_client/client.py).
+`scripts/generate_discovery_fixture.py` independently computes a public-test-key
+GET HMAC with Python stdlib hashlib/hmac/base64. The network oracle checks exact
+headers and percent-encoded cursor bytes. Process checks cover crashes after
+scan start, page commit and receipt evidence commit; overlapping pages, no
+credential/network recovery, late hashes, pagination bounds, unavailable RPCs,
+terminal conflicts, post-cancellation exposure and secret canaries.
+
+Acceptance on Darwin arm64 / Rust 1.93.0: full `scripts/ci.sh` passed with
+303 tests passing and two existing opt-in long tests skipped; all 337 forbidden
+probes and 25 controls passed. All-feature Clippy and cargo-deny passed. Release
+engine/venue tests passed (55 total, including 29 engine process tests). The
+default release binary then passed an independent Python HTTP smoke: Python
+stdlib HMAC validated two authenticated requests, eight RPC reads booked one
+transaction once, cash became 7,970,000, shares 5,000,000 and actual cash fees
+30,000 micro-units. With credentials removed and all read servers stopped,
+`info` reproduced the same account. Credential canaries were absent from the
+journal and the development pause variable had no effect. The previous default
+release normalized-execution smoke also passed. These are loopback validations,
+not evidence of authenticated production access or Linux operational readiness.

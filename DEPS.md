@@ -18,7 +18,9 @@ existing sha2 0.10.9, all without default features. It is no_std and has no I/O.
 RustCrypto owns curve operations, RFC6979 and low-S signing; Python fixtures
 check eight V2 digests, seven EOA signatures and both HMAC messages. POLY_1271's
 order digest is covered but its wrapped signature is not implemented. base64
-0.22.1 is dev-only for the HMAC oracle.
+0.22.1 was initially dev-only for the HMAC oracle. Authenticated trade discovery
+uses the same pinned base64 crate at the venue edge for API secrets and HMAC
+headers, reusing pm-sign's primitive rather than writing another encoder.
 
 The integration audit rejected the initial k256 0.13.4 and Tokio 1.48.0 pins.
 [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html)
@@ -40,7 +42,11 @@ The execution-accounting component adds pm-venue, reusing the existing serde,
 serde_json and hex pins for bounded trade-page parsing. It adds no third-party
 package. The new settlement ledger uses alloc's BTreeMap with an explicit row
 capacity and remains no_std. Format-2 engine integration now consumes normalized
-executions and verified CTF V2 receipts; authenticated CLOB discovery is pending.
+executions, verified CTF V2 receipts and bounded authenticated CLOB discovery.
+The discovery reader reuses pm-sign and promotes the existing base64 0.22.1 pin
+to a normal venue dependency. The measured workspace graph is now 14 direct
+third-party dependencies, 91 total normal-edge packages (81 third-party), with
+aws-lc-rs absent. Live account/order integration remains pending.
 
 ## What R2 counts
 

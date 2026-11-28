@@ -30,6 +30,7 @@ pub struct GrossFill {
     pub settlement: Settlement,
     pub match_time: UnixSeconds,
     pub fee_rate_hint: Option<String>,
+    pub transaction: Option<[u8; 32]>,
 }
 
 #[derive(Debug)]
@@ -59,6 +60,7 @@ struct Row {
     maker_address: String,
     trader_side: String,
     fee_rate_bps: Option<String>,
+    transaction_hash: Option<String>,
     #[serde(default)]
     maker_orders: Vec<Maker>,
 }
@@ -95,7 +97,7 @@ fn stage(text: &str) -> Result<Settlement> {
         _ => Err(Error::Field("trade status")),
     }
 }
-fn ascii_id(text: &str) -> bool {
+pub(crate) fn ascii_id(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 128
         && text
@@ -150,6 +152,13 @@ fn normalize(row: &Row, a: Allocation<'_>, expected: &ExpectedOrder<'_>) -> Resu
                 .map_err(|_| Error::Field("match time"))?,
         ),
         fee_rate_hint: a.fee_rate.map(str::to_owned),
+        transaction: match row.transaction_hash.as_deref() {
+            None | Some("") => None,
+            Some(text) => {
+                let hash = bytes::<32>(text)?;
+                (hash != [0; 32]).then_some(hash)
+            }
+        },
     })
 }
 fn selected(row: &Row, expected: &ExpectedOrder<'_>) -> Result<Option<GrossFill>> {

@@ -1,12 +1,15 @@
 //! Venue parsing boundaries. Gross execution evidence is not settled money.
-//! These functions perform no I/O; callers retain original response bytes.
+//! Parsing is pure; bounded readers acquire receipts and authenticated trades.
 //! See docs/ENGINE_SLICE.md, "Execution accounting transition".
 #![forbid(unsafe_code)]
 
 mod trades;
 pub use trades::{parse_trades, ExpectedOrder, GrossFill, TradePage};
+mod discovery;
+mod http;
 mod receipts;
 mod rpc;
+pub use discovery::{fetch_trade_page, ApiCredentials, DiscoveredTrade, DiscoveryPage, TradeStage};
 pub use receipts::{
     verify_receipt, ConfirmedReceipt, ExpectedReceipt, ReceiptEvidence, ReceiptReading,
     CTF_EXCHANGE, NEG_RISK_EXCHANGE, ORDER_FILLED_TOPIC,
@@ -18,10 +21,29 @@ pub enum Error {
     Json(serde_json::Error),
     Field(&'static str),
     Transport(&'static str),
+    AuthenticatedReply {
+        status: u16,
+        length: usize,
+        sha256: [u8; 32],
+        class: &'static str,
+    },
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::Json(_) => write!(f, "JSON response schema"),
+            Self::AuthenticatedReply {
+                status,
+                length,
+                sha256,
+                class,
+            } => write!(
+                f,
+                "authenticated reply: status={status} length={length} sha256={} class={class}",
+                hex::encode(sha256)
+            ),
+            _ => write!(f, "{self:?}"),
+        }
     }
 }
 impl std::error::Error for Error {}

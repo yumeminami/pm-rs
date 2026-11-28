@@ -152,3 +152,32 @@ fn unrelated_orders_are_filtered_and_pagination_is_not_silently_completed() {
     assert_eq!(result.next_cursor.as_deref(), Some("MTAw"));
     assert!(parse(&page(json!([row(), row()])), Side::Buy).is_err());
 }
+
+#[test]
+fn transaction_hash_is_optional_until_available_but_never_guessed_or_truncated() {
+    for value in [
+        Value::Null,
+        json!(""),
+        json!(format!("0x{}", "00".repeat(32))),
+    ] {
+        let mut input = row();
+        input["transaction_hash"] = value;
+        assert_eq!(
+            parse(&page(json!([input])), Side::Buy).unwrap().fills[0].transaction,
+            None
+        );
+    }
+    let mut input = row();
+    input["transaction_hash"] = json!(format!("0x{}", "ab".repeat(32)));
+    assert_eq!(
+        parse(&page(json!([input.clone()])), Side::Buy)
+            .unwrap()
+            .fills[0]
+            .transaction,
+        Some([0xab; 32])
+    );
+    for bad in ["0x12", "0x+1", "not-a-hash"] {
+        input["transaction_hash"] = json!(bad);
+        assert!(parse(&page(json!([input.clone()])), Side::Buy).is_err());
+    }
+}

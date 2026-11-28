@@ -313,6 +313,36 @@ impl Account {
         )?;
         order.executed = decision.counters;
         order.receipt_source = Some(decision.receipt);
+        if decision.receipt {
+            let transaction = input
+                .trade_id
+                .strip_prefix("ctf-v2:137:0x")
+                .ok_or(Error::Invalid("receipt execution identity"))?;
+            let transaction: [u8; 32] = hex::decode(transaction)
+                .map_err(|_| Error::Invalid("receipt transaction"))?
+                .try_into()
+                .map_err(|_| Error::Invalid("receipt transaction"))?;
+            order
+                .discovery
+                .receipts
+                .insert(transaction, input.quantity_micros);
+            let discovered = order
+                .discovery
+                .trades
+                .values()
+                .filter(|t| t.transaction == Some(transaction))
+                .try_fold(0i64, |sum, t| {
+                    sum.checked_add(t.quantity_micros)
+                        .ok_or(Error::Invalid("receipt discovery overflow"))
+                })?;
+            if discovered > input.quantity_micros
+                || order.discovery.trades.values().any(|t| {
+                    t.transaction == Some(transaction) && t.stage == pm_venue::TradeStage::Failed
+                })
+            {
+                self.alarm = true;
+            }
+        }
         order.reconcile_needed = decision.reconcile_needed;
         if decision.void_order {
             order.transition(pm_oms::OrderEvent::ExecutionReversed)?;

@@ -552,12 +552,14 @@ version = "0.1.0"
 name = "pm-venue"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "hex",
  "http-body-util",
  "hyper",
  "hyper-util",
  "pm-codec",
  "pm-ledger",
+ "pm-sign",
  "pm-types",
  "serde",
  "serde_json",

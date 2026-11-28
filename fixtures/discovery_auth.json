@@ -1,0 +1,10 @@
+{
+  "credentials": {
+    "api_key": "discovery-public-test-owner",
+    "api_secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "passphrase": "discovery-public-test-passphrase",
+    "address": "0x0202020202020202020202020202020202020202"
+  },
+  "timestamp": 1700000000,
+  "signature": "e0u1dTRxbhwIlvGbculh31zUJg5fTFWzAZwYSYQcVE0="
+}

@@ -94,6 +94,7 @@ pub struct Order {
     pub executed: ExecutionStats,
     pub reconcile_needed: bool,
     pub receipt_source: Option<bool>,
+    pub discovery: crate::discovery::DiscoveryState,
 }
 impl Order {
     pub fn terminal(&self) -> bool {
@@ -120,17 +121,23 @@ impl Order {
             return Ok(self.held());
         }
         let size = self.intent.size().micros();
-        let consumed = executed.gross.max(self.matched);
+        let matched = self.matched.max(self.discovery.quantity);
+        let consumed = executed.gross.max(matched);
         let remaining = if self.terminal() {
             0
         } else {
             size.saturating_sub(consumed).max(0)
         };
-        let missing = self.matched.saturating_sub(executed.gross).max(0);
+        let missing = matched.saturating_sub(executed.gross).max(0);
         let quantity = if reconcile_needed {
             size.max(missing)
         } else {
-            remaining.checked_add(missing).ok_or(TypesError::Overflow)?
+            let held = remaining.checked_add(missing).ok_or(TypesError::Overflow)?;
+            if self.discovery.cursor.is_some() {
+                held.max(size.saturating_sub(executed.gross).max(0))
+            } else {
+                held
+            }
         };
         let amount = match self.intent.side() {
             Side::Buy => bounded_notional(self.intent.price(), quantity, true)?.checked_add(
@@ -302,6 +309,7 @@ impl Account {
                 executed: ExecutionStats::default(),
                 reconcile_needed: false,
                 receipt_source: None,
+                discovery: crate::discovery::DiscoveryState::default(),
             },
         );
         Ok(())
@@ -386,6 +394,7 @@ impl Account {
         let orders: Vec<_> = self.orders.values().map(|o| Ok(serde_json::json!({
             "id": o.input.id, "hash": format!("0x{}", hex::encode(o.hash)), "state": format!("{:?}", o.state),
             "matched_micros": o.matched, "executed_micros":o.executed.gross,"net_filled_micros":o.executed.net,"needs_reconcile":o.reconcile_needed,
+            "discovered_trades":o.discovery.trades.len(),"discovery_pending":o.discovery.pending(),"discovery_cursor":o.discovery.cursor,"discovery_error":o.discovery.error,
             "held": match o.risk_hold()? { Hold::Cash(n) => n.micros(), Hold::Shares(n) => n.map_or(0, Qty::micros) }
         }))).collect::<Result<_>>()?;
         let (ledger_cash, inventory) = if self.opening.version == 1 {
@@ -409,9 +418,8 @@ impl Account {
     }
     pub fn financial_pending(&self) -> bool {
         self.opening.version == 2
-            && self
-                .orders
-                .values()
-                .any(|o| o.reconcile_needed || o.matched > o.executed.gross)
+            && self.orders.values().any(|o| {
+                o.reconcile_needed || o.matched > o.executed.gross || o.discovery.pending()
+            })
     }
 }

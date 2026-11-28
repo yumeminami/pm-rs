@@ -1,97 +1,14 @@
-//! Read-only receipt acquisition. TLS is verified against pinned Mozilla roots;
-//! no redirects, pools, retries, proxy environment, or broadcast methods exist.
+//! Read-only receipt acquisition with fixed methods and bounded TLS transport.
 use crate::{
+    http::{self, Endpoint},
     receipts::{bytes, quantity, response, Receipt, BLOCK_LIMIT, RECEIPT_LIMIT},
     require, Error, ReceiptEvidence, ReceiptReading, Result,
 };
-use http_body_util::{BodyExt, Full, Limited};
-use hyper::{body::Bytes, Request, Uri};
-use hyper_util::rt::TokioIo;
-use std::{net::IpAddr, sync::Arc, time::Duration};
-use tokio_rustls::{
-    rustls::{pki_types::ServerName, ClientConfig, RootCertStore},
-    TlsConnector,
-};
+use http_body_util::Full;
+use hyper::{body::Bytes, Request};
+use std::time::Duration;
+use tokio_rustls::TlsConnector;
 
-struct Endpoint {
-    host: String,
-    port: u16,
-    authority: String,
-    path: String,
-    tls: bool,
-    identity: [u8; 32],
-}
-impl Endpoint {
-    fn parse(value: &str) -> Result<Self> {
-        require(value.len() <= 2048 && !value.contains('#'), "RPC URL")?;
-        let uri: Uri = value.parse().map_err(|_| Error::Field("RPC URL"))?;
-        let host = uri
-            .host()
-            .ok_or(Error::Field("RPC host"))?
-            .trim_matches(['[', ']'])
-            .to_ascii_lowercase();
-        let authority = uri
-            .authority()
-            .ok_or(Error::Field("RPC authority"))?
-            .as_str()
-            .to_owned();
-        require(!authority.contains('@'), "RPC URL userinfo")?;
-        let tls = match uri.scheme_str() {
-            Some("https") => true,
-            Some("http") if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) => false,
-            _ => return Err(Error::Field("RPC requires HTTPS or numeric loopback")),
-        };
-        let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-        require(port != 0 && !host.is_empty(), "RPC port/host")?;
-        let identity = pm_codec::sha256(
-            format!("{}://{}:{}", if tls { "https" } else { "http" }, host, port).as_bytes(),
-        );
-        Ok(Self {
-            host,
-            port,
-            authority,
-            path: uri.path_and_query().map_or("/", |p| p.as_str()).to_owned(),
-            tls,
-            identity,
-        })
-    }
-}
-struct Driver(tokio::task::JoinHandle<()>);
-impl Drop for Driver {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-async fn http<S>(socket: S, endpoint: &Endpoint, body: Vec<u8>, bound: usize) -> Result<String>
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
-{
-    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(socket))
-        .await
-        .map_err(|_| Error::Transport("HTTP handshake"))?;
-    let _driver = Driver(tokio::spawn(async move {
-        let _ = connection.await;
-    }));
-    let request = Request::builder()
-        .method("POST")
-        .uri(&endpoint.path)
-        .header("Host", &endpoint.authority)
-        .header("Connection", "close")
-        .header("Content-Type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .map_err(|_| Error::Transport("HTTP request"))?;
-    let reply = sender
-        .send_request(request)
-        .await
-        .map_err(|_| Error::Transport("HTTP exchange"))?;
-    require(reply.status() == 200, "RPC HTTP status")?;
-    let bytes = Limited::new(reply.into_body(), bound)
-        .collect()
-        .await
-        .map_err(|_| Error::Transport("RPC body read/bound"))?
-        .to_bytes();
-    String::from_utf8(bytes.to_vec()).map_err(|_| Error::Field("RPC UTF-8"))
-}
 enum Call {
     Chain,
     Receipt([u8; 32]),
@@ -130,30 +47,19 @@ impl Call {
         ))
     }
 }
-async fn call(endpoint: &Endpoint, tls: &TlsConnector, request: Call) -> Result<String> {
-    let (body, bound) = request.request()?;
-    tokio::time::timeout(Duration::from_secs(3), async {
-        let socket = tokio::time::timeout(
-            Duration::from_secs(2),
-            tokio::net::TcpStream::connect((endpoint.host.as_str(), endpoint.port)),
-        )
-        .await
-        .map_err(|_| Error::Transport("RPC connect deadline"))?
-        .map_err(|_| Error::Transport("RPC connect"))?;
-        if endpoint.tls {
-            let name = ServerName::try_from(endpoint.host.clone())
-                .map_err(|_| Error::Field("TLS server name"))?;
-            let socket = tls
-                .connect(name, socket)
-                .await
-                .map_err(|_| Error::Transport("TLS handshake"))?;
-            http(socket, endpoint, body, bound).await
-        } else {
-            http(socket, endpoint, body, bound).await
-        }
-    })
-    .await
-    .map_err(|_| Error::Transport("RPC call deadline"))?
+async fn call(endpoint: &Endpoint, tls: &TlsConnector, call: Call) -> Result<String> {
+    let (body, bound) = call.request()?;
+    let request = Request::builder()
+        .method("POST")
+        .uri(&endpoint.path)
+        .header("Host", &endpoint.authority)
+        .header("Connection", "close")
+        .header("Content-Type", "application/json")
+        .body(Full::new(Bytes::from(body)))
+        .map_err(|_| Error::Transport("HTTP request"))?;
+    let reply = http::request(endpoint, tls, request, bound).await?;
+    require(reply.status == 200, "RPC HTTP status")?;
+    String::from_utf8(reply.body).map_err(|_| Error::Field("RPC UTF-8"))
 }
 async fn read(endpoint: &Endpoint, tls: &TlsConnector, tx: [u8; 32]) -> Result<ReceiptReading> {
     let chain = call(endpoint, tls, Call::Chain).await?;
@@ -191,17 +97,7 @@ pub fn fetch_receipt(providers: &[String; 2], tx: [u8; 32]) -> Result<ReceiptEvi
         a.tls == b.tls && a.identity != b.identity && ((!a.tls && !b.tls) || a.host != b.host),
         "distinct RPC origins",
     )?;
-    let roots = RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    let config = ClientConfig::builder_with_provider(Arc::new(
-        tokio_rustls::rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|_| Error::Transport("TLS configuration"))?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
-    let tls = TlsConnector::from(Arc::new(config));
+    let tls = http::tls()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -87,11 +87,31 @@ both raw readings and the derived execution; replay needs no RPC. Re-reading the
 same order/transaction does not book twice. Each order uses either receipt-based
 accounting or normalized offline records, since mixing their identifiers could
 double-book a fill. Failed or inconsistent reads return an error and retain the
-existing order risk. RPC failure history and continuous retry scheduling are
-not implemented yet. Provider agreement assumes trusted, independent endpoints.
+existing order risk. Provider agreement assumes trusted, independent endpoints.
+
+`sync-trades DIR ID CLOB.json PROVIDERS.json` discovers transaction hashes for
+that order through authenticated CLOB trade pages, persists the selected fields,
+then acquires and books their receipts. `CLOB.json` contains
+`{"endpoint":"https://clob.polymarket.com/","credentials_file":"/private/path/credentials.json"}`.
+The credential file contains `api_key`, URL-safe-base64 `api_secret`, `passphrase`
+and the signer `address`; on Unix it must have no group/other permissions.
+The engine still requires its public test signer. The standalone
+`cargo run -p pm-venue --example trades -- CREDENTIALS_FILE ORDER_HASH MAKER_WALLET TOKEN BUY MA==`
+reader accepts an explicitly configured account and prints one sanitized page.
+Neither command creates credentials or sends orders.
+
+Each round reads at most 16 pages and 16 outstanding transactions. Unfinished
+scans resume their cursor; after the last page the next round scans from the
+head. Overlapping trade IDs and multiple trades in one transaction do not book
+twice. Missing transactions, failed trades, conflicting terms and incomplete
+scans retain a placement hold. One unavailable receipt does not prevent booking
+other confirmed receipts in the batch. Query failures in this discovery flow
+are journaled without response bodies or credentials; `info` replays offline.
+Direct `settle` failures still return errors without a fault record. Continuous
+scheduling/backoff, WebSocket joins and resolution of failed trades are pending.
 
 Current live blockers: authenticated venue order transport and credentials,
-automatic discovery of this account's transactions, persistent RPC fault handling,
+live account/signing configuration and verification of authenticated discovery,
 balance reconciliation, POLY_1271 signing, heartbeat/kill controls, feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
