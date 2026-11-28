@@ -10,6 +10,7 @@ publish.workspace = true
 fault-injection = []
 
 [dependencies]
+pm-feeds = { path = "../pm-feeds", version = "0.1.0" }
 pm-clock = { path = "../pm-clock", version = "0.1.0" }
 pm-types = { path = "../pm-types", version = "0.1.0" }
 pm-codec = { path = "../pm-codec", version = "0.1.0" }
@@ -31,6 +32,7 @@ tokio = { version = "=1.54.1", features = ["rt", "net", "time"] }
 
 [dev-dependencies]
 base64 = "=0.22.1"
+time = { version = "=0.3.55", default-features = false, features = ["parsing"] }
 
 [[test]]
 name = "crash"

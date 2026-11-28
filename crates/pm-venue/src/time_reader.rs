@@ -91,6 +91,7 @@ impl TimeClient {
                 sample,
                 received,
                 provider: self.endpoint.identity,
+                window: None,
                 #[cfg(test)]
                 points: Default::default(),
             });

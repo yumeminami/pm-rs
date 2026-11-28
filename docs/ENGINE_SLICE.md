@@ -976,3 +976,154 @@ provenance, limits and reproduction commands are in
 [clock evidence](evidence/clock/README.md). Market metadata and cutoff gates,
 live account qualification, heartbeat/kill and the continuous engine remain
 separate outstanding requirements.
+
+## Market metadata and send cutoffs (design before implementation, 2026-11-28)
+
+Requirements: plan 2.1/F42/F57/F72 and 4.7 require an explicit supported market,
+outcome-to-instrument mapping, current price/size rules, and independent OMS and
+venue checks before new orders. The venue must recheck after queuing and at the
+socket. Cancellation and receipt recovery remain available after a market closes.
+The scope remains the planned BTC/ETH five-minute markets; other products need
+their own fence policy. This does not complete the continuous feed/strategy loop,
+closure-distribution research or ExchangeV3 trading support.
+
+Primary evidence changes the routing contract: the official
+[API migration guide](https://docs.polymarket.com/migrate/polymarket-v2/api-integrations.md)
+selects Gamma `version="v1"` from `clobTokenIds`, and `version="v2"` from
+`positionIds`, even when both exist. CTFExchangeV2 uses EIP-712 domain version 2;
+Protocol V2 positions require ExchangeV3/domain version 3 and PositionManager
+balances/approvals. Those version concepts must not be conflated. A current
+public BTC five-minute example is v1; the archived XRP five-minute example and
+new open XRP examples are v2. Existing account formats support CTF only. This
+slice parses both metadata versions but explicitly holds unsupported settlement
+routes; enabling V2 later requires its actual signing/accounting implementation.
+
+`pm-feeds` owns Gamma field names, parsing and its bounded public HTTPS reader.
+Use only GET `/markets/{id}` at `https://gamma-api.polymarket.com`, or numeric
+HTTP loopback for tests. IDs are canonical positive decimal strings; no caller
+path/query, redirects, retries, proxy environment or credentials. The direct
+reader reuses the approved hyper/Tokio/rustls versions, 2 s connection / 3 s call
+deadlines and verified roots, with a 128 KiB response cap. It has its own small
+HTTP edge so Gamma does not pass through `pm-venue`. A new general transport
+framework is unnecessary. `/markets?slug=...` defaults to open markets: public
+research must use `closed=any` with an identifier when examining closed samples.
+
+Parsing never uses floating-point arithmetic. Use serde_json RawValue for exact
+numeric tick/minimum-size lexemes, then existing fixed-point parsers. Outcomes,
+prices and identifiers accept either arrays of strings or JSON-encoded arrays,
+including mixed shapes. Missing/null/empty required fields, unknown versions,
+duplicate or ambiguous outcomes, invalid IDs and inconsistent array lengths
+reject the sample and increment a bounded parse-failure counter. Outcome prices
+are bounded micro-unit observations including zero/one, never order quantities.
+Optional closedTime may be absent/null on an open market; a malformed value
+rejects the sample. Preserve its normalized value for later fence work.
+
+Use time 0.3.55 with default features disabled and only parsing enabled for date
+validation, with no system-clock/timezone/serde features. Accept explicit RFC3339 timestamps and the
+observed `YYYY-MM-DD HH:MM:SS[.fraction]+00` shape; normalize to checked positive
+Unix nanoseconds, reject leap seconds and precision beyond nanoseconds. This
+avoids a second Gregorian calendar implementation. See DEPS for the dependency
+tradeoff and measured graph before acceptance.
+
+The output includes venue-neutral `pm-types::MarketMeta`: instrument, tick,
+minimum quantity, window bounds, accepting/active/book/closed flags and optional
+closure time. Routing remains an edge fact. A BTC/ETH `*-updown-5m-<start>` slug
+must identify an aligned 300-second interval whose end exactly equals endDate;
+outcome selection is by exact name, never a fixed Up/Down array index. Other
+slugs remain inspectable but unqualified. Immutable binding fixes source market
+ID, desired outcome and the account's instrument. An observed end/window or
+settlement-route change cannot silently extend an already bound market.
+
+`check-market DIR SOURCE.json` binds the metadata prerequisite to format 4/5.
+It also requires/binds the explicit CLOB clock. Bind, Begin, Round, Check and
+order-policy decisions are kind-13 facts with their own versioned binding;
+Begin invalidates previous success before HTTP. Public raw bodies are persisted
+to content-addressed sidecar files before the normalized Round is committed;
+filesystem errors stop qualification. Unknown response text never becomes
+order instructions or journal diagnostic messages. No private API credentials
+are sent to the feed. Replay applies/recomputes recorded facts without current
+time or network and restores neither a clock lease nor send authority.
+
+Every bound placement refreshes clock first and metadata second, before key
+loading. The clock's 30-second lease therefore also bounds metadata age. Record
+checks after acquisition and signing, before Prepared. Use the qualified tick
+and minimum quantity, rather than the initialization placeholder. A failed
+order policy produces a recorded LocalPolicy rejection without reservation or
+Prepared. Account-wide metadata failures hold new orders, not cancellations.
+
+The pure OMS gate uses explicit clock bounds. It requires the lower bound to
+have reached the window start; all new sends require upper <= end - 5 s - width.
+GTD additionally requires exactly expiration=end+60 s and upper <= end-125 s-width;
+FAK/FOK retain zero expiration. Price tick, minimum quantity and instrument must
+match. The venue validates the same committed order fields independently, then
+constrains its copied clock lease with the absolute window/end/lead-time limits.
+The existing below-TLS stream guard rechecks these limits at every write/flush,
+covering a pause after venue validation. No mutable shared policy, unsafe code,
+new production thread or automatic POST retry is introduced. Already-sent data
+and the tiny check-to-syscall OS-preemption interval retain the documented limits.
+
+Tests must include official-shaped v1/v2 samples, mixed arrays, reverse outcome
+ordering, missing/empty fields, wrong token/route/window, exact ticks and dates,
+closedTime forms, independent early/late gate rejection, +/-2 s clocks, GTD/FAK
+boundaries, delayed dispatch, crash prefixes, public reads without credentials,
+raw-sidecar durability and offline replay. Existing fixtures and unbound
+loopback compatibility remain intact; production placement remains hard-held.
+
+Raw-body storage is part of the market Round contract. Under the journal's
+exclusive writer lock, write a generation-specific create-new temporary file,
+sync it, rename it to its SHA-256 name, then sync the sidecar directory before
+committing Round. Sync the account directory when creating the sidecar directory.
+Existing objects must be regular files with the expected bounded bytes. Replay
+requires each committed HTTP Round's object and verifies its length/hash and
+normalized parse result; missing or corrupted evidence stops replay. This assumes
+an operator-owned account directory, not an adversarial concurrent filesystem.
+An interrupted Begin or orphan raw object never restores prior qualification.
+The recorded per-order decision binds the complete input hash. Reservation
+rechecks that decision, the same clock generation/point and the pure policy,
+including on replay, so a decision for another input cannot authorize Prepared.
+
+Integration review found that the journal rejects unknown root entries. Reserve
+one generic `evidence/` directory in its directory inventory, accepted only as a
+real directory, like `backup/`; fresh initialization still rejects nonempty roots.
+The journal never interprets application bodies. The engine owns the bounded
+content-addressed files in `evidence/` and validates those referenced by its
+committed market records. This avoids silently relaxing arbitrary root entries
+or putting venue vocabulary into the journal layer. Copy the whole account
+directory for backup, including evidence; a journal-only copy cannot replay
+committed metadata rounds. Orphan objects have no authority and are retained.
+
+Dependency acceptance rejected the initial chrono candidate: cargo-deny found
+[RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543), marking every
+chrono version unmaintained. No exception is added. The replacement is the
+maintained `time` crate's explicit RFC3339 parser, avoiding Jiff's broader
+Temporal/timezone surface for this fixed input. Disable defaults and enable only
+`parsing`; time 0.3.55 supports the pinned compiler (MSRV 1.88). The five normal
+packages are time, time-core, deranged, num-conv and powerfmt. Both libraries can
+normalize leap seconds, so reject the seconds field `60` before parsing, retain
+the existing nanosecond-precision guard and rerun all date/golden/process cases.
+
+### Implemented result and verification
+
+`pm-feeds`, pure `MarketMeta`/OMS rules, `check-market`, durable raw evidence and
+the independent venue/stream checks are implemented as designed. Reservation
+also binds the complete recorded input and time point. Info derives whether the
+last metadata still matches the recorded clock generation; a clock refresh alone
+cannot reuse old market qualification. Existing formats and unbound loopback
+flows remain compatible. New evidence directories are explicitly part of backup
+and replay, with regular-file/directory checks and a completed sync chain on reuse.
+
+The final CI script passed: 352 workspace tests, 63 process tests, no failures;
+two existing opt-in workspace tests remain ignored. The all-feature release
+selection passed 308 tests, with one existing opt-in test ignored. All-feature
+Clippy, core/layer/production checks, dependency audit and all eight Python
+default-release smoke profiles passed. The default binary was rebuilt after
+fault-injection tests. The 13-event independent fixture reproduces exactly.
+The initial Chrono dependency rejection was resolved by replacement, with no
+advisory exception. Details, public evidence, executable hash and remaining
+limits are in [market evidence](evidence/markets/README.md).
+
+This does not qualify a live trading system. New-protocol ExchangeV3 signing,
+PositionManager accounting/authorization, accepted-order and operator-wallet
+evidence, continuous feeds, orchestration and heartbeat/kill remain outstanding.
+The real direct-network connectivity failure remains unresolved; research HTTP
+samples and loopback peers do not count as a successful live Rust connection.

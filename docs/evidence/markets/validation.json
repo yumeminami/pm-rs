@@ -1,0 +1,115 @@
+{
+  "recorded_at_utc": "2026-11-28T09:37:11.925118+00:00",
+  "platform": {
+    "system": "Darwin",
+    "release": "27.2.0",
+    "machine": "arm64",
+    "rust": "1.93.0",
+    "python": "3.14.8"
+  },
+  "commands": [
+    [
+      "scripts/ci.sh"
+    ],
+    [
+      "cargo",
+      "clippy",
+      "--workspace",
+      "--all-targets",
+      "--all-features",
+      "--locked",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    [
+      "cargo",
+      "test",
+      "-p",
+      "pm-engine",
+      "-p",
+      "pm-venue",
+      "-p",
+      "pm-feeds",
+      "-p",
+      "pm-oms",
+      "-p",
+      "pm-clock",
+      "-p",
+      "pm-sign",
+      "-p",
+      "pm-journal",
+      "--release",
+      "--all-features",
+      "--locked"
+    ],
+    [
+      "cargo",
+      "build",
+      "-p",
+      "pm-engine",
+      "-p",
+      "pm-mock-exchange",
+      "--release",
+      "--locked"
+    ]
+  ],
+  "test_counts": {
+    "workspace": {
+      "passed": 352,
+      "failed": 0,
+      "ignored": 2
+    },
+    "process": {
+      "passed": 63,
+      "failed": 0,
+      "ignored": 0
+    },
+    "release": {
+      "passed": 308,
+      "failed": 0,
+      "ignored": 1
+    }
+  },
+  "log_sha256": {
+    "ci": "d39c457068f7b6352f097e54b62e291f3b970d7772c966bae5a51d5cf2f499ad",
+    "all_feature_clippy": "a09266615c46d3fb8a85086d80d0ab41cf6364a65b731011206e1c23b93c6338",
+    "release_tests": "04de5d6a2cbc45ead82198b6bf14eee8631a6244769a88ab339b754f8da39bf2",
+    "default_release_build": "25045f11edfd9d60e3a2871fa0b45fe3fbdfe786cc2d1c78bf655b15f39fa087"
+  },
+  "binary_sha256": "b33b8e2b8a0c58153308e82e24ed0c1b7bbe2871a27d7255cc74c20dd679ff73",
+  "binary_bytes": 6984600,
+  "normal_graph": {
+    "direct_third_party": 16,
+    "total": 99,
+    "third_party": 86,
+    "missing_release_roots": [
+      "pm-ctl",
+      "pm-kill",
+      "pm-recorder"
+    ]
+  },
+  "layer_probes": {
+    "rejected": 340,
+    "controls": 26
+  },
+  "smoke_profiles": [
+    "market",
+    "configured",
+    "authenticated",
+    "balances",
+    "authorizations",
+    "session",
+    "clock_owner",
+    "clock_session"
+  ],
+  "fixtures": {
+    "market_v1.json": "a3f2491a33a728c0b263d0c0280917da3cc93f1657afe35b48c6c517713129ab",
+    "market_ctf_5m.json": "f8a6bf8fa6cc83a87dcf5d39dd67c94bd8b202247f104e4aac720fd11ecabdaa",
+    "market_position_5m.json": "a101d5fc2e71519596843b09c03592d1f59b3b1c697d24bb1f299c03b6fee132"
+  },
+  "real_orders": 0,
+  "linux_executed": false,
+  "live_endpoint_qualified": false,
+  "extended_soak_executed": false
+}

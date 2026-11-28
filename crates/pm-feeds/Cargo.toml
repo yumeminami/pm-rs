@@ -1,0 +1,24 @@
+[package]
+name = "pm-feeds"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pm-types = { path = "../pm-types", version = "0.1.0" }
+pm-codec = { path = "../pm-codec", version = "0.1.0" }
+time = { version = "=0.3.55", default-features = false, features = ["parsing"] }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = { version = "=1.0.145", features = ["raw_value"] }
+hex = "=0.4.3"
+hyper = { version = "=1.7.0", features = ["client", "http1"] }
+hyper-util = { version = "=0.1.17", features = ["tokio"] }
+http-body-util = "=0.1.3"
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "io-util"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "=1.0.11"
+
+[lints]
+workspace = true

@@ -1,0 +1,145 @@
+//! Fixed public origin, verified TLS and bounded direct requests; no credentials.
+use crate::{require, Error, Result};
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::{body::Bytes, Request, Uri};
+use hyper_util::rt::TokioIo;
+use std::{net::IpAddr, sync::Arc, time::Duration};
+use tokio_rustls::{
+    rustls::{self, pki_types::ServerName, ClientConfig, RootCertStore},
+    TlsConnector,
+};
+
+pub(crate) struct Endpoint {
+    pub origin: String,
+    host: String,
+    authority: String,
+    port: u16,
+    tls: bool,
+}
+impl Endpoint {
+    pub fn parse(origin: &str) -> Result<Self> {
+        require(
+            origin.len() <= 512 && !origin.contains('#'),
+            "metadata origin",
+        )?;
+        let uri: Uri = origin
+            .parse()
+            .map_err(|_| Error::Field("metadata origin"))?;
+        let host = uri
+            .host()
+            .ok_or(Error::Field("metadata host"))?
+            .trim_matches(['[', ']'])
+            .to_ascii_lowercase();
+        let authority = uri
+            .authority()
+            .ok_or(Error::Field("metadata authority"))?
+            .as_str();
+        require(
+            !authority.contains('@') && uri.path_and_query().is_none_or(|p| p.as_str() == "/"),
+            "metadata origin path/userinfo",
+        )?;
+        let tls = match uri.scheme_str() {
+            Some("https") if host == "gamma-api.polymarket.com" => true,
+            Some("http") if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) => false,
+            _ => return Err(Error::Field("metadata origin allowlist")),
+        };
+        let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
+        require(port > 0 && (!tls || port == 443), "metadata port")?;
+        let authority = if host.contains(':') {
+            format!("[{host}]:{port}")
+        } else if tls {
+            host.clone()
+        } else {
+            format!("{host}:{port}")
+        };
+        Ok(Self {
+            origin: format!("{}://{authority}", if tls { "https" } else { "http" }),
+            host,
+            authority,
+            port,
+            tls,
+        })
+    }
+}
+pub(crate) struct Reply {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+struct Driver(tokio::task::JoinHandle<()>);
+impl Drop for Driver {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+async fn http<S>(socket: S, request: Request<Full<Bytes>>) -> Result<Reply>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(socket))
+        .await
+        .map_err(|_| Error::Transport("HTTP handshake"))?;
+    let _driver = Driver(tokio::spawn(async move {
+        let _ = connection.await;
+    }));
+    let reply = sender
+        .send_request(request)
+        .await
+        .map_err(|_| Error::Transport("HTTP exchange"))?;
+    let status = reply.status().as_u16();
+    let body = Limited::new(reply.into_body(), crate::BODY_LIMIT)
+        .collect()
+        .await
+        .map_err(|_| Error::Transport("body bound/read"))?
+        .to_bytes()
+        .to_vec();
+    Ok(Reply { status, body })
+}
+pub(crate) fn fetch(endpoint: &Endpoint, id: &str) -> Result<Reply> {
+    let request = Request::builder()
+        .method("GET")
+        .uri(format!("/markets/{id}"))
+        .header("Host", &endpoint.authority)
+        .header("Connection", "close")
+        .header("Cache-Control", "no-cache, no-store")
+        .header("Pragma", "no-cache")
+        .body(Full::new(Bytes::new()))
+        .map_err(|_| Error::Field("metadata request"))?;
+    let config =
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|_| Error::Transport("TLS configuration"))?
+            .with_root_certificates(RootCertStore {
+                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+            })
+            .with_no_client_auth();
+    let tls = TlsConnector::from(Arc::new(config));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Error::Transport("metadata runtime"))?;
+    let result = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let socket = tokio::time::timeout(
+                Duration::from_secs(2),
+                tokio::net::TcpStream::connect((endpoint.host.as_str(), endpoint.port)),
+            )
+            .await
+            .map_err(|_| Error::Transport("metadata connect deadline"))?
+            .map_err(|_| Error::Transport("metadata connect"))?;
+            if endpoint.tls {
+                let name = ServerName::try_from(endpoint.host.clone())
+                    .map_err(|_| Error::Field("metadata server name"))?;
+                let stream = tls
+                    .connect(name, socket)
+                    .await
+                    .map_err(|_| Error::Transport("TLS handshake"))?;
+                http(stream, request).await
+            } else {
+                http(socket, request).await
+            }
+        })
+        .await
+    });
+    runtime.shutdown_background();
+    result.map_err(|_| Error::Transport("metadata call deadline"))?
+}

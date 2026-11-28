@@ -6,7 +6,9 @@
 mod trades;
 pub use trades::{parse_trades, ExpectedOrder, GrossFill, TradePage};
 mod discovery;
+mod market_order;
 mod order_wire;
+pub use market_order::MarketOrder;
 mod orders;
 mod time;
 mod time_reader;

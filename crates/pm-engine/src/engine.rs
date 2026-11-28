@@ -14,7 +14,12 @@ use crate::{
 use pm_journal::{Cancel, LiveBound, Prepared, Target, Writer};
 use pm_types::{CancelOrder, PlaceOrder};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::Read, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 const SEGMENT: &str = "seg-00000000000000000001.pmj";
 
@@ -22,6 +27,10 @@ const SEGMENT: &str = "seg-00000000000000000001.pmj";
 mod authorization_commands;
 #[path = "clock_commands.rs"]
 mod clock_commands;
+#[path = "market_commands.rs"]
+mod market_commands;
+#[path = "market_raw.rs"]
+mod market_raw;
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
@@ -35,6 +44,7 @@ struct Control {
     reason: String,
 }
 struct Engine {
+    directory: PathBuf,
     time_lease: Option<pm_venue::TimeLease>,
     writer: Writer,
     account: Account,
@@ -47,6 +57,7 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    Market(Box<crate::markets::Record>),
     Clock(Box<crate::clocks::Record>),
     Authorization(Box<crate::authorizations::Record>),
     Balance(Box<BalanceRecord>),
@@ -105,6 +116,7 @@ impl Engine {
         append(&mut writer, 515, &opening)?;
         commit(&mut writer)?;
         Ok(Self {
+            directory: dir.to_owned(),
             time_lease: None,
             writer,
             account,
@@ -192,6 +204,17 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    ReconcileRecord::Market(record) => {
+                        if let crate::markets::Event::Round { observation, .. } = &record.market {
+                            let binding = &a
+                                .market
+                                .as_ref()
+                                .ok_or(Error::Invalid("market round without binding"))?
+                                .binding;
+                            market_raw::verify(dir, binding, observation)?;
+                        }
+                        a.apply_market(&record)?;
+                    }
                     ReconcileRecord::Clock(record) => a.apply_clock(&record)?,
                     ReconcileRecord::Authorization(record) => a.apply_authorizations(&record)?,
                     ReconcileRecord::Balance(record) => a.apply_balances(&record)?,
@@ -259,6 +282,7 @@ impl Engine {
             }
         }
         let mut engine = Self {
+            directory: dir.to_owned(),
             time_lease: None,
             writer,
             account: account.ok_or(Error::Invalid("journal was not initialized"))?,
@@ -514,6 +538,8 @@ impl Engine {
             self.account.clock.is_none() || self.time_lease.is_some(),
             "clock sample unavailable",
         )?;
+        self.refresh_market()?;
+        self.check_market_order(&input)?;
         require(
             !self.placement_hold
                 && !self.account.alarm
@@ -539,6 +565,7 @@ impl Engine {
         self.tick_balances()?;
         self.tick_authorizations()?;
         self.check_runtime_clock()?;
+        self.check_market_order(&input)?;
         self.account.spendable()?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
@@ -599,7 +626,23 @@ impl Engine {
                 let receipt = receipt
                     .as_ref()
                     .ok_or(Error::Invalid("missing private receipt"))?;
-                let result = if let Some(clock) = &self.time_lease {
+                let result = if let Some(market) = &self.account.market {
+                    let clock = self
+                        .time_lease
+                        .as_ref()
+                        .ok_or(Error::Invalid("market runtime clock unavailable"))?;
+                    client.post_with_market(
+                        permit,
+                        prepared_seq,
+                        receipt,
+                        &expected,
+                        clock,
+                        pm_venue::MarketOrder {
+                            intent: input.intent()?,
+                            metadata: market.meta()?,
+                        },
+                    )
+                } else if let Some(clock) = &self.time_lease {
                     client.post_with_clock(permit, prepared_seq, receipt, &expected, clock)
                 } else {
                     require(self.account.clock.is_none(), "missing runtime clock lease")?;
@@ -773,7 +816,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -827,6 +870,7 @@ pub fn run(args: Vec<String>) -> Result<String> {
     match (command, rest.as_slice()) {
         ("info", []) => {}
         ("check-clock", []) => engine.refresh_clock(true)?,
+        ("check-market", [config]) => engine.check_market(Path::new(config))?,
         ("reconcile-balances", [config]) => engine.reconcile_balances(Path::new(config))?,
         ("check-authorizations", [config]) => engine.check_authorizations(Path::new(config))?,
         ("resume-balances", [approval]) => {

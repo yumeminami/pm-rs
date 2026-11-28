@@ -192,6 +192,7 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 }
 
 pub struct Account {
+    pub market: Option<crate::markets::Tracking>,
     pub clock: Option<crate::clocks::Tracking>,
     pub identity: crate::identity::Identity,
     pub opening: Opening,
@@ -228,6 +229,7 @@ impl Account {
             binding.validate()?;
         }
         Ok(Self {
+            market: None,
             clock: None,
             identity,
             ledger: Ledger::new(Micros::new(opening.cash))?,
@@ -291,13 +293,18 @@ impl Account {
         ))
     }
     pub fn reserve(&self, input: &Input) -> Result<Reservation> {
+        self.market_order_allowed(input)?;
         require(!self.orders.contains_key(&input.id), "duplicate intent")?;
         require(
             self.opening.version >= 2 || (input.cash_fee_cap == 0 && input.share_fee_cap == 0),
             "legacy account does not support fee caps",
         )?;
         let intent = input.intent()?;
-        price_on_market_tick(intent.price(), Price::from_decimal_str(&self.opening.tick)?)?;
+        let tick = match &self.market {
+            Some(m) => m.meta()?.tick,
+            None => Price::from_decimal_str(&self.opening.tick)?,
+        };
+        price_on_market_tick(intent.price(), tick)?;
         require(
             intent.instrument() == InstrumentId::from_decimal_str(&self.opening.token)?,
             "different instrument",
@@ -519,6 +526,17 @@ impl Account {
                 .ok_or(Error::Invalid("summary object"))?;
             fields.insert("clock".into(), clock.view());
             if !clock.ready() {
+                fields.insert("available_cash_micros".into(), serde_json::json!(0));
+                fields.insert("available_shares_micros".into(), serde_json::json!(0));
+                fields.insert("alarm".into(), serde_json::json!(true));
+            }
+        }
+        if let Some(market) = &self.market {
+            let fields = summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?;
+            fields.insert("market".into(), market.view(self.market_ready()));
+            if !self.market_ready() {
                 fields.insert("available_cash_micros".into(), serde_json::json!(0));
                 fields.insert("available_shares_micros".into(), serde_json::json!(0));
                 fields.insert("alarm".into(), serde_json::json!(true));

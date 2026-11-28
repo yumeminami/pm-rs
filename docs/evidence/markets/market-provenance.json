@@ -1,0 +1,111 @@
+[
+  {
+    "name": "closed-market",
+    "url": "https://gamma-api.polymarket.com/markets?slug=xrp-updown-5m-1795709400&closed=any",
+    "length": 5642,
+    "sha256": "ed766461deba74ce3b86820ba678e93511e2fe966e3d6ba1bea9520392f616f9",
+    "markets": [
+      {
+        "id": "7348919",
+        "slug": "xrp-updown-5m-1795709400",
+        "version": "v2",
+        "conditionId": "0x0111bda3019275fcd96409b18340faf0c2000000000000000000000000000000",
+        "outcomes": "[\"Up\", \"Down\"]",
+        "outcomePrices": "[\"1\", \"0\"]",
+        "clobTokenIds": "[\"483658073380911891008354985578278634084779236756921550288614049073602756608\", \"483658073380911891008354985578278634084779236756921550288614049073602756609\"]",
+        "positionIds": [
+          "483658073380911891008354985578278634084779236756921550288614049073602756608",
+          "483658073380911891008354985578278634084779236756921550288614049073602756609"
+        ],
+        "negRisk": false,
+        "orderPriceMinTickSize": 0.001,
+        "orderMinSize": 5,
+        "endDate": "2026-11-26T16:15:00Z",
+        "closedTime": "2026-11-26 16:15:57.166918+00",
+        "active": true,
+        "closed": true,
+        "acceptingOrders": false,
+        "enableOrderBook": true
+      }
+    ]
+  },
+  {
+    "name": "recent-closed-market",
+    "url": "https://gamma-api.polymarket.com/markets?slug=btc-updown-5m-1795850400&closed=any",
+    "length": 5954,
+    "sha256": "48ce2711041c6db287948abf30b749a1cce0b395374298df428793c5bd69dc19",
+    "markets": [
+      {
+        "id": "7388745",
+        "slug": "btc-updown-5m-1795850400",
+        "version": "v1",
+        "conditionId": "0x8fd5e24bf3174f65e9b27c9fa4a2251ae93dead8087b933785e8d7e546464238",
+        "outcomes": "[\"Up\", \"Down\"]",
+        "outcomePrices": "[\"1\", \"0\"]",
+        "clobTokenIds": "[\"22821715511662487834940386695816408261083906019864801922965541061008180853324\", \"106663877505968157858395086751455809238364787623338326744430324104020661989819\"]",
+        "positionIds": null,
+        "negRisk": false,
+        "orderPriceMinTickSize": 0.001,
+        "orderMinSize": 5,
+        "endDate": "2026-11-28T07:25:00Z",
+        "closedTime": "2026-11-28 07:25:17+00",
+        "active": true,
+        "closed": true,
+        "acceptingOrders": false,
+        "enableOrderBook": true
+      }
+    ]
+  },
+  {
+    "name": "open-markets",
+    "url": "https://gamma-api.polymarket.com/markets?limit=2&closed=false&order=id&ascending=false",
+    "length": 10762,
+    "sha256": "849709348268942e1957060dd758a7518447882288e7884fb5716cfc55ed0533",
+    "markets": [
+      {
+        "id": "7414847",
+        "slug": "xrp-updown-15m-1795937400",
+        "version": "v2",
+        "conditionId": "0x011797ba3d85fc66bccd8f7cb05edc77df000000000000000000000000000000",
+        "outcomes": "[\"Up\", \"Down\"]",
+        "outcomePrices": "[\"0.5\", \"0.5\"]",
+        "clobTokenIds": "[\"493997515800783104698528594299789359004410602544126859107991786934308438016\", \"493997515800783104698528594299789359004410602544126859107991786934308438017\"]",
+        "positionIds": [
+          "493997515800783104698528594299789359004410602544126859107991786934308438016",
+          "493997515800783104698528594299789359004410602544126859107991786934308438017"
+        ],
+        "negRisk": false,
+        "orderPriceMinTickSize": 0.01,
+        "orderMinSize": 5,
+        "endDate": "2026-11-29T07:45:00Z",
+        "closedTime": null,
+        "active": true,
+        "closed": false,
+        "acceptingOrders": true,
+        "enableOrderBook": true
+      },
+      {
+        "id": "7414846",
+        "slug": "hype-updown-15m-1795937400",
+        "version": "v2",
+        "conditionId": "0x01c7c72ac860815222a811b35746496ebd000000000000000000000000000000",
+        "outcomes": "[\"Up\", \"Down\"]",
+        "outcomePrices": "[\"0.5\", \"0.5\"]",
+        "clobTokenIds": "[\"805290015417094466147944651290250816736693286110510286975377597989052743680\", \"805290015417094466147944651290250816736693286110510286975377597989052743681\"]",
+        "positionIds": [
+          "805290015417094466147944651290250816736693286110510286975377597989052743680",
+          "805290015417094466147944651290250816736693286110510286975377597989052743681"
+        ],
+        "negRisk": false,
+        "orderPriceMinTickSize": 0.01,
+        "orderMinSize": 5,
+        "endDate": "2026-11-29T07:45:00Z",
+        "closedTime": null,
+        "active": true,
+        "closed": false,
+        "acceptingOrders": true,
+        "enableOrderBook": true
+      }
+    ]
+  }
+]

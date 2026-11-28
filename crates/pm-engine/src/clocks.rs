@@ -17,6 +17,19 @@ pub struct Tracking {
     fault: Option<TimeFault>,
 }
 impl Tracking {
+    pub fn bounds(&self) -> Option<pm_clock::Bounds> {
+        if !self.ready() {
+            return None;
+        }
+        let [lower_ns, upper_ns] = self.bounds_ns?;
+        Some(pm_clock::Bounds { lower_ns, upper_ns })
+    }
+    pub fn last_point(&self) -> TimePoint {
+        TimePoint {
+            wall_ns: self.as_of_ns,
+            elapsed_ns: self.elapsed_ns,
+        }
+    }
     pub fn ready(&self) -> bool {
         !self.pending && self.fault.is_none() && self.bounds_ns.is_some()
     }

@@ -8,6 +8,10 @@
 #![deny(clippy::float_arithmetic)]
 
 use pm_types::{notional, Micros, Price, Qty, Side, TypesError};
+mod market;
+pub use market::{
+    check_market, check_market_terms, check_market_window, send_lead_ns, MarketRejection,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OrderState {

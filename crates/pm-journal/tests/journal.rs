@@ -251,7 +251,7 @@ fn open_lone_nongenesis_segment_refused() {
 }
 #[test]
 fn open_unknown_entry_refused() {
-    for name in ["junk.txt", "seg-1.pmj", "backup"] {
+    for name in ["junk.txt", "seg-1.pmj", "backup", "evidence"] {
         let (d, p) = recorded("stray");
         fs::write(d.0.join(TMP), b"keep").unwrap();
         fs::write(d.0.join(name), []).unwrap();
@@ -261,16 +261,33 @@ fn open_unknown_entry_refused() {
 #[test]
 fn open_unknown_entry_refused_impostors() {
     let outside = dir("backup-target");
-    for name in ["backup", TWO, TMP] {
+    for name in ["backup", "evidence", TWO, TMP] {
         let (d, p) = recorded("impostor");
         let path = d.0.join(name);
-        if name == "backup" {
+        if name == "backup" || name == "evidence" {
             std::os::unix::fs::symlink(&outside.0, path).unwrap();
         } else {
             fs::create_dir(path).unwrap();
         }
         refused(&d, p, UnknownEntry(name.into()));
     }
+}
+#[test]
+fn application_evidence_directory_does_not_change_journal_replay() {
+    let (d, p) = recorded("evidence");
+    fs::create_dir(d.0.join("evidence")).unwrap();
+    fs::write(
+        d.0.join("evidence/public.bin"),
+        b"application-owned evidence",
+    )
+    .unwrap();
+    let (writer, report) = reopen(&d, p).unwrap();
+    assert!(report.placement_hold.is_none());
+    drop(writer);
+    assert_eq!(
+        fs::read(d.0.join("evidence/public.bin")).unwrap(),
+        b"application-owned evidence"
+    );
 }
 #[test]
 fn open_refuses_multi_segment_until_chain() {

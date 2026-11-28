@@ -161,7 +161,9 @@ final, remove stale temporaries and fsync the directory. A zero-length or partia
 final-named SegmentStart cannot arise from this order. Refuse it with NonGenesisSegment untouched.
 
 Hold dir/LOCK for the writer's life. For Known and acknowledged opens, accept segment names seg-<20 digits>.pmj.
-Alongside them allow only LOCK, backup/ and seg-<20 digits>.pmj.tmp (ours). Return
+Alongside them allow only LOCK, backup/, application-owned evidence/ and
+seg-<20 digits>.pmj.tmp (ours). Both directory entries must be real directories;
+symlinks and regular files with those names are refused. Return
 UnknownEntry(String) for other entries without touching them. M1c adds orphan/.
 Use `backup/<segment-file-name>.cut-<truncate_at>.<generation>` as the final name (ours).
 From P9b2, a final basename matches exactly `^seg-[0-9]{20}\.pmj\.cut-(0|[1-9][0-9]*)\.[1-9][0-9]*$`.
@@ -1106,6 +1108,34 @@ obtain a fresh process-local lease. Seven independent golden decisions are in
 `fixtures/clock_v1.json`, reproduced by `scripts/generate_clock_fixture.py`.
 Old clock-free journals keep their bytes and behavior; old readers refuse a
 clock payload, rather than ignoring a newly bound prerequisite.
+
+Kind 13 also accepts `engine_json={"market":{...},"decision":{...}}` for
+formats 4–5 with a clock binding. Version-1 metadata bindings commit source origin,
+market ID, selected outcome, account instrument and fixed policy hash. Bind,
+Begin, Round and Check events deny unknown fields. Begin increments generation
+and binds the current clock generation before I/O, invalidating earlier success.
+Round requires that generation, bounded HTTP evidence and a recorded clock point.
+The decision contains normalized metadata, immutable condition/window/opposite-ID
+anchor, a closure latch, parse-failure counter and a typed hold reason. Check can
+include an order and an allowed/reason result bound to the complete input hash.
+Reservation requires the same clock generation/point, input hash and pure policy.
+
+Every HTTP response has an application-owned `evidence/<sha256>.bin` object,
+including malformed and non-200 replies. Transport/bound failures with no body
+do not. Write a create-new generation-specific temporary, sync its file, rename,
+then sync the evidence directory before committing Round. Also sync the account
+directory, including on reuse after an interrupted attempt; existing objects
+must have matching regular-file type, length and hash and are synced before
+reuse. Replay checks each referenced object and recomputes its parse projection
+before applying the record. Missing/corrupt objects fail closed. The journal's
+generic inventory only recognizes a real evidence directory; the application
+owns its contents and validation. Orphans carry no send authority.
+
+`fixtures/market_v1.json` contains 13 independent event/decision pairs and raw
+objects, plus its historical clock prerequisites. The offline generator is
+`scripts/generate_market_fixture.py`. Old unbound accounts retain their format;
+old readers refuse new market records or the evidence directory. All metadata
+clock facts are historical; replay never constructs an Instant or send permit.
 
 R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and

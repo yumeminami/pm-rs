@@ -317,7 +317,9 @@ fn segment(dir: &Path) -> Result<(Vec<u8>, Vec<PathBuf>), OpenError> {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let ty = entry.file_type()?;
-        if (name == "LOCK" && ty.is_file()) || (name == "backup" && ty.is_dir()) {
+        if (name == "LOCK" && ty.is_file())
+            || ((name == "backup" || name == "evidence") && ty.is_dir())
+        {
             continue;
         }
         let base = name.strip_suffix(".tmp").unwrap_or(&name);

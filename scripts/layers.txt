@@ -12,3 +12,4 @@ pm-mock-exchange test
 pm-sign sign
 pm-engine program
 pm-venue edge
+pm-feeds edge

@@ -11,6 +11,7 @@ mod discovery;
 mod engine;
 mod executions;
 mod identity;
+mod markets;
 mod model;
 mod network;
 mod transport;
@@ -27,6 +28,7 @@ pub enum Error {
     Sign(pm_sign::SignError),
     Settlement(pm_ledger::SettlementError),
     Venue(pm_venue::Error),
+    Feeds(pm_feeds::Error),
     Invalid(&'static str),
 }
 impl std::fmt::Display for Error {
@@ -55,6 +57,7 @@ convert!(pm_types::TypesError, Types);
 convert!(pm_sign::SignError, Sign);
 convert!(pm_ledger::SettlementError, Settlement);
 convert!(pm_venue::Error, Venue);
+convert!(pm_feeds::Error, Feeds);
 pub type Result<T> = std::result::Result<T, Error>;
 
 fn require(condition: bool, why: &'static str) -> Result<()> {

@@ -31,7 +31,8 @@ target/debug/pm-engine info /tmp/pm-engine-journal
 ```
 
 Amounts are micro-units: `10000000` is 10 collateral units. This single-instrument
-model uses a 0.01 tick. `init` creates format 2: order queries update matched
+model defaults to a 0.01 tick; a bound market supplies its actual tick and minimum.
+`init` creates format 2: order queries update matched
 quantity, while execution evidence supplies actual money and fees. A canceled
 or fully matched order retains its unaccounted fill hold until that evidence is
 recorded. Existing format-1 journals keep their original limit-price fold.
@@ -270,8 +271,8 @@ queued request cannot begin writing. Failed checks hold funds and do not retry
 POST. Recovery/cancel/discovery refresh the clock once per command and use a
 valid interval for authentication; otherwise they still attempt the existing
 local timestamp path. `info` reports the last recorded clock decision and
-never re-creates a runtime lease. Market endDate gates still require metadata
-integration, and production placement remains closed.
+never re-creates a runtime lease. Market-bound orders also enforce the absolute
+cutoffs below. Production placement remains closed.
 
 ```sh
 python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations --session-key --clock
@@ -284,9 +285,41 @@ release flows and a failed real-endpoint attempt: direct connectivity timed out,
 so the account stayed Held. Live `/time` compatibility remains unverified on
 this host.
 
+`check-market DIR SOURCE.json` permanently adds public market qualification to
+a format-4/5 account and also binds the CLOB clock. The source JSON contains
+`endpoint`, `market_id` and `outcome`, for example
+`{"endpoint":"https://gamma-api.polymarket.com","market_id":"7388745","outcome":"Up"}`.
+That example is a historical closed BTC market and should be Held. The account's
+instrument must equal the selected outcome's ID. Both initial reads work without
+API credentials or a signing key. Only fixed Gamma HTTPS or numeric HTTP loopback
+is allowed. Source/outcome/instrument cannot be changed after binding.
+
+Every bound placement refreshes time and metadata before signing, then records
+its price, size, instrument and time policy decision before Prepared. BTC/ETH
+five-minute windows must be aligned and match endDate. GTD requires expiration
+exactly end+60 seconds and at least 125 seconds plus uncertainty remaining;
+FAK/FOK require zero expiration and at least 5 seconds plus uncertainty remaining.
+The venue checks the committed order again and carries its deadline through
+actual writes, including TLS buffering. Unknown versions, wrong routes, missing
+fields, stale time, failed refreshes and closed markets hold new orders.
+An observed closure stays latched; cancellation/recovery remain available.
+
+Gamma `version="v1"` selects `clobTokenIds`; `"v2"` selects `positionIds`.
+The latter requires ExchangeV3/PositionManager support, which is not implemented.
+The existing CTFExchangeV2 domain version 2 is a different version concept.
+Both schemas are parsed, but unsupported settlement routes cannot place orders.
+
+Public raw responses are committed under `DIR/evidence/<sha256>.bin` before their
+normalized journal records. Back up the entire directory. Missing/corrupt evidence
+stops replay; a journal-only copy is insufficient. `info` verifies recorded bytes
+without network or credentials and reports historical checks, never fresh send
+authority. See [market evidence](docs/evidence/markets/README.md) and run
+`python3 scripts/smoke_market.py` after building the default release binaries.
+
 Current live blockers: credential rotation/revocation, operator-controlled wallet
 and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and
-verification of authenticated discovery and balances, heartbeat/kill controls, feeds,
+verification of authenticated discovery and balances, ExchangeV3/PositionManager
+support, heartbeat/kill controls, continuous feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
 charged fees by itself. New order submission still accepts only loopback destinations

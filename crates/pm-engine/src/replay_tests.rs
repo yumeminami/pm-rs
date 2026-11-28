@@ -13,6 +13,8 @@ mod authorization_replay;
 mod balance_replay;
 #[path = "clock_replay_tests.rs"]
 mod clock_replay;
+#[path = "market_replay_tests.rs"]
+mod market_replay;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Directory(PathBuf);

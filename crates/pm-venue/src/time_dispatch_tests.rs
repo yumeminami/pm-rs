@@ -80,7 +80,8 @@ fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
         .unwrap();
     runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(5), async {
-            for expired in [false, true] {
+            for fault in [0, 1, 2] {
+                let expired = fault != 0;
                 let (client_io, server_io) = tokio::io::duplex(16_384);
                 let mut clock = lease([7; 32], 0);
                 let now = crate::wall_time_ns().unwrap();
@@ -91,6 +92,13 @@ fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
                     seconds: now / pm_clock::SECOND,
                 };
                 clock.received = Instant::now();
+                if fault == 2 {
+                    clock.window = Some((
+                        now - 300 * pm_clock::SECOND,
+                        now + 8 * pm_clock::SECOND,
+                        5 * pm_clock::SECOND,
+                    ));
+                }
                 clock.points.lock().unwrap().clear();
                 let acceptor = acceptor.clone();
                 let server = tokio::spawn(async move { acceptor.accept(server_io).await.unwrap() });
@@ -107,10 +115,19 @@ fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
                 client.get_mut().1.writer().write_all(body).unwrap();
                 assert!(client.get_ref().1.wants_write());
                 if expired {
-                    clock.points.lock().unwrap().push_back(TimePoint {
-                        wall_ns: now + pm_clock::MAX_AGE + 1,
-                        elapsed_ns: pm_clock::MAX_AGE + 1,
-                    });
+                    let age = if fault == 2 {
+                        6 * pm_clock::SECOND
+                    } else {
+                        pm_clock::MAX_AGE + 1
+                    };
+                    let point = TimePoint {
+                        wall_ns: now + age,
+                        elapsed_ns: age,
+                    };
+                    if fault == 2 {
+                        assert!(clock.sample.at(point.core()).is_ok());
+                    }
+                    clock.points.lock().unwrap().push_back(point);
                     assert_eq!(
                         client.flush().await.unwrap_err().kind(),
                         std::io::ErrorKind::PermissionDenied
@@ -132,6 +149,13 @@ fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
     });
 }
 fn connected_expiry(valid_checks: usize) {
+    connected_window_expiry(valid_checks, false);
+}
+#[test]
+fn market_cutoff_after_enqueue_blocks_bytes_while_clock_is_still_fresh() {
+    connected_window_expiry(2, true);
+}
+fn connected_window_expiry(valid_checks: usize, market: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let endpoint = Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
@@ -155,7 +179,22 @@ fn connected_expiry(valid_checks: usize) {
         socket.read_to_end(&mut bytes).unwrap();
         bytes
     });
-    let clock = lease(endpoint.identity, valid_checks);
+    let mut clock = lease(endpoint.identity, valid_checks);
+    if market {
+        clock.window = Some((
+            900 * pm_clock::SECOND,
+            1008 * pm_clock::SECOND,
+            5 * pm_clock::SECOND,
+        ));
+        let mut points = clock.points.lock().unwrap();
+        points.pop_back();
+        let point = TimePoint {
+            wall_ns: 1002 * pm_clock::SECOND,
+            elapsed_ns: 2 * pm_clock::SECOND,
+        };
+        assert!(clock.sample.at(point.core()).is_ok());
+        points.push_back(point);
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -200,6 +239,7 @@ fn lease(provider: [u8; 32], valid_checks: usize) -> TimeLease {
         sample,
         received: Instant::now(),
         provider,
+        window: None,
         points: std::sync::Arc::new(std::sync::Mutex::new(points)),
     }
 }

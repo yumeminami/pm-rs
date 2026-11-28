@@ -14,7 +14,8 @@ type CapturedCalls = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 type OverrideReply = Arc<Mutex<Option<(u16, Vec<u8>)>>>;
 pub(super) struct Proxy {
     pub(super) clock: clock_tests::ClockPeer,
-    endpoint: String,
+    pub(super) market: market_tests::MarketPeer,
+    pub(super) endpoint: String,
     calls: CapturedCalls,
     override_reply: OverrideReply,
     stop: Arc<AtomicBool>,
@@ -48,6 +49,8 @@ impl Proxy {
     fn new(upstream: String, eoa: String) -> Self {
         let clock = clock_tests::ClockPeer::new();
         let time = clock.clone();
+        let market = market_tests::MarketPeer::new();
+        let metadata = market.clone();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         listener.set_nonblocking(true).unwrap();
@@ -77,6 +80,14 @@ impl Proxy {
                         .keys()
                         .all(|h| !h.starts_with("poly_") && h != "authorization"));
                     time.reply(&mut stream);
+                    continue;
+                }
+                if method == "GET" && path == "/markets/7" {
+                    assert!(body.is_empty());
+                    assert!(headers
+                        .keys()
+                        .all(|h| !h.starts_with("poly_") && h != "authorization"));
+                    metadata.reply(&mut stream);
                     continue;
                 }
                 assert_eq!(headers["poly_api_key"], OWNER);
@@ -135,6 +146,7 @@ impl Proxy {
         });
         Self {
             clock,
+            market,
             endpoint,
             calls,
             override_reply,

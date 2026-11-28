@@ -11,6 +11,8 @@
 #![deny(clippy::float_arithmetic)]
 
 mod decimal;
+mod market;
+pub use market::MarketMeta;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TypesError {

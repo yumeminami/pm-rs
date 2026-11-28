@@ -69,13 +69,37 @@ not covered by the root release cargo-deny result and it uses public keys only.
 
 ## What R2 counts
 
+The metadata reader adds `pm-feeds` and time =0.3.55 with default features
+disabled and only `parsing` enabled, for explicit RFC3339/epoch conversion.
+No now, local-offset, macros, formatting, wasm or serde feature is requested.
+The [published time crate](https://docs.rs/time/0.3.55/time/) is MIT/Apache-2.0
+and supports Rust 1.88, below the workspace's pinned 1.93. Normal edges add time,
+time-core, deranged, num-conv and powerfmt. This replaces hand-written calendar
+validation; Jiff's broader Temporal/timezone API was unnecessary for this input.
+Existing HTTP/TLS crates are reused. serde_json enables raw_value for exact
+numeric lexemes, with no new package. Core dependencies remain pure.
+
+Dependency acceptance rejected the initial chrono 0.4.45 candidate because
+cargo-deny found [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543):
+all chrono versions are unmaintained. Chrono is removed from the root graph;
+no advisory exception or relaxed policy is added. Tests continue to reject leap
+seconds before the library can normalize them and reject excess precision.
+
+After that replacement, the measured x86_64 Linux normal-edge workspace graph
+is 16 direct third-party dependencies, 99 total packages and 86 third-party
+packages. Cargo-deny passes with its existing policy and aws-lc-rs is absent.
+This is close to the current 16/100 limits; future additions must be measured.
+The optional time-macros package is locked but is absent from normal edges and
+is not enabled. pm-ctl, pm-kill and pm-recorder remain missing release roots;
+the inventory is a workspace superset, not a completed four-binary release graph.
+
 Exchange-clock qualification adds the planned workspace crate `pm-clock`, with
 no dependencies or allocator and the same pure-core lint policy. Both engine
 and venue depend on it. The bounded `GET /time` reader reuses hyper/TLS/serde;
 its fixed-origin, no-authentication endpoint was already listed in the plan.
 The dispatch-time stream guard owns a copy of a process-local time lease and
 adds no production mutex, unsafe code, retry loop or third-party package.
-The workspace normal-edge graph now includes one additional in-repository
+At the clock milestone the normal-edge graph included one additional in-repository
 package: 15 direct third-party dependencies, 93 total normal-edge packages and
 81 third-party packages on the x86_64 Linux graph. Cargo-deny passed and
 aws-lc-rs remains absent. Missing release roots still prevent a full-system

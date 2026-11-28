@@ -1,0 +1,25 @@
+{
+  "default_release": true,
+  "binary_sha256": "b33b8e2b8a0c58153308e82e24ed0c1b7bbe2871a27d7255cc74c20dd679ff73",
+  "public_reads_without_credentials": true,
+  "keyless_policy_rejection": true,
+  "official_sdk_signed_fields_and_session_wrapper_verified": true,
+  "python_hmac_verified": true,
+  "corrected_timestamps": true,
+  "counts": {
+    "time": 7,
+    "metadata": 5,
+    "post": 1,
+    "delete": 0,
+    "lookup": 1
+  },
+  "keyless_recovery_after_closure": true,
+  "terminal_cancel_noop": true,
+  "closure_latched": true,
+  "raw_objects_verified": 2,
+  "offline_replay_identical": true,
+  "credential_canaries_absent": true,
+  "fault_hook_ignored": true,
+  "live_orders": 0,
+  "cash_micros": 10000000
+}

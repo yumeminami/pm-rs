@@ -145,6 +145,7 @@ pub struct TimeLease {
     pub(crate) sample: pm_clock::Sample,
     pub(crate) received: Instant,
     pub(crate) provider: [u8; 32],
+    pub(crate) window: Option<(u64, u64, u64)>,
     #[cfg(test)]
     pub(crate) points: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<TimePoint>>>,
 }
@@ -167,9 +168,24 @@ impl TimeLease {
         })
     }
     pub fn bounds(&self) -> Result<pm_clock::Bounds> {
-        self.sample
+        let bounds = self
+            .sample
             .at(self.point()?.core())
-            .map_err(|_| Error::Field("runtime clock unqualified"))
+            .map_err(|_| Error::Field("runtime clock unqualified"))?;
+        if let Some((start, end, lead)) = self.window {
+            require(bounds.lower_ns >= start, "dispatch market not started")?;
+            bounds
+                .permit_before(end, lead)
+                .map_err(|_| Error::Field("dispatch market deadline"))?;
+        }
+        Ok(bounds)
+    }
+    pub(crate) fn for_window(&self, start: u64, end: u64, lead: u64) -> Result<Self> {
+        require(start > 0 && end > start && lead > 0, "dispatch window")?;
+        let mut clock = self.clone();
+        clock.window = Some((start, end, lead));
+        clock.bounds()?;
+        Ok(clock)
     }
     pub fn timestamp(&self) -> Result<u64> {
         self.bounds()?

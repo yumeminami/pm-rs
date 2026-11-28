@@ -189,6 +189,34 @@ impl ClobClient {
             Some(clock),
         )
     }
+    pub fn post_with_market(
+        &self,
+        permit: SendPermit<PlaceOrder>,
+        seq: u64,
+        receipt: &PreparedReceipt,
+        expected: &ExpectedSignedOrder,
+        clock: &crate::TimeLease,
+        policy: crate::MarketOrder,
+    ) -> Result<Exchange> {
+        require(
+            clock.provider() == self.endpoint.identity,
+            "clock/order origin mismatch",
+        )?;
+        policy.check(receipt, expected, clock.bounds()?)?;
+        let clock = clock.for_window(
+            policy.metadata.start_ns,
+            policy.metadata.end_ns,
+            pm_oms::send_lead_ns(policy.intent.order_type()),
+        )?;
+        self.post_inner(
+            permit,
+            seq,
+            receipt,
+            expected,
+            clock.timestamp()?,
+            Some(&clock),
+        )
+    }
     fn post_inner(
         &self,
         permit: SendPermit<PlaceOrder>,

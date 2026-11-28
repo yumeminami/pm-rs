@@ -318,6 +318,7 @@ impl Account {
         Ok(debts)
     }
     pub fn spendable(&self) -> Result<(i64, i64)> {
+        require(self.market_ready(), "market metadata held")?;
         require(self.clock_ready(), "exchange clock held")?;
         if self.authorizations.is_some() {
             let funds = self
