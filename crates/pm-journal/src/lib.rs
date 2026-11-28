@@ -13,7 +13,8 @@
 //! Live open cannot express an unknown bound or a fabricated durable point L.
 //! KnownOnDisk backs up eligible short or zero EOF suffixes before cutting.
 //! An auto-cut holds placements until a durable operator release.
-//! Until the chain check, open refuses multiple segments or a non-genesis segment.
+//! The live-order Writer refuses multiple segments or a non-genesis segment.
+//! SegmentedWriter is an opt-in fact-only log; it cannot issue send permits.
 //! A poisoned writer issues no further I/O.
 
 #![forbid(unsafe_code)]
@@ -42,7 +43,9 @@ use crate as pm_journal;
 pub use open::{
     Cut, CutKind, DroppedTorn, LiveBound, OpenError, OpenReport, OperatorAck, PlacementHold,
 };
-pub use writer::{Committed, JournalError, RecordedSync, Writer, WriterId};
+pub use writer::{
+    Committed, JournalError, RecordedSync, SegmentError, SegmentedWriter, Writer, WriterId,
+};
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod common;

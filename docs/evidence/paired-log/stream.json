@@ -1,0 +1,112 @@
+{
+  "crash": {
+    "cycle": {
+      "binary_sha256": "e36e03de167b4db527e43e164f10f2f57c4c06ca481848cdd96a8d7277a78082",
+      "execution_count": 1,
+      "final_state_sha256": "1f8429c19f4bef22d77557202850cc5e14d12af31cfd78e7232fa24f6747f2b6",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "profile": "crash",
+      "public_get_count": 2
+    },
+    "feed": {
+      "app_pings": 0,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": true,
+      "engine_sha256": "e36e03de167b4db527e43e164f10f2f57c4c06ca481848cdd96a8d7277a78082",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": false,
+      "private_file_checked": true,
+      "provider_failure_parked": false,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": false,
+      "server_ping_pongs": 2,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    }
+  },
+  "debug": {
+    "cycle": {
+      "binary_sha256": "0a9bdf6bc0166b505c36f65f19a2a63639eec0972494b22a250ddac83a15fd31",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 17.32,
+      "execution_count": 2,
+      "final_state_sha256": "2eaf54d30feb3d8305a1c20d0ef3b09cd1aa5732a64ab3d7577aa41583e2e177",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    },
+    "feed": {
+      "app_pings": 0,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": false,
+      "engine_sha256": "0a9bdf6bc0166b505c36f65f19a2a63639eec0972494b22a250ddac83a15fd31",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": true,
+      "private_file_checked": true,
+      "provider_failure_parked": true,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": true,
+      "server_ping_pongs": 4,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    }
+  },
+  "release": {
+    "cycle": {
+      "binary_sha256": "567d1634795fa547fb46697699ac2c9c09616124c7fb6233c363d56790fe7c27",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 20.39,
+      "execution_count": 2,
+      "final_state_sha256": "6d9d37765a64cdac92b39602f2ff9a6c8797b8cc6b015a390b3b7d85b973ce72",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    },
+    "feed": {
+      "app_pings": 1,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": false,
+      "engine_sha256": "567d1634795fa547fb46697699ac2c9c09616124c7fb6233c363d56790fe7c27",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": true,
+      "private_file_checked": true,
+      "provider_failure_parked": true,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": true,
+      "server_ping_pongs": 4,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    }
+  }
+}

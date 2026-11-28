@@ -1,0 +1,15 @@
+{
+  "actual_journal_bytes": 45829394,
+  "binary_sha256": "b50cc34fe8f3a8f63626ba4c4c07812f99f66e7ffaf4dada1af9dcf851fdf9a1",
+  "committed_events": 100000,
+  "elapsed_s": 521.981,
+  "failure": "Invalid(\"paired event capacity\")",
+  "fixture": "fixtures/paired/config.json; clock at 1500000 + sequence * 100 ms; 4096-event batches",
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "single_owner_estimate": {
+    "committed_actual_bytes_before_refusal": 21374300,
+    "first_refused_sequence_if_one_owner": 46668,
+    "method": "computed from recorded frame lengths using previous per-input +1024 estimate; not a continuous-process measurement"
+  },
+  "state_sha256": "fa22f662d74a21f35d5170e7b96be257bda7ae166577fd94c814616b39242b65"
+}

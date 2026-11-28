@@ -94,12 +94,14 @@ for recovery: a `paired-paper` binary can inspect and resimulate the journal.
 Reference queue 64, message 64 KiB, snapshot 512 points per series; histories retain
 at most 3600 accepted arrivals per symbol/channel. Each public book queue holds
 64 frames, at most 128 KiB each. Overflow invalidates coverage. The experiment
-retains at most 512 orders, 4096 executions, 4096 control IDs per session, 100000
-events and a conservative 64 MiB journal budget. It stops at capacity instead of
-evicting accounting identities. These bounds limit duration; journal rotation and
-long-running market rollover are not implemented. No latency or uptime SLO is
-claimed. Paper gap cancellation and public trade-side interpretation still need
-real execution calibration.
+retains at most 512 orders, 4096 executions and 4096 control IDs per session.
+[Log rotation](PAIRED_LOG_RUNBOOK.md) preserves inputs in up to 4096 segments of
+64 MiB each, with a bounded fingerprint cache and disk checks for old retries.
+Account capacity still stops the experiment instead of evicting accounting
+identities. Automatic finite market rollover is available through the cycle policy
+below; state archival and long-duration qualification remain incomplete. No latency
+or uptime SLO is claimed. Paper gap cancellation and public trade-side interpretation
+still need real execution calibration.
 
 Run `bash scripts/ci_paired_stream.sh` for pure boundary tests and independent
 loopback peers. They use synthetic credentials, real engine/control processes,

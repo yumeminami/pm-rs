@@ -5,11 +5,10 @@ use super::{
     state::{Event, Row, State},
 };
 use crate::{require, Error, Result};
-use pm_journal::{LiveBound, Writer};
+use pm_journal::{LiveBound, SegmentedWriter};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
-const SEGMENT: &str = "seg-00000000000000000001.pmj";
-const JOURNAL_LIMIT: u64 = 64 * 1024 * 1024;
+const INPUT_CACHE: usize = 4096;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
@@ -52,9 +51,15 @@ pub(super) fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     )?;
     Ok(bytes)
 }
-fn commit(writer: &mut Writer, kind: u16, bytes: &[u8]) -> Result<()> {
-    writer.append(kind, 0, 0, bytes)?;
-    require(writer.commit()?.is_some(), "paired empty commit")
+fn commit(writer: &mut SegmentedWriter, kind: u16, bytes: &[u8]) -> Result<()> {
+    writer.commit(kind, 0, 0, bytes)?;
+    Ok(())
+}
+fn remember(seen: &mut BTreeMap<u64, [u8; 32]>, sequence: u64, fingerprint: [u8; 32]) {
+    seen.insert(sequence, fingerprint);
+    if seen.len() > INPUT_CACHE {
+        seen.pop_first();
+    }
 }
 impl State {
     fn execution_changes(&self, previous: &[Row]) -> Vec<Row> {
@@ -146,10 +151,9 @@ impl State {
     }
 }
 pub struct Owner {
-    writer: Writer,
+    writer: SegmentedWriter,
     pub state: State,
     stop: pm_journal::StopFence,
-    bytes: u64,
     seen: BTreeMap<u64, [u8; 32]>,
     latest: Option<Decisions>,
 }
@@ -172,13 +176,12 @@ impl Owner {
         stop.check()?;
         let bytes = payload(&state.config)?;
         fs::create_dir_all(dir)?;
-        let (mut writer, _) = Writer::open_live(dir, 1, LiveBound::Fresh)?;
+        let (mut writer, _) = SegmentedWriter::open(dir, 1, LiveBound::Fresh)?;
         commit(&mut writer, 515, &bytes)?;
         Ok(Self {
             writer,
             state,
             stop,
-            bytes: fs::metadata(dir.join(SEGMENT))?.len(),
             seen: BTreeMap::new(),
             latest: None,
         })
@@ -186,47 +189,46 @@ impl Owner {
     pub fn load(dir: &Path, resim: bool) -> Result<Self> {
         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
         stop.check()?;
-        let (writer, report) = Writer::open_live(dir, 1, LiveBound::KnownOnDisk)?;
+        let (writer, report) = SegmentedWriter::open(dir, 1, LiveBound::KnownOnDisk)?;
         require(
             report.placement_hold.is_none(),
             "paired journal recovery review required",
         )?;
-        let bytes = read(&dir.join(SEGMENT), JOURNAL_LIMIT)?;
-        let mut tail = bytes.as_slice();
         let mut state: Option<State> = None;
         let mut seen = BTreeMap::new();
         let mut latest = None;
-        while !tail.is_empty() {
-            let frame =
-                pm_codec::decode_at(tail, 0).map_err(|_| Error::Invalid("paired journal frame"))?;
-            tail = tail
-                .get(frame.total_len()..)
-                .ok_or(Error::Invalid("paired journal length"))?;
-            match frame.header.kind {
-                1024 => {}
-                515 => {
-                    require(state.is_none(), "paired duplicate opening")?;
-                    state = Some(State::new(parse(frame.payload)?)?);
+        for index in 0..writer.segment_count() {
+            let bytes = writer.read_segment(index)?;
+            let mut tail = bytes.as_slice();
+            while !tail.is_empty() {
+                let frame = pm_codec::decode_at(tail, 0)
+                    .map_err(|_| Error::Invalid("paired journal frame"))?;
+                tail = tail
+                    .get(frame.total_len()..)
+                    .ok_or(Error::Invalid("paired journal length"))?;
+                match frame.header.kind {
+                    1024 => {}
+                    515 => {
+                        require(state.is_none(), "paired duplicate opening")?;
+                        state = Some(State::new(parse(frame.payload)?)?);
+                    }
+                    13 => {
+                        let r: Record = parse(frame.payload)?;
+                        state
+                            .as_mut()
+                            .ok_or(Error::Invalid("paired missing opening"))?
+                            .replay(&r, resim)?;
+                        remember(&mut seen, r.input.sequence, hash(&r.input)?);
+                        latest = Some(r.decisions);
+                    }
+                    _ => return Err(Error::Invalid("foreign paired journal entry")),
                 }
-                13 => {
-                    require(seen.len() < 100_000, "paired event capacity")?;
-                    let r: Record = parse(frame.payload)?;
-                    state
-                        .as_mut()
-                        .ok_or(Error::Invalid("paired missing opening"))?
-                        .replay(&r, resim)?;
-                    seen.insert(r.input.sequence, hash(&r.input)?);
-                    latest = Some(r.decisions);
-                }
-                _ => return Err(Error::Invalid("foreign paired journal entry")),
             }
         }
         Ok(Self {
             writer,
             state: state.ok_or(Error::Invalid("paired missing opening"))?,
             stop,
-            bytes: u64::try_from(bytes.len())
-                .map_err(|_| Error::Invalid("paired journal length"))?,
             seen,
             latest,
         })
@@ -237,17 +239,14 @@ impl Owner {
         if let Some(old) = self.seen.get(&event.sequence) {
             return require(*old == fingerprint, "paired conflicting event retry");
         }
-        require(self.seen.len() < 100_000, "paired event capacity")?;
+        if event.sequence <= self.state.sequence {
+            return require(
+                self.archived_input(event.sequence)? == Some(fingerprint),
+                "paired conflicting/unknown archived retry",
+            );
+        }
         let (next, r) = self.state.plan(event)?;
         let bytes = payload(&r)?;
-        let total = super::add(
-            self.bytes,
-            super::add(
-                u64::try_from(bytes.len()).map_err(|_| Error::Invalid("paired record length"))?,
-                1024,
-            )?,
-        )?;
-        require(total <= JOURNAL_LIMIT, "paired journal capacity")?;
         self.stop.check()?;
         commit(&mut self.writer, 13, &bytes)?;
         crate::checkpoint("after-paired-commit")?;
@@ -261,11 +260,42 @@ impl Owner {
         }) {
             crate::checkpoint("after-paired-payout-commit")?;
         }
-        self.seen.insert(r.input.sequence, fingerprint);
+        remember(&mut self.seen, r.input.sequence, fingerprint);
         self.latest = Some(r.decisions);
         self.state = next;
-        self.bytes = total;
         Ok(())
+    }
+    fn archived_input(&mut self, sequence: u64) -> Result<Option<[u8; 32]>> {
+        // Load one bounded identity block so a full-file retry does not scan
+        // the archive separately for every event. Cache eviction is not amnesia:
+        // all earlier identities remain in the immutable log.
+        let block = sequence.saturating_sub(1) / 4096;
+        let mut cache = BTreeMap::new();
+        'segments: for index in 0..self.writer.segment_count() {
+            let bytes = self.writer.read_segment(index)?;
+            let mut tail = bytes.as_slice();
+            while !tail.is_empty() {
+                let frame = pm_codec::decode_at(tail, 0)
+                    .map_err(|_| Error::Invalid("paired archive frame"))?;
+                tail = tail
+                    .get(frame.total_len()..)
+                    .ok_or(Error::Invalid("paired archive length"))?;
+                if frame.header.kind != 13 {
+                    continue;
+                }
+                let r: Record = parse(frame.payload)?;
+                let current = r.input.sequence.saturating_sub(1) / 4096;
+                if current > block {
+                    break 'segments;
+                }
+                if current == block {
+                    cache.insert(r.input.sequence, hash(&r.input)?);
+                }
+            }
+        }
+        let result = cache.get(&sequence).copied();
+        self.seen = cache;
+        Ok(result)
     }
     pub(super) fn info(&self, resim: bool) -> Result<serde_json::Value> {
         let mut value = serde_json::json!({"mode":"paired-paper","strategy_driven":true,
@@ -275,7 +305,8 @@ impl Owner {
             "state_sha256":hex::encode(self.state.digest()?),"clock_ms":self.state.now,"sequence":self.state.sequence,
             "paused":self.state.paused,"balances":self.state.balances()?,"orders":self.state.orders,
             "executions":self.state.rows,"valuations":self.state.valuations,"latest_decisions":self.latest,
-            "sources":self.state.sources.as_ref().map(|s|s.view()).transpose()?});
+            "sources":self.state.sources.as_ref().map(|s|s.view()).transpose()?,
+            "journal":{"segments":self.writer.segment_count(),"bytes":self.writer.byte_len()?,"input_cache_limit":INPUT_CACHE}});
         if let Some(cycle) = &self.state.cycle {
             let object = value
                 .as_object_mut()
@@ -454,5 +485,21 @@ mod control_view_tests {
         assert_eq!(compact["sources"]["control_request_count"], 4096);
         drop(owner);
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    #[test]
+    fn sequential_input_cache_stays_bounded_past_old_event_limit() {
+        let mut cache = BTreeMap::new();
+        for sequence in 1..=100_100 {
+            remember(&mut cache, sequence, [7; 32]);
+            assert!(cache.len() <= INPUT_CACHE);
+        }
+        assert_eq!(cache.len(), INPUT_CACHE);
+        assert_eq!(cache.first_key_value().map(|(seq, _)| *seq), Some(96_005));
+        assert_eq!(cache.last_key_value().map(|(seq, _)| *seq), Some(100_100));
     }
 }

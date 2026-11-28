@@ -1,0 +1,62 @@
+{
+  "base_commit": "a3460350ae9dacba749b8804fe7006f58b9540f5",
+  "default_release": {
+    "bytes": 7524824,
+    "sha256": "369f96183d2002755a907dc6683196d8c5f5bac292dd332748491be7784a033c"
+  },
+  "dependency_manifests_unchanged": true,
+  "final_production_check_log_sha256": "bcae128e364bbc2f39dcb741e58b196cfd697d94de81dba0202e60b40c8bd9f5",
+  "gates": {
+    "base": {
+      "ignored_events": 2,
+      "log_sha256": "d6f4755b44caa8a036e707b46b1ee1fc38757c89725d4f3f1870637a80758047",
+      "passed": true,
+      "rust_pass_events": 502
+    },
+    "paired": {
+      "ignored_events": 2,
+      "log_sha256": "f0e9b5bad44799eb9bf1256556baba036ce7d40a357d4ccdc7788a2c8d96bb37",
+      "passed": true,
+      "rust_pass_events": 565
+    },
+    "paired_final": {
+      "ignored_events": 2,
+      "log_sha256": "a4a40ad3fb67c87b61d9bdd9c0097582e8d698a4d0c635b0d5d7a7b3f404823a",
+      "passed": true,
+      "rust_pass_events": 565
+    },
+    "stream": {
+      "ignored_events": 2,
+      "log_sha256": "5380c0dc19d69292a4707b01ef201f537cbb519d8203aadb33257c32ac443e40",
+      "passed": true,
+      "rust_pass_events": 578
+    }
+  },
+  "limitations": [
+    "512 order, 4096 execution, 128 market state limits remain",
+    "Multi-segment damaged tails are preserved and refused; no automated repair",
+    "Full history replay, no constant-time recovery",
+    "Prior reference-peer retention intermittency remains unresolved",
+    "No live authority or profitability claim"
+  ],
+  "lock_test_isolation": {
+    "change": "Moved process-kill matrix to a standalone integration-test binary; original lock assertion remains unchanged. Descriptor inheritance before exec is the inferred interference mechanism, not an OS-traced finding.",
+    "failed_log_sha256": "6acbbe80a542a226148081acbfa2664d7bcec39503c92db2a57e96ce20f9ea78",
+    "symptom": "One existing close/reopen test observed Locked while the new unit test spawned children concurrently.",
+    "targeted_log_sha256": "887de71b5bf51266d805ab7798be50f736f22869d5e06616787f1d57c9425afa"
+  },
+  "long_build_note": "The long and original debug/fault pressure binaries preceded test reorganization and exposing explicit rotate() publicly. Rotation/accounting function bodies are unchanged. Final sources reran workspace/journal/stream gates, release pressure, and final-release migration beyond 100000 inputs.",
+  "normal_paired_golden_unchanged": true,
+  "omitted": [
+    "random_differential_full",
+    "kill_full_matrix",
+    "Linux execution",
+    "multi-day wall-clock soak",
+    "real feed credentials",
+    "real fill calibration"
+  ],
+  "source_patch_scope": "git diff a346035 --binary -- . :(exclude)docs/evidence/paired-log",
+  "source_patch_sha256": "56e9b0928fca349a675faed2656bf7e3fa420dcbbf50a1ad2da51d0cc3ba49e5",
+  "toolchain": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "validation_order_note": "The base gate completed after the reader adjustment; some early static checks preceded it. Final-source paired/stream gates and production MIR checks ran afterward. Full pressure commands ran before their opt-in shell wrapper was added."
+}

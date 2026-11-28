@@ -10,6 +10,9 @@ use std::fs::File;
 use std::io::{self, ErrorKind, Write};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+mod segmented;
+pub use segmented::{SegmentError, SegmentedWriter};
+
 static IDS: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WriterId(u64);

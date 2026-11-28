@@ -1,0 +1,15 @@
+{
+  "balances_unchanged": true,
+  "binary_sha256": "ec7178cc41fea9993b814f2c16c902e3ccb5c574aefda1a2297c77e3993934ec",
+  "journal": {
+    "bytes": 45875871,
+    "input_cache_limit": 4096,
+    "segments": 1
+  },
+  "old_and_new_retries_identical": true,
+  "old_state_sha256": "fa22f662d74a21f35d5170e7b96be257bda7ae166577fd94c814616b39242b65",
+  "resimulation_identical": true,
+  "scope": "final-build legacy 100000-input migration",
+  "sequence": 100101,
+  "state_sha256": "aac229edef9c9f3ab4ab55c1b5a47775571217f8cbae2263e4ff98983bf15bdf"
+}

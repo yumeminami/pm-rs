@@ -81,12 +81,14 @@ and all prior execution identities remain in the same account.
 
 ## Limits and evidence
 
-This is a finite experiment: 128 markets, 256 tokens, 512 orders, 4096 fills,
-100,000 events and a 64 MiB journal. New market admission stops at registry capacity;
-order/event/journal capacity errors stop the service. History is never evicted and
-cash is never reset to extend a run. These bounds can be reached before a day of
-operation. Automated archival, long-duration operation and fill calibration remain
-unfinished. This does not qualify the system for unattended live trading.
+This is a finite experiment: 128 markets, 256 tokens, 512 orders and 4096 fills.
+New market admission stops at registry capacity; order/execution capacity errors
+stop the service. [Paired log rotation](PAIRED_LOG_RUNBOOK.md) removes the cumulative
+100,000-input/64 MiB stop: logs retain up to 4096 segments of at most 64 MiB each,
+and old input retries are checked from disk. Accounting history is never evicted
+and cash is never reset to extend a run. Account bounds can still be reached before
+a day of operation. State archival, long-duration operation and fill calibration
+remain unfinished. This does not qualify the system for unattended live trading.
 
 The [design](PAIRED_CYCLE_DESIGN.md) links official API contracts. A public Gamma
 read of `btc-updown-5m-1795879800` succeeded; its exact body is

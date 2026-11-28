@@ -1,0 +1,39 @@
+{
+  "after_payout": {
+    "journal": {
+      "bytes": 121433369,
+      "input_cache_limit": 4096,
+      "segments": 2
+    },
+    "realized_pnl_micros": 6000000,
+    "sequence": 100101,
+    "settled_cash": 16000000,
+    "state_sha256": "07ab89dd5a4b1f3e6cc8dab255cafa735aac91bb433f670844b2fb726bb2f7a6"
+  },
+  "before_payout": {
+    "exposure_cash": 6000000,
+    "journal": {
+      "bytes": 121432165,
+      "input_cache_limit": 4096,
+      "segments": 2
+    },
+    "sequence": 100100,
+    "settled_cash": 10000000,
+    "state_sha256": "04cd22182f59eba2525e4ebde2010f1af03701f657b92e07e7a1fb9fabdab4ed"
+  },
+  "binary_sha256": "080e208ab0fc3773e8623dd72d954d17bf5f78feb21ced6b68439724edb79912",
+  "elapsed_s": 606.673,
+  "input_retry_verified": true,
+  "killed_after_payout": false,
+  "legacy_prefix": true,
+  "live_orders": false,
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "recovery_resimulation_identical": true,
+  "scope": "paired-segmented-log",
+  "sealed_bytes_unchanged": true,
+  "segment_sizes": {
+    "seg-00000000000000000001.pmj": 67018341,
+    "seg-00000000000000000002.pmj": 54415028
+  },
+  "synthetic": true
+}

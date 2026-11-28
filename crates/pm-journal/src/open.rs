@@ -394,7 +394,7 @@ fn decide_tail(tail: &[u8], error: pm_codec::DecodeError) -> Result<CutKind, Cor
     }
     Ok(kind)
 }
-fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
+pub(crate) fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
     let (bytes, temps) = segment(dir)?;
     clean_temps(dir, temps)?;
     let mut tail = bytes.as_slice();

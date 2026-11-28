@@ -2,16 +2,28 @@
 # Paired recorded-input strategy owner: shared cash, execution, recovery, resimulation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+log_stress=${PM_PAIRED_LOG_STRESS:-0}
+case "$log_stress" in
+    0|1) ;;
+    *) echo "PM_PAIRED_LOG_STRESS must be 0 or 1" >&2; exit 2 ;;
+esac
 reports=$(mktemp -d)
 trap 'rm -rf "$reports"' EXIT
 cargo clippy --workspace --all-targets --features pm-engine/paired-paper,pm-engine/paper --locked -- -D warnings
 cargo test --workspace --features pm-engine/paired-paper,pm-engine/paper --locked
 cargo build -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --output "$reports/debug.json"
+if [[ $log_stress == 1 ]]; then
+    python3 scripts/smoke_paired_log.py --binary target/debug/pm-engine --output "$reports/log-debug.json"
+fi
 cargo test --release -p pm-engine --lib --features paired-paper --locked
 cargo test --release -p pm-ledger --test portfolio --locked
 cargo build --release -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --output "$reports/release.json"
+cargo test --release -p pm-journal --lib --test segmented_kill --locked
+if [[ $log_stress == 1 ]]; then
+    python3 scripts/smoke_paired_log.py --output "$reports/log-release.json"
+fi
 python3 - "$reports" <<'PY'
 import json, sys
 from pathlib import Path
@@ -20,9 +32,18 @@ debug, release = (json.loads((root/f"{p}.json").read_text()) for p in ("debug", 
 for report in (debug, release): report.pop("engine_sha256")
 assert debug == release
 print("paired debug/release states identical")
+if (root/"log-debug.json").exists():
+    reports = [json.loads((root/f"log-{p}.json").read_text()) for p in ("debug", "release")]
+    for report in reports:
+        for key in ("binary_sha256", "elapsed_s", "platform"): report.pop(key)
+    assert reports[0] == reports[1]
+    print("paired segmented log debug/release states identical")
 PY
 cargo build -p pm-engine --features paired-paper,fault-injection --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --crash --output "$reports/crash.json"
+if [[ $log_stress == 1 ]]; then
+    python3 scripts/smoke_paired_log.py --binary target/debug/pm-engine --crash --output "$reports/log-crash.json"
+fi
 if [[ -n ${PM_PAIRED_EVIDENCE_DIR:-} ]]; then
     mkdir -p "$PM_PAIRED_EVIDENCE_DIR"
     cp "$reports/"*.json "$PM_PAIRED_EVIDENCE_DIR/"

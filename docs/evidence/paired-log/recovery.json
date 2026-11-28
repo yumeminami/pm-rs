@@ -1,0 +1,27 @@
+{
+  "cache": "filesystem cache not cleared; previously read fixture",
+  "concurrency": "other local regression processes running; not an isolated performance benchmark",
+  "cpu": "Apple M4",
+  "features": "paired-stream (both builds)",
+  "inputs": 100000,
+  "journal_bytes": 45829394,
+  "memory_bytes": 17179869184,
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "results": [
+    {
+      "binary_sha256": "b50cc34fe8f3a8f63626ba4c4c07812f99f66e7ffaf4dada1af9dcf851fdf9a1",
+      "elapsed_s": 1.514,
+      "label": "before",
+      "maximum_resident_bytes": 106807296,
+      "state_sha256": "fa22f662d74a21f35d5170e7b96be257bda7ae166577fd94c814616b39242b65"
+    },
+    {
+      "binary_sha256": "567d1634795fa547fb46697699ac2c9c09616124c7fb6233c363d56790fe7c27",
+      "elapsed_s": 1.568,
+      "label": "after",
+      "maximum_resident_bytes": 50479104,
+      "state_sha256": "fa22f662d74a21f35d5170e7b96be257bda7ae166577fd94c814616b39242b65"
+    }
+  ],
+  "scope": "single-run legacy recovery observation"
+}

@@ -100,10 +100,12 @@ later event does not roll back previously committed events in a batch.
 The current owner allocates and clones bounded state per event. It is synchronous
 and may block on file reads/fsync; it makes no latency or throughput claim. Limits
 are 128 fixed markets, 256 instruments, 512 total order identities, 4096 executions,
-3600 observations per reference series, 100000 committed events, 64 MiB journal,
+3600 observations per reference series, 4096 journal segments of at most 64 MiB each,
 16 MiB/4096 events per input file and 950000 bytes per journal payload. Capacity
-fails closed and never evicts an execution or outstanding inventory. New markets,
-effective parameter changes and resolution are not yet runtime events.
+fails closed and never evicts an execution or outstanding inventory. Input identity
+checks use a 4096-entry cache with immutable-log lookup for older retries. The
+[cycle policy](PAIRED_CYCLE_RUNBOOK.md) adds market discovery and paper resolution;
+effective parameter changes are not runtime events.
 
 See [the runnable contract and example](PAIRED_PAPER_RUNBOOK.md). The streaming
 owner appends a session start, obtains fresh coverage, then accepts an explicit resume.

@@ -37,6 +37,7 @@ pub enum Error {
     Io(std::io::Error),
     Json(serde_json::Error),
     Journal(pm_journal::JournalError),
+    Segments(pm_journal::SegmentError),
     Open(pm_journal::OpenError),
     Types(pm_types::TypesError),
     Sign(pm_sign::SignError),
@@ -67,6 +68,7 @@ macro_rules! convert {
 convert!(std::io::Error, Io);
 convert!(serde_json::Error, Json);
 convert!(pm_journal::JournalError, Journal);
+convert!(pm_journal::SegmentError, Segments);
 convert!(pm_journal::OpenError, Open);
 convert!(pm_types::TypesError, Types);
 convert!(pm_sign::SignError, Sign);
