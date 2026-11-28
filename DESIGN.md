@@ -1006,7 +1006,7 @@ dropped or lagged.
 **Snapshot and implementation bounds.** The `pm-mock-exchange-v2` snapshot includes the PENDING status token and an optional trailing
 accept-time column for list lag. New rows append quoted order type and market after accept-time.
 Older rows read back with empty strings for the new fields. Exact and list reads return the maker
-address, order type and market, using the signed tokenId as market when a new POST omits the envelope market. The checksum covers these columns. Order rows record acceptance, including PENDING and INVALID. The book represents visible economics and excludes both statuses. The posts counter includes every POST /order attempt. A missing or empty accept-time means the order is already
+address, order type and market, using a fixed mock condition ID (`0x` followed by 64 zeros) as market when a new POST omits the envelope market. The checksum covers these columns. Order rows record acceptance, including PENDING and INVALID. The book represents visible economics and excludes both statuses. The posts counter includes every POST /order attempt. A missing or empty accept-time means the order is already
 visible. A corrupt or unknown status still refuses to open the snapshot.
 The mock never starts empty on that error.
 

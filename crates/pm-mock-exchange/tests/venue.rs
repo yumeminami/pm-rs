@@ -140,7 +140,7 @@ fn durable_order_lifecycle_and_request_log() -> TestResult {
     for field in [
         r#""maker_address":"0x53401b8a61e03c52c0122a50bcdeba8092af8fb1""#,
         r#""order_type":"GTC""#,
-        r#""market":"12345678900000000000000000000000000000000000000000000000000000000000000000001""#,
+        &format!(r#""market":"{}""#, api::FAKE_CONDITION_ID),
         r#""size_matched":"0.000000""#,
         r#""asset_id":"12345678900000000000000000000000000000000000000000000000000000000000000000001""#,
         r#""side":"BUY""#,
@@ -839,5 +839,44 @@ with socket.socket() as slow:
         .arg(CREDENTIAL)
         .status()?;
     assert!(status.success());
+    Ok(())
+}
+
+#[test]
+fn market_uses_condition_id_when_omitted_and_preserves_explicit_value() -> TestResult {
+    let path = std::env::temp_dir().join(format!("pm-market-{}", std::process::id()));
+    fs::create_dir(&path)?;
+    let dir = Temp(path);
+    let s = Server::start(&dir.0, true)?;
+    let fallback = api::FAKE_CONDITION_ID;
+    let digits = fallback
+        .strip_prefix("0x")
+        .ok_or("missing condition ID prefix")?;
+    assert_eq!(digits.len(), 64);
+    assert!(digits.bytes().all(|b| b.is_ascii_hexdigit()));
+    for (post, expected) in [
+        (envelope(), fallback),
+        (
+            envelope()
+                .replace("123456789012345", "42")
+                .replace(r#""owner":"#, r#""market":"custom","owner":"#),
+            "custom",
+        ),
+    ] {
+        let ack = s.request("POST", "/order", &post, Some(CREDENTIAL), 200)?;
+        let id = ack
+            .split('"')
+            .find(|s| s.starts_with("0x"))
+            .ok_or("missing order ID")?;
+        let open = s.request(
+            "GET",
+            &format!("/data/order/{id}"),
+            "",
+            Some(CREDENTIAL),
+            200,
+        )?;
+        assert!(open.contains(&format!(r#""market":"{expected}""#)));
+        assert!(!open.contains(r#""market":"12345678900000000000000000000000000000000000000000000000000000000000000000001""#));
+    }
     Ok(())
 }

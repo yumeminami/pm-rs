@@ -7,7 +7,7 @@ use pm_mock_exchange::{
     Domain, Error, Result,
 };
 use std::{
-    io::{self, Write},
+    io::{self, ErrorKind, Read, Write},
     net::SocketAddrV4,
     path::PathBuf,
     process::ExitCode,
@@ -77,9 +77,26 @@ fn write_after_gate(
     stream: &mut std::net::TcpStream,
     response: &http::Response,
 ) -> Result<()> {
-    while !gate.try_exists()? {
+    stream.set_nonblocking(true)?;
+    loop {
+        // This connection serves one request. Drain trailing bytes so they cannot mask EOF.
+        match stream.read(&mut [0; 4096]) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {}
+            Err(e) => match e.kind() {
+                ErrorKind::ConnectionReset | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof => {
+                    return Ok(())
+                }
+                ErrorKind::WouldBlock | ErrorKind::Interrupted => {}
+                _ => return Err(e.into()),
+            },
+        }
+        if gate.try_exists()? {
+            break;
+        }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    stream.set_nonblocking(false)?;
     http::write(stream, response)
 }
 
