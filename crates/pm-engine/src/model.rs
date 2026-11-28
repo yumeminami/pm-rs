@@ -259,6 +259,7 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 }
 
 pub struct Account {
+    pub runtime: Option<crate::runtime_control::State>,
     pub market: Option<crate::markets::Tracking>,
     pub clock: Option<crate::clocks::Tracking>,
     pub identity: crate::identity::Identity,
@@ -300,6 +301,7 @@ impl Account {
             binding.validate()?;
         }
         Ok(Self {
+            runtime: None,
             market: None,
             clock: None,
             identity,
@@ -547,6 +549,13 @@ impl Account {
             "available_shares_micros": shares, "placement_hold": placement_hold,"financial_pending":self.financial_pending(),
             "cash_fees_micros":self.executions.ledger().cash_fees().micros(),"share_fees_micros":self.executions.ledger().share_fees().micros(),
             "alarm": alarm, "orders": orders });
+        if let Some(runtime) = &self.runtime {
+            let fields = summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?;
+            fields.insert("runtime".into(), serde_json::to_value(runtime)?);
+            fields.insert("service_active".into(), serde_json::json!(false));
+        }
         if let Some(binding) = &self.opening.clob {
             let fields = summary
                 .as_object_mut()

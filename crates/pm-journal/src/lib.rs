@@ -29,7 +29,11 @@ mod outbox;
 pub use outbox::{Claim, Digest, Outbox, Pending, QueueError, ReleaseError, SendPermit};
 mod private_prepared;
 mod records;
+#[cfg(unix)]
+mod stop;
 pub use private_prepared::{decode_prepared_receipt, PreparedReceipt, PrivatePrepared};
+#[cfg(unix)]
+pub use stop::{StopDirectory, StopError, StopFence, StopGuard, StopRecord};
 mod writer;
 pub use records::{decode_cancel, decode_prepared, Cancel, Prepared, Target};
 

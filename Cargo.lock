@@ -489,6 +489,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pm-ctl"
+version = "0.1.0"
+dependencies = [
+ "pm-journal",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pm-engine"
 version = "0.1.0"
 dependencies = [
@@ -499,6 +509,7 @@ dependencies = [
  "hyper-util",
  "pm-clock",
  "pm-codec",
+ "pm-ctl",
  "pm-feeds",
  "pm-journal",
  "pm-ledger",

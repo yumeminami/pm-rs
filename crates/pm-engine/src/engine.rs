@@ -1,5 +1,5 @@
-//! Single writer orchestration. Every command opens, replays, completes any
-//! interrupted reply classification, acts once, then closes. Failures drop it.
+//! Single writer orchestration. One-shot commands close after acting; serve
+//! retains ownership. Both recover committed evidence without resubmission.
 use crate::{
     balances::{Event as BalanceEvent, Record as BalanceRecord},
     checkpoint,
@@ -31,6 +31,8 @@ mod clock_commands;
 mod market_commands;
 #[path = "market_raw.rs"]
 mod market_raw;
+#[path = "service.rs"]
+mod service;
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
@@ -44,6 +46,8 @@ struct Control {
     reason: String,
 }
 struct Engine {
+    service_active: bool,
+    stop: pm_journal::StopFence,
     directory: PathBuf,
     time_lease: Option<pm_venue::TimeLease>,
     writer: Writer,
@@ -62,6 +66,12 @@ enum ReconcileRecord {
     Authorization(Box<crate::authorizations::Record>),
     Balance(Box<BalanceRecord>),
     Execution(RawExecution),
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ControlRecord {
+    Runtime(crate::runtime_control::Record),
+    Order(Control),
 }
 pub(crate) fn read_input(path: &Path) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -110,12 +120,15 @@ fn apply_control(account: &mut Account, command: &Control) -> Result<()> {
 
 impl Engine {
     fn initialize(dir: &Path, opening: Opening) -> Result<Self> {
+        let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
         let account = Account::new(opening.clone())?;
         fs::create_dir_all(dir)?;
         let (mut writer, _) = Writer::open_live(dir, 1, LiveBound::Fresh)?;
         append(&mut writer, 515, &opening)?;
         commit(&mut writer)?;
         Ok(Self {
+            service_active: false,
+            stop,
             directory: dir.to_owned(),
             time_lease: None,
             writer,
@@ -125,6 +138,7 @@ impl Engine {
     }
 
     fn load(dir: &Path) -> Result<Self> {
+        let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
         let (writer, report) = Writer::open_live(dir, 1, LiveBound::KnownOnDisk)?;
         let bytes = fs::read(dir.join(SEGMENT))?;
         let mut tail = bytes.as_slice();
@@ -277,11 +291,25 @@ impl Engine {
                         .map(|b| pm_venue::RequestBinding::new(frame.header.seq, b));
                     order.transition(pm_oms::OrderEvent::CancelCommitted)?;
                 }
-                9 => apply_control(a, &parse(p)?)?,
+                9 => match parse(p)? {
+                    ControlRecord::Order(control) => apply_control(a, &control)?,
+                    ControlRecord::Runtime(record) => {
+                        if record.after.action == crate::runtime_control::Action::CancelAllFinished
+                        {
+                            require(
+                                a.orders.values().all(|o| o.terminal()),
+                                "cancel-all finished with active orders",
+                            )?;
+                        }
+                        crate::runtime_control::apply(&mut a.runtime, &record)?;
+                    }
+                },
                 _ => return Err(Error::Invalid("unsupported engine record")),
             }
         }
         let mut engine = Self {
+            service_active: false,
+            stop,
             directory: dir.to_owned(),
             time_lease: None,
             writer,
@@ -529,6 +557,14 @@ impl Engine {
         Ok(())
     }
     fn place(&mut self, transport: Transport<'_>, input: Input) -> Result<()> {
+        self.stop.check()?;
+        require(
+            self.account
+                .runtime
+                .as_ref()
+                .is_none_or(|r| self.service_active && !r.paused && !r.cancel_all),
+            "managed account requires active resumed service",
+        )?;
         transport.validate(&self.account.opening)?;
         self.tick_balances()?;
         self.tick_authorizations()?;
@@ -614,7 +650,7 @@ impl Engine {
         let reply = match transport {
             Transport::Mock(addr) => {
                 let (_, _, _, bytes) = permit.into_request();
-                network::request(addr, "POST", "/order", input.id, bytes)?
+                network::request_guarded(addr, "POST", "/order", input.id, bytes, Some(&self.stop))?
             }
             Transport::Authenticated(client) => {
                 let expected = pm_venue::ExpectedSignedOrder {
@@ -627,6 +663,11 @@ impl Engine {
                 let receipt = receipt
                     .as_ref()
                     .ok_or(Error::Invalid("missing private receipt"))?;
+                let auth = pm_venue::PostAuthorization {
+                    receipt,
+                    expected: &expected,
+                    stop: &self.stop,
+                };
                 let result = if let Some(market) = &self.account.market {
                     let clock = self
                         .time_lease
@@ -635,8 +676,7 @@ impl Engine {
                     client.post_with_market(
                         permit,
                         prepared_seq,
-                        receipt,
-                        &expected,
+                        auth,
                         clock,
                         pm_venue::MarketOrder {
                             intent: input.intent()?,
@@ -644,22 +684,24 @@ impl Engine {
                         },
                     )
                 } else if let Some(clock) = &self.time_lease {
-                    client.post_with_clock(permit, prepared_seq, receipt, &expected, clock)
+                    client.post_with_clock(permit, prepared_seq, auth, clock)
                 } else {
                     require(self.account.clock.is_none(), "missing runtime clock lease")?;
-                    client.post(
-                        permit,
-                        prepared_seq,
-                        receipt,
-                        &expected,
-                        transport::timestamp()?,
-                    )
+                    client.post(permit, prepared_seq, auth, transport::timestamp()?)
                 };
                 self.check_runtime_clock()?;
-                transport::reply(input.id, result?)
+                let exchange = match result {
+                    Ok(exchange) => exchange,
+                    Err(error) => {
+                        self.stop.check()?;
+                        return Err(error.into());
+                    }
+                };
+                transport::reply(input.id, exchange)
             }
         };
-        self.record_reply(reply)
+        self.record_reply(reply)?;
+        self.stop.check().map_err(Error::Stop)
     }
     fn lookup(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
         transport.validate(&self.account.opening)?;
@@ -825,6 +867,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
     let rest: Vec<_> = args.collect();
+    // Check before reading an identity/credential file or opening the writer.
+    pm_journal::StopDirectory::for_journal(dir)?
+        .fence()?
+        .check()?;
     if matches!(command, "init" | "init-account" | "init-clob") {
         let (cash, token, identity) = match (command, rest.as_slice()) {
             ("init", [cash, token]) => (*cash, *token, None),
@@ -872,6 +918,7 @@ pub fn run(args: Vec<String>) -> Result<String> {
     }
     let mut engine = Engine::load(dir)?;
     match (command, rest.as_slice()) {
+        ("serve", [config]) => return service::serve(engine, Path::new(config)),
         ("info", []) => {}
         ("check-clock", []) => engine.refresh_clock(true)?,
         ("check-market", [config]) => engine.check_market(Path::new(config))?,

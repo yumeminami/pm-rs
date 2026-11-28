@@ -34,7 +34,7 @@ step python3 scripts/check_production.py
 step python3 scripts/check_production.py --release
 step scripts/check_layer_probes.sh
 step cargo test --workspace --locked
-step cargo build -p pm-mock-exchange --locked
+step cargo build -p pm-mock-exchange -p pm-ctl --locked
 step cargo test -p pm-engine --features fault-injection --locked --test crash
 step cargo deny check
 step scripts/dep_count.sh

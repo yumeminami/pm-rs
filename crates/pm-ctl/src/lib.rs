@@ -1,0 +1,150 @@
+//! Bounded local control protocol. No placement signing or automatic retries.
+#![forbid(unsafe_code)]
+use serde::{Deserialize, Serialize};
+use std::{io, path::Path, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::UnixStream,
+};
+
+pub const REQUEST_LIMIT: usize = 16_384;
+pub const RESPONSE_LIMIT: usize = 1_048_576;
+pub const CLIENT_LIMIT: usize = 16;
+pub const QUEUE_LIMIT: usize = 16;
+pub const FRAME_TIMEOUT: Duration = Duration::from_secs(2);
+pub const QUEUE_TIMEOUT: Duration = Duration::from_secs(10);
+pub const CLIENT_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub version: u8,
+    pub session: u64,
+    pub request_id: String,
+    pub action: Action,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Action {
+    Info,
+    Pause { reason: String },
+    Resume { approval: String },
+    Place { input: serde_json::Value },
+    Cancel { id: u64 },
+    CancelAll,
+    Shutdown { reason: String },
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Response {
+    pub version: u8,
+    pub request_id: String,
+    pub ok: bool,
+    pub code: String,
+    pub data: serde_json::Value,
+}
+impl Response {
+    pub fn error(id: &str, code: &str) -> Self {
+        Self {
+            version: 1,
+            request_id: id.into(),
+            ok: false,
+            code: code.into(),
+            data: serde_json::Value::Null,
+        }
+    }
+    pub fn success(id: &str, data: serde_json::Value) -> Self {
+        Self {
+            version: 1,
+            request_id: id.into(),
+            ok: true,
+            code: "ok".into(),
+            data,
+        }
+    }
+}
+pub fn valid_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:/".contains(&b))
+}
+pub fn valid_reason(s: &str) -> bool {
+    !s.trim().is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control)
+}
+impl Request {
+    pub fn validate(&self) -> bool {
+        self.version == 1
+            && valid_id(&self.request_id)
+            && match &self.action {
+                Action::Info => true,
+                Action::Pause { reason } | Action::Shutdown { reason } => {
+                    self.session > 0 && valid_reason(reason)
+                }
+                Action::Resume { approval } => self.session > 0 && valid_id(approval),
+                Action::Cancel { id } => self.session > 0 && *id > 0,
+                Action::Place { .. } | Action::CancelAll => self.session > 0,
+            }
+    }
+}
+fn invalid(text: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, text)
+}
+
+/// Big-endian u32 length followed by exactly one JSON object per connection.
+pub async fn read_frame(stream: &mut UnixStream, limit: usize) -> io::Result<Vec<u8>> {
+    let length =
+        usize::try_from(stream.read_u32().await?).map_err(|_| invalid("control length"))?;
+    if length == 0 || length > limit {
+        return Err(invalid("control frame bound"));
+    }
+    let mut bytes = vec![0; length];
+    stream.read_exact(&mut bytes).await?;
+    Ok(bytes)
+}
+pub async fn write_frame(stream: &mut UnixStream, bytes: &[u8], limit: usize) -> io::Result<()> {
+    if bytes.is_empty() || bytes.len() > limit {
+        return Err(invalid("control frame bound"));
+    }
+    let length = u32::try_from(bytes.len()).map_err(|_| invalid("control length"))?;
+    stream.write_u32(length).await?;
+    stream.write_all(bytes).await?;
+    stream.flush().await
+}
+/// Invoke inside an I/O-enabled runtime. Kernel credentials, no env/shell lookup.
+pub fn own_uid() -> io::Result<u32> {
+    let (a, _b) = UnixStream::pair()?;
+    Ok(a.peer_cred()?.uid())
+}
+pub fn call(path: &Path, request: &Request) -> io::Result<Response> {
+    if !request.validate() {
+        return Err(invalid("invalid control request"));
+    }
+    let bytes = serde_json::to_vec(request).map_err(|_| invalid("control JSON"))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        tokio::time::timeout(CLIENT_TIMEOUT, async {
+            let mut socket = UnixStream::connect(path).await?;
+            if socket.peer_cred()?.uid() != own_uid()? {
+                return Err(invalid("control peer uid"));
+            }
+            write_frame(&mut socket, &bytes, REQUEST_LIMIT).await?;
+            let bytes = read_frame(&mut socket, RESPONSE_LIMIT).await?;
+            let response: Response =
+                serde_json::from_slice(&bytes).map_err(|_| invalid("control response JSON"))?;
+            if response.version != 1 || response.request_id != request.request_id {
+                return Err(invalid("control response binding"));
+            }
+            Ok(response)
+        })
+        .await
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "control timeout; outcome may be unknown; do not retry automatically",
+            )
+        })?
+    })
+}

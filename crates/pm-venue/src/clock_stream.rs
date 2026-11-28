@@ -7,18 +7,24 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-pub(crate) struct ClockStream<S> {
+pub struct ClockStream<S> {
     socket: S,
     clock: Option<crate::TimeLease>,
+    stop: Option<pm_journal::StopFence>,
 }
 impl<S> ClockStream<S> {
-    pub(crate) fn new(socket: S, clock: Option<&crate::TimeLease>) -> Self {
+    pub fn guarded(
+        socket: S,
+        clock: Option<&crate::TimeLease>,
+        stop: Option<&pm_journal::StopFence>,
+    ) -> Self {
         Self {
             socket,
             clock: clock.cloned(),
+            stop: stop.cloned(),
         }
     }
-    fn check(&self) -> io::Result<()> {
+    fn check(&self) -> io::Result<Option<pm_journal::StopGuard>> {
         if let Some(clock) = &self.clock {
             clock.bounds().map_err(|_| {
                 io::Error::new(
@@ -27,7 +33,14 @@ impl<S> ClockStream<S> {
                 )
             })?;
         }
-        Ok(())
+        self.stop
+            .as_ref()
+            .map(|s| {
+                s.guard().map_err(|_| {
+                    io::Error::new(io::ErrorKind::PermissionDenied, "persistent stop fence")
+                })
+            })
+            .transpose()
     }
 }
 impl<S: AsyncRead + Unpin> AsyncRead for ClockStream<S> {
@@ -45,21 +58,24 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for ClockStream<S> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        if let Err(error) = self.check() {
-            return Poll::Ready(Err(error));
-        }
+        let _stop = match self.check() {
+            Ok(g) => g,
+            Err(e) => return Poll::Ready(Err(e)),
+        };
         Pin::new(&mut self.socket).poll_write(cx, buf)
     }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if let Err(error) = self.check() {
-            return Poll::Ready(Err(error));
-        }
+        let _stop = match self.check() {
+            Ok(g) => g,
+            Err(e) => return Poll::Ready(Err(e)),
+        };
         Pin::new(&mut self.socket).poll_flush(cx)
     }
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if let Err(error) = self.check() {
-            return Poll::Ready(Err(error));
-        }
+        let _stop = match self.check() {
+            Ok(g) => g,
+            Err(e) => return Poll::Ready(Err(e)),
+        };
         Pin::new(&mut self.socket).poll_shutdown(cx)
     }
 }

@@ -32,6 +32,23 @@ pub fn request(
     id: u64,
     body: Vec<u8>,
 ) -> Result<Reply> {
+    request_guarded(addr, method, path, id, body, None)
+}
+pub fn request_guarded(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    id: u64,
+    body: Vec<u8>,
+    stop: Option<&pm_journal::StopFence>,
+) -> Result<Reply> {
+    crate::require(
+        method != "POST" || stop.is_some(),
+        "POST requires stop fence",
+    )?;
+    if let Some(stop) = stop {
+        stop.check()?;
+    }
     crate::require(
         addr.ip().is_loopback(),
         "only loopback endpoints are enabled",
@@ -44,6 +61,7 @@ pub fn request(
             let socket = tokio::net::TcpStream::connect(addr)
                 .await
                 .map_err(|e| e.to_string())?;
+            let socket = pm_venue::DispatchStream::guarded(socket, None, stop);
             let (mut sender, connection) =
                 hyper::client::conn::http1::handshake(TokioIo::new(socket))
                     .await

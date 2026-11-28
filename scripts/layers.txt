@@ -11,5 +11,6 @@ pm-reconcile core
 pm-mock-exchange test
 pm-sign sign
 pm-engine program
+pm-ctl program
 pm-venue edge
 pm-feeds edge

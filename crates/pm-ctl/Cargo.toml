@@ -1,0 +1,16 @@
+[package]
+name = "pm-ctl"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pm-journal = { path = "../pm-journal", version = "0.1.0" }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "io-util"] }
+
+[lints]
+workspace = true

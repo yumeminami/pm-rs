@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-28",
+  "platform": "macOS 27.2 arm64",
+  "rustc": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "base_commit": "24121ef021f40dd3b6e1abd4f3678d7a41afdba6",
+  "ci": {
+    "workspace": {
+      "passed": 378,
+      "failed": 0,
+      "ignored": 2
+    },
+    "process": {
+      "passed": 70,
+      "failed": 0,
+      "ignored": 0
+    },
+    "all_checks_passed": true
+  },
+  "all_features_all_targets_clippy": true,
+  "release_tests": {
+    "passed": 80,
+    "failed": 0,
+    "ignored": 0
+  },
+  "dependency_graph": {
+    "direct_external": 16,
+    "external": 86,
+    "including_workspace": 100,
+    "limit_raised": false
+  },
+  "live_orders": 0,
+  "limitations": [
+    "No Linux runtime or cross-uid execution in this environment",
+    "random_differential_full and kill_full_matrix remain opt-in and unrun",
+    "Serial owner can wait for existing bounded network operations; no latency qualification",
+    "No continuous strategy/feed pipeline, automatic service receipts/funds refresh, heartbeat or independent emergency cancellation/fencing"
+  ],
+  "logs": {
+    "pm-rs-runtime-ci.log": "714db34187bc04ba8a3dd25bde9bcf97f78b07773713931195aa9bb046188417",
+    "pm-rs-runtime-clippy-final.log": "130ff9a180aa22c5eaa7002b93dedff80d625283c7ddc60d3da4c55959f2a70a",
+    "pm-rs-runtime-release-tests.log": "f407ae0d1f0f8342ed1fb302cb235f0e0274578a3d272c368f6f8dca0b25cb39"
+  }
+}

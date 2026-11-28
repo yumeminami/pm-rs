@@ -19,13 +19,13 @@ mod clock_replay;
 mod market_replay;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Directory(PathBuf);
+pub(crate) struct Directory(pub(crate) PathBuf);
 impl Drop for Directory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-fn prepared(version: u8) -> (Directory, Engine, [u8; 32]) {
+pub(super) fn prepared(version: u8) -> (Directory, Engine, [u8; 32]) {
     let dir = Directory(std::env::temp_dir().join(format!(
         "pm-engine-replay-{}-{}",
         std::process::id(),
@@ -352,8 +352,12 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
         pm_venue::WalletSigner::Owner,
         pm_venue::WalletSigner::SessionKey,
     ] {
-        for mutation in 0..9 {
-            let (_dir, mut engine, _) = private_prepared_with_role(role);
+        for mutation in 0..11 {
+            let (dir, mut engine, _) = private_prepared_with_role(role);
+            let stop_root = dir.0.join("stop-root");
+            fs::create_dir(&stop_root).unwrap();
+            let stop_directory = pm_journal::StopDirectory::new(&stop_root).unwrap();
+            let stop = stop_directory.fence().unwrap();
             let identity = engine.account.identity;
             let mut input = engine.account.orders[&1].input.clone();
             input.id = 2;
@@ -413,9 +417,28 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
             out.queue(pending).unwrap();
             let proof = commit(&mut engine.writer).unwrap();
             let permit = out.release(&proof).unwrap().pop().unwrap();
+            if mutation >= 9 {
+                stop_directory
+                    .publish(&pm_journal::StopRecord::new("case", 1, "held permit test").unwrap())
+                    .unwrap();
+                if mutation == 10 {
+                    stop_directory
+                        .clear_approved("case", "approval-1", 2)
+                        .unwrap();
+                }
+            }
             assert!(
                 client
-                    .post(permit, seq, &receipt, &expected, 1700000000)
+                    .post(
+                        permit,
+                        seq,
+                        pm_venue::PostAuthorization {
+                            receipt: &receipt,
+                            expected: &expected,
+                            stop: &stop
+                        },
+                        1700000000
+                    )
                     .is_err(),
                 "accepted mutation {mutation}"
             );

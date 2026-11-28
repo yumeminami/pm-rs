@@ -1,0 +1,302 @@
+//! Serial runtime owner. Poll one order per interval; never replay a POST permit.
+use super::*;
+use crate::{
+    control_socket::{self, Work},
+    runtime_control::{self, Action, State},
+};
+use pm_ctl::{Action as Command, Response};
+use std::{
+    sync::mpsc::RecvTimeoutError,
+    time::{Duration, Instant},
+};
+
+const ORDER_LIMIT: usize = 512;
+#[cfg(test)]
+#[path = "runtime_replay_tests.rs"]
+mod tests;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    version: u8,
+    socket: String,
+    poll_ms: u64,
+    transport: Route,
+}
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+enum Route {
+    Mock { address: String },
+    Clob { config: String },
+}
+
+impl Engine {
+    fn runtime_control(&mut self, action: Action, uid: u32, id: &str, reason: &str) -> Result<()> {
+        let previous = self.account.runtime.as_ref();
+        let old_session = previous.map_or(0, |r| r.session);
+        let session = if action == Action::Start {
+            old_session
+                .checked_add(1)
+                .ok_or(Error::Invalid("runtime session exhausted"))?
+        } else {
+            old_session
+        };
+        let record = runtime_control::plan(
+            previous,
+            State {
+                session,
+                paused: true,
+                cancel_all: false,
+                action,
+                actor_uid: uid,
+                request_id: id.into(),
+                reason: reason.into(),
+                at: transport::timestamp()?,
+            },
+        )?;
+        if action == Action::CancelAllFinished {
+            require(
+                self.account.orders.values().all(|o| o.terminal()),
+                "cancel-all still has active orders",
+            )?;
+        }
+        append(&mut self.writer, 9, &record)?;
+        checkpoint("before-runtime-control-commit")?;
+        commit(&mut self.writer)?;
+        checkpoint("after-runtime-control-commit")?;
+        runtime_control::apply(&mut self.account.runtime, &record)
+    }
+    fn service_info(&self) -> Result<serde_json::Value> {
+        let mut info: serde_json::Value =
+            serde_json::from_str(&self.account.summary(self.placement_hold)?)?;
+        let object = info
+            .as_object_mut()
+            .ok_or(Error::Invalid("service info object"))?;
+        object.insert(
+            "service_active".into(),
+            serde_json::json!(self.service_active),
+        );
+        object.insert("order_limit".into(), serde_json::json!(ORDER_LIMIT));
+        Ok(info)
+    }
+    fn cancel_known(&mut self, route: Transport<'_>, id: u64) -> Result<()> {
+        self.lookup(route, id)?;
+        let order = self
+            .account
+            .orders
+            .get(&id)
+            .ok_or(Error::Invalid("unknown cancel order"))?;
+        if !order.terminal()
+            && pm_oms::apply(Some(order.state), pm_oms::OrderEvent::CancelCommitted).is_ok()
+        {
+            self.cancel(route, id)?;
+        }
+        Ok(())
+    }
+    fn poll_one(&mut self, route: Transport<'_>, last: &mut u64, uid: u32) -> Result<()> {
+        let cancel_all = self.account.runtime.as_ref().is_some_and(|r| r.cancel_all);
+        let eligible =
+            |o: &&crate::model::Order| !o.terminal() || (!cancel_all && o.reconcile_needed);
+        let next = self
+            .account
+            .orders
+            .range((std::ops::Bound::Excluded(*last), std::ops::Bound::Unbounded))
+            .map(|(_, o)| o)
+            .find(eligible)
+            .or_else(|| self.account.orders.values().find(eligible))
+            .map(|o| o.input.id);
+        if let Some(id) = next {
+            *last = id;
+            if cancel_all {
+                self.cancel_known(route, id)?;
+            } else {
+                self.lookup(route, id)?;
+            }
+        }
+        if cancel_all && self.account.orders.values().all(|o| o.terminal()) {
+            self.runtime_control(
+                Action::CancelAllFinished,
+                uid,
+                "cancel-all-finished",
+                "all known orders terminal; execution accounting may remain pending",
+            )?;
+        }
+        Ok(())
+    }
+    fn handle(&mut self, route: Transport<'_>, work: &Work) -> Result<(Response, bool)> {
+        let request = &work.request;
+        let error = |code| Ok((Response::error(&request.request_id, code), false));
+        if Instant::now() >= work.deadline {
+            return error("request-expired");
+        }
+        if work.reply.is_closed() {
+            return error("client-disconnected-before-execution");
+        }
+        let state = self
+            .account
+            .runtime
+            .as_ref()
+            .ok_or(Error::Invalid("service state"))?;
+        if !matches!(request.action, Command::Info) && request.session != state.session {
+            return error("stale-session");
+        }
+        let mut shutdown = false;
+        match &request.action {
+            Command::Info => {}
+            Command::Pause { reason } => {
+                self.runtime_control(Action::Pause, work.uid, &request.request_id, reason)?
+            }
+            Command::Resume { approval } => {
+                if state.cancel_all {
+                    return error("cancel-all-pending");
+                }
+                self.runtime_control(Action::Resume, work.uid, &request.request_id, approval)?;
+            }
+            Command::Shutdown { reason } => {
+                self.runtime_control(Action::Shutdown, work.uid, &request.request_id, reason)?;
+                shutdown = true;
+            }
+            Command::CancelAll => self.runtime_control(
+                Action::CancelAll,
+                work.uid,
+                &request.request_id,
+                "operator requested cancel-all",
+            )?,
+            Command::Cancel { id } => {
+                if !self.account.orders.contains_key(id) {
+                    return error("unknown-order");
+                }
+                self.cancel_known(route, *id)?;
+            }
+            Command::Place { input } => {
+                if state.paused || state.cancel_all {
+                    return error("runtime-paused");
+                }
+                if self.account.orders.len() >= ORDER_LIMIT {
+                    return error("order-limit");
+                }
+                if route.placement_gate().is_err() {
+                    return error("production-placement-held");
+                }
+                let input: Input = match serde_json::from_value(input.clone()) {
+                    Ok(i) => i,
+                    Err(_) => return error("invalid-order"),
+                };
+                if self.account.orders.contains_key(&input.id) {
+                    return error("duplicate-intent");
+                }
+                if self.placement_hold
+                    || self.account.alarm
+                    || self.account.financial_pending()
+                    || self
+                        .account
+                        .orders
+                        .values()
+                        .any(|o| o.state == pm_oms::OrderState::UnknownHeld)
+                {
+                    return error("account-placement-held");
+                }
+                // Pure validation rejects ordinary bad input without touching the writer.
+                if self.account.reserve(&input).is_err() {
+                    return error("order-risk-or-policy-rejected");
+                }
+                self.place(route, input)?;
+            }
+        }
+        Ok((
+            Response::success(&request.request_id, self.service_info()?),
+            shutdown,
+        ))
+    }
+}
+
+pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
+    require(
+        engine.account.opening.version >= 2 && engine.account.orders.len() <= ORDER_LIMIT,
+        "runtime requires format 2-5 and at most 512 orders",
+    )?;
+    let config: Config = serde_json::from_slice(&read_input(path)?)?;
+    require(
+        config.version == 1 && (100..=60_000).contains(&config.poll_ms),
+        "runtime configuration",
+    )?;
+    let base = path.parent().unwrap_or(Path::new("."));
+    let client = match &config.transport {
+        Route::Clob { config } => Some(transport::client(&base.join(config))?),
+        _ => None,
+    };
+    let route = match &config.transport {
+        Route::Mock { address } => Transport::Mock(network::address(address)?),
+        Route::Clob { .. } => {
+            Transport::Authenticated(client.as_ref().ok_or(Error::Invalid("runtime client"))?)
+        }
+    };
+    route.validate(&engine.account.opening)?;
+    engine.stop.check()?;
+    let socket = base.join(config.socket);
+    let socket_parent = socket
+        .parent()
+        .ok_or(Error::Invalid("control socket parent"))?
+        .canonicalize()?;
+    // Journal inventory is deliberately strict. A crash must not leave a socket
+    // inside it that prevents the next KnownOnDisk recovery.
+    require(
+        !socket_parent.starts_with(engine.directory.canonicalize()?),
+        "control socket must be outside journal directory",
+    )?;
+    let (_server, requests, uid) = control_socket::start(&socket)?;
+    engine.runtime_control(
+        Action::Start,
+        uid,
+        "service-start",
+        "service startup requires explicit resume",
+    )?;
+    engine.service_active = true;
+    {
+        use std::io::Write;
+        let mut stdout = std::io::stdout().lock();
+        writeln!(
+            stdout,
+            "{}",
+            serde_json::json!({"event":"ready","runtime":engine.account.runtime})
+        )?;
+        stdout.flush()?;
+    }
+    let interval = Duration::from_millis(config.poll_ms);
+    let mut due = Instant::now();
+    let mut last = 0;
+    loop {
+        engine.stop.check()?;
+        let wait = due
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_millis(100));
+        match requests.recv_timeout(wait) {
+            Ok(work) => match engine.handle(route, &work) {
+                Ok((response, shutdown)) => {
+                    let _ = work.reply.send(response);
+                    if shutdown {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = work.reply.send(Response::error(
+                        &work.request.request_id,
+                        "engine-failed-restart-paused",
+                    ));
+                    return Err(e);
+                }
+            },
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(Error::Invalid("control listener stopped"))
+            }
+        }
+        if Instant::now() >= due {
+            engine.stop.check()?;
+            engine.poll_one(route, &mut last, uid)?;
+            due = Instant::now()
+                .checked_add(interval)
+                .ok_or(Error::Invalid("poll deadline"))?;
+        }
+    }
+    engine.account.summary(engine.placement_hold)
+}

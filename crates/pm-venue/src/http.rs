@@ -114,6 +114,20 @@ pub(crate) async fn request_with_clock(
     bound: usize,
     clock: Option<&crate::TimeLease>,
 ) -> Result<Reply> {
+    request_guarded(endpoint, tls, request, bound, clock, None).await
+}
+pub(crate) async fn request_guarded(
+    endpoint: &Endpoint,
+    tls: &TlsConnector,
+    request: Request<Full<Bytes>>,
+    bound: usize,
+    clock: Option<&crate::TimeLease>,
+    stop: Option<&pm_journal::StopFence>,
+) -> Result<Reply> {
+    if let Some(stop) = stop {
+        stop.check()
+            .map_err(|_| Error::Field("persistent stop fence"))?;
+    }
     if let Some(clock) = clock {
         clock.bounds()?;
     }
@@ -126,7 +140,7 @@ pub(crate) async fn request_with_clock(
         .map_err(|_| Error::Transport("RPC connect deadline"))?
         .map_err(|_| Error::Transport("RPC connect"))?;
         // Guard ciphertext writes too: TLS can buffer after accepting plaintext.
-        let socket = crate::clock_stream::ClockStream::new(socket, clock);
+        let socket = crate::clock_stream::ClockStream::guarded(socket, clock, stop);
         if endpoint.tls {
             let name = ServerName::try_from(endpoint.host.clone())
                 .map_err(|_| Error::Field("TLS server name"))?;

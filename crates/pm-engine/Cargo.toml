@@ -10,6 +10,7 @@ publish.workspace = true
 fault-injection = []
 
 [dependencies]
+pm-ctl = { path = "../pm-ctl", version = "0.1.0" }
 pm-feeds = { path = "../pm-feeds", version = "0.1.0" }
 pm-clock = { path = "../pm-clock", version = "0.1.0" }
 pm-types = { path = "../pm-types", version = "0.1.0" }
@@ -28,7 +29,7 @@ zeroize = "=1.9.2"
 hyper = { version = "=1.7.0", features = ["client", "http1"] }
 hyper-util = { version = "=0.1.17", features = ["tokio"] }
 http-body-util = "=0.1.3"
-tokio = { version = "=1.54.1", features = ["rt", "net", "time"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "io-util"] }
 
 [dev-dependencies]
 base64 = "=0.22.1"

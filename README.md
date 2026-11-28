@@ -8,6 +8,8 @@ bytes to durable records and redacts signatures and credentials from format-4
 journals. New order submission remains **loopback only** until live qualification
 is implemented. The engine can initialize an account, sign and commit before
 sending, cancel, query by hash, and reconstruct balances and holds after a crash.
+It also provides a persistent execution service with a local `pm-ctl` client,
+durable pause/resume and a STOP fence checked at actual socket writes.
 It is not ready for live funds.
 
 Run the independent-process crash scenarios:
@@ -338,10 +340,20 @@ without network or credentials and reports historical checks, never fresh send
 authority. See [market evidence](docs/evidence/markets/README.md) and run
 `python3 scripts/smoke_market.py` after building the default release binaries.
 
+Run `pm-engine serve DIR SERVICE.json` to retain exclusive account ownership;
+each start pauses until an explicit `pm-ctl resume` for the current session.
+The service queries known orders fairly and persists cancel-all jobs across
+restart. STOP is a separate durable latch in the journal's parent directory;
+clearing it invalidates every old sending fence and requires restart/resume.
+See [runtime setup, protocol and limits](docs/CONTROL_RUNTIME.md). Verify the
+default release executables with `python3 scripts/smoke_runtime.py` after
+`cargo build --release -p pm-engine -p pm-ctl -p pm-mock-exchange --locked`.
+
 Current live blockers: credential rotation/revocation, operator-controlled wallet
 and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and
 verification of authenticated discovery, balances and V3 budget order responses,
-CLOB balance-cache refresh, heartbeat/kill controls, continuous feeds,
+CLOB balance-cache refresh, automatic service receipt/balance/authorization refresh,
+independent heartbeat/kill controls, continuous feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
 charged fees by itself. New order submission still accepts only loopback destinations

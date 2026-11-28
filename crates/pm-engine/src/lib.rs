@@ -7,6 +7,7 @@
 mod authorizations;
 mod balances;
 mod clocks;
+mod control_socket;
 mod discovery;
 mod engine;
 mod executions;
@@ -14,12 +15,14 @@ mod identity;
 mod markets;
 mod model;
 mod network;
+mod runtime_control;
 mod transport;
 mod wire;
 pub use engine::run;
 
 #[derive(Debug)]
 pub enum Error {
+    Stop(pm_journal::StopError),
     Io(std::io::Error),
     Json(serde_json::Error),
     Journal(pm_journal::JournalError),
@@ -58,6 +61,7 @@ convert!(pm_sign::SignError, Sign);
 convert!(pm_ledger::SettlementError, Settlement);
 convert!(pm_venue::Error, Venue);
 convert!(pm_feeds::Error, Feeds);
+convert!(pm_journal::StopError, Stop);
 pub type Result<T> = std::result::Result<T, Error>;
 
 fn require(condition: bool, why: &'static str) -> Result<()> {

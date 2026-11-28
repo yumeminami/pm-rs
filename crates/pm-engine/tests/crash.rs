@@ -39,6 +39,8 @@ mod identity_tests;
 mod market_tests;
 #[path = "common/rpc.rs"]
 mod receipt_rpc;
+#[path = "common/runtime_tests.rs"]
+mod runtime_tests;
 #[path = "common/session_tests.rs"]
 mod session_tests;
 

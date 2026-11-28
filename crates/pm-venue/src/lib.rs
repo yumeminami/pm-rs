@@ -15,7 +15,7 @@ mod time_reader;
 mod wallet_signer;
 pub use orders::{
     ClobBinding, ClobClient, Exchange, ExchangeEvidence, ExpectedSignedOrder, Operation,
-    RequestBinding,
+    PostAuthorization, RequestBinding,
 };
 pub use time::{wall_time_ns, TimeBinding, TimeFault, TimeLease, TimeObservation, TimePoint};
 pub use time_reader::{TimeClient, TimeRead};
@@ -30,6 +30,7 @@ pub use authorization::{
 };
 pub use authorization_rpc::AuthorizationRpc;
 mod clock_stream;
+pub use clock_stream::ClockStream as DispatchStream;
 mod http;
 mod protocol;
 mod receipts;

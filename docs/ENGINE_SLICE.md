@@ -1138,3 +1138,14 @@ implementation and records version compatibility and failure behavior.
 See [V3 evidence](evidence/v3/README.md) for independent SDK, RPC and release
 checks. This supersedes the preceding slice's V3 implementation gap, not its
 live qualification, continuous-feed or operating-service limitations.
+
+## Persistent execution runtime
+
+The [runtime design and operator interface](CONTROL_RUNTIME.md) adds a real
+long-lived writer, `pm-ctl` Unix control, durable paused starts and cancel-all
+jobs, and a persistent STOP fence under TLS/socket writes. Once an account has
+entered service mode, one-shot placement cannot bypass its pause or restart
+policy. Existing order-control and account records keep their prior meaning.
+The service remains a serial execution runtime: continuous market/strategy feeds,
+automatic receipt/funds refresh and the independent full emergency-stop workflow
+are still required. See the runtime evidence directory for measured checks.

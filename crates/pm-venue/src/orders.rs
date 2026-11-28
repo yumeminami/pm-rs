@@ -132,6 +132,17 @@ pub struct ExpectedSignedOrder {
     pub authorizer: [u8; 20],
     pub wallet_signer: crate::WalletSigner,
 }
+#[derive(Clone, Copy)]
+pub struct PostAuthorization<'a> {
+    pub receipt: &'a PreparedReceipt,
+    pub expected: &'a ExpectedSignedOrder,
+    pub stop: &'a pm_journal::StopFence,
+}
+#[derive(Clone, Copy, Default)]
+struct Dispatch<'a> {
+    clock: Option<&'a crate::TimeLease>,
+    stop: Option<&'a pm_journal::StopFence>,
+}
 pub struct ClobClient {
     endpoint: http::Endpoint,
     credentials: ApiCredentials,
@@ -163,39 +174,29 @@ impl ClobClient {
         &self,
         permit: SendPermit<PlaceOrder>,
         seq: u64,
-        receipt: &PreparedReceipt,
-        expected: &ExpectedSignedOrder,
+        auth: PostAuthorization<'_>,
         timestamp: u64,
     ) -> Result<Exchange> {
-        self.post_inner(permit, seq, receipt, expected, timestamp, None)
+        self.post_inner(permit, seq, auth, timestamp, None)
     }
     pub fn post_with_clock(
         &self,
         permit: SendPermit<PlaceOrder>,
         seq: u64,
-        receipt: &PreparedReceipt,
-        expected: &ExpectedSignedOrder,
+        auth: PostAuthorization<'_>,
         clock: &crate::TimeLease,
     ) -> Result<Exchange> {
         require(
             clock.provider() == self.endpoint.identity,
             "clock/order origin mismatch",
         )?;
-        self.post_inner(
-            permit,
-            seq,
-            receipt,
-            expected,
-            clock.timestamp()?,
-            Some(clock),
-        )
+        self.post_inner(permit, seq, auth, clock.timestamp()?, Some(clock))
     }
     pub fn post_with_market(
         &self,
         permit: SendPermit<PlaceOrder>,
         seq: u64,
-        receipt: &PreparedReceipt,
-        expected: &ExpectedSignedOrder,
+        auth: PostAuthorization<'_>,
         clock: &crate::TimeLease,
         policy: crate::MarketOrder,
     ) -> Result<Exchange> {
@@ -203,30 +204,29 @@ impl ClobClient {
             clock.provider() == self.endpoint.identity,
             "clock/order origin mismatch",
         )?;
-        policy.check(receipt, expected, clock.bounds()?)?;
+        policy.check(auth.receipt, auth.expected, clock.bounds()?)?;
         let clock = clock.for_window(
             policy.metadata.start_ns,
             policy.metadata.end_ns,
             pm_oms::send_lead_ns(policy.intent.order_type()),
         )?;
-        self.post_inner(
-            permit,
-            seq,
-            receipt,
-            expected,
-            clock.timestamp()?,
-            Some(&clock),
-        )
+        self.post_inner(permit, seq, auth, clock.timestamp()?, Some(&clock))
     }
     fn post_inner(
         &self,
         permit: SendPermit<PlaceOrder>,
         seq: u64,
-        receipt: &PreparedReceipt,
-        expected: &ExpectedSignedOrder,
+        auth: PostAuthorization<'_>,
         timestamp: u64,
         clock: Option<&crate::TimeLease>,
     ) -> Result<Exchange> {
+        let PostAuthorization {
+            receipt,
+            expected,
+            stop,
+        } = auth;
+        stop.check()
+            .map_err(|_| Error::Field("persistent stop fence"))?;
         let (actual_seq, digest, _, bytes) = permit.into_request();
         let request = RequestBinding::new(actual_seq, &bytes);
         require(
@@ -243,7 +243,10 @@ impl ClobClient {
             request,
             bytes,
             timestamp,
-            clock,
+            Dispatch {
+                clock,
+                stop: Some(stop),
+            },
         )
     }
     pub fn cancel(
@@ -267,7 +270,7 @@ impl ClobClient {
             request.clone(),
             bytes,
             timestamp,
-            None,
+            Dispatch::default(),
         )
     }
     pub fn get(&self, hash: [u8; 32], timestamp: u64) -> Result<Exchange> {
@@ -277,7 +280,7 @@ impl ClobClient {
             RequestBinding::new(0, &[]),
             Vec::new(),
             timestamp,
-            None,
+            Dispatch::default(),
         )
     }
     fn exchange(
@@ -287,7 +290,7 @@ impl ClobClient {
         request_binding: RequestBinding,
         body: Vec<u8>,
         timestamp: u64,
-        clock: Option<&crate::TimeLease>,
+        dispatch: Dispatch<'_>,
     ) -> Result<Exchange> {
         require(hash != [0; 32], "order hash")?;
         let path = if operation == Operation::Get {
@@ -307,12 +310,13 @@ impl ClobClient {
             .enable_all()
             .build()
             .map_err(|_| Error::Transport("CLOB runtime"))?;
-        let result = runtime.block_on(http::request_with_clock(
+        let result = runtime.block_on(http::request_guarded(
             &self.endpoint,
             &tls,
             request,
             262_144,
-            clock,
+            dispatch.clock,
+            dispatch.stop,
         ));
         runtime.shutdown_background();
         let mut evidence = ExchangeEvidence {

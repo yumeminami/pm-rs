@@ -2,12 +2,20 @@
 fn main() -> std::process::ExitCode {
     match pm_engine::run(std::env::args().skip(1).collect()) {
         Ok(output) => {
-            println!("{output}");
-            std::process::ExitCode::SUCCESS
+            use std::io::Write;
+            if writeln!(std::io::stdout().lock(), "{output}").is_ok() {
+                std::process::ExitCode::SUCCESS
+            } else {
+                std::process::ExitCode::FAILURE
+            }
         }
         Err(error) => {
             eprintln!("{error}");
-            std::process::ExitCode::FAILURE
+            if matches!(error, pm_engine::Error::Stop(_)) {
+                std::process::ExitCode::from(78)
+            } else {
+                std::process::ExitCode::FAILURE
+            }
         }
     }
 }

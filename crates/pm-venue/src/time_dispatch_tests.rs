@@ -80,7 +80,10 @@ fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
         .unwrap();
     runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(5), async {
-            for fault in [0, 1, 2] {
+            for fault in [0, 1, 2, 3, 4] {
+                let root = StopRoot::new();
+                let directory = pm_journal::StopDirectory::new(&root.0).unwrap();
+                let stop = directory.fence().unwrap();
                 let expired = fault != 0;
                 let (client_io, server_io) = tokio::io::duplex(16_384);
                 let mut clock = lease([7; 32], 0);
@@ -105,7 +108,7 @@ fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
                 let mut client = connector
                     .connect(
                         ServerName::try_from("localhost").unwrap(),
-                        ClockStream::new(client_io, Some(&clock)),
+                        ClockStream::guarded(client_io, Some(&clock), Some(&stop)),
                     )
                     .await
                     .unwrap();
@@ -115,19 +118,37 @@ fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
                 client.get_mut().1.writer().write_all(body).unwrap();
                 assert!(client.get_ref().1.wants_write());
                 if expired {
-                    let age = if fault == 2 {
-                        6 * pm_clock::SECOND
+                    if fault >= 3 {
+                        directory
+                            .publish(
+                                &pm_journal::StopRecord::new(
+                                    "tls-buffer",
+                                    1,
+                                    "stop buffered ciphertext",
+                                )
+                                .unwrap(),
+                            )
+                            .unwrap();
+                        if fault == 4 {
+                            directory
+                                .clear_approved("tls-buffer", "review-1", 2)
+                                .unwrap();
+                        }
                     } else {
-                        pm_clock::MAX_AGE + 1
-                    };
-                    let point = TimePoint {
-                        wall_ns: now + age,
-                        elapsed_ns: age,
-                    };
-                    if fault == 2 {
-                        assert!(clock.sample.at(point.core()).is_ok());
+                        let age = if fault == 2 {
+                            6 * pm_clock::SECOND
+                        } else {
+                            pm_clock::MAX_AGE + 1
+                        };
+                        let point = TimePoint {
+                            wall_ns: now + age,
+                            elapsed_ns: age,
+                        };
+                        if fault == 2 {
+                            assert!(clock.sample.at(point.core()).is_ok());
+                        }
+                        clock.points.lock().unwrap().push_back(point);
                     }
-                    clock.points.lock().unwrap().push_back(point);
                     assert_eq!(
                         client.flush().await.unwrap_err().kind(),
                         std::io::ErrorKind::PermissionDenied
@@ -146,6 +167,60 @@ fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
         })
         .await
         .unwrap();
+    });
+}
+
+struct StopRoot(std::path::PathBuf);
+impl StopRoot {
+    fn new() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "pm-stop-dispatch-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for StopRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+#[test]
+fn stop_rechecks_a_pending_plain_write_and_does_not_hold_lock_across_pending() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let root = StopRoot::new();
+    let directory = pm_journal::StopDirectory::new(&root.0).unwrap();
+    let fence = directory.fence().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (socket, mut peer) = tokio::io::duplex(8);
+        let mut socket = crate::DispatchStream::guarded(socket, None, Some(&fence));
+        socket.write_all(b"inflight").await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), socket.write_all(b"later"))
+                .await
+                .is_err()
+        );
+        directory
+            .publish(&pm_journal::StopRecord::new("pending", 1, "stop pending write").unwrap())
+            .unwrap();
+        assert_eq!(
+            socket.write_all(b"later").await.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+        assert!(socket.flush().await.is_err());
+        assert!(socket.shutdown().await.is_err());
+        drop(socket);
+        let mut received = Vec::new();
+        peer.read_to_end(&mut received).await.unwrap();
+        assert_eq!(received, b"inflight");
     });
 }
 fn connected_expiry(valid_checks: usize) {
