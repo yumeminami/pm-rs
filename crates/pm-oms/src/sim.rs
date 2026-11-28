@@ -150,6 +150,7 @@ pub struct Matcher {
     depth: Depth,
     orders: BTreeMap<IntentId, Order>,
     lanes: BTreeMap<Key, Lane>,
+    retired_through: u64,
 }
 impl Matcher {
     pub fn new(model: Model) -> Self {
@@ -158,6 +159,7 @@ impl Matcher {
             depth: Depth::default(),
             orders: BTreeMap::new(),
             lanes: BTreeMap::new(),
+            retired_through: 0,
         }
     }
     pub fn order(&self, id: IntentId) -> Option<&Order> {
@@ -165,6 +167,27 @@ impl Matcher {
     }
     pub fn orders(&self) -> impl Iterator<Item = &Order> {
         self.orders.values()
+    }
+    /// Discard terminal objects without changing live queues or shadow depth.
+    /// The caller must never submit another intent through `through`, including
+    /// an older intent that has not arrived yet. Existing active orders survive.
+    /// The cutoff can cover gaps in this matcher's globally allocated ID range.
+    pub fn retire_terminal_through(&mut self, through: u64) -> Result<usize> {
+        if through < self.retired_through {
+            return Err(TypesError::OutOfRange.into());
+        }
+        for segment in self.lanes.values().flatten() {
+            if let Segment::Own(id) = segment {
+                if !self.orders.get(id).is_some_and(Order::active) {
+                    return Err(TypesError::UnknownOrder.into());
+                }
+            }
+        }
+        let before = self.orders.len();
+        self.orders
+            .retain(|id, order| id.get() > through || order.active());
+        self.retired_through = through;
+        Ok(before.saturating_sub(self.orders.len()))
     }
     pub fn ready(&self) -> bool {
         self.depth.observed.timestamp_ms().is_some()
@@ -213,7 +236,7 @@ impl Matcher {
         post_only: bool,
         arrived_ms: u64,
     ) -> Result<Vec<Fill>> {
-        if self.orders.contains_key(&intent.id()) {
+        if intent.id().get() <= self.retired_through || self.orders.contains_key(&intent.id()) {
             return Err(Error::Duplicate);
         }
         if self.orders.len() >= ORDER_LIMIT {
@@ -437,6 +460,10 @@ impl Matcher {
                     }
                 }
             }
+        }
+        if self.retired_through != 0 {
+            out.extend(b"terminal-retention-1");
+            out.extend(self.retired_through.to_le_bytes());
         }
         Ok(out)
     }

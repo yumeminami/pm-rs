@@ -1,0 +1,86 @@
+{
+  "engine_sha256": "13982557d6dbee92aa39ab8346f297e2fc1b47e953b160da68a6d2cc6a590689",
+  "fixture_sha256": "e4c6a3abcbf6d7b2cf2e03b5285c687e90122251e7c9d549124e2223c2de7503",
+  "migration": {
+    "continued": {
+      "balances": {
+        "available_cash": 92000000,
+        "cash_fees": 0,
+        "exposure_cash": 92000000,
+        "inventories": [
+          {
+            "available": 20000000,
+            "exposure": 20000000,
+            "leg": "up",
+            "market": 1,
+            "settled": 20000000
+          },
+          {
+            "available": 0,
+            "exposure": 0,
+            "leg": "down",
+            "market": 1,
+            "settled": 0
+          }
+        ],
+        "reserved_cash": 0,
+        "settled_cash": 92000000
+      },
+      "executions": [
+        {
+          "at_ms": 1000250,
+          "cash": 4000000,
+          "fee": 0,
+          "id": 1,
+          "leg": "up",
+          "maker": true,
+          "market": 1,
+          "order": 1,
+          "price_pips": 4000,
+          "shares": 10000000,
+          "status": "final"
+        },
+        {
+          "at_ms": 1037750,
+          "cash": 4000000,
+          "fee": 0,
+          "id": 2,
+          "leg": "up",
+          "maker": true,
+          "market": 1,
+          "order": 302,
+          "price_pips": 4000,
+          "shares": 10000000,
+          "status": "reversed"
+        },
+        {
+          "at_ms": 1075250,
+          "cash": 4000000,
+          "fee": 0,
+          "id": 3,
+          "leg": "up",
+          "maker": true,
+          "market": 1,
+          "order": 573,
+          "price_pips": 4000,
+          "shares": 10000000,
+          "status": "final"
+        }
+      ],
+      "resident_orders": 180,
+      "retention": {
+        "allocated_orders": 1073,
+        "archived_orders": 893,
+        "resident_limit": 512,
+        "resident_orders": 180,
+        "through": 893
+      },
+      "sequence": 3309,
+      "state_sha256": "3cb297ddb8d0fb7e948afc38685452c07f8ec75514c86180108afc95a4b9204e"
+    },
+    "legacy_engine_sha256": "ec7178cc41fea9993b814f2c16c902e3ccb5c574aefda1a2297c77e3993934ec",
+    "legacy_orders": 512,
+    "legacy_state_sha256": "5e6a64e3e843a63bdb24088287d356ef8ff932a776ec65e1a6fac77aa4468a71",
+    "old_reader_refused": true
+  }
+}

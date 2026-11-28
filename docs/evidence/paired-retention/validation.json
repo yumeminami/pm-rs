@@ -1,0 +1,74 @@
+{
+  "base_commit": "44f17e645fe707dd160a0ba4ad404d501ff3c691",
+  "default_release": {
+    "bytes": 7524824,
+    "sha256": "369f96183d2002755a907dc6683196d8c5f5bac292dd332748491be7784a033c"
+  },
+  "default_release_matches_prior": true,
+  "dependency_manifests_unchanged": true,
+  "gates": {
+    "base": {
+      "ignored_events": 2,
+      "log_sha256": "2ccfdc7f240ca03ff6bd7401ae6f7403a95a3ade5a81c933b1fac62250196380",
+      "passed": true,
+      "rust_pass_events": 504
+    },
+    "paired": {
+      "ignored_events": 2,
+      "log_sha256": "6dbdf1533196c9958d2425b59333a5a92457e8f1ccc275b2a4ab35e5081ef340",
+      "passed": true,
+      "rust_pass_events": 577
+    },
+    "release_matcher": {
+      "ignored_events": 0,
+      "log_sha256": "6346f3a77d9deb2b053f9ac74557a407c83bcbe74a50c224247f64c7e9113f43",
+      "passed": true,
+      "rust_pass_events": 9
+    },
+    "stream": {
+      "ignored_events": 2,
+      "log_sha256": "2013de1cba9d87a3488607deed0ce7bbd870c05fe8717d94742dcf63e87e8bb5",
+      "passed": true,
+      "rust_pass_events": 590
+    }
+  },
+  "limitations": [
+    "512 resident orders, 4096 executions, 128 markets / 256 tokens remain bounded",
+    "Execution and market archival unfinished",
+    "Full history replay; no recovery-time or latency SLO",
+    "Prior reference-peer retention intermittency remains unlocated",
+    "Optional stream dependency budget exception remains unresolved",
+    "No live authority or profitability claim"
+  ],
+  "normal_paired_goldens_unchanged": true,
+  "omitted": [
+    "random_differential_full",
+    "kill_full_matrix",
+    "Linux execution",
+    "64 MiB / 100000-input log pressure extension",
+    "optional wall-clock market rollover extension",
+    "multi-day wall-clock soak",
+    "real feed credentials / real execution calibration"
+  ],
+  "paired_debug_sha256": "266dfd04525cb8b96da1b6d804b11367881598099b2a3b24f9f1be86eaee3ba3",
+  "paired_fault_sha256": "f2598865eab3155085855712e1f1a7c4fcd10efe98ac6a3572ea6a5eb4a3dc94",
+  "paired_release": {
+    "bytes": 9070088,
+    "sha256": "13982557d6dbee92aa39ab8346f297e2fc1b47e953b160da68a6d2cc6a590689"
+  },
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "report_sha256": {
+    "crash.json": "8f91a3bb0cd7b923c4513af8cacaa963589f3bdfa2bf0072702455bfb129573a",
+    "migration.json": "c12ee218d8723b76666bb85b5c4665ee4080a10ee2d9d192c6135766146223c7",
+    "release.json": "c9285e42b119c630184a6efb01f307adcbcbe018526b8b5c420f91bb8001e77c",
+    "stream.json": "9ef6394418dd6b5324fdecfa63bdbeac591529542a06e873cec03ea4a412ded2"
+  },
+  "retention_debug_release_crash_final_states_equal": true,
+  "source_patch_scope": "git diff 44f17e6 --binary -- . :(exclude)docs/evidence/paired-retention",
+  "source_patch_sha256": "4c0aff3cd32de402cfe6ae1a2d39656fc1187d7d8ac452bc8a47ffa0a2137838",
+  "stream_release": {
+    "bytes": 10102216,
+    "sha256": "24fb41f482ee7a1b0a8386df5fed0c9f80a3e85f43103f00e5b9d0d8edcca146"
+  },
+  "toolchain": "rustc 1.93.0 (254b59607 2026-01-19)"
+}

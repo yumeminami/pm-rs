@@ -26,7 +26,7 @@ already committed events do not repeat orders, fills or fees.
 
 Every output includes `input=recorded-normalized`, `calibration=uncalibrated`,
 `live_authority=false`, policy/config identity, clock/sequence, valuations,
-decisions, orders, execution rows and account balances. `paired-resim` additionally
+decisions, resident orders, lifetime order counts, execution rows and account balances. `paired-resim` additionally
 requires all newly computed decisions, execution changes and state digests to
 equal the journal. `paired-info` recovers using recorded decisions, without
 calling the policy. Both remain subject to the persistent parent-directory STOP.
@@ -93,7 +93,11 @@ Finality can settle or reverse them; repeated identical finality is idempotent a
 conflicting terminal evidence fails. A reversal cancels any remainder of its order.
 The runtime does not automatically resolve/redeem markets or realize PnL. All
 unresolved costs stay in global strategy risk; elapsed market time releases no
-inventory or cash. The fixed experiment has no order/identity eviction.
+inventory or cash. [Terminal order objects are archived](PAIRED_ORDER_RETENTION.md)
+when resident history fills, with exact retirement recorded alongside decisions.
+Their original specifications remain in the journal, and execution identities,
+unsettled balances, active orders and matcher queues remain in memory. INFO's
+`orders` contains resident objects; `order_retention` exposes lifetime counts.
 
 ## Recovery and qualification
 
@@ -110,13 +114,15 @@ bash scripts/ci_paired.sh
 
 Validation covers shared funds, source decision ordering, pending/cancel holds,
 maker identity, FOK/finality, coverage and malformed input, debug/release equality,
-whole-file retry and SIGKILL after durable decision/fill commit. Limits and design
+whole-file retry, more than 1024 created orders, archived-fill finality, and SIGKILL
+after durable decision/fill/retirement commit. Limits and design
 tradeoffs are in [the runtime design](PAIRED_STRATEGY_RUNTIME.md); exact results are
 in [the local validation record](evidence/paired/README.md).
 
 The [paired-stream service](PAIRED_STREAM_RUNBOOK.md) now adds authenticated
 reference ingestion, both public books and durable input provenance to this owner.
 Still required for the complete trading system: current effective parameters,
-market discovery/rollover, outcome resolution/redemption, actual-fill calibration,
+settlement availability beyond the finite [cycle experiment](PAIRED_CYCLE_RUNBOOK.md),
+execution/market archival, actual-fill calibration,
 standalone strategy/replay artifacts, performance/soak qualification and the live
 gates. This runtime is an executable integration step, not industrial qualification.

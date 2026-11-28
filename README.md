@@ -27,12 +27,15 @@ authenticated Chainlink reference prices and both public books to the same owner
 with durable sessions, pause/resume and offline recovery. An optional cycle policy
 adds public market discovery, subscription rollover and explicit paper payouts
 across finite windows. Paired logs now rotate in bounded, verified segments while
-retaining input retry history and the same account. Long-duration operation,
+retaining input retry history and the same account. Terminal order objects are
+archived without resetting active quotes, execution identities or funds; cumulative
+order creation can exceed 512 while resident state stays bounded. Long-duration operation,
 execution calibration and live qualification remain incomplete.
 [Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md) or the
 [fixed-market streaming experiment](docs/PAIRED_STREAM_RUNBOOK.md), then the
 [multi-window paper experiment](docs/PAIRED_CYCLE_RUNBOOK.md).
 [Log rotation, recovery and remaining limits](docs/PAIRED_LOG_RUNBOOK.md).
+[Order retention and compatibility](docs/PAIRED_ORDER_RETENTION.md).
 [Source, reproduction and remaining work](docs/STRATEGY_PORT.md).
 It is not ready for live funds.
 

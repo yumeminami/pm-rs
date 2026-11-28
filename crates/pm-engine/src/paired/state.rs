@@ -204,6 +204,7 @@ pub struct State {
     pub sequence: u64,
     pub paused: bool,
     pub next_id: u64,
+    pub retention: Option<super::retention::Retention>,
     pub ledger: PortfolioBook,
     pub references: BTreeMap<Symbol, Reference>,
     pub venues: BTreeMap<(u64, bool), Venue>,
@@ -270,6 +271,7 @@ impl State {
             sequence: 0,
             paused: true,
             next_id: 1,
+            retention: None,
             references,
             venues,
             orders: BTreeMap::new(),
@@ -432,6 +434,9 @@ impl State {
             .map(|o| o.spec.id)
     }
     pub fn finish(&mut self, id: u64, reason: &str) -> Result<()> {
+        if self.retired(id) {
+            return Ok(());
+        }
         let order = self
             .orders
             .get(&id)

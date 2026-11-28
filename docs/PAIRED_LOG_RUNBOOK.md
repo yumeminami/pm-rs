@@ -29,13 +29,19 @@ synchronously, so its I/O can delay the owner and trigger existing source-age
 fences. All history is retained; recovery replays it in bounded segment buffers.
 There is no constant-time recovery or wall-clock stability claim.
 
-Limits still include 512 order identities, 4096 executions, 128 markets/256 tokens,
+Limits still include 512 resident order objects, 4096 executions, 128 markets/256 tokens,
 4096 control IDs per stream session, and 4096 segments. The latter is an upper
 bound of 256 GiB, not a reserved disk budget; disk exhaustion remains a fatal I/O
 error. Monitor actual bytes and disk space. Long paper operation still needs
-account history retention/archival, settlement availability, real feed credentials,
+execution/market archival, settlement availability, real feed credentials,
 fill calibration and sustained-run evidence. Existing unresolved reference
 reconnect intermittency is not fixed by log rotation.
+
+[Order retention](PAIRED_ORDER_RETENTION.md) now archives terminal owner/matcher
+objects in place. It preserves active quotes, executions and account balances and
+records retirement in the same durable input commit. Order count can exceed 512
+over time; resident objects still have a hard bound. The immutable log is the
+complete order history; INFO includes only resident orders and cumulative counts.
 
 Run `PM_PAIRED_LOG_STRESS=1 bash scripts/ci_paired.sh` for legacy parity, bounded
 log pressure in debug and release, exact old-input retry, and a SIGKILL after payout

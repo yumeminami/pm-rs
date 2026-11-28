@@ -13,6 +13,8 @@ const INPUT_CACHE: usize = 4096;
 #[serde(deny_unknown_fields)]
 pub struct Record {
     pub paired_event: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retirement: Option<super::retention::Retirement>,
     pub input: Event,
     pub decisions: Decisions,
     pub executions: Vec<Row>,
@@ -116,14 +118,25 @@ impl State {
                 .ok_or(Error::Invalid("paired state object"))?
                 .insert("lifecycle".into(), serde_json::to_value(cycle)?);
         }
+        if let Some(retention) = &self.retention {
+            value
+                .as_object_mut()
+                .ok_or(Error::Invalid("paired state object"))?
+                .insert("order_retention".into(), serde_json::to_value(retention)?);
+        }
         hash(&value)
     }
     pub fn plan(&self, event: Event) -> Result<(Self, Record)> {
         let mut next = self.clone();
         next.ingest(&event)?;
+        let retirement = next.retirement();
+        if let Some(r) = &retirement {
+            next.retire(r)?;
+        }
         let decisions = next.decide()?;
         let r = Record {
-            paired_event: 1,
+            paired_event: if retirement.is_some() { 2 } else { 1 },
+            retirement,
             input: event,
             decisions,
             executions: next.execution_changes(&self.rows),
@@ -132,9 +145,24 @@ impl State {
         Ok((next, r))
     }
     pub fn replay(&mut self, r: &Record, resim: bool) -> Result<()> {
-        require(r.paired_event == 1, "paired event schema")?;
+        require(
+            matches!(
+                (r.paired_event, r.retirement.is_some()),
+                (1, false) | (2, true)
+            ),
+            "paired event schema",
+        )?;
         let previous = self.rows.clone();
         self.ingest(&r.input)?;
+        if let Some(retirement) = &r.retirement {
+            if resim {
+                require(
+                    self.retirement().as_ref() == Some(retirement),
+                    "paired resimulation retirement mismatch",
+                )?;
+            }
+            self.retire(retirement)?;
+        }
         if resim {
             require(
                 self.decide()? == r.decisions,
@@ -250,6 +278,9 @@ impl Owner {
         self.stop.check()?;
         commit(&mut self.writer, 13, &bytes)?;
         crate::checkpoint("after-paired-commit")?;
+        if r.retirement.is_some() {
+            crate::checkpoint("after-paired-retirement-commit")?;
+        }
         if next.rows.len() > self.state.rows.len() {
             crate::checkpoint("after-paired-fill-commit")?;
         }
@@ -304,6 +335,9 @@ impl Owner {
             "parameter_ref":self.state.config.parameter_ref,"config_sha256":hex::encode(hash(&self.state.config)?),
             "state_sha256":hex::encode(self.state.digest()?),"clock_ms":self.state.now,"sequence":self.state.sequence,
             "paused":self.state.paused,"balances":self.state.balances()?,"orders":self.state.orders,
+            "order_retention":{"resident_limit":super::state::ORDER_LIMIT,"resident_orders":self.state.orders.len(),"allocated_orders":self.state.next_id.saturating_sub(1),
+                "archived_orders":self.state.retention.as_ref().map_or(0, |r|r.archived_orders),
+                "through":self.state.retention.as_ref().map_or(0, |r|r.through)},
             "executions":self.state.rows,"valuations":self.state.valuations,"latest_decisions":self.latest,
             "sources":self.state.sources.as_ref().map(|s|s.view()).transpose()?,
             "journal":{"segments":self.writer.segment_count(),"bytes":self.writer.byte_len()?,"input_cache_limit":INPUT_CACHE}});

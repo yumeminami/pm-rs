@@ -1,0 +1,60 @@
+{
+  "crash": {
+    "continuation_identical": true,
+    "journal_identical": true,
+    "point": "after-paired-retirement-commit",
+    "recovered": {
+      "balances": {
+        "available_cash": 87983616,
+        "cash_fees": 0,
+        "exposure_cash": 96000000,
+        "inventories": [
+          {
+            "available": 0,
+            "exposure": 10000000,
+            "leg": "up",
+            "market": 1,
+            "settled": 0
+          },
+          {
+            "available": 0,
+            "exposure": 0,
+            "leg": "down",
+            "market": 1,
+            "settled": 0
+          }
+        ],
+        "reserved_cash": 8016384,
+        "settled_cash": 100000000
+      },
+      "executions": [
+        {
+          "at_ms": 1000250,
+          "cash": 4000000,
+          "fee": 0,
+          "id": 1,
+          "leg": "up",
+          "maker": true,
+          "market": 1,
+          "order": 1,
+          "price_pips": 4000,
+          "shares": 10000000,
+          "status": "provisional"
+        }
+      ],
+      "resident_orders": 66,
+      "retention": {
+        "allocated_orders": 257,
+        "archived_orders": 191,
+        "resident_limit": 512,
+        "resident_orders": 66,
+        "through": 191
+      },
+      "sequence": 769,
+      "state_sha256": "7ba3ca1ce32806d9283f7c47c5f3d9d863e87ce393e075f8c180b0df01994c87"
+    },
+    "signal": "SIGKILL"
+  },
+  "engine_sha256": "f2598865eab3155085855712e1f1a7c4fcd10efe98ac6a3572ea6a5eb4a3dc94",
+  "fixture_sha256": "e4c6a3abcbf6d7b2cf2e03b5285c687e90122251e7c9d549124e2223c2de7503"
+}

@@ -9,6 +9,9 @@ mod cycle_tests;
 mod decisions;
 mod execution;
 mod owner;
+mod retention;
+#[cfg(test)]
+mod retention_tests;
 #[cfg(feature = "paired-stream")]
 mod service;
 #[cfg(test)]

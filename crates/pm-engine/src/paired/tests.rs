@@ -7,7 +7,7 @@
 use super::{config::*, decisions::Op, owner::Record, state::*};
 use pm_types::Micros;
 
-fn config() -> Config {
+pub(super) fn config() -> Config {
     Config {
         paired_version: 1,
         policy: "r4-local-fixed-v1".into(),
@@ -46,7 +46,7 @@ fn event(s: &State, at: u64, input: Input) -> Event {
         input,
     }
 }
-fn apply(s: &mut State, at: u64, input: Input) -> Record {
+pub(super) fn apply(s: &mut State, at: u64, input: Input) -> Record {
     let e = event(s, at, input);
     let (next, r) = s.plan(e).unwrap();
     *s = next;
@@ -61,7 +61,7 @@ fn book(market: u64, leg: Leg, at: u64, bid: u32, ask: u32) -> Input {
         asks: vec![(ask, 20_000_000)],
     }
 }
-fn seeded(c: Config, reference: i64, bid: u32, ask: u32) -> State {
+pub(super) fn seeded(c: Config, reference: i64, bid: u32, ask: u32) -> State {
     let mut s = State::new(c).unwrap();
     let points = (980..=1000)
         .map(|t| {

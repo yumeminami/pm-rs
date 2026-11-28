@@ -77,7 +77,9 @@ experiments; segment rotation/archival is later work. No new dependency packages
 Update 2026-11-29: [paired log rotation](PAIRED_LOG_DESIGN.md) supersedes the input
 and journal limits above. It preserves all events in bounded segments and performs
 disk checks for retries outside a bounded fingerprint cache. Account state archival
-is still outstanding; the other capacity limits remain in force.
+was still outstanding at that milestone. [Terminal order retention](PAIRED_ORDER_RETENTION.md)
+now also supersedes the lifetime 512-order limit: only resident objects are bounded
+to 512. Execution and market archival remain outstanding; their limits still apply.
 
 Do not use the last reference price as settlement, synthesize sells to redeem,
 restart the account per window, block HTTP in the serial owner, or silently switch

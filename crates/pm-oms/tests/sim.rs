@@ -205,3 +205,90 @@ fn delayed_prints_cannot_fill_orders_created_after_the_print() {
         1
     );
 }
+
+#[test]
+fn retiring_over_a_thousand_orders_preserves_queue_and_consumed_depth() {
+    for model in [Model::Conservative, Model::Optimistic] {
+        let mut m = Matcher::new(model);
+        m.observe(&book(1, &[(4000, 3_000_000)], &[(6000, 2_000_000)]))
+            .unwrap();
+        m.submit(order(1, Side::Buy, 4000, 2_000_000, OrderType::Gtd), true)
+            .unwrap();
+        // External arrivals join behind order 1. The ask is already consumed.
+        m.observe(&book(2, &[(4000, 5_000_000)], &[(6000, 2_000_000)]))
+            .unwrap();
+        let fills = m
+            .submit(order(2, Side::Buy, 6000, 2_000_000, OrderType::Fok), false)
+            .unwrap();
+        assert_eq!(fills.iter().map(|f| f.cash).sum::<i64>(), 1_200_000);
+        let mut unchanged = m.clone();
+        for id in 3..=1100 {
+            m.submit(order(id, Side::Buy, 3900, 10_000, OrderType::Gtd), true)
+                .unwrap();
+            m.cancel(IntentId::new(id).unwrap()).unwrap();
+            if id % 200 == 0 {
+                assert!(m.retire_terminal_through(id).unwrap() > 0);
+                assert_eq!(m.orders().count(), 1);
+            }
+        }
+        m.retire_terminal_through(1100).unwrap();
+        for quantity in [1_000_000, 3_500_000, 2_000_000] {
+            assert_eq!(
+                m.trade(Side::Sell, Price::new(4000), quantity).unwrap(),
+                unchanged
+                    .trade(Side::Sell, Price::new(4000), quantity)
+                    .unwrap()
+            );
+        }
+        let last = order(1101, Side::Buy, 6000, 1_000_000, OrderType::Fok);
+        assert!(m.submit(last, false).unwrap().is_empty());
+        assert_eq!(m.order(last.id()), {
+            assert!(unchanged.submit(last, false).unwrap().is_empty());
+            unchanged.order(last.id())
+        });
+        assert!(m.retire_terminal_through(1101).unwrap() >= 1);
+        let before = m.clone();
+        assert_eq!(
+            m.submit(order(1, Side::Buy, 4000, 10_000, OrderType::Gtd), true),
+            Err(Error::Duplicate)
+        );
+        assert_eq!(m.submit(last, false), Err(Error::Duplicate));
+        assert!(m.retire_terminal_through(1000).is_err());
+        assert_eq!(m, before);
+    }
+}
+
+#[test]
+fn retirement_cannot_free_live_capacity_or_reuse_skipped_ids_after_gap() {
+    let mut m = Matcher::new(Model::Optimistic);
+    m.observe(&book(1, &[], &[])).unwrap();
+    for id in 1..=512 {
+        m.submit(order(id, Side::Buy, 4000, 10_000, OrderType::Gtd), true)
+            .unwrap();
+    }
+    assert_eq!(m.retire_terminal_through(1000).unwrap(), 0);
+    let before = m.clone();
+    assert_eq!(
+        m.submit(order(513, Side::Buy, 4000, 10_000, OrderType::Gtd), true),
+        Err(Error::Duplicate)
+    );
+    assert_eq!(
+        m.submit(order(1001, Side::Buy, 4000, 10_000, OrderType::Gtd), true),
+        Err(Error::Capacity)
+    );
+    assert_eq!(m, before);
+    // A previously active ID below the cutoff may finish and retire later.
+    m.cancel(IntentId::new(1).unwrap()).unwrap();
+    assert_eq!(m.retire_terminal_through(1000).unwrap(), 1);
+    m.submit(order(1001, Side::Buy, 4000, 10_000, OrderType::Gtd), true)
+        .unwrap();
+    m.gap();
+    assert_eq!(m.retire_terminal_through(1001).unwrap(), 512);
+    m.observe(&book(2, &[], &[])).unwrap();
+    assert_eq!(
+        m.submit(order(900, Side::Buy, 4000, 10_000, OrderType::Gtd), true),
+        Err(Error::Duplicate)
+    );
+    m.submit(order(1002, Side::Buy, 4000, 10_000, OrderType::Gtd), true)
+        .unwrap();
+}

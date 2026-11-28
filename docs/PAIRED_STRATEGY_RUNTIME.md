@@ -99,13 +99,23 @@ later event does not roll back previously committed events in a batch.
 
 The current owner allocates and clones bounded state per event. It is synchronous
 and may block on file reads/fsync; it makes no latency or throughput claim. Limits
-are 128 fixed markets, 256 instruments, 512 total order identities, 4096 executions,
+are 128 fixed markets, 256 instruments, 512 resident order objects, 4096 executions,
 3600 observations per reference series, 4096 journal segments of at most 64 MiB each,
 16 MiB/4096 events per input file and 950000 bytes per journal payload. Capacity
 fails closed and never evicts an execution or outstanding inventory. Input identity
 checks use a 4096-entry cache with immutable-log lookup for older retries. The
 [cycle policy](PAIRED_CYCLE_RUNBOOK.md) adds market discovery and paper resolution;
 effective parameter changes are not runtime events.
+
+[Order retention](PAIRED_ORDER_RETENTION.md) removes terminal order objects from
+the owner and matcher when resident history reaches 256, targeting the newest 64
+terminal orders while preserving active/waiting orders. Full history remains in
+the journal; executions are not evicted. Version 2 event records include concrete
+retirement evidence. Version 1 replay retains its original behavior and digest.
+New inputs can continue an old journal; old executables refuse it after the first
+version 2 record. INFO `orders` now means resident objects, and `order_retention`
+reports resident, archived and lifetime allocated counts. Control `order_count`
+also means resident objects; its displayed order window remains limited to 64.
 
 See [the runnable contract and example](PAIRED_PAPER_RUNBOOK.md). The streaming
 owner appends a session start, obtains fresh coverage, then accepts an explicit resume.
