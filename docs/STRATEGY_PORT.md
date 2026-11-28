@@ -1,0 +1,161 @@
+# dual_mm / WVM migration design
+
+## Evidence and full destination
+
+Local source was found on 2026-11-28 under `/Users/a32107/tmp-r4-src-audit` and
+older copies under `workspace/fvm-research` and `workspace/fvm-deep/deployed2`.
+The former has 2026-11-26 file timestamps and includes the conservative r4
+queue/risk corrections. A directory name and mtime do **not** prove current remote
+deployment. Pin exact bytes/hashes as a local reference; do not describe it as a
+verified current production checkout. Older deployed2 configuration is a separate
+historical observation. A current `rsi_params.json` has not been located.
+
+The destination remains the plan's dual_mm/WVM strategy running against a shared
+paper/live decision, risk and order core: paired Up/Down books, Chainlink spot and
+60s TWAP reference/history, window selection/rollover, all unresolved positions
+and reservations, effective configuration, deterministic decisions, journal
+replay and strategy resimulation. Python decision parity detects regressions;
+it is not fill calibration. Live qualification and real-fill calibration remain
+separate requirements. The current single-instrument paper account is insufficient
+for the paired strategy; two independent cash balances must not be presented as
+a shared portfolio.
+
+## Staged implementation without invented policy
+
+1. Preserve the local source and its call/parameter provenance. Extract selected
+   original Python functions through AST for test oracles only. Do not import the
+   service modules, start their threads, open their databases or execute trading
+   entry points. Test clocks and feed inputs are explicit.
+2. Implement deterministic fixed-point equivalents of source `reference_checked`,
+   `sigma_timed`, `locked_integral`, `cl_model`, fair-value shrinkage and maker/
+   taker decisions with portfolio room. Retain and explain differences, including
+   precision, order grids, timestamps and source failure cases.
+3. Add paired portfolio ownership to paper and journal all decisions. Then add
+   the missing public RTDS input path and market/window orchestration. Preserve
+   manual paper v1 replay. Recovery must not rerun today's strategy/configuration;
+   resimulation must use pinned versions and recorded inputs with no network.
+4. Run decision comparisons on recorded input windows and obtain real-fill samples
+   for independent matching calibration. Shadow/production deployment is not
+   implied by the offline work.
+
+The first pure implementation is staged under `pm-oms::strategy`, alongside the
+existing pure simulator, with the same no_std/no-I/O/no-float enforcement and no
+new dependency. This is an explicit interim packaging choice: default graph is
+already 100 packages. The planned standalone `pm-strategy` artifact is still
+outstanding; do not evade layer checks, exclude it from an accounting gate, or
+silently raise the dependency cap. Extraction into that artifact and its reviewed
+release graph remain part of completion, not a reason to invent another strategy.
+
+## Numeric and input contracts
+
+Prices/positions/money retain existing pips/micros. Public model probabilities
+and reported volatility use signed parts per trillion (scale 10^12). Internal log
+returns and volatility use 10^19 with checked i128 and integer square roots. The
+initial all-10^12 model failed low-volatility probes, so it is not retained.
+Underlying spot/TWAP inputs are
+positive micro-units up to 10^13 (10 million underlying currency units), at most
+3600 arrival-ordered samples per history. Out-of-range/insufficient/old input
+produces an explicit unavailable reason, never a default fair value.
+
+Log ratios use reciprocal symmetry, a near-one log1p series, range reduction and
+the convergent atanh series. Before variance squaring, returns are scaled by a
+power of ten until each is <=10^14 internal units, bounding the worst 60-step
+variance accumulation. The result is scaled back. For tiny returns no scaling
+occurs. Standard deviation splits the price-times-sigma product into quotient
+and remainder before applying the variance root, retaining low-volatility digits
+without overflowing the intermediate product. CDF z division emits 12 decimal digits by long division, avoiding an
+overflowing multiply of high-precision price differences. exp(-x) uses a
+bounded small-argument series and repeated squaring. Normal CDF uses composite
+Simpson integration with step <=0.01 on |z|<8; tails saturate outside this range.
+This is a bounded reference implementation with no speed claim. Compare against
+the original Python math.log/sqrt/erf over a deterministic grid and seeded cases;
+report maximum observed errors and boundary effects. Do not assert bit parity
+with binary floats or let an unexplained numerical drift change an order.
+Low-volatility cancellation also affects the source's binary floats. Verify
+near-constant histories independently with 60-digit Decimal log/sqrt and exact
+input micros; report Python deviations separately instead of fitting its errors.
+
+Match source history semantics: reference picks the latest timestamp <= window
+start within 1 second (first arrival wins an equal timestamp); sigma deduplicates
+by timestamp with last arrival winning, uses the latest 61 points, >=20 samples,
+positive gaps <=2.5 seconds and a newest-sample age <=2.5 seconds. Spot freshness
+is 15 seconds. The locked integral is causal step integration with full interval
+coverage and gaps <=2.5 seconds. Preserve the source variance branches at 60s
+remaining and whole-second model evaluation. Reject future spot observations
+explicitly; this is a documented stricter clock check, not implied source parity.
+
+The discovered policies quote only during seconds 30..270 of five-minute windows,
+require per-market Chainlink/TWAP-60s text, use an Up/Down fair-value complement,
+shrink against the Up midpoint, and include live/pending/retiring reservations
+across unresolved markets. WVM's source taker fee is rate*p*(1-p), and its taker
+leg reevaluates after latency. These are historical source rules, not verified
+current venue fees or market specifications. Parameters must be supplied as a
+versioned effective snapshot; source defaults are not silently promoted to the
+user's current running settings.
+
+## Acceptance and current omissions
+
+Reproduce all component checks without credentials or network inputs:
+
+```sh
+bash scripts/ci_strategy.sh
+```
+
+Set `PM_STRATEGY_EVIDENCE_DIR` to a local directory to retain the four comparison
+reports. CI requires identical complete Rust output hashes across debug/release.
+The current [local validation record](evidence/strategy/README.md) separates source
+parity, deliberate numerical/causal differences and unimplemented runtime work.
+
+For separate reports:
+
+```sh
+cargo build --release -p pm-engine --features strategy --locked
+python3 scripts/compare_strategy_model.py --output /tmp/strategy-model.json
+python3 scripts/compare_strategy_policy.py --output /tmp/strategy-policy.json
+python3 scripts/smoke_strategy_cli.py
+```
+
+`strategy-model INPUT.json` and `strategy-decision INPUT.json` are bounded offline
+batch commands. Both require `{ "version": 1, "cases": [...] }`, reject unknown
+fields and extra arguments, limit the file to 16 MiB and the batch to 4096 cases,
+and return explicit ready/unavailable results. The scripts supply executable input
+schemas and fixed seeds. The `strategy` feature adds no dependency, paper service,
+market reader or execution authority; it keeps the default 16 / 100 package graph.
+The pure functions are also included in default workspace/layer checks.
+
+The first decision API consumes an explicit unresolved portfolio snapshot (at
+most 128 markets and 512 reservations). It computes **one outcome at a time**.
+The caller must apply Up's reservations/cancellations/executions before evaluating
+Down, in source order. It cannot evaluate both independently against the same
+available cash. All open, latency-pending and cancel-pending buys remain reserved;
+only a cancel whose effective time has arrived is excluded. Existing maker queue
+ownership is preserved by ID, never recreated when keeping an order.
+The `cancel_ready_ms` field models the source paper latency only. A live adapter
+must keep uncertain orders reserved until actual cancellation evidence permits
+release, and must never treat a predicted time as exchange acknowledgement.
+The complete WVM pass is maker Up, maker Down, taker Up, taker Down. The offline
+oracle freezes wall time per decision; it does not reproduce the source's multiple
+wall-clock reads drifting during one callback. The future runtime must bind one
+recorded decision clock and apply latency exactly once.
+
+Quantity is floored to share micros. Reservation cost products are accumulated
+before division, so sub-micro costs do not create extra capacity. Decimal prices
+use deterministic ties-to-even rounding to 0.001, while the source uses Python
+binary floats; decimal tie differences must be recorded, not silently tolerated.
+Model inputs use exact micro prices, with out-of-contract source samples reported
+separately. Observed numerical errors do not establish a global analytic bound.
+
+WVM maturity produces a FOK **proposal**, not a fill or a ledger update. The
+decision consumes the old pending proposal before recomputing room and requires
+fresh, causal depth at or after its ready time. The source's lack of a future-depth
+check is intentionally tightened. A caller may mark a token taken only after
+the execution/ledger path confirms a fill. No paper runtime is connected to these
+functions yet. This boundary keeps strategy proposals from inventing executions.
+Proposals also require downstream instrument tick/lot/minimum-size checks and
+authoritative risk approval. Returning a positive micro quantity does not prove
+it satisfies a venue's placement grid.
+
+Each stage needs source-backed decision vectors, failure/boundary cases and an
+executable comparison path. Coverage is reported per stage, not as a completed
+strategy system. Full paired runtime, feeds, window/parameter management,
+resimulation, standalone package, calibration and live gates remain required.

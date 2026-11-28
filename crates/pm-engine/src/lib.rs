@@ -21,6 +21,10 @@ mod network;
 mod paper;
 mod read_worker;
 mod runtime_control;
+#[cfg(feature = "strategy")]
+mod strategy_cli;
+#[cfg(feature = "strategy")]
+mod strategy_decision_cli;
 mod transport;
 mod wire;
 pub use engine::run;

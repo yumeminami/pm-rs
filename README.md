@@ -18,6 +18,10 @@ The experimental `paper` feature connects public inputs to conservative/optimist
 simulated fills, risk holds and provisional/final/reversed accounting, with durable
 offline replay. It accepts unsigned manual intents and has no automatic strategy
 or real-fill calibration. [Run a paper experiment](docs/PAPER_RUNBOOK.md).
+An offline `strategy` feature now compares fixed-point fair value, shared portfolio
+room, maker quoting and WVM taker proposals against a pinned local Python source
+snapshot. It does not yet drive the paired paper/live runtime.
+[Source, reproduction and remaining work](docs/STRATEGY_PORT.md).
 It is not ready for live funds.
 
 Run the independent-process crash scenarios:

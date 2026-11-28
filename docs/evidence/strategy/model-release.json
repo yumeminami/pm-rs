@@ -1,0 +1,243 @@
+{
+  "scope": "fair-value-component",
+  "strategy_runtime": false,
+  "calibrated": false,
+  "seed": 71327,
+  "cases": 1047,
+  "ready": 1035,
+  "unavailable": 9,
+  "out_of_contract": 3,
+  "max_observed_absolute_errors": {
+    "probability_ppt": 31,
+    "fair_value_ppt": 31,
+    "sigma_ppt": 19,
+    "expected_micros": 1,
+    "sd_micros": 1
+  },
+  "near_constant_cases": 126,
+  "near_constant_max_decimal_error_ppt": 22048,
+  "near_constant_max_source_error_ppt": 1309506421,
+  "low_volatility_documented_differences": [
+    {
+      "id": "near-constant-0-100000000000-10",
+      "source_error_ppt": 8864550,
+      "decimal_error_ppt": 13,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-0-100000000000-100",
+      "source_error_ppt": 1646134,
+      "decimal_error_ppt": 27,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-0-100000000000-1000",
+      "source_error_ppt": 152989,
+      "decimal_error_ppt": 26,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-0-9000000000000-10",
+      "source_error_ppt": 1309506421,
+      "decimal_error_ppt": 2443,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-0-9000000000000-100",
+      "source_error_ppt": 63790582,
+      "decimal_error_ppt": 244,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-0-9000000000000-1000",
+      "source_error_ppt": 11824388,
+      "decimal_error_ppt": 36,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-0-9000000000000-10000",
+      "source_error_ppt": 806460,
+      "decimal_error_ppt": 25,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-0-9000000000000-100000",
+      "source_error_ppt": 138327,
+      "decimal_error_ppt": 26,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-1-100000000000-10",
+      "source_error_ppt": 8864550,
+      "decimal_error_ppt": 13,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-1-100000000000-100",
+      "source_error_ppt": 1646134,
+      "decimal_error_ppt": 27,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-1-100000000000-1000",
+      "source_error_ppt": 152989,
+      "decimal_error_ppt": 26,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-1-9000000000000-10",
+      "source_error_ppt": 1309506421,
+      "decimal_error_ppt": 2443,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-1-9000000000000-100",
+      "source_error_ppt": 63790582,
+      "decimal_error_ppt": 244,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-1-9000000000000-1000",
+      "source_error_ppt": 11824388,
+      "decimal_error_ppt": 36,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-1-9000000000000-10000",
+      "source_error_ppt": 806460,
+      "decimal_error_ppt": 25,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-1-9000000000000-100000",
+      "source_error_ppt": 138327,
+      "decimal_error_ppt": 26,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-29-100000000000-1",
+      "source_error_ppt": 6833769,
+      "decimal_error_ppt": 22,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-29-100000000000-10",
+      "source_error_ppt": 402099,
+      "decimal_error_ppt": 16,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-29-9000000000000-1",
+      "source_error_ppt": 430368570,
+      "decimal_error_ppt": 17306,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-29-9000000000000-10",
+      "source_error_ppt": 75881963,
+      "decimal_error_ppt": 2193,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-29-9000000000000-100",
+      "source_error_ppt": 2291786,
+      "decimal_error_ppt": 244,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-29-9000000000000-1000",
+      "source_error_ppt": 308307,
+      "decimal_error_ppt": 36,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-59-9000000000000-1",
+      "source_error_ppt": 105854102,
+      "decimal_error_ppt": 21625,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-59-9000000000000-10",
+      "source_error_ppt": 17893766,
+      "decimal_error_ppt": 2224,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-59-9000000000000-100",
+      "source_error_ppt": 798649,
+      "decimal_error_ppt": 243,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-60-100000000000-1",
+      "source_error_ppt": 717676,
+      "decimal_error_ppt": 25,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-60-9000000000000-1",
+      "source_error_ppt": 97396386,
+      "decimal_error_ppt": 21250,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-60-9000000000000-10",
+      "source_error_ppt": 9320890,
+      "decimal_error_ppt": 2224,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-60-9000000000000-100",
+      "source_error_ppt": 119937,
+      "decimal_error_ppt": 243,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-200-100000000000-1",
+      "source_error_ppt": 1100664,
+      "decimal_error_ppt": 27,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-200-9000000000000-1",
+      "source_error_ppt": 146609034,
+      "decimal_error_ppt": 22048,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-200-9000000000000-10",
+      "source_error_ppt": 8719773,
+      "decimal_error_ppt": 2216,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-200-9000000000000-100",
+      "source_error_ppt": 247371,
+      "decimal_error_ppt": 243,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-300-100000000000-1",
+      "source_error_ppt": 1109052,
+      "decimal_error_ppt": 25,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-300-9000000000000-1",
+      "source_error_ppt": 135396508,
+      "decimal_error_ppt": 21581,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    },
+    {
+      "id": "near-constant-300-9000000000000-10",
+      "source_error_ppt": 12429336,
+      "decimal_error_ppt": 2212,
+      "reason": "source binary-float log and price subtraction lose precision; checked against 60-digit Decimal closed form"
+    }
+  ],
+  "probability_tolerance_ppt": 100000,
+  "input_sha256": "7c146b8033a15003ffc8005c981a72e36da9ad50e7817017f31cd3a6b7778f7a",
+  "rust_output_sha256": "b3ca748f12b48464cb731bdf7a511b74c39d5ec5405753f3d509e5045223f338",
+  "source_manifest_sha256": "73d2f339528da0dc5326d21a69eec3d132b6e26b5647a032609afdf7541864a0",
+  "engine_sha256": "d77e904fdccb826f4a081d4307874cf9a53223506b11792772452f889f889a2a"
+}

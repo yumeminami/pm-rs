@@ -879,6 +879,14 @@ pub fn run(args: Vec<String>) -> Result<String> {
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
     let rest: Vec<_> = args.collect();
+    #[cfg(feature = "strategy")]
+    if command == "strategy-model" {
+        return crate::strategy_cli::run(dir, &rest);
+    }
+    #[cfg(feature = "strategy")]
+    if command == "strategy-decision" {
+        return crate::strategy_decision_cli::run(dir, &rest);
+    }
     // Check before reading an identity/credential file or opening the writer.
     pm_journal::StopDirectory::for_journal(dir)?
         .fence()?

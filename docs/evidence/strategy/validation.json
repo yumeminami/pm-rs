@@ -1,0 +1,125 @@
+{
+  "recorded_at_utc": "2026-11-28T13:50:54.857522+00:00",
+  "base_commit": "493becd9377bdc91ef0c9125fb1ab7b36e6a3baa",
+  "host": {
+    "system": "Darwin",
+    "release": "27.2.0",
+    "machine": "arm64",
+    "python": "3.12.12",
+    "rust": "rustc 1.93.0 (254b59607 2026-01-19)"
+  },
+  "checks": {
+    "default": {
+      "status": "passed",
+      "log_sha256": "417f662c94f5b8ff1176864fc69c65c2fe851a47f15988d718670370ecca186d",
+      "workspace": {
+        "passed": 403,
+        "failed": 0,
+        "ignored": 2
+      },
+      "fault_process": {
+        "passed": 73,
+        "failed": 0,
+        "ignored": 0
+      }
+    },
+    "paper": {
+      "status": "passed",
+      "log_sha256": "9c28f09f47ce2d026172a57b550280baf37d3363810fb27a07be0a34be6e3866",
+      "workspace": {
+        "passed": 421,
+        "failed": 0,
+        "ignored": 2
+      },
+      "release_selected": {
+        "passed": 111,
+        "failed": 0,
+        "ignored": 0
+      }
+    },
+    "strategy": {
+      "status": "passed",
+      "log_sha256": "e7fd81cb06dad30dcb8cac7eaf5b9b0dc72239f235328b2f7a9531f170a3f7c1",
+      "workspace": {
+        "passed": 403,
+        "failed": 0,
+        "ignored": 2
+      },
+      "release_selected": {
+        "passed": 11,
+        "failed": 0,
+        "ignored": 0
+      },
+      "cli_boundaries_per_profile": 23,
+      "debug_release_output_identical": true,
+      "model_cases": 1047,
+      "policy_cases": 1409
+    },
+    "post_restore": {
+      "default_release_build": "passed",
+      "fmt": "passed",
+      "design_comments": "passed",
+      "core_purity": "passed",
+      "venue_words": "passed",
+      "diff_check": "passed"
+    }
+  },
+  "binaries": {
+    "strategy_debug": {
+      "bytes": 23004120,
+      "sha256": "dcd1eae370b63e57f0794d80b5acf3f3e00ac35afe6f0d4c71cb3ae2e1b6625c",
+      "features": [
+        "strategy"
+      ]
+    },
+    "strategy_release": {
+      "bytes": 7670616,
+      "sha256": "d77e904fdccb826f4a081d4307874cf9a53223506b11792772452f889f889a2a",
+      "features": [
+        "strategy"
+      ]
+    },
+    "restored_default_release": {
+      "bytes": 7524648,
+      "sha256": "6a5670024c8c16806808a44326288adb24ab9472bba52fcb97bea4703e7a2a7a",
+      "features": []
+    }
+  },
+  "dependencies": {
+    "default": {
+      "direct": 16,
+      "total_with_workspace": 100,
+      "external": 86,
+      "new_packages": 0
+    },
+    "strategy": {
+      "direct": 16,
+      "total_with_workspace": 100,
+      "external": 86,
+      "new_packages": 0
+    }
+  },
+  "implementation_patch_sha256": "8fc385f9c1def6216fe84a8ee09c33da8d9c640f3868ee4e768fba2a2ba6fa23",
+  "implementation_patch_command": "git diff --binary BASE_COMMIT -- . :(exclude)docs/evidence/strategy",
+  "scope": {
+    "strategy_runtime": false,
+    "real_fill_calibrated": false,
+    "verified_current_remote_source": false,
+    "production_placement_enabled": false
+  },
+  "ignored_tests": [
+    "random_differential_full",
+    "kill_full_matrix"
+  ],
+  "limitations": [
+    "paired shared-account runtime not implemented",
+    "public RTDS input and window/parameter orchestration not implemented",
+    "current RSI overrides and remote source/config identity unavailable",
+    "recorded strategy input replay/resimulation outstanding",
+    "standalone pm-strategy artifact outstanding",
+    "no real-fill or fee calibration",
+    "no Linux or sustained resource/latency/soak qualification",
+    "no independent human audit",
+    "separate market-stream process suite not rerun; paper feature regression was run"
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "captured_at_utc": "2026-11-28T13:15:44.988857+00:00",
+  "provenance": "local source snapshot; remote revision/deployment unverified",
+  "files": [
+    {
+      "path": "dual_mm.py",
+      "sha256": "dfec64113b7c7aa6c4eff1260a7ee4e6eb2e9f2e3543145a476d2a9453c8e09e",
+      "bytes": 10936,
+      "source_path": "/Users/a32107/tmp-r4-src-audit/dual_mm.py"
+    },
+    {
+      "path": "wvm.py",
+      "sha256": "9a424091c10439650485cb648dfd323308cfdf834574688290b0831353bf9b12",
+      "bytes": 10178,
+      "source_path": "/Users/a32107/tmp-r4-src-audit/wvm.py"
+    },
+    {
+      "path": "mm_simulation.py",
+      "sha256": "4394b560e5263dbd7039f06684bd2f48a58e90e3b1708dfd5ac758100152bd73",
+      "bytes": 7030,
+      "source_path": "/Users/a32107/tmp-r4-src-audit/mm_simulation.py"
+    },
+    {
+      "path": "chainlink_feed.py",
+      "sha256": "dd598aa6695b96275d1e62ebd089dff5a83c9632749c8e0606b078090f4c517f",
+      "bytes": 7896,
+      "source_path": "/Users/a32107/tmp-r4-src-audit/chainlink_feed.py"
+    },
+    {
+      "path": "paper_bot.py",
+      "sha256": "47a66c64cc77f8ef6a97a95480d2b3639933a8b016c3c5cb67cfab6c7732dd75",
+      "bytes": 13630,
+      "source_path": "/Users/a32107/tmp-r4-src-audit/paper_bot.py"
+    },
+    {
+      "path": "strategies/mm.py",
+      "sha256": "fe77bb625b0fc66b5ed1c976047f680524dbf40c88c206152dbc8a235fdacb56",
+      "bytes": 2986,
+      "source_path": "/Users/a32107/tmp-r4-src-audit/strategies/mm.py"
+    },
+    {
+      "path": "strategies/wvm.py",
+      "sha256": "149bc9536a3c7196108e61f66d96a00ca40a8fe93eb575ea1ae2fbb4f63762e6",
+      "bytes": 2675,
+      "source_path": "/Users/a32107/tmp-r4-src-audit/strategies/wvm.py"
+    },
+    {
+      "path": "older_strategy_instances.json",
+      "sha256": "5379f1dbd5224a3b057139b290231f2fb585b68e63f1157399d138bf0d349502",
+      "bytes": 1854,
+      "source_path": "/Users/a32107/workspace/fvm-deep/deployed2/strategies/strategy_instances.json",
+      "scope": "older independent configuration; not verified r4 effective parameters"
+    }
+  ],
+  "missing": [
+    "current RSI parameter file",
+    "verified current remote source/configuration identity"
+  ]
+}

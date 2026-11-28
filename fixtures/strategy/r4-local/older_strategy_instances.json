@@ -1,0 +1,100 @@
+{
+  "baseline": {
+    "module": "strategies.paper",
+    "class": "PaperStrategy",
+    "config": {
+      "db": "/opt/polybot/paper_cl.db",
+      "shrink": 0.0,
+      "threshold": 0.03,
+      "risk": 0.002,
+      "series": [
+        "BTC5",
+        "ETH5",
+        "ETH15"
+      ]
+    },
+    "reload": [
+      "paper_bot"
+    ]
+  },
+  "shrink": {
+    "module": "strategies.paper",
+    "class": "PaperStrategy",
+    "config": {
+      "db": "/opt/polybot/paper_shrink_cl.db",
+      "shrink": 0.75,
+      "threshold": 0.05,
+      "risk": 0.002,
+      "series": [
+        "BTC5",
+        "ETH5",
+        "ETH15"
+      ]
+    },
+    "reload": [
+      "paper_bot"
+    ]
+  },
+  "dual_cl": {
+    "module": "strategies.dual",
+    "class": "DualStrategy",
+    "reload": [
+      "dual_cl"
+    ],
+    "config": {
+      "db": "/opt/polybot/paper_dual_cl.db",
+      "shrink": 0.75,
+      "threshold": 0.05,
+      "pair_shares": 5,
+      "max_excess": 5,
+      "slippage": 0.0025,
+      "max_entries": 3,
+      "entry_cooldown": 60,
+      "series": [
+        "BTC5",
+        "ETH5"
+      ]
+    }
+  },
+  "dual_mm": {
+    "module": "strategies.mm",
+    "class": "MMStrategy",
+    "reload": [
+      "dual_mm"
+    ],
+    "config": {
+      "db": "/opt/polybot/paper_mm.db",
+      "shrink": 0.75,
+      "base_shares": 5,
+      "max_net": 20,
+      "max_cost": 100,
+      "fv_refresh": 5,
+      "series": [
+        "BTC5",
+        "ETH5"
+      ]
+    }
+  },
+  "wvm": {
+    "module": "strategies.wvm",
+    "class": "WVMStrategy",
+    "reload": [
+      "wvm"
+    ],
+    "config": {
+      "db": "/opt/polybot/paper_wvm.db",
+      "shrink": 0.75,
+      "delta": 0.01,
+      "base_shares": 5,
+      "max_net": 20,
+      "max_cost": 100,
+      "take_min_edge": 0.02,
+      "make_min_ticks": 1,
+      "fv_refresh": 5,
+      "series": [
+        "BTC5",
+        "ETH5"
+      ]
+    }
+  }
+}

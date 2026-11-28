@@ -1,0 +1,56 @@
+{
+  "scope": "single-outcome-policy",
+  "strategy_runtime": false,
+  "calibrated": false,
+  "seed": 81328,
+  "cases": 1409,
+  "decisions": {
+    "maker:CancelPending": 15,
+    "maker:InvalidFv": 196,
+    "maker:MissingBook": 18,
+    "maker:PriceOrEdge": 224,
+    "maker:Quoted": 146,
+    "maker:RiskLimit": 32,
+    "maker:StaleDepth": 69,
+    "taker:AlreadyTaken": 38,
+    "taker:FokFailed": 65,
+    "taker:FokProposed": 5,
+    "taker:InsufficientEdge": 180,
+    "taker:InvalidFv": 180,
+    "taker:LatencyWait": 75,
+    "taker:MissingAsk": 10,
+    "taker:RiskLimit": 47,
+    "taker:SubmittedPending": 105
+  },
+  "documented_differences": [
+    {
+      "id": "decimal-round-tie",
+      "python": "price_or_edge_not_at_visible_bid",
+      "rust": "Quoted",
+      "reason": "decimal ties-to-even replaces binary float rounding"
+    },
+    {
+      "id": "decimal-edge-tie",
+      "python": "price_or_edge_not_at_visible_bid",
+      "rust": "Quoted",
+      "reason": "exact decimal edge equality replaces binary float comparison"
+    },
+    {
+      "id": "submicro-quantity",
+      "python": "quoted",
+      "rust": "RiskLimit",
+      "reason": "less than one share micro cannot become an executable quantity"
+    },
+    {
+      "id": "future-depth",
+      "python": "filled",
+      "rust": "FokFailed",
+      "reason": "future depth is rejected; Python lacks this causal check"
+    }
+  ],
+  "max_quantity_error_micros": 0.5758534697815776,
+  "input_sha256": "d341829d21a9b438af4205599137c6d16afcb276974ab7fd65d2bbcb79529dd3",
+  "rust_output_sha256": "05534536c871acc8677d0cd83bf205b893b07cf269b7e825efb1da9c1dc8d566",
+  "source_manifest_sha256": "73d2f339528da0dc5326d21a69eec3d132b6e26b5647a032609afdf7541864a0",
+  "engine_sha256": "d77e904fdccb826f4a081d4307874cf9a53223506b11792772452f889f889a2a"
+}

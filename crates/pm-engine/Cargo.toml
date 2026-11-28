@@ -10,6 +10,7 @@ publish.workspace = true
 fault-injection = []
 market-stream = ["pm-feeds/market-stream"]
 paper = ["market-stream"]
+strategy = []
 
 [dependencies]
 pm-ctl = { path = "../pm-ctl", version = "0.1.0" }

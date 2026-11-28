@@ -44,3 +44,5 @@ jobs:
         run: bash scripts/ci_market_stream.sh
       - name: Experimental paper execution (no credentials)
         run: bash scripts/ci_paper.sh
+      - name: Pinned strategy component comparisons (offline)
+        run: bash scripts/ci_strategy.sh
