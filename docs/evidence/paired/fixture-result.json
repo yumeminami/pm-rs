@@ -1,0 +1,153 @@
+{
+  "balances": {
+    "available_cash": 5341600,
+    "cash_fees": 158400,
+    "exposure_cash": 5341600,
+    "inventories": [
+      {
+        "available": 10000000,
+        "exposure": 10000000,
+        "leg": "up",
+        "market": 1,
+        "settled": 10000000
+      },
+      {
+        "available": 0,
+        "exposure": 0,
+        "leg": "down",
+        "market": 1,
+        "settled": 0
+      }
+    ],
+    "reserved_cash": 0,
+    "settled_cash": 5341600
+  },
+  "calibration": "uncalibrated",
+  "clock_ms": 1000252,
+  "config_sha256": "1d767d00fdbce285ce89577bac888a35ec80e97957fa788b382b8160bc2f25c1",
+  "executions": [
+    {
+      "at_ms": 1000250,
+      "cash": 4500000,
+      "fee": 158400,
+      "id": 1,
+      "leg": "up",
+      "maker": false,
+      "market": 1,
+      "order": 4,
+      "price_pips": 4500,
+      "shares": 10000000,
+      "status": "final"
+    }
+  ],
+  "finality": "explicit-simulated-evidence",
+  "input": "recorded-normalized",
+  "latest_decisions": {
+    "steps": [],
+    "valuations": [
+      {
+        "fair_value_ppt": null,
+        "market": 1,
+        "probability_ppt": null,
+        "reason": "paused",
+        "reference_micros": null,
+        "sigma_ppt": null,
+        "spot_micros": null
+      }
+    ]
+  },
+  "live_authority": false,
+  "mode": "paired-paper",
+  "orders": {
+    "1": {
+      "cancel_at": 1000250,
+      "cash_cap": 4008192,
+      "phase": "finished",
+      "reason": "expired_or_canceled",
+      "remaining": 10000000,
+      "spec": {
+        "expires_ms": 1300000,
+        "id": 1,
+        "kind": "maker",
+        "leg": "up",
+        "market": 1,
+        "price_pips": 4000,
+        "qty_micros": 10000000,
+        "ready_ms": 1000250
+      },
+      "spent": 0
+    },
+    "2": {
+      "cancel_at": null,
+      "cash_cap": 4666592,
+      "phase": "finished",
+      "reason": "pending_consumed",
+      "remaining": 10000000,
+      "spec": {
+        "expires_ms": 1300000,
+        "id": 2,
+        "kind": "waiting_take",
+        "leg": "up",
+        "market": 1,
+        "price_pips": 4500,
+        "qty_micros": 10000000,
+        "ready_ms": 1000250
+      },
+      "spent": 0
+    },
+    "3": {
+      "cancel_at": 1000500,
+      "cash_cap": 4008192,
+      "phase": "finished",
+      "reason": "paused",
+      "remaining": 10000000,
+      "spec": {
+        "expires_ms": 1300000,
+        "id": 3,
+        "kind": "maker",
+        "leg": "up",
+        "market": 1,
+        "price_pips": 4000,
+        "qty_micros": 10000000,
+        "ready_ms": 1000500
+      },
+      "spent": 0
+    },
+    "4": {
+      "cancel_at": null,
+      "cash_cap": 4666592,
+      "phase": "finished",
+      "reason": "Matched",
+      "remaining": 0,
+      "spec": {
+        "expires_ms": 1300000,
+        "id": 4,
+        "kind": "fok",
+        "leg": "up",
+        "market": 1,
+        "price_pips": 4500,
+        "qty_micros": 10000000,
+        "ready_ms": 1000250
+      },
+      "spent": 4658400
+    }
+  },
+  "parameter_ref": "synthetic-paired-v1",
+  "paused": true,
+  "policy": "r4-local-fixed-v1",
+  "resimulation_verified": false,
+  "sequence": 8,
+  "state_sha256": "5c14e040332ce4176b1a0e65e2298661d1706c69008adfba506c8f328d20b8da",
+  "strategy_driven": true,
+  "valuations": [
+    {
+      "fair_value_ppt": null,
+      "market": 1,
+      "probability_ppt": null,
+      "reason": "paused",
+      "reference_micros": null,
+      "sigma_ppt": null,
+      "spot_micros": null
+    }
+  ]
+}

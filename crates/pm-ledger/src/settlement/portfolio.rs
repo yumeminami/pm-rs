@@ -1,0 +1,184 @@
+//! One authoritative cash asset and separate instrument inventories.
+//! Reuse Trade's settlement algebra; bind identity and commit all changes atomically.
+//! See docs/PAIRED_STRATEGY_RUNTIME.md. Capacity bounds never evict terminal evidence.
+use super::{
+    Asset, Effect, Evidence, Execution, Settlement, SettlementError, SettlementLedger, Trade,
+};
+use crate::ExecutionKey;
+use alloc::collections::BTreeMap;
+use pm_types::{InstrumentId, Micros, TypesError};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PortfolioError {
+    Amount(TypesError),
+    Settlement(SettlementError),
+    UnknownInstrument,
+    ChangedInstrument,
+    DuplicateInstrument,
+    Capacity,
+}
+impl From<TypesError> for PortfolioError {
+    fn from(value: TypesError) -> Self {
+        Self::Amount(value)
+    }
+}
+impl From<SettlementError> for PortfolioError {
+    fn from(value: SettlementError) -> Self {
+        Self::Settlement(value)
+    }
+}
+type Result<T> = core::result::Result<T, PortfolioError>;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PortfolioTrade {
+    instrument: InstrumentId,
+    trade: Trade,
+}
+impl PortfolioTrade {
+    pub fn instrument(&self) -> InstrumentId {
+        self.instrument
+    }
+    pub fn trade(&self) -> &Trade {
+        &self.trade
+    }
+}
+#[derive(Clone)]
+pub struct PortfolioBook {
+    cash: Asset,
+    inventories: BTreeMap<InstrumentId, Asset>,
+    trades: BTreeMap<ExecutionKey, PortfolioTrade>,
+    instrument_capacity: usize,
+    execution_capacity: usize,
+}
+impl PortfolioBook {
+    pub fn new(
+        cash: Micros,
+        opening: &[(InstrumentId, Micros)],
+        instrument_capacity: usize,
+        execution_capacity: usize,
+    ) -> Result<Self> {
+        if instrument_capacity == 0
+            || execution_capacity == 0
+            || opening.len() > instrument_capacity
+        {
+            return Err(PortfolioError::Capacity);
+        }
+        let cash = SettlementLedger::new(cash, Micros::new(0))?.cash;
+        let mut inventories = BTreeMap::new();
+        for &(instrument, shares) in opening {
+            let inventory = SettlementLedger::new(Micros::new(0), shares)?.shares;
+            if inventories.insert(instrument, inventory).is_some() {
+                return Err(PortfolioError::DuplicateInstrument);
+            }
+        }
+        Ok(Self {
+            cash,
+            inventories,
+            trades: BTreeMap::new(),
+            instrument_capacity,
+            execution_capacity,
+        })
+    }
+    /// Register a newly discovered instrument; never create or reset inventory.
+    pub fn register(&mut self, instrument: InstrumentId) -> Result<()> {
+        if self.inventories.contains_key(&instrument) {
+            return Err(PortfolioError::DuplicateInstrument);
+        }
+        if self.inventories.len() >= self.instrument_capacity {
+            return Err(PortfolioError::Capacity);
+        }
+        self.inventories.insert(instrument, Asset::default());
+        Ok(())
+    }
+    pub fn cash(&self) -> core::result::Result<Micros, TypesError> {
+        self.cash.exposure().map(Micros::new)
+    }
+    pub fn available_cash(&self) -> core::result::Result<Micros, TypesError> {
+        self.cash.available().map(Micros::new)
+    }
+    pub fn settled_cash(&self) -> Micros {
+        Micros::new(self.cash.settled)
+    }
+    pub fn cash_fees(&self) -> Micros {
+        Micros::new(self.cash.fees)
+    }
+    /// Read-only view: its cash is the same account cash for every instrument.
+    pub fn ledger(&self, instrument: InstrumentId) -> Result<SettlementLedger> {
+        Ok(SettlementLedger {
+            cash: self.cash,
+            shares: *self
+                .inventories
+                .get(&instrument)
+                .ok_or(PortfolioError::UnknownInstrument)?,
+        })
+    }
+    pub fn instruments(&self) -> impl Iterator<Item = InstrumentId> + '_ {
+        self.inventories.keys().copied()
+    }
+    pub fn trade(&self, key: &ExecutionKey) -> Option<&PortfolioTrade> {
+        self.trades.get(key)
+    }
+    pub fn trades(&self) -> impl Iterator<Item = (&ExecutionKey, &PortfolioTrade)> {
+        self.trades.iter()
+    }
+    pub fn len(&self) -> usize {
+        self.trades.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.trades.is_empty()
+    }
+    fn prepare(
+        &self,
+        instrument: InstrumentId,
+        key: ExecutionKey,
+        execution: Execution,
+        reported: Settlement,
+        evidence: Evidence,
+    ) -> Result<(PortfolioTrade, SettlementLedger, Effect)> {
+        let mut row = if let Some(old) = self.trades.get(&key) {
+            if old.instrument != instrument {
+                return Err(PortfolioError::ChangedInstrument);
+            }
+            if old.trade.execution() != execution {
+                return Err(SettlementError::ChangedExecution.into());
+            }
+            *old
+        } else {
+            if self.trades.len() >= self.execution_capacity {
+                return Err(PortfolioError::Capacity);
+            }
+            PortfolioTrade {
+                instrument,
+                trade: Trade::new(execution),
+            }
+        };
+        let mut ledger = self.ledger(instrument)?;
+        let effect = row.trade.observe(&mut ledger, reported, evidence)?;
+        Ok((row, ledger, effect))
+    }
+    /// Pure preflight; the serial journal owner must persist identical inputs.
+    pub fn preview(
+        &self,
+        instrument: InstrumentId,
+        key: ExecutionKey,
+        execution: Execution,
+        reported: Settlement,
+        evidence: Evidence,
+    ) -> Result<Effect> {
+        self.prepare(instrument, key, execution, reported, evidence)
+            .map(|(_, _, effect)| effect)
+    }
+    pub fn observe(
+        &mut self,
+        instrument: InstrumentId,
+        key: ExecutionKey,
+        execution: Execution,
+        reported: Settlement,
+        evidence: Evidence,
+    ) -> Result<Effect> {
+        let (row, ledger, effect) = self.prepare(instrument, key, execution, reported, evidence)?;
+        self.cash = ledger.cash;
+        self.inventories.insert(instrument, ledger.shares);
+        self.trades.insert(key, row);
+        Ok(effect)
+    }
+}

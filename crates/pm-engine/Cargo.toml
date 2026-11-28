@@ -11,6 +11,7 @@ fault-injection = []
 market-stream = ["pm-feeds/market-stream"]
 paper = ["market-stream"]
 strategy = []
+paired-paper = ["strategy"]
 
 [dependencies]
 pm-ctl = { path = "../pm-ctl", version = "0.1.0" }

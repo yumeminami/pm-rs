@@ -1,0 +1,96 @@
+{
+  "base_commit": "69a44880b35c5f91ed4861c2a64faf0cf8ea66c3",
+  "checks": [
+    {
+      "command": "bash scripts/ci.sh",
+      "ignored": 2,
+      "log_sha256": "7038bbb07021d084147fb3491d46f6c1fc11589ad002750c9ac0c35f92f78537",
+      "rust_pass_events": 482,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_paper.sh",
+      "ignored": 2,
+      "log_sha256": "b5908511a844838526781b4c7f5059bcb673ac0b8be5c389115458247148c8c6",
+      "rust_pass_events": 538,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_strategy.sh",
+      "ignored": 2,
+      "log_sha256": "a12af1a1b71751526cd3a7b069c32b369adbdc05ebd409efacf1c6271d6c093c",
+      "rust_pass_events": 420,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_paired.sh",
+      "ignored": 2,
+      "log_sha256": "d31a53f2ec286949d3b2ecd9bf2c88c52d9a83f66cdc2da30738e3f33e82b082",
+      "rust_pass_events": 506,
+      "status": "passed"
+    }
+  ],
+  "compiler": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "date": "2026-11-28",
+  "dependency_graph": {
+    "direct_external": 16,
+    "external_packages": 86,
+    "new_packages": 0,
+    "scope": "workspace normal edges, x86_64-unknown-linux-gnu, paired-paper feature",
+    "total_packages": 100
+  },
+  "fixture": {
+    "config_sha256": "0bf2bd34b15afcd39d4f9d9be1ba5f2beb80bb7ea2bc47861c19ab79915bee17",
+    "events_sha256": "34d2bfd1da1aeb20d9806371e0315c878d04d7e61952e918214bfbb5640349c1",
+    "state_sha256": "5c14e040332ce4176b1a0e65e2298661d1706c69008adfba506c8f328d20b8da"
+  },
+  "limitations": [
+    "Normalized synthetic inputs; no raw authenticated reference adapter or continuously connected paired service",
+    "Current deployment parameters and actual-fill calibration unverified",
+    "No market discovery/rollover, resolution/redemption or realized PnL events",
+    "No resource/latency/soak qualification or Linux execution in this session",
+    "Standalone strategy/replay artifacts and live qualification remain outstanding",
+    "Local changes only; not pushed"
+  ],
+  "new_tests": {
+    "committed_sigkill_scenarios": 2,
+    "debug_release_equal": true,
+    "paired_runtime": 13,
+    "process_scenarios": 6,
+    "shared_ledger": 6
+  },
+  "paired_release": {
+    "bytes": 8329336,
+    "features": [
+      "paired-paper"
+    ],
+    "sha256": "4469b72e964d9dd20ba348970b735afc71a692f38c0985be2a50fe6bfb2f1ecc"
+  },
+  "platform": {
+    "machine": "arm64",
+    "release": "27.2.0",
+    "system": "Darwin"
+  },
+  "restored_default_release": {
+    "bytes": 7525224,
+    "features": [],
+    "sha256": "605b733d30c9baf730923a42d68dc3ed3b9bdbf20b97acc29484532d941588be"
+  },
+  "scope": "recorded-input-paired-paper",
+  "skipped": [
+    "random_differential_full (opt-in 600k-decode random loop)",
+    "kill_full_matrix"
+  ],
+  "source_comparison": {
+    "model_cases": 1047,
+    "model_output_sha256": "b3ca748f12b48464cb731bdf7a511b74c39d5ec5405753f3d509e5045223f338",
+    "policy_cases": 1409,
+    "policy_output_sha256": "05534536c871acc8677d0cd83bf205b893b07cf269b7e825efb1da9c1dc8d566",
+    "source_manifest_sha256": "73d2f339528da0dc5326d21a69eec3d132b6e26b5647a032609afdf7541864a0"
+  },
+  "source_patch": {
+    "base": "69a44880b35c5f91ed4861c2a64faf0cf8ea66c3",
+    "excluded": "docs/evidence/paired",
+    "sha256": "97e2e9282b9f7df42928cc0ed0751d066b1f83213fc29764673d5fed81d2e3a8"
+  }
+}

@@ -16,9 +16,9 @@ paper/live decision, risk and order core: paired Up/Down books, Chainlink spot a
 and reservations, effective configuration, deterministic decisions, journal
 replay and strategy resimulation. Python decision parity detects regressions;
 it is not fill calibration. Live qualification and real-fill calibration remain
-separate requirements. The current single-instrument paper account is insufficient
-for the paired strategy; two independent cash balances must not be presented as
-a shared portfolio.
+separate requirements. The manual single-instrument paper path remains separate.
+The new [paired recorded-input runtime](PAIRED_PAPER_RUNBOOK.md) owns one cash ledger
+across outcomes and fixed markets; it does not duplicate independently funded accounts.
 
 ## Staged implementation without invented policy
 
@@ -31,7 +31,8 @@ a shared portfolio.
    taker decisions with portfolio room. Retain and explain differences, including
    precision, order grids, timestamps and source failure cases.
 3. Add paired portfolio ownership to paper and journal all decisions. Then add
-   the missing public RTDS input path and market/window orchestration. Preserve
+   the authenticated PolyBolt reference input path and market/window orchestration
+   ([current protocol migration](PAIRED_STRATEGY_RUNTIME.md#current-reference-feed-migration)). Preserve
    manual paper v1 replay. Recovery must not rerun today's strategy/configuration;
    resimulation must use pinned versions and recorded inputs with no network.
 4. Run decision comparisons on recorded input windows and obtain real-fill samples
@@ -149,13 +150,16 @@ WVM maturity produces a FOK **proposal**, not a fill or a ledger update. The
 decision consumes the old pending proposal before recomputing room and requires
 fresh, causal depth at or after its ready time. The source's lack of a future-depth
 check is intentionally tightened. A caller may mark a token taken only after
-the execution/ledger path confirms a fill. No paper runtime is connected to these
-functions yet. This boundary keeps strategy proposals from inventing executions.
+the execution/ledger path confirms a fill. The `paired-paper` runtime now connects
+these functions to the shared account and matcher on normalized recorded inputs.
+This boundary keeps strategy proposals from inventing executions.
 Proposals also require downstream instrument tick/lot/minimum-size checks and
 authoritative risk approval. Returning a positive micro quantity does not prove
 it satisfies a venue's placement grid.
 
 Each stage needs source-backed decision vectors, failure/boundary cases and an
 executable comparison path. Coverage is reported per stage, not as a completed
-strategy system. Full paired runtime, feeds, window/parameter management,
-resimulation, standalone package, calibration and live gates remain required.
+strategy system. Paired recorded-input execution, durable recovery and policy
+resimulation are implemented; the streaming service, raw reference feed boundary,
+window/parameter management, standalone package, calibration and live gates remain
+required. See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md).

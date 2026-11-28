@@ -17,6 +17,8 @@ mod identity;
 mod markets;
 mod model;
 mod network;
+#[cfg(feature = "paired-paper")]
+mod paired;
 #[cfg(feature = "paper")]
 mod paper;
 mod read_worker;
@@ -39,6 +41,7 @@ pub enum Error {
     Types(pm_types::TypesError),
     Sign(pm_sign::SignError),
     Settlement(pm_ledger::SettlementError),
+    Portfolio(pm_ledger::PortfolioError),
     Venue(pm_venue::Error),
     Feeds(pm_feeds::Error),
     Invalid(&'static str),
@@ -68,6 +71,7 @@ convert!(pm_journal::OpenError, Open);
 convert!(pm_types::TypesError, Types);
 convert!(pm_sign::SignError, Sign);
 convert!(pm_ledger::SettlementError, Settlement);
+convert!(pm_ledger::PortfolioError, Portfolio);
 convert!(pm_venue::Error, Venue);
 convert!(pm_feeds::Error, Feeds);
 convert!(pm_journal::StopError, Stop);

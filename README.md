@@ -20,7 +20,10 @@ offline replay. It accepts unsigned manual intents and has no automatic strategy
 or real-fill calibration. [Run a paper experiment](docs/PAPER_RUNBOOK.md).
 An offline `strategy` feature now compares fixed-point fair value, shared portfolio
 room, maker quoting and WVM taker proposals against a pinned local Python source
-snapshot. It does not yet drive the paired paper/live runtime.
+snapshot. The `paired-paper` feature now drives those decisions through one shared
+account on recorded normalized inputs, including matching, explicit finality,
+durable recovery and policy resimulation. Its real-time feed service and calibration
+remain incomplete. [Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md).
 [Source, reproduction and remaining work](docs/STRATEGY_PORT.md).
 It is not ready for live funds.
 

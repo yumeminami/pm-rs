@@ -3,10 +3,11 @@
 The `paper` feature runs unsigned orders against public book/trade observations.
 It has no signer, authenticated request client or exchange order hash. It is a
 counterfactual execution experiment, not a strategy or a calibrated PnL estimate.
-A local dual_mm/WVM source snapshot has now been found and its offline decision
-components are being ported; paired strategy runtime, current effective parameters
-and actual fill samples remain outstanding. See [strategy migration](STRATEGY_PORT.md)
-and [model and durability contracts](PAPER_EXECUTION.md).
+A local dual_mm/WVM source snapshot supplies the separate
+[paired recorded-input strategy runtime](PAIRED_PAPER_RUNBOOK.md). Its streaming
+service, current effective parameters and actual fill calibration remain incomplete.
+See [strategy migration](STRATEGY_PORT.md) and
+[model and durability contracts](PAPER_EXECUTION.md).
 
 ## Reproduce the executable scenario
 
