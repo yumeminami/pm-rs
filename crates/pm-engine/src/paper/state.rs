@@ -26,7 +26,7 @@ pub enum Input {
     Clock,
     Control { uid: u32, request: pm_ctl::Request },
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone)]
 pub struct Order {
     pub input: OrderInput,
     pub receive_order: u64,
@@ -34,12 +34,36 @@ pub struct Order {
     pub cancel_at: Option<u64>,
     pub phase: String,
     pub reason: Option<String>,
-    pub cash_cap: i64,
-    pub gross_cash: i64,
-    pub shares: i64,
+    pub risk: pm_risk::OrderRisk,
     pub maker_basis: i64,
     pub taker_basis: i64,
-    pub fees: i64,
+}
+impl Serialize for Order {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let totals = self.risk.totals();
+        let gross = self
+            .maker_basis
+            .checked_add(self.taker_basis)
+            .ok_or_else(|| serde::ser::Error::custom("paper gross cash overflow"))?;
+        let mut row = serializer.serialize_struct("Order", 12)?;
+        row.serialize_field("input", &self.input)?;
+        row.serialize_field("receive_order", &self.receive_order)?;
+        row.serialize_field("arrival", &self.arrival)?;
+        row.serialize_field("cancel_at", &self.cancel_at)?;
+        row.serialize_field("phase", &self.phase)?;
+        row.serialize_field("reason", &self.reason)?;
+        row.serialize_field("cash_cap", &self.risk.ceiling().map_or(0, |n| n.micros()))?;
+        row.serialize_field("gross_cash", &gross)?;
+        row.serialize_field("shares", &totals.gross)?;
+        row.serialize_field("maker_basis", &self.maker_basis)?;
+        row.serialize_field("taker_basis", &self.taker_basis)?;
+        row.serialize_field("fees", &totals.cash_fees)?;
+        row.end()
+    }
 }
 #[derive(Clone)]
 pub struct State {
@@ -114,6 +138,8 @@ impl State {
             o.reason = Some(reason.into());
             o.cancel_at = None;
         }
+        o.risk.close();
+        o.risk.reconciled();
         Ok(())
     }
     fn cancel_quotes(&mut self, reason: &str) -> Result<()> {
@@ -259,6 +285,14 @@ impl State {
         };
         let receive_order =
             u64::try_from(self.orders.len()).map_err(|_| Error::Invalid("paper order sequence"))?;
+        let mut risk = if intent.side() == pm_types::Side::Buy {
+            pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(cap))?
+        } else {
+            pm_risk::OrderRisk::new(intent, pm_types::Micros::new(0), pm_types::Micros::new(0))?
+        };
+        if reason.is_some() {
+            risk.close();
+        }
         self.orders.insert(
             input.id,
             Order {
@@ -273,12 +307,9 @@ impl State {
                 }
                 .into(),
                 reason: reason.map(str::to_owned),
-                cash_cap: cap,
-                gross_cash: 0,
-                shares: 0,
+                risk,
                 maker_basis: 0,
                 taker_basis: 0,
-                fees: 0,
             },
         );
         Ok(())
@@ -350,6 +381,7 @@ impl State {
                         .get_mut(&id)
                         .ok_or(Error::Invalid("paper reject"))?;
                     o.phase = "rejected".into();
+                    o.risk.close();
                     o.reason = Some(format!("{e:?}"));
                 }
             }
@@ -379,6 +411,7 @@ impl State {
             if !m.active() {
                 o.phase = "finished".into();
                 o.cancel_at = None;
+                o.risk.close();
             }
         }
         Ok(())

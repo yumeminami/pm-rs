@@ -320,7 +320,7 @@ fn budget_improved_fills_survive_each_durable_prefix_and_never_repost() {
         assert_eq!(engine.account.available().unwrap(), (7_970_000, 5_500_000));
         assert!(!engine.account.alarm && !engine.account.financial_pending());
         assert_eq!(
-            engine.account.orders[&1].executed.gross_cash,
+            engine.account.orders[&1].executed().gross_cash,
             Some(2_000_000)
         );
         let before = engine.account.summary(false).unwrap();
@@ -398,7 +398,7 @@ fn budget_overspend_fees_and_price_breaches_book_money_then_alarm() {
                 .micros(),
             10_000_000 - cash - fee
         );
-        assert_eq!(engine.account.orders[&1].executed.gross_cash, Some(cash));
+        assert_eq!(engine.account.orders[&1].executed().gross_cash, Some(cash));
     }
 }
 

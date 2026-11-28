@@ -145,19 +145,46 @@ pub struct Spec {
     pub ready_ms: u64,
     pub expires_ms: u64,
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone)]
 pub struct Order {
     pub spec: Spec,
     pub phase: Phase,
     pub remaining: i64,
     pub cancel_at: Option<u64>,
-    pub cash_cap: i64,
-    pub spent: i64,
+    pub risk: pm_risk::OrderRisk,
     pub reason: String,
 }
 impl Order {
     pub fn active(&self) -> bool {
-        matches!(self.phase, Phase::Waiting | Phase::Live)
+        !self.risk.is_closed()
+    }
+    pub fn held(&self) -> Result<i64> {
+        match self.risk.hold(pm_risk::Discovery::default())? {
+            pm_risk::Hold::Cash(n) => Ok(n.micros()),
+            _ => Err(Error::Invalid("paired cash order")),
+        }
+    }
+}
+impl Serialize for Order {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let spent = self
+            .risk
+            .spent()
+            .map_err(|_| serde::ser::Error::custom("paired spent overflow"))?
+            .micros();
+        let mut row = serializer.serialize_struct("Order", 7)?;
+        row.serialize_field("spec", &self.spec)?;
+        row.serialize_field("phase", &self.phase)?;
+        row.serialize_field("remaining", &self.remaining)?;
+        row.serialize_field("cancel_at", &self.cancel_at)?;
+        row.serialize_field("cash_cap", &self.risk.ceiling().map_or(0, |n| n.micros()))?;
+        row.serialize_field("spent", &spent)?;
+        row.serialize_field("reason", &self.reason)?;
+        row.end()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -364,7 +391,7 @@ impl State {
             .values()
             .filter(|o| o.active())
             .try_fold(0, |sum, o| {
-                let left = minus(o.cash_cap, o.spent)?;
+                let left = o.held()?;
                 require(left >= 0, "paired exhausted reserve")?;
                 plus(sum, left)
             })
@@ -388,7 +415,7 @@ impl State {
             .orders
             .values()
             .filter(|o| o.active() && o.spec.market == market)
-            .try_fold(0, |sum, o| plus(sum, minus(o.cash_cap, o.spent)?))?;
+            .try_fold(0, |sum, o| plus(sum, o.held()?))?;
         Ok(self
             .free_cash()?
             .min(minus(
@@ -465,6 +492,11 @@ impl State {
             .ok_or(Error::Invalid("paired missing order"))?
             .clone();
         if !order.active() {
+            self.orders
+                .get_mut(&id)
+                .ok_or(Error::Invalid("paired missing order"))?
+                .risk
+                .reconciled();
             return Ok(());
         }
         let venue = self.venue_mut(order.spec.market, order.spec.leg)?;
@@ -477,6 +509,8 @@ impl State {
             .get_mut(&id)
             .ok_or(Error::Invalid("paired missing order"))?;
         order.phase = Phase::Finished;
+        order.risk.close();
+        order.risk.reconciled();
         order.reason = reason.into();
         Ok(())
     }
@@ -668,6 +702,11 @@ impl State {
                     state,
                     Evidence::Direct,
                 )?;
+                if let Some(order) = self.orders.get_mut(&row.order) {
+                    order.risk.observe_execution(change)?;
+                } else {
+                    require(self.retired(row.order), "paired settlement order")?;
+                }
                 self.rows
                     .iter_mut()
                     .find(|r| r.id == *execution)

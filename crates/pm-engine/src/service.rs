@@ -107,7 +107,7 @@ impl Engine {
     fn poll_one(&mut self, route: Transport<'_>, last: &mut u64, uid: u32) -> Result<()> {
         let cancel_all = self.account.runtime.as_ref().is_some_and(|r| r.cancel_all);
         let eligible =
-            |o: &&crate::model::Order| !o.terminal() || (!cancel_all && o.reconcile_needed);
+            |o: &&crate::model::Order| !o.terminal() || (!cancel_all && o.risk.needs_reconcile());
         let next = self
             .account
             .orders

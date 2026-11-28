@@ -1,0 +1,230 @@
+{
+  "baseline_comparisons": {
+    "manual_paper_previous_release_results_identical": true,
+    "paired_baseline_sha256": "8c57f629940a673c49675a50fe412e91967dedf50bc3f5a687f6e1520d9413b4",
+    "paired_debug_additional_sigkill_cases": 2,
+    "paired_previous_six_entire_scenario_results_identical": true
+  },
+  "binaries": {
+    "current_all_features_debug": {
+      "bytes": 33244008,
+      "features": [
+        "all-features"
+      ],
+      "path": "/tmp/pm-rs-shared-risk-fault/pm-engine",
+      "sha256": "d5c1a723489942abb3b32ad844606986fb312538cabbab36337bd8b6ba9df3e1"
+    },
+    "current_ctl_release": {
+      "bytes": 1072072,
+      "features": [],
+      "path": "/tmp/pm-rs-shared-risk-paper-release/pm-ctl",
+      "sha256": "bd19adb9e521340d354f86d9c71f20bcad5fa76325d82d192dfe0a63a343b0cc"
+    },
+    "current_default_release": {
+      "bytes": 7776360,
+      "features": [],
+      "path": "/tmp/pm-rs-shared-risk-release/pm-engine",
+      "sha256": "6b5fdb1742be98111641dd2687dfd088e2472942da0d16393734233089c125eb"
+    },
+    "current_offline_release": {
+      "bytes": 9620568,
+      "features": [
+        "paired-paper"
+      ],
+      "path": "/tmp/pm-rs-shared-risk-offline-release/pm-engine",
+      "sha256": "5677453d4b31503dcb6b63b1dcd64c2042d54b52824e17529e10de4c4326e3d8"
+    },
+    "current_paper_release": {
+      "bytes": 10599288,
+      "features": [
+        "paired-stream",
+        "paper"
+      ],
+      "path": "/tmp/pm-rs-shared-risk-paper-release/pm-engine",
+      "sha256": "1dc28b19030f6f8daf8c849e335a547a987749845d9e5ae35d70c137814d4191"
+    },
+    "mock_exchange_debug": {
+      "bytes": 1473120,
+      "features": [],
+      "path": "/Users/a32107/polymarket/pm-rs/target/debug/pm-mock-exchange",
+      "sha256": "e6ac796f5a540e6d17f5a034869d184c73583008ffa02886168f0e525b117795"
+    },
+    "retained_all_features_debug": {
+      "bytes": 33271576,
+      "features": [
+        "all-features"
+      ],
+      "path": "/tmp/pm-rs-shared-ledger-fault/pm-engine",
+      "sha256": "350ddf14d248c1b849f6112ddbb896deb5238a0ae3efbe75203d7a9fba06c73b"
+    },
+    "retained_default_release": {
+      "bytes": 7777000,
+      "features": [],
+      "path": "/tmp/pm-rs-shared-ledger-release/pm-engine",
+      "sha256": "ee7eca5118768d2dd5760a07dee5894385148367219dd74488cde22446a959ea"
+    },
+    "retained_paper_release": {
+      "bytes": 10619800,
+      "features": [
+        "paired-stream",
+        "paper"
+      ],
+      "path": "/tmp/pm-rs-shared-ledger-paper-release/pm-engine",
+      "sha256": "f14c678c7dbc051670b4832e8f3c1d87c803b3516aef226b22a4ccfe5db2d478"
+    }
+  },
+  "builds": [
+    {
+      "command": "cargo build --release -p pm-engine --locked",
+      "exit_code": 0,
+      "log": "/tmp/pm-rs-shared-risk-final-default-release.log",
+      "log_sha256": "4366ebd115916e8c5b9cd0320c369cbb3c35ea18f2bb6429f26eb34b468e2fd6"
+    },
+    {
+      "command": "cargo build -p pm-engine -p pm-ctl --all-features --locked",
+      "exit_code": 0,
+      "log": "/tmp/pm-rs-shared-risk-final-build-debug.log",
+      "log_sha256": "716d6da30273754feacd6f47d6b57e7ae049b06fa6ae15d9ffe6130f2ec7fec3"
+    }
+  ],
+  "checks": [
+    {
+      "command": "cargo test -p pm-engine --all-features --locked --lib",
+      "exit_code": 0,
+      "ignored_occurrences": 0,
+      "log": "/tmp/pm-rs-shared-risk-final-all-features.log",
+      "log_sha256": "3a06354db1d5761780b6c8009bb6093674f12e71c0e8b99dcba3e75f8815054d",
+      "test_pass_occurrences": 117
+    },
+    {
+      "command": "cargo test -p pm-risk -p pm-ledger --locked",
+      "exit_code": 0,
+      "ignored_occurrences": 0,
+      "log": "/tmp/pm-rs-shared-risk-final-core.log",
+      "log_sha256": "7842b15bff42fa23c455434cbea4b0fba5947f2e6ff4409577fccdafb98a33e6",
+      "test_pass_occurrences": 47
+    },
+    {
+      "command": "scripts/ci.sh",
+      "exit_code": 0,
+      "ignored_occurrences": 2,
+      "log": "/tmp/pm-rs-shared-risk-final-ci.log",
+      "log_sha256": "21b7eeab8ed2af7b4bb94202a69e16e4b7b18840132f822c6c2da338e281ac30",
+      "test_pass_occurrences": 530
+    },
+    {
+      "command": "cargo clippy -p pm-risk -p pm-ledger -p pm-engine --all-targets --all-features --locked -- -D warnings",
+      "exit_code": 0,
+      "ignored_occurrences": 0,
+      "log": "/tmp/pm-rs-shared-risk-final-clippy.log",
+      "log_sha256": "c9f538ad109566170680b6837c99684080a966a48a6a2504c61b946770b9996f",
+      "test_pass_occurrences": 0
+    },
+    {
+      "command": "cargo test --release -p pm-risk -p pm-ledger --locked; cargo test --release -p pm-engine --all-features --locked --lib paper::tests::; cargo test --release -p pm-engine --all-features --locked --lib paired::tests::; cargo build --release -p pm-engine -p pm-ctl --features paired-stream,paper --locked; cargo build --release -p pm-engine --features paired-paper --locked",
+      "exit_code": 0,
+      "ignored_occurrences": 0,
+      "log": "/tmp/pm-rs-shared-risk-final-optional.log",
+      "log_sha256": "cb633391bb357b68f12500aafb9cb227d2c3d3e033d17a4b092d7f96e56e2204",
+      "test_pass_occurrences": 70
+    }
+  ],
+  "dependencies": {
+    "added": 0,
+    "direct": 16,
+    "scope": "Default whole-workspace normal-edge graph; scripts/dep_count.sh",
+    "scoped_tree_packages": 100,
+    "third_party_packages": 86
+  },
+  "environment": {
+    "cargo_home": "/Users/a32107/Library/Caches/pm-rs-balance-cargo",
+    "cargo_incremental": false,
+    "machine": "arm64",
+    "os": "macOS-27.2-arm64-arm-64bit-Mach-O",
+    "python": "3.14.8",
+    "rustc": "rustc 1.93.0 (254b59607 2026-01-19)",
+    "rustup_home": "/tmp/pm-rs-review-rustup"
+  },
+  "live_orders_sent": 0,
+  "not_qualified": [
+    "unified transport/matcher order lifecycle and automatic live account owner",
+    "multi-instrument live balance/authorization qualification",
+    "production durable automatic sends",
+    "real fill calibration",
+    "sustained entitled-feed shadow operation",
+    "Linux runtime",
+    "planned pm-kill and pm-recorder release roots"
+  ],
+  "process_commands": [
+    "python3 scripts/smoke_execution_compat.py --binary /tmp/pm-rs-shared-risk-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-release/pm-engine --venue target/debug/pm-mock-exchange --output /tmp/pm-rs-shared-risk-compat-debug.json",
+    "python3 scripts/smoke_execution_compat.py --binary /tmp/pm-rs-shared-risk-release/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-release/pm-engine --venue target/debug/pm-mock-exchange --output /tmp/pm-rs-shared-risk-compat-release.json",
+    "python3 scripts/smoke_v3.py --binary /tmp/pm-rs-shared-risk-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-fault/pm-engine --mode session --buy-kind FAK",
+    "python3 scripts/smoke_v3.py --binary /tmp/pm-rs-shared-risk-release/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-release/pm-engine --mode eoa",
+    "python3 scripts/smoke_v3.py --binary /tmp/pm-rs-shared-risk-release/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-release/pm-engine --mode session --buy-kind FOK",
+    "python3 scripts/smoke_v3.py --binary /tmp/pm-rs-shared-risk-fault/pm-engine --mode owner --post-only --crash-at after-response-commit",
+    "python3 scripts/smoke_paired.py --binary /tmp/pm-rs-shared-risk-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-paper-release/pm-engine --crash --output /tmp/pm-rs-shared-risk-paired-debug.json",
+    "python3 scripts/smoke_paired.py --binary /tmp/pm-rs-shared-risk-paper-release/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-paper-release/pm-engine --output /tmp/pm-rs-shared-risk-paired-release.json",
+    "python3 scripts/smoke_paper.py --binary /tmp/pm-rs-shared-risk-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-paper-release/pm-engine --crash",
+    "python3 scripts/smoke_paper.py --binary /tmp/pm-rs-shared-risk-paper-release/pm-engine --legacy-binary /tmp/pm-rs-shared-ledger-paper-release/pm-engine",
+    "python3 scripts/smoke_paired_stream.py --binary /tmp/pm-rs-shared-risk-paper-release/pm-engine --offline-binary /tmp/pm-rs-shared-risk-offline-release/pm-engine --parameters --output /tmp/pm-rs-shared-risk-stream-release.json"
+  ],
+  "production_placement_held": true,
+  "real_credentials_used": false,
+  "recorded_at_utc": "2026-11-28T21:39:27.327409+00:00",
+  "reports": {
+    "authenticated-crash.json": {
+      "bytes": 930,
+      "sha256": "61734844d1c2e2325c8841916511a50ebb36905629a68cc53e7a5fabb0f74ea0"
+    },
+    "authenticated-debug-budget.json": {
+      "bytes": 1218,
+      "sha256": "ac53b7216d244e9e7ad7dde2b58a2f15eba9bf670e72ac30b2d31ec2c5438466"
+    },
+    "authenticated-release-eoa.json": {
+      "bytes": 1210,
+      "sha256": "85b78b3f32719419f793e6f1050edf2cf83347a55cfcb6a2fe17aa2a03c7ff76"
+    },
+    "authenticated-release-session.json": {
+      "bytes": 1218,
+      "sha256": "2fe6416ad5e938417d43d713b4a441103c54a5c392829fe94c307ed6b8fc243e"
+    },
+    "compatibility-debug.json": {
+      "bytes": 36613,
+      "sha256": "317cd83e6118045ccd825a825a35f00c02f05bb0d162887a1c1cc3fee3dfb668"
+    },
+    "compatibility-release.json": {
+      "bytes": 36613,
+      "sha256": "ee09310ff74b95874d7c1d04a5d626421d5efcebe3554d9171ee16b5a7e86664"
+    },
+    "manual-paper-debug.json": {
+      "bytes": 1051,
+      "sha256": "2636cfee9c2e495b9d469a4e4b0f34e47a421f1994d5e4b21f3bb7d611b8a6b9"
+    },
+    "manual-paper-release.json": {
+      "bytes": 936,
+      "sha256": "823130fac41af75bddd726f1835359f6776446e54b37a244730c9c6ec4e24311"
+    },
+    "paired-debug.json": {
+      "bytes": 2720,
+      "sha256": "96ba90a800e3e48ce53e40dc32e51291b4f3a7ccc506572ba6c3045aa9af72af"
+    },
+    "paired-release.json": {
+      "bytes": 2267,
+      "sha256": "5da852f28c90647c56bf5efea99e151938e4478ef135c88ee734108ffde338f2"
+    },
+    "stream-release.json": {
+      "bytes": 1159,
+      "sha256": "7140cf5e560bc3e4b0061b3321521c69e22aa532c98330aa079986601f2dd832"
+    }
+  },
+  "skipped": [
+    "random_differential_full (opt-in 600k decode stress)",
+    "kill_full_matrix (opt-in journal stress)"
+  ],
+  "source": {
+    "base_commit": "30d354e89ec19f281dfaaac47a225c57d02329dc",
+    "final_binaries_built_after_last_rust_or_manifest_edit": true,
+    "patch_command": "git diff --cached --binary HEAD -- . :!docs/evidence/shared-risk/**",
+    "patch_sha256": "827a4ca10bc1bab062d8b9773d4c0e12a0eaea553c62a343af8c93bf2e59e9c2"
+  }
+}

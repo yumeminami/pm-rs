@@ -10,6 +10,9 @@ pub struct ExecutionKey {
     length: u8,
 }
 impl ExecutionKey {
+    pub fn order(self) -> IntentId {
+        self.order
+    }
     pub fn new(order: IntentId, id: &[u8]) -> Result<Self, TypesError> {
         if id.is_empty() || id.len() > 128 || !id.iter().all(u8::is_ascii_graphic) {
             return Err(TypesError::Format);

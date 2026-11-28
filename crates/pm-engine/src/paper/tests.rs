@@ -165,7 +165,7 @@ fn provisional_incoming_inventory_cannot_fund_sell_and_cumulative_fees_do_not_re
     frame(&mut s, 10_100, trade(10_100, "0.5"));
     frame(&mut s, 10_200, trade(10_200, "0.5"));
     assert_eq!(s.executions.len(), 2);
-    assert_eq!(s.orders[&1].fees, 4000);
+    assert_eq!(s.orders[&1].risk.totals().cash_fees, 4000);
     let b = s.balances().unwrap();
     assert_eq!(b["exposure_cash"], 99_596_000);
     assert_eq!(b["available_shares"], 0);
@@ -299,5 +299,5 @@ fn equal_arrival_times_preserve_receive_order_instead_of_sorting_caller_ids() {
     frame(&mut s, 10_060, trade(10_060, "1"));
     assert_eq!(s.executions.len(), 1);
     assert_eq!(s.executions[0].order, 10);
-    assert_eq!(s.orders[&1].shares, 0);
+    assert_eq!(s.orders[&1].risk.totals().gross, 0);
 }

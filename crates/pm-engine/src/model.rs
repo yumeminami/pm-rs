@@ -140,23 +140,42 @@ pub struct Order {
     pub hash: [u8; 32],
     pub state: OrderState,
     pub reservation: Option<Reservation>,
-    pub matched: i64,
     pub version: u8,
-    pub executed: ExecutionStats,
-    pub reconcile_needed: bool,
+    pub risk: pm_risk::OrderRisk,
     pub receipt_source: Option<bool>,
     pub discovery: crate::discovery::DiscoveryState,
 }
+impl From<pm_risk::ExecutionTotals> for ExecutionStats {
+    fn from(t: pm_risk::ExecutionTotals) -> Self {
+        Self {
+            gross: t.gross,
+            net: t.net,
+            cash_fees: t.cash_fees,
+            share_fees: t.share_fees,
+            reversed: t.reversed,
+            gross_cash: t.gross_cash,
+        }
+    }
+}
 impl Order {
     pub fn terminal(&self) -> bool {
-        matches!(
-            self.state,
-            OrderState::Matched | OrderState::Canceled | OrderState::Released
-        )
+        self.risk.is_closed()
+    }
+    pub fn matched(&self) -> i64 {
+        self.risk.matched()
+    }
+    pub fn executed(&self) -> ExecutionStats {
+        self.risk.totals().into()
     }
     pub fn transition(&mut self, event: OrderEvent) -> Result<()> {
         self.state =
             pm_oms::apply(Some(self.state), event)?.ok_or(Error::Invalid("missing state"))?;
+        if matches!(
+            self.state,
+            OrderState::Matched | OrderState::Canceled | OrderState::Released
+        ) {
+            self.risk.close();
+        }
         Ok(())
     }
     pub fn held(&self) -> Hold {
@@ -164,92 +183,23 @@ impl Order {
             .as_ref()
             .map_or(Hold::Cash(Micros::new(0)), Reservation::held)
     }
-    pub fn risk_hold(&self) -> Result<Hold> {
-        self.risk_hold_with(self.executed, self.reconcile_needed)
+    fn hold_discovery(&self) -> pm_risk::Discovery {
+        pm_risk::Discovery {
+            quantity: self.discovery.quantity,
+            cursor: self.discovery.cursor.is_some(),
+            // Quantity holds need only quantity/cursor. Avoid rebuilding the
+            // receipt map on that path; collateral budgets need the full check.
+            pending: self.intent.budget().is_some() && self.discovery.pending(),
+        }
     }
-    pub fn risk_hold_with(&self, executed: ExecutionStats, reconcile_needed: bool) -> Result<Hold> {
+    pub fn risk_hold(&self) -> Result<Hold> {
+        self.risk_hold_with(&self.risk)
+    }
+    pub fn risk_hold_with(&self, risk: &pm_risk::OrderRisk) -> Result<Hold> {
         if self.version == 1 {
             return Ok(self.held());
         }
-        if let Some(budget) = self.intent.budget() {
-            return self.budget_hold(budget, executed, reconcile_needed);
-        }
-        let size = self.intent.signed_shares().micros();
-        let matched = self.matched.max(self.discovery.quantity);
-        let consumed = executed.gross.max(matched);
-        let remaining = if self.terminal() {
-            0
-        } else {
-            size.saturating_sub(consumed).max(0)
-        };
-        let missing = matched.saturating_sub(executed.gross).max(0);
-        let quantity = if reconcile_needed {
-            size.max(missing)
-        } else {
-            let held = remaining.checked_add(missing).ok_or(TypesError::Overflow)?;
-            if self.discovery.cursor.is_some() {
-                held.max(size.saturating_sub(executed.gross).max(0))
-            } else {
-                held
-            }
-        };
-        let amount = match self.intent.side() {
-            Side::Buy => bounded_notional(self.intent.price(), quantity, true)?.checked_add(
-                if quantity > 0 {
-                    self.input
-                        .cash_fee_cap
-                        .saturating_sub(executed.cash_fees)
-                        .max(0)
-                } else {
-                    0
-                },
-            ),
-            Side::Sell => quantity.checked_add(if quantity > 0 {
-                self.input
-                    .share_fee_cap
-                    .saturating_sub(executed.share_fees)
-                    .max(0)
-            } else {
-                0
-            }),
-        }
-        .ok_or(TypesError::Overflow)?;
-        Ok(match self.intent.side() {
-            Side::Buy => Hold::Cash(Micros::new(amount)),
-            Side::Sell => Hold::Shares(if amount == 0 {
-                None
-            } else {
-                Some(Qty::new(amount)?)
-            }),
-        })
-    }
-    fn budget_hold(
-        &self,
-        budget: BuyBudget,
-        executed: ExecutionStats,
-        reconcile: bool,
-    ) -> Result<Hold> {
-        let missing = self.matched.max(self.discovery.quantity) > executed.gross;
-        if self.terminal() && !missing && !reconcile && !self.discovery.pending() {
-            return Ok(Hold::Cash(Micros::new(0)));
-        }
-        let cash = if reconcile {
-            budget.cash().micros()
-        } else {
-            budget
-                .cash()
-                .micros()
-                .saturating_sub(executed.gross_cash.unwrap_or(0))
-                .max(0)
-        };
-        let fee = self
-            .input
-            .cash_fee_cap
-            .saturating_sub(executed.cash_fees)
-            .max(0);
-        Ok(Hold::Cash(Micros::new(
-            cash.checked_add(fee).ok_or(TypesError::Overflow)?,
-        )))
+        Ok(risk.hold(self.hold_discovery())?)
     }
 }
 
@@ -358,14 +308,12 @@ impl Account {
         &self,
         cash: i64,
         shares: i64,
-        changed: Option<(u64, ExecutionStats, bool)>,
+        changed: Option<(u64, pm_risk::OrderRisk)>,
     ) -> Result<(i64, i64)> {
         let (mut cash, mut shares) = (i128::from(cash), i128::from(shares));
         for order in self.orders.values() {
             let hold = match changed {
-                Some((id, stats, reconcile)) if id == order.input.id => {
-                    order.risk_hold_with(stats, reconcile)?
-                }
+                Some((id, risk)) if id == order.input.id => order.risk_hold_with(&risk)?,
                 _ => order.risk_hold()?,
             };
             match hold {
@@ -450,15 +398,17 @@ impl Account {
                 prepared_request: None,
                 cancel_request: None,
                 identity: self.identity,
+                risk: pm_risk::OrderRisk::new(
+                    intent,
+                    Micros::new(input.cash_fee_cap),
+                    Micros::new(input.share_fee_cap),
+                )?,
                 input,
                 intent,
                 hash,
                 state: OrderState::Unknown,
                 reservation: (self.opening.version == 1).then_some(reservation),
-                matched: 0,
                 version: self.opening.version,
-                executed: ExecutionStats::default(),
-                reconcile_needed: false,
                 receipt_source: None,
                 discovery: crate::discovery::DiscoveryState::default(),
             },
@@ -477,14 +427,14 @@ impl Account {
             .get_mut(&observation.id)
             .ok_or(Error::Invalid("unknown intent"))?;
         require(
-            observation.matched >= order.matched
+            observation.matched >= order.matched()
                 && (order.intent.budget().is_some()
                     || observation.matched <= order.intent.signed_shares().micros()),
             "bad cumulative fill",
         )?;
         let delta = observation
             .matched
-            .checked_sub(order.matched)
+            .checked_sub(order.matched())
             .ok_or(TypesError::Overflow)?;
         if delta > 0 && self.opening.version == 1 {
             require(!order.terminal(), "fill after terminal")?;
@@ -502,10 +452,10 @@ impl Account {
                 .ok_or(Error::Invalid("missing reservation"))?
                 .apply(spent)?;
             self.ledger = ledger;
-            order.matched = observation.matched;
+            order.risk.observe_matched(observation.matched)?;
         }
         if self.opening.version >= 2 {
-            order.matched = observation.matched;
+            order.risk.observe_matched(observation.matched)?;
         }
         if observation.state != format!("{:?}", order.state) {
             let event = match observation.state.as_str() {
@@ -527,7 +477,7 @@ impl Account {
             }
         }
         if observation.definitive && !observation.alarm {
-            order.reconcile_needed = false;
+            order.risk.reconciled();
         }
         self.alarm |= observation.alarm;
         self.available()?;
@@ -546,7 +496,7 @@ impl Account {
         let orders: Vec<_> = self.orders.values().map(|o| {
             let mut value = serde_json::json!({
             "id": o.input.id, "hash": format!("0x{}", hex::encode(o.hash)), "state": format!("{:?}", o.state),
-            "matched_micros": o.matched, "executed_micros":o.executed.gross,"net_filled_micros":o.executed.net,"needs_reconcile":o.reconcile_needed,
+            "matched_micros": o.matched(), "executed_micros":o.executed().gross,"net_filled_micros":o.executed().net,"needs_reconcile":o.risk.needs_reconcile(),
             "discovered_trades":o.discovery.trades.len(),"discovery_pending":o.discovery.pending(),"discovery_cursor":o.discovery.cursor,"discovery_error":o.discovery.error,
             "held": match o.risk_hold()? { Hold::Cash(n) => n.micros(), Hold::Shares(n) => n.map_or(0, Qty::micros) }
             });
@@ -558,7 +508,7 @@ impl Account {
                 let fields = value.as_object_mut().ok_or(Error::Invalid("order summary object"))?;
                 fields.insert("buy_budget_micros".into(), serde_json::json!(b.cash().micros()));
                 fields.insert("signed_minimum_share_micros".into(), serde_json::json!(b.minimum_shares().micros()));
-                fields.insert("executed_cash_micros".into(), serde_json::json!(o.executed.gross_cash.unwrap_or(0)));
+                fields.insert("executed_cash_micros".into(), serde_json::json!(o.executed().gross_cash.unwrap_or(0)));
             }
             Ok(value)
         }).collect::<Result<_>>()?;
@@ -680,8 +630,9 @@ impl Account {
     }
     pub fn financial_pending(&self) -> bool {
         self.opening.version >= 2
-            && self.orders.values().any(|o| {
-                o.reconcile_needed || o.matched > o.executed.gross || o.discovery.pending()
-            })
+            && self
+                .orders
+                .values()
+                .any(|o| o.risk.pending(pm_risk::Discovery::default()) || o.discovery.pending())
     }
 }

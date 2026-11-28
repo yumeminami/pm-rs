@@ -1,5 +1,16 @@
 # Release dependencies
 
+## Shared order risk
+
+`pm-risk` now consumes `pm-ledger`'s canonical execution transition as a normal
+core dependency; it was already a development dependency. This binds risk
+progress to the same order, instrument and execution terms as the money owner,
+instead of retaining three sets of mutable financial counters in the engine.
+Both crates remain `no_std`, without I/O or serialization. This adds no external
+package and does not change Cargo.lock. The per-order risk state is fixed size;
+existing account/order capacities still bound its residency. See the
+[ownership and compatibility design](docs/SHARED_ORDER_RISK.md).
+
 ## Experimental continuous public book
 
 `pm-engine/paper` depends on `market-stream` and adds no packages. Its pure matching

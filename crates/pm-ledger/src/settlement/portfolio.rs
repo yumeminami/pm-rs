@@ -7,7 +7,7 @@ use super::{
 };
 use crate::ExecutionKey;
 use alloc::{collections::BTreeMap, vec::Vec};
-use pm_types::{InstrumentId, Micros, TypesError};
+use pm_types::{InstrumentId, IntentId, Micros, TypesError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PortfolioError {
@@ -63,12 +63,26 @@ impl PortfolioTrade {
 /// current book; callers cannot apply a stale cash/inventory snapshot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExecutionChange {
+    revision: u64,
+    order: IntentId,
     before: Option<Settlement>,
     row: PortfolioTrade,
     ledger: SettlementLedger,
     effect: Effect,
 }
 impl ExecutionChange {
+    pub fn revision(self) -> u64 {
+        self.revision
+    }
+    pub fn order(self) -> IntentId {
+        self.order
+    }
+    pub fn instrument(self) -> InstrumentId {
+        self.row.instrument
+    }
+    pub fn execution(self) -> Execution {
+        self.row.trade.execution()
+    }
     pub fn before(self) -> Option<Settlement> {
         self.before
     }
@@ -90,6 +104,7 @@ impl ExecutionChange {
 }
 #[derive(Clone)]
 pub struct PortfolioBook {
+    execution_revision: u64,
     cash: Asset,
     inventories: BTreeMap<InstrumentId, Asset>,
     trades: BTreeMap<ExecutionKey, PortfolioTrade>,
@@ -119,6 +134,7 @@ impl PortfolioBook {
             }
         }
         Ok(Self {
+            execution_revision: 0,
             cash,
             inventories,
             trades: BTreeMap::new(),
@@ -303,6 +319,11 @@ impl PortfolioBook {
         let mut ledger = self.ledger(instrument)?;
         let effect = row.trade.observe(&mut ledger, reported, evidence)?;
         Ok(ExecutionChange {
+            revision: self
+                .execution_revision
+                .checked_add(1)
+                .ok_or(TypesError::Overflow)?,
+            order: key.order(),
             before,
             row,
             ledger,
@@ -351,6 +372,7 @@ impl PortfolioBook {
         evidence: Evidence,
     ) -> Result<ExecutionChange> {
         let change = self.prepare(instrument, key, execution, reported, evidence)?;
+        self.execution_revision = change.revision;
         self.cash = change.ledger.cash;
         self.inventories.insert(instrument, change.ledger.shares);
         self.trades.insert(key, change.row);

@@ -85,11 +85,37 @@ fn identity_economics_and_status_mismatches_hold_risk() {
 fn terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity() {
     let (mut account, mut body) = fixture(2);
     let order = account.orders.get_mut(&1).unwrap();
-    order.state = pm_oms::OrderState::Canceled;
-    order.matched = 2_500_000;
-    order.executed.gross = 2_500_000;
-    order.executed.reversed = 1;
-    order.reconcile_needed = true;
+    order.risk.observe_matched(2_500_000).unwrap();
+    let key = pm_ledger::ExecutionKey::new(order.intent.id(), b"reversed-fixture").unwrap();
+    let terms = pm_ledger::Execution::new(
+        pm_types::Side::Buy,
+        pm_types::Micros::new(1_100_000),
+        pm_types::Qty::new(2_500_000).unwrap(),
+        pm_types::Micros::new(0),
+        pm_types::Micros::new(0),
+    )
+    .unwrap();
+    for state in [
+        pm_ledger::Settlement::Provisional,
+        pm_ledger::Settlement::Reversed,
+    ] {
+        let change = account
+            .executions
+            .observe_change(
+                order.intent.instrument(),
+                key,
+                terms,
+                state,
+                pm_ledger::Evidence::Direct,
+            )
+            .unwrap();
+        order.risk.observe_execution(change).unwrap();
+    }
+    order
+        .transition(pm_oms::OrderEvent::Canceled(
+            pm_types::Qty::new(2_500_000).ok(),
+        ))
+        .unwrap();
     body["size_matched"] = json!("2.5");
     let unsafe_live = classify_body(&account, &body);
     assert!(unsafe_live.alarm);

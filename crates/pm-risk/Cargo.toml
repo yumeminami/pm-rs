@@ -7,10 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-pm-types = { path = "../pm-types", version = "0.1.0" }
-
-[dev-dependencies]
 pm-ledger = { path = "../pm-ledger", version = "0.1.0" }
+pm-types = { path = "../pm-types", version = "0.1.0" }
 
 [lints]
 workspace = true

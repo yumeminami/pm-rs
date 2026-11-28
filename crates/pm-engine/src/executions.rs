@@ -6,7 +6,7 @@ use crate::{
     require, Error, Result,
 };
 use pm_ledger::{Effect, Evidence, Execution, ExecutionKey, Settlement};
-use pm_types::{InstrumentId, Micros, Qty, Side, TypesError};
+use pm_types::{InstrumentId, Micros, Qty, Side};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -267,8 +267,8 @@ impl Account {
             input,
             outcome: "rejected".into(),
             fault: None,
-            counters: order.executed,
-            reconcile_needed: order.reconcile_needed,
+            counters: order.executed(),
+            reconcile_needed: order.risk.needs_reconcile(),
             void_order: false,
             alarm: false,
             receipt: raw.receipt.is_some(),
@@ -280,55 +280,14 @@ impl Account {
             let change = projection.map_err(legacy_execution_error)?;
             let ledger = change.ledger();
             let effect = change.effect();
-            let first = change.is_new();
+            let risk = order.risk.projected(change)?;
+            let counters = ExecutionStats::from(risk.totals());
             let reversed = change.reversed();
-            let mut counters = order.executed;
-            if first {
-                if order.intent.budget().is_some() {
-                    counters.gross_cash = Some(
-                        counters
-                            .gross_cash
-                            .unwrap_or(0)
-                            .checked_add(decision.input.collateral_micros)
-                            .ok_or(TypesError::Overflow)?,
-                    );
-                }
-                counters.gross = counters
-                    .gross
-                    .checked_add(decision.input.quantity_micros)
-                    .ok_or(TypesError::Overflow)?;
-                counters.cash_fees = counters
-                    .cash_fees
-                    .checked_add(decision.input.cash_fee_micros)
-                    .ok_or(TypesError::Overflow)?;
-                counters.share_fees = counters
-                    .share_fees
-                    .checked_add(decision.input.share_fee_micros)
-                    .ok_or(TypesError::Overflow)?;
-                if change.state() != Some(Settlement::Reversed) {
-                    counters.net = counters
-                        .net
-                        .checked_add(decision.input.quantity_micros)
-                        .ok_or(TypesError::Overflow)?;
-                }
-            }
-            if reversed {
-                if !first {
-                    counters.net = counters
-                        .net
-                        .checked_sub(decision.input.quantity_micros)
-                        .ok_or(TypesError::Overflow)?;
-                }
-                counters.reversed = counters
-                    .reversed
-                    .checked_add(1)
-                    .ok_or(TypesError::Overflow)?;
-            }
-            let reconcile = order.reconcile_needed || reversed;
+            let reconcile = risk.needs_reconcile();
             let (cash, shares) = self.available_after(
                 ledger.available_cash()?.micros(),
                 ledger.available_shares()?.micros(),
-                Some((order.input.id, counters, reconcile)),
+                Some((order.input.id, risk)),
             )?;
             let limit = if let Some(b) = order.intent.budget() {
                 b.cash_limit(pm_types::Qty::new(decision.input.quantity_micros)?)?
@@ -382,22 +341,26 @@ impl Account {
             .orders
             .get_mut(&input.id)
             .ok_or(Error::Invalid("unknown execution order"))?;
+        let key = ExecutionKey::new(order.intent.id(), input.trade_id.as_bytes())?;
+        let terms = input.terms(order.intent.side())?;
+        let reported = input.state()?;
+        let source = input.source()?;
         let change = self
             .executions
-            .observe_change(
-                order.intent.instrument(),
-                ExecutionKey::new(order.intent.id(), input.trade_id.as_bytes())?,
-                input.terms(order.intent.side())?,
-                input.state()?,
-                input.source()?,
-            )
+            .projected(order.intent.instrument(), key, terms, reported, source)
             .map_err(legacy_execution_error)?;
+        let risk = order.risk.projected(change)?;
         require(
             effect_name(change.effect()) == decision.outcome
-                && change.reversed() == decision.void_order,
+                && change.reversed() == decision.void_order
+                && ExecutionStats::from(risk.totals()) == decision.counters
+                && risk.needs_reconcile() == decision.reconcile_needed,
             "execution outcome drift",
         )?;
-        order.executed = decision.counters;
+        self.executions
+            .observe_change(order.intent.instrument(), key, terms, reported, source)
+            .map_err(legacy_execution_error)?;
+        order.risk = risk;
         order.receipt_source = Some(decision.receipt);
         if decision.receipt {
             let transaction = input
@@ -429,7 +392,6 @@ impl Account {
                 self.alarm = true;
             }
         }
-        order.reconcile_needed = decision.reconcile_needed;
         if decision.void_order {
             order.transition(pm_oms::OrderEvent::ExecutionReversed)?;
         }

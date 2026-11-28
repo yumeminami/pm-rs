@@ -621,24 +621,53 @@ mod control_view_tests {
             .unwrap();
         // A rendering-capacity fixture, not execution or ledger evidence.
         for id in 1..=512 {
+            let spec = Spec {
+                id,
+                market: 1,
+                leg: Leg::Up,
+                kind: Kind::Maker,
+                price_pips: 4000,
+                qty_micros: 10_000_000,
+                ready_ms: 1_000_250,
+                expires_ms: 1_300_000,
+            };
+            let intent = owner.state.intent(&spec).unwrap();
+            let mut risk =
+                pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(4_008_192)).unwrap();
+            let mut proof = pm_ledger::PortfolioBook::new(
+                pm_types::Micros::new(4_000_000),
+                &[(intent.instrument(), pm_types::Micros::new(0))],
+                1,
+                1,
+            )
+            .unwrap();
+            let terms = pm_ledger::Execution::new(
+                pm_types::Side::Buy,
+                pm_types::Micros::new(4_000_000),
+                intent.signed_shares(),
+                pm_types::Micros::new(0),
+                pm_types::Micros::new(0),
+            )
+            .unwrap();
+            let change = proof
+                .observe_change(
+                    intent.instrument(),
+                    pm_ledger::ExecutionKey::new(intent.id(), b"render-fixture").unwrap(),
+                    terms,
+                    pm_ledger::Settlement::Final,
+                    pm_ledger::Evidence::Direct,
+                )
+                .unwrap();
+            risk.observe_execution(change).unwrap();
+            risk.close();
             owner.state.orders.insert(
                 id,
                 Order {
-                    spec: Spec {
-                        id,
-                        market: 1,
-                        leg: Leg::Up,
-                        kind: Kind::Maker,
-                        price_pips: 4000,
-                        qty_micros: 10_000_000,
-                        ready_ms: 1_000_250,
-                        expires_ms: 1_300_000,
-                    },
+                    spec,
                     phase: Phase::Finished,
                     remaining: 0,
                     cancel_at: None,
-                    cash_cap: 4_008_192,
-                    spent: 4_000_000,
+                    risk,
                     reason: "source_or_operator_fence".into(),
                 },
             );

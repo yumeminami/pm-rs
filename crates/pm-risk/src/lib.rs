@@ -8,6 +8,8 @@
 #![deny(clippy::float_arithmetic)]
 
 use pm_types::{notional, Intent, IntentId, Micros, Qty, Side, TypesError};
+mod order;
+pub use order::{Discovery, ExecutionTotals, OrderRisk};
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum RiskDecision {

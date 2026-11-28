@@ -80,16 +80,10 @@ impl State {
     pub fn holds(&self) -> Result<(i64, i64)> {
         let mut cash = 0;
         let mut shares = 0;
-        for o in self
-            .orders
-            .values()
-            .filter(|o| o.phase == "pending" || o.phase == "active")
-        {
-            if o.input.side == "BUY" {
-                cash = plus(cash, minus(minus(o.cash_cap, o.gross_cash)?, o.fees)?)?;
-            } else {
-                let intent = o.input.intent(&self.config, self.tick)?;
-                shares = plus(shares, minus(intent.signed_shares().micros(), o.shares)?)?;
+        for o in self.orders.values() {
+            match o.risk.hold(pm_risk::Discovery::default())? {
+                pm_risk::Hold::Cash(n) => cash = plus(cash, n.micros())?,
+                pm_risk::Hold::Shares(n) => shares = plus(shares, n.map_or(0, Qty::micros))?,
             }
         }
         Ok((cash, shares))
@@ -131,15 +125,8 @@ impl State {
             let old_fee = fee(*basis, bps)?;
             *basis = plus(*basis, fill.cash)?;
             let charged = minus(fee(*basis, bps)?, old_fee)?;
-            o.gross_cash = plus(o.gross_cash, fill.cash)?;
-            o.shares = plus(o.shares, fill.shares)?;
-            o.fees = plus(o.fees, charged)?;
-            if o.input.side == "BUY" {
-                require(
-                    plus(o.gross_cash, o.fees)? <= o.cash_cap,
-                    "paper reserve exhausted",
-                )?;
-            }
+            // Fee bases are execution-model inputs; validate their aggregate reporting bound.
+            plus(o.maker_basis, o.taker_basis)?;
             let id = u64::try_from(self.executions.len())
                 .map_err(|_| Error::Invalid("paper fill count"))?;
             let id = add(id, 1)?;
@@ -175,13 +162,23 @@ impl State {
                 status: "provisional".into(),
             };
             // Direct denotes authority of this explicitly simulated model only.
-            let change = self.ledger.observe_change(
+            let change = self.ledger.projected(
                 instrument,
                 row.key()?,
                 row.execution()?,
                 Settlement::Provisional,
                 Evidence::Direct,
             )?;
+            let risk = o.risk.projected(change)?;
+            require(risk.within_ceiling()?, "paper reserve exhausted")?;
+            self.ledger.observe_change(
+                instrument,
+                row.key()?,
+                row.execution()?,
+                Settlement::Provisional,
+                Evidence::Direct,
+            )?;
+            o.risk = risk;
             row.status = settlement_name(change)?.into();
             self.executions.push(row);
         }
@@ -231,6 +228,11 @@ impl State {
                 status,
                 Evidence::Direct,
             )?;
+            self.orders
+                .get_mut(&row.order)
+                .ok_or(Error::Invalid("paper settlement order"))?
+                .risk
+                .observe_execution(change)?;
             row.status = settlement_name(change)?.into();
             if change.reversed() {
                 canceled.push(row.order);

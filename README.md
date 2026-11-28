@@ -38,8 +38,11 @@ Long-duration operation,
 execution calibration and live qualification remain incomplete.
 Authenticated execution, manual paper and paired paper now use the same
 multi-instrument execution ledger. Canonical settlement transitions drive
-confirmation, reversal and duplicate handling; their order and risk owners
-still need unification. [Design and compatibility checks](docs/SHARED_EXECUTION_LEDGER.md).
+confirmation, reversal and duplicate handling. They also use one per-order
+risk owner for execution progress, fee allowances, missing fills and remaining
+reservations. Transport/matcher lifecycles and the automatic live owner still
+need integration. [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md) and
+[shared order risk](docs/SHARED_ORDER_RISK.md).
 [Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md) or the
 [fixed-market streaming experiment](docs/PAIRED_STREAM_RUNBOOK.md), then the
 [multi-window paper experiment](docs/PAIRED_CYCLE_RUNBOOK.md).

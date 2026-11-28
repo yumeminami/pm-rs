@@ -66,7 +66,7 @@ impl State {
                     },
             "paired order boundary",
         )?;
-        self.intent(&spec)?;
+        let intent = self.intent(&spec)?;
         // An order's market stays resident until every order is terminal, so its
         // fills cannot exceed the 4096 resident rows. Cash and fee each round by
         // <1 micro per fill, even when other paid markets leave the working set.
@@ -83,8 +83,7 @@ impl State {
                 spec,
                 phase: Phase::Waiting,
                 cancel_at: None,
-                cash_cap,
-                spent: 0,
+                risk: pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(cash_cap))?,
                 reason: "reserved".into(),
             },
         );
@@ -122,6 +121,7 @@ impl State {
                     .get_mut(&id)
                     .ok_or(Error::Invalid("paired missing arrival"))?;
                 o.phase = Phase::Rejected;
+                o.risk.close();
                 o.reason = "post_only_cross".into();
                 return Ok(());
             }
@@ -142,6 +142,7 @@ impl State {
                 .is_some_and(|n| n <= EXECUTION_LIMIT),
             "paired execution capacity",
         )?;
+        let instrument = self.market(market)?.token(leg)?;
         for f in fills {
             let fee = if f.maker {
                 0
@@ -172,15 +173,23 @@ impl State {
                 o.spec.market == market && o.spec.leg == leg,
                 "paired fill instrument",
             )?;
-            o.spent = plus(o.spent, plus(f.cash, fee)?)?;
-            require(o.spent <= o.cash_cap, "paired fill reserve")?;
-            let change = self.ledger.observe_change(
-                self.market(market)?.token(leg)?,
+            let change = self.ledger.projected(
+                instrument,
                 row.key()?,
                 row.execution()?,
                 Settlement::Provisional,
                 Evidence::Direct,
             )?;
+            let risk = o.risk.projected(change)?;
+            require(risk.within_ceiling()?, "paired fill reserve")?;
+            self.ledger.observe_change(
+                instrument,
+                row.key()?,
+                row.execution()?,
+                Settlement::Provisional,
+                Evidence::Direct,
+            )?;
+            o.risk = risk;
             row.status = Finality::from_change(change)?;
             if !f.maker {
                 self.venue_mut(market, leg)?.taken = true;
@@ -205,6 +214,9 @@ impl State {
                 } else {
                     Phase::Finished
                 };
+                if !m.active() {
+                    o.risk.close();
+                }
                 o.reason = format!("{:?}", m.state);
             }
         }

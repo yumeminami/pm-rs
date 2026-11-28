@@ -173,11 +173,11 @@ fn matched(text: &str) -> Result<i64> {
     }
 }
 fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
-    if order.terminal() && (order.version == 1 || !order.reconcile_needed) {
+    if order.terminal() && (order.version == 1 || !order.risk.needs_reconcile()) {
         return Ok(None);
     }
     if reply.method == "DELETE" {
-        return Ok((reply.status == 0).then_some((OrderEvent::CancelReplyLost, order.matched)));
+        return Ok((reply.status == 0).then_some((OrderEvent::CancelReplyLost, order.matched())));
     }
     if reply.status == 0 || reply.status == 404 || reply.status >= 500 {
         return Ok(None);
@@ -200,7 +200,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
             "POST hash mismatch",
         )?;
         return match post.status.to_ascii_uppercase().as_str() {
-            "LIVE" => Ok(Some((OrderEvent::PlaceAccepted, order.matched))),
+            "LIVE" => Ok(Some((OrderEvent::PlaceAccepted, order.matched()))),
             "DELAYED" | "PENDING" | "MATCHED" => Ok(None),
             _ => Err(Error::Invalid("POST status")),
         };
@@ -228,8 +228,10 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
     )?;
     let amount = matched(&observed.size_matched)?;
     require(
-        (amount >= order.matched
-            || (order.version >= 2 && order.executed.reversed > 0 && amount == order.executed.net))
+        (amount >= order.matched()
+            || (order.version >= 2
+                && order.executed().reversed > 0
+                && amount == order.executed().net))
             && (order.intent.budget().is_some() || amount <= order.intent.signed_shares().micros()),
         "cumulative fill mismatch",
     )?;
@@ -237,9 +239,9 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
         matches!(observed.status.as_str(), "LIVE" | "MATCHED" | "CANCELED"),
         "invalid status",
     )?;
-    if order.version >= 2 && order.reconcile_needed && observed.status == "LIVE" {
+    if order.version >= 2 && order.risk.needs_reconcile() && observed.status == "LIVE" {
         require(
-            amount >= order.matched.max(order.executed.gross)
+            amount >= order.matched().max(order.executed().gross)
                 && (!order.terminal()
                     || (order.intent.budget().is_none()
                         && amount == order.intent.signed_shares().micros())),
@@ -266,12 +268,12 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
         }
     };
     // Reject quantities whose exact micro-collateral cannot be represented.
-    if order.version == 1 && amount > order.matched {
+    if order.version == 1 && amount > order.matched() {
         pm_types::notional(
             order.intent.price(),
             Qty::new(
                 amount
-                    .checked_sub(order.matched)
+                    .checked_sub(order.matched())
                     .ok_or(TypesError::Overflow)?,
             )?,
         )?;
@@ -283,7 +285,7 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
         response_seq: seq,
         id: reply.id,
         state: format!("{:?}", order.state),
-        matched: order.matched,
+        matched: order.matched(),
         alarm: false,
         definitive: false,
     };
@@ -296,7 +298,7 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
                     pm_oms::apply(Some(order.state), event)?
                         .ok_or(Error::Invalid("missing state"))?
                 },
-                amount.max(order.matched),
+                amount.max(order.matched()),
             ))
         })
         .transpose()

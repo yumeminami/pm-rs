@@ -100,6 +100,34 @@ impl Execution {
     pub fn cash_delta(self) -> Micros {
         Micros::new(self.cash)
     }
+    pub fn side(self) -> Side {
+        if self.cash < 0 {
+            Side::Buy
+        } else {
+            Side::Sell
+        }
+    }
+    /// Recover immutable gross terms from checked signed deltas and explicit fees.
+    pub fn gross_cash(self) -> Result<Micros, TypesError> {
+        let gross = match self.side() {
+            Side::Buy => self
+                .cash
+                .checked_neg()
+                .and_then(|n| n.checked_sub(self.cash_fee)),
+            Side::Sell => self.cash.checked_add(self.cash_fee),
+        };
+        gross.map(Micros::new).ok_or(TypesError::Overflow)
+    }
+    pub fn gross_shares(self) -> Result<Qty, TypesError> {
+        let gross = match self.side() {
+            Side::Buy => self.shares.checked_add(self.share_fee),
+            Side::Sell => self
+                .shares
+                .checked_neg()
+                .and_then(|n| n.checked_sub(self.share_fee)),
+        };
+        Qty::new(gross.ok_or(TypesError::Overflow)?)
+    }
     pub fn share_delta(self) -> Micros {
         Micros::new(self.shares)
     }

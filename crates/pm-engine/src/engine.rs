@@ -274,7 +274,7 @@ impl Engine {
                     )?;
                     require(
                         (frame.header.kind == 7)
-                            == (a.opening.version == 1 && observed.matched > order.matched),
+                            == (a.opening.version == 1 && observed.matched > order.matched()),
                         "wrong observation kind",
                     )?;
                     a.observe(&observed)?;
@@ -368,7 +368,7 @@ impl Engine {
             .get(&reply.id)
             .ok_or(Error::Invalid("unknown intent"))?;
         let observed = wire::classify(seq, reply, order);
-        let kind = if self.account.opening.version == 1 && observed.matched > order.matched {
+        let kind = if self.account.opening.version == 1 && observed.matched > order.matched() {
             7
         } else {
             5
@@ -724,7 +724,7 @@ impl Engine {
             .orders
             .get(&id)
             .ok_or(Error::Invalid("unknown intent"))?;
-        if order.terminal() && !order.reconcile_needed {
+        if order.terminal() && !order.risk.needs_reconcile() {
             return Ok(());
         }
         self.record_reply(transport.get(id, order.hash, self.authentication_timestamp()?)?)
