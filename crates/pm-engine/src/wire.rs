@@ -61,7 +61,7 @@ fn envelope(
         "side":input.side,"signatureType":identity.signature_type,"timestamp":input.timestamp_ms.to_string(),
         "metadata":format!("0x{}",hex::encode(identity.metadata)),"builder":format!("0x{}",hex::encode(identity.builder)),
         "expiration":input.expiration.to_string(),"signature":format!("0x{}",hex::encode(signature))},
-        "owner":owner,"orderType":input.order_type,"postOnly":false,"deferExec":false});
+        "owner":owner,"orderType":input.order_type,"postOnly":input.post_only,"deferExec":false});
     Ok(serde_json::to_vec(&body)?)
 }
 pub fn build_for(

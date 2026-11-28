@@ -169,6 +169,9 @@ resimulation are implemented. The [paired-stream service](PAIRED_STREAM_RUNBOOK.
 adds authenticated reference facts, both public books and durable control sessions.
 The optional [cycle policy](PAIRED_CYCLE_RUNBOOK.md) now discovers and rotates finite
 market windows and accounts for explicit paper payouts. [Settled-market archival](PAIRED_MARKET_ARCHIVE_RUNBOOK.md)
-preserves the account beyond the resident market/execution limits. Parameter management,
-soak qualification, standalone package, calibration and live gates remain
+preserves the account beyond the resident market/execution limits. [Effective parameter revisions](PAIRED_PARAMETERS.md)
+support independent BTC/ETH profiles within that account. The shared
+[maker submission contract](POST_ONLY_EXECUTION.md) preserves post-only through
+paper and authenticated order boundaries; the automatic shared live owner is
+still missing. Soak qualification, standalone package, calibration and live gates remain
 required. See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md).

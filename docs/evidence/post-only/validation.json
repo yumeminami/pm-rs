@@ -1,0 +1,134 @@
+{
+  "binaries": {
+    "all_feature_fault_debug": {
+      "bytes": 33333368,
+      "sha256": "80770503cebf4d295c5b1328f9a9572dfa89fa9502d8337527139e8384744fc1"
+    },
+    "control_release": {
+      "bytes": 1072056,
+      "sha256": "9bd934080280f84e71d0d4e93a3519fce7be38626ba0cfb9830b4ab1a945da51"
+    },
+    "default_release": {
+      "bytes": 7773816,
+      "sha256": "39caf91254470ec1ec43ea8a892dcddb211c90f922ed1be10dd155317a845fde"
+    },
+    "legacy_default_release": {
+      "bytes": 7771160,
+      "sha256": "54872cbb53ceec176feca054ad851a89dd268aadaa7424cfe1773506bfb97f30"
+    },
+    "offline_paired_release": {
+      "bytes": 9622888,
+      "sha256": "59ef0cf0b34057289a02ca34274b8e1a339a9c80b2535608d5d684d49be4f5ea"
+    },
+    "paired_stream_paper_release": {
+      "bytes": 10618904,
+      "sha256": "ac8f4adfd5e66fcd4f874d72ed0efe772615da431be3f5431992cbaa4a2cfec4"
+    }
+  },
+  "build_environment": {
+    "CARGO_INCREMENTAL": "0",
+    "gate_python": "3.12",
+    "independent_proof_python": "3.14",
+    "locked": true
+  },
+  "commands": [
+    "scripts/ci.sh (now includes release and commit-before-POST fault smoke)",
+    "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+    "cargo test --release -p pm-engine --features paired-stream,paper --locked --lib <maker_|post_only|typed_authenticated_edge>",
+    "cargo test --release -p pm-oms --locked --test sim",
+    "python3.14 scripts/smoke_post_only.py --binary <release|all-feature-fault-debug> --legacy-binary <69fbaf2> --mode <eoa|session> [--crash]",
+    "python3.14 scripts/smoke_v3.py --post-only --mode <eoa|owner|session> --binary <corresponding report executable> [--crash-at after-response-commit]",
+    "python3.14 scripts/smoke_paired.py --binary <all-feature-fault-debug|paired-stream-paper-release>",
+    "python3.14 scripts/smoke_paper.py --binary <paired-stream-paper-release>",
+    "python3.14 scripts/smoke_paired_stream.py --parameters --binary <paired-stream-paper-release> --offline-binary <paired-paper-only-release>"
+  ],
+  "debug_release_http_cases_identical": true,
+  "dependency_counts": {
+    "default_packages": 100,
+    "direct_third_party": 16,
+    "third_party_packages": 86
+  },
+  "evidence_reports": {
+    "buy-sell-debug.json": "c789a4ffc5ad23b2cadcab565565100710abd79ca00368534cbb262a119b1ec0",
+    "buy-sell-release-owner.json": "823074e1e0f5a666ad33385707e7b4c0bdc2f27672cb8beba6d525d423ea8dc1",
+    "buy-sell-response-crash.json": "b614126ed30dfa1714f599d73bcce508e78168ec250183fbccdd518397679fd7",
+    "manual-paper-release.json": "4404f662eecd0b5d1ee5dd786ce3a154357ba1b7d787bf6ccf2bd6f299dcc0a9",
+    "paired-regression.json": "6a3c5789dee95ab773856611ee00f993f06ea06052450e019564984910e20fd4",
+    "process-debug-session.json": "c37e9b87beef7fa98665236f03f215eaa21f1e27fe586cfdd46f89dfcbdf2cfc",
+    "process-debug.json": "cd1d67a9f5215caebb39ab8f6f93ff921789ee02ac0df18e6599a39835ff6f01",
+    "process-release-session.json": "1d1fa26eeb5b25db0c0108a5273abfef14461e21deafaff5ddf858d352ec4704",
+    "process-release.json": "dd0be5ac37b06c3bfe2deb1b5469c5e5a9adaf5b3bfe3f2baea63c11fa7443ff",
+    "stream-release.json": "02b48d523f71616c1846151f27b2f53f5c8b0d600eb2c5dda723424d2e9db934"
+  },
+  "gates": {
+    "all_feature_clippy": {
+      "ignored_tests": [],
+      "log_sha256": "ddefbbeec9c048164c693140d95525cb5cd8c3f5286b97eb02d693811c1a1b78",
+      "passed": true,
+      "rust_pass_occurrences": 0
+    },
+    "default": {
+      "ignored_tests": [
+        "test random_differential_full ... ignored, opt-in 600k-decode random loop; run with --ignored",
+        "test kill_full_matrix ... ignored"
+      ],
+      "log_sha256": "c7245a4518924136e42c989d56c769041a318358b7434e7067734ed70c84459f",
+      "passed": true,
+      "rust_pass_occurrences": 519
+    },
+    "manual_paper_release": {
+      "ignored_tests": [],
+      "log_sha256": "e8586d01752d8a09d63b63970d9f028c49ad1ef8036289380e346caf3bf15156",
+      "passed": true,
+      "rust_pass_occurrences": 0
+    },
+    "optional_release": {
+      "ignored_tests": [],
+      "log_sha256": "88276278d8d0037fd967c38f28f577c790a123971698363c3bba237f59958ee8",
+      "passed": true,
+      "rust_pass_occurrences": 17
+    }
+  },
+  "live_orders_sent": false,
+  "local_date": "2026-11-29",
+  "manifests_and_lock_unchanged": true,
+  "notes": [
+    "No new production dependency, thread, queue, watcher, signing-key path or unsafe code",
+    "Production placement hold unchanged",
+    "HTTP 400/missing evidence still holds 2.20 rather than inventing terminal rejection",
+    "The optional release tests are scoped checks, not a full repeat of ci_paired_stream.sh",
+    "Default graph still reports missing release roots pm-kill and pm-recorder",
+    "Local commit only; no push retried"
+  ],
+  "offline_feature_graph": {
+    "selected_lines": [
+      "pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine) features=paired-paper,strategy",
+      "\u251c\u2500\u2500 pm-feeds v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-feeds) features="
+    ],
+    "sha256": "9f3d30f64294191df68b55ecc1cc0757772d0b5bea041a6c557aa1b3f2f009ca"
+  },
+  "old_default_prefix_compatible": true,
+  "old_reader_refuses_private_v2": true,
+  "patch_definition": "git diff --binary 69fbaf2 -- . :(exclude)docs/evidence/post-only; includes staged new files",
+  "platform": "macOS 27.2 build 26B118, Darwin 27.2.0 arm64",
+  "real_credentials_used": false,
+  "remaining_goal": [
+    "shared automatic paper/live account, cancellation and execution owner",
+    "validated definitive reject evidence and safe release",
+    "real-feed/fill calibration and sustained operation",
+    "Linux qualification",
+    "standalone configuration/strategy/replay/recorder/kill release artifacts"
+  ],
+  "rust": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "schema": "shared-post-only-validation-1",
+  "six_original_paired_reports_unchanged": true,
+  "skipped": [
+    "Existing opt-in random_differential_full and kill_full_matrix remain ignored",
+    "Full stream/cycle/archival soak gates and largest 160-market/5120-fill process stresses not repeated",
+    "No Linux, sustained real feeds, real orders or real-fill calibration"
+  ],
+  "source_base": "69fbaf23deae8dc96785c774d7fc054efc14964e",
+  "source_patch_sha256_excluding_this_evidence": "8938705ad9f83c18ab92b9195f74ec00d55e7d684e5b87a1c78b735dda661360",
+  "utc": "2026-11-28T20:47:10.659307+00:00",
+  "wallet_transactions_sent": false
+}

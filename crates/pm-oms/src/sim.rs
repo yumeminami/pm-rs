@@ -1,6 +1,6 @@
 //! Pure counterfactual matching, not venue evidence. See docs/PAPER_EXECUTION.md.
 //! One print shares its volume across price/time queues. Quotes alone never fill.
-use crate::OrderState;
+use crate::{OrderState, Submission, SubmissionError};
 use alloc::{
     collections::{BTreeMap, VecDeque},
     vec::Vec,
@@ -19,6 +19,7 @@ pub enum Model {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Amount(TypesError),
+    InvalidSubmission(SubmissionError),
     Capacity,
     Duplicate,
     BookRequired,
@@ -236,6 +237,18 @@ impl Matcher {
         post_only: bool,
         arrived_ms: u64,
     ) -> Result<Vec<Fill>> {
+        self.submit_order_at(
+            Submission::new(intent, post_only).map_err(Error::InvalidSubmission)?,
+            arrived_ms,
+        )
+    }
+    pub fn submit_order_at(
+        &mut self,
+        submission: Submission,
+        arrived_ms: u64,
+    ) -> Result<Vec<Fill>> {
+        let intent = submission.intent();
+        let post_only = submission.post_only();
         if intent.id().get() <= self.retired_through || self.orders.contains_key(&intent.id()) {
             return Err(Error::Duplicate);
         }

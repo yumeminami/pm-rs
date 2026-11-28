@@ -103,6 +103,12 @@ mock transport and full signed Prepared records; use formats 4–5 for the redac
 authenticated path. Wallet contract authorization and live acceptance have not
 been established.
 
+Authenticated GTD input accepts `"post_only":true` for maker-only execution.
+The same checked submission type is used by manual and paired paper execution;
+FAK/FOK cannot use this flag. The durable receipt and outbound request must
+agree, including after restart. See [maker instructions and recovery](docs/POST_ONLY_EXECUTION.md).
+The common automatic paper/live account owner and production qualification remain unfinished.
+
 `init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json` creates format 4 for
 owner signing, or format 5 when identity includes `"wallet_signer":"session_key"`.
 Omitting `wallet_signer` keeps owner signing. Session mode requires type 3;

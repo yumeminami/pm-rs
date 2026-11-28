@@ -99,6 +99,9 @@ pub struct OrderInput {
 }
 impl OrderInput {
     pub fn intent(&self, config: &Config, tick: u32) -> Result<Intent> {
+        Ok(self.submission(config, tick)?.intent())
+    }
+    pub fn submission(&self, config: &Config, tick: u32) -> Result<pm_oms::Submission> {
         // Retained orders must stay small enough for the bounded INFO response;
         // the shared decimal parser intentionally accepts redundant zeroes.
         require(
@@ -124,12 +127,8 @@ impl OrderInput {
             "FOK" => OrderType::Fok,
             _ => return Err(Error::Invalid("paper kind")),
         };
-        require(
-            !self.post_only || kind == OrderType::Gtd,
-            "paper post-only GTD",
-        )?;
-        match (&self.size, &self.cash_budget) {
-            (Some(size), None) => Ok(Intent::new(
+        let intent = match (&self.size, &self.cash_budget) {
+            (Some(size), None) => Intent::new(
                 id,
                 token,
                 side,
@@ -137,20 +136,22 @@ impl OrderInput {
                 Qty::from_decimal_str(size)?,
                 kind,
                 UnixSeconds::new(self.expiration),
-            )?),
+            )?,
             (None, Some(cash)) => {
                 require(
                     side == Side::Buy && self.expiration == 0,
                     "paper budget BUY",
                 )?;
-                Ok(Intent::buy_budget(
+                Intent::buy_budget(
                     id,
                     token,
                     BuyBudget::new(Micros::from_decimal_str(cash)?, price, tick)?,
                     kind,
-                )?)
+                )?
             }
-            _ => Err(Error::Invalid("paper exactly one amount")),
-        }
+            _ => return Err(Error::Invalid("paper exactly one amount")),
+        };
+        pm_oms::Submission::new(intent, self.post_only)
+            .map_err(|_| Error::Invalid("paper post-only GTD"))
     }
 }

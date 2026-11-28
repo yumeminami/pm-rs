@@ -21,6 +21,7 @@ from socketserver import TCPServer
 parser = argparse.ArgumentParser()
 parser.add_argument("--mode", choices=("eoa", "owner", "session"), default="session")
 parser.add_argument("--buy-kind", choices=("GTD", "FAK", "FOK"), default="GTD")
+parser.add_argument("--post-only", action="store_true", help="Verify maker-only GTD BUY and SELL on the authenticated wire")
 parser.add_argument("--binary", type=Path)
 parser.add_argument("--crash-at", choices=("after-response-commit",))
 args = parser.parse_args()
@@ -30,6 +31,7 @@ engine = args.binary.resolve() if args.binary else root / "target/release/pm-eng
 rows = json.loads((root / "docs/evidence/signing/v3_vectors.json").read_text())["rows"]
 orders = [next(r for r in rows if r["mode"] == mode and r["kind"] == "smoke" and r["fields"]["side"] == side) for side in (0, 1)]
 budget = buy_kind != "GTD"
+assert not (budget and args.post_only), "post-only requires GTD"
 if budget:
     budgets = json.loads((root / "docs/evidence/signing/budget_vectors.json").read_text())["orders"]
     orders[0] = next(r for r in budgets if r["mode"] == mode and r["kind"] == buy_kind)
@@ -164,7 +166,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
                     order_id = actual["order"]["salt"]
                     assert type(order_id) is int and order_id in (1, 2) and order_id not in received
                     row = orders[order_id - 1]
-                    assert actual == dict(row["envelope"], postOnly=False)
+                    assert actual == dict(row["envelope"], postOnly=args.post_only)
                     received.add(order_id)
                     signatures.extend([row["signature"], row["inner_signature"]])
                     self.send(dict(success=True, orderID=row["order_digest"], status="DELAYED" if order_id == 1 else "LIVE"))
@@ -273,6 +275,8 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         for order_id, side, cash, shares in [(1, "BUY", 7_770_000 if budget else 7_970_000, 5_000_000 + final_shares), (2, "SELL", final_cash, final_shares)]:
             key()
             intent = dict(base, id=order_id, salt=order_id, side=side, order_type="GTD", expiration=2000000000)
+            if args.post_only:
+                intent["post_only"] = True
             if budget and order_id == 1:
                 del intent["size"]
                 intent.update(price="0.43", order_type=buy_kind, expiration=0, buy_budget=dict(version=1, cash="2.20", tick="0.01"))
@@ -317,7 +321,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         for canary in [first["private_key"], credentials["api_key"], credentials["api_secret"], credentials["passphrase"], *signatures]:
             assert canary.encode() not in durable
         assert b"exchange-v3:137:0x" in durable and b"position_manager" in durable
-        print(json.dumps(dict(mode=mode, buy_kind=buy_kind, crash_at=args.crash_at, default_release=args.binary is None,
+        print(json.dumps(dict(mode=mode, buy_kind=buy_kind, post_only=args.post_only, crash_at=args.crash_at, default_release=args.binary is None,
             binary_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),
             counts=counts, cash_micros=final_cash, inventory_micros=final_shares, cash_fees_micros=40_000,
             sdk_wire_and_challenges_verified=True, position_manager_rpc_targets_verified=True,

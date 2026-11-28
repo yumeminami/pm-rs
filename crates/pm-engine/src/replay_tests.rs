@@ -17,6 +17,8 @@ mod budget;
 mod clock_replay;
 #[path = "market_replay_tests.rs"]
 mod market_replay;
+#[path = "post_only_tests.rs"]
+mod post_only;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct Directory(pub(crate) PathBuf);
@@ -352,7 +354,8 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
         pm_venue::WalletSigner::Owner,
         pm_venue::WalletSigner::SessionKey,
     ] {
-        for mutation in 0..11 {
+        for mutation in 0u8..17 {
+            let option_bits = mutation.saturating_sub(10);
             let (dir, mut engine, _) = private_prepared_with_role(role);
             let stop_root = dir.0.join("stop-root");
             fs::create_dir(&stop_root).unwrap();
@@ -362,12 +365,16 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
             let mut input = engine.account.orders[&1].input.clone();
             input.id = 2;
             input.salt = 2;
+            if mutation >= 11 {
+                input.post_only = option_bits & 1 != 0;
+            }
             let reservation = engine.account.reserve(&input).unwrap();
             let (body, hash, mut sig) =
                 wire::build_for_owner(&input, &identity, &wire::signer().unwrap(), "test-owner")
                     .unwrap();
             let mut value: serde_json::Value = serde_json::from_slice(&body).unwrap();
             let mut expected = pm_venue::ExpectedSignedOrder {
+                post_only: option_bits & 4 != 0,
                 buy_budget: None,
                 wallet_signer: role,
                 order: wire::order(&input, &identity).unwrap(),
@@ -395,8 +402,8 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
                 _ => {}
             }
             let bytes = serde_json::to_vec(&value).unwrap();
-            let prepared = pm_journal::PrivatePrepared::from_intent(
-                input.intent().unwrap(),
+            let prepared = pm_journal::PrivatePrepared::from_submission(
+                pm_oms::Submission::new(input.intent().unwrap(), option_bits & 2 != 0).unwrap(),
                 &reservation,
                 bytes,
                 hash,
@@ -417,7 +424,7 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
             out.queue(pending).unwrap();
             let proof = commit(&mut engine.writer).unwrap();
             let permit = out.release(&proof).unwrap().pop().unwrap();
-            if mutation >= 9 {
+            if matches!(mutation, 9 | 10) {
                 stop_directory
                     .publish(&pm_journal::StopRecord::new("case", 1, "held permit test").unwrap())
                     .unwrap();

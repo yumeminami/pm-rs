@@ -845,3 +845,84 @@ fn private_receipt_rejects_ambiguous_or_unbounded_fields() {
             .is_err()
     );
 }
+
+#[test]
+fn post_only_receipt_survives_reopen_without_reissuing_authority() {
+    let (d, mut w) = fresh("post-only-reopen");
+    let intent = intent(1, OrderType::Gtd, 2_000_000_000);
+    let r = reservation(intent);
+    let body = String::from_utf8(signed(OrderType::Gtd, 2_000_000_000))
+        .unwrap()
+        .replace("\"postOnly\":false", "\"postOnly\":true")
+        .into_bytes();
+    let prepared = |intent, hash| {
+        PrivatePrepared::from_submission(
+            pm_oms::Submission::new(intent, true).unwrap(),
+            &reservation(intent),
+            body.clone(),
+            hash,
+            sha256(&bytes(SIG)),
+        )
+        .unwrap()
+    };
+    let p = prepared(intent, [7; 32]);
+    assert!(p.receipt().post_only());
+    w.append_private_prepared(0, 0, p, &r).unwrap();
+    w.commit().unwrap().unwrap();
+    drop(w);
+    let rows = records(&d);
+    let payload = &rows.last().unwrap().2;
+    assert!(payload.starts_with(b"private=2\t"));
+    assert!(decode_prepared_receipt(payload).unwrap().post_only());
+    let mut w = disk(&d);
+    assert_eq!(
+        w.append_private_prepared(0, 0, prepared(intent, [8; 32]), &r)
+            .map(|p| p.seq()),
+        Err(J::DuplicateIntent)
+    );
+    let second = fixtures::intent(2, OrderType::Gtd, 2_000_000_000);
+    assert_eq!(
+        w.append_private_prepared(0, 0, prepared(second, [7; 32]), &reservation(second))
+            .map(|p| p.seq()),
+        Err(J::DuplicateHash)
+    );
+    w.append(6, 0, 0, b"later").unwrap();
+    let proof = w.commit().unwrap().unwrap();
+    assert!(w.outbox::<PlaceOrder>().release(&proof).unwrap().is_empty());
+}
+
+#[test]
+fn post_only_receipt_requires_canonical_version_flag_and_compatible_lifetime() {
+    let valid = format!("private=2\trequest_sha256={}\trequest_len=900\texpiration=2000000000\torder_type=Gtd\tintent_id=1\torder_hash={}\tsig_sha256={}\tpost_only=1", "01".repeat(32), "02".repeat(32), "03".repeat(32));
+    assert!(decode_prepared_receipt(valid.as_bytes())
+        .unwrap()
+        .post_only());
+    for (from, to) in [
+        ("private=2", "private=1"),
+        ("private=2", "private=02"),
+        ("private=2", "private=3"),
+        ("\tpost_only=1", ""),
+        ("post_only=1", "post_only=0"),
+        ("post_only=1", "post_only=true"),
+        ("post_only=1", "post_only=01"),
+        ("post_only=1", "post_only=1\tpost_only=1"),
+        ("post_only=1", "post_only=1\tunknown=1"),
+        (
+            "expiration=2000000000\torder_type=Gtd",
+            "expiration=0\torder_type=Fok",
+        ),
+        (
+            "expiration=2000000000\torder_type=Gtd",
+            "expiration=0\torder_type=Fak",
+        ),
+    ] {
+        assert!(
+            decode_prepared_receipt(valid.replace(from, to).as_bytes()).is_err(),
+            "accepted {to}"
+        );
+    }
+    let old = valid
+        .replace("private=2", "private=1")
+        .replace("\tpost_only=1", "");
+    assert!(!decode_prepared_receipt(old.as_bytes()).unwrap().post_only());
+}

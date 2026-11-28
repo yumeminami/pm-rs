@@ -68,12 +68,15 @@ pub(crate) fn verify(
     let e: Envelope =
         serde_json::from_slice(bytes).map_err(|_| Error::Field("outbound order schema"))?;
     require(
-        !e.post_only
+        e.post_only == expected.post_only
+            && e.post_only == receipt.post_only()
             && !e.defer_exec
             && e.owner == credentials.owner()
             && order_type(&e.order_type)? == receipt.order_type(),
         "outbound routing",
     )?;
+    pm_oms::check_order_options(receipt.order_type(), e.post_only)
+        .map_err(|_| Error::Field("outbound post-only requires GTD"))?;
     let s = e.order;
     let o = pm_sign::Order {
         salt: pm_sign::word(&s.salt.to_be_bytes()).map_err(|_| Error::Field("salt"))?,

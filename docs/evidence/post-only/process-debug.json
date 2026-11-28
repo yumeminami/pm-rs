@@ -1,0 +1,93 @@
+{
+  "binary_sha256": "80770503cebf4d295c5b1328f9a9572dfa89fa9502d8337527139e8384744fc1",
+  "cases": [
+    {
+      "accepted": true,
+      "cross": false,
+      "get": 8,
+      "held_micros": 2200000,
+      "lost": false,
+      "name": "legacy_false",
+      "post": 1,
+      "post_only": false,
+      "request_sha256": "faed557fd99e5ce7043fa62cc3fce130ad740d320ed3570c93f8e11973d96dff",
+      "state": "Ack",
+      "taker_shares": 0
+    },
+    {
+      "accepted": true,
+      "cross": false,
+      "get": 8,
+      "held_micros": 2200000,
+      "legacy_rejection": "Open(Io(InvalidData))",
+      "lost": false,
+      "name": "maker_live",
+      "post": 1,
+      "post_only": true,
+      "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393",
+      "state": "Ack",
+      "taker_shares": 0
+    },
+    {
+      "accepted": false,
+      "cross": true,
+      "get": 8,
+      "held_micros": 2200000,
+      "legacy_rejection": "Open(Io(InvalidData))",
+      "lost": false,
+      "name": "maker_cross",
+      "post": 1,
+      "post_only": true,
+      "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393",
+      "state": "UnknownHeld",
+      "taker_shares": 0
+    },
+    {
+      "accepted": true,
+      "cross": true,
+      "get": 1,
+      "held_micros": 2200000,
+      "lost": false,
+      "name": "ordinary_cross",
+      "post": 1,
+      "post_only": false,
+      "request_sha256": "faed557fd99e5ce7043fa62cc3fce130ad740d320ed3570c93f8e11973d96dff",
+      "state": "Matched",
+      "taker_shares": 5000000
+    },
+    {
+      "accepted": true,
+      "cross": false,
+      "get": 2,
+      "held_micros": 2200000,
+      "legacy_rejection": "Open(Io(InvalidData))",
+      "lost": true,
+      "name": "lost_reply",
+      "post": 1,
+      "post_only": true,
+      "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393",
+      "state": "Live",
+      "taker_shares": 0
+    },
+    {
+      "accepted": false,
+      "cross": false,
+      "get": 8,
+      "held_micros": 2200000,
+      "legacy_rejection": "Open(Io(InvalidData))",
+      "lost": false,
+      "name": "committed_before_post",
+      "post": 0,
+      "post_only": true,
+      "state": "UnknownHeld",
+      "taker_shares": 0
+    }
+  ],
+  "crash": true,
+  "keyless_recovery_no_resend": true,
+  "legacy_sha256": "54872cbb53ceec176feca054ad851a89dd268aadaa7424cfe1773506bfb97f30",
+  "live_orders": 0,
+  "mode": "eoa",
+  "redacted_receipts": true,
+  "sdk_wire_and_hmac_verified": true
+}

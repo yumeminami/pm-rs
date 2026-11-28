@@ -331,8 +331,8 @@ impl State {
                 self.cancel_now(id, "expired-before-arrival-processing")?;
                 continue;
             }
-            let intent = o.input.intent(&self.config, self.tick)?;
-            match self.matcher.submit_at(intent, o.input.post_only, self.now) {
+            let submission = o.input.submission(&self.config, self.tick)?;
+            match self.matcher.submit_order_at(submission, self.now) {
                 Ok(fills) => {
                     self.orders
                         .get_mut(&id)

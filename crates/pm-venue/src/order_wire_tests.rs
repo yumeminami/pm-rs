@@ -35,6 +35,7 @@ fn signed_v3_buy_cannot_change_to_collateral_target_or_mismatched_domain() {
         let w = |key| word(f[key].as_str().unwrap()).unwrap();
         let a = |key| fixed(f[key].as_str().unwrap()).unwrap();
         let mut expected = ExpectedSignedOrder {
+            post_only: false,
             buy_budget: None,
             order: pm_sign::Order {
                 salt: w("salt"),
@@ -110,6 +111,7 @@ fn explicit_budget_proof_must_match_signed_amounts_and_unsigned_kind() {
         )
         .unwrap();
         let mut expected = ExpectedSignedOrder {
+            post_only: false,
             buy_budget: Some(budget),
             order: pm_sign::Order {
                 salt: w("salt"),

@@ -35,7 +35,10 @@ step python3 scripts/check_production.py --release
 step scripts/check_layer_probes.sh
 step cargo test --workspace --locked
 step cargo build -p pm-mock-exchange -p pm-ctl --locked
+step cargo build --release -p pm-engine --locked
+step python3 scripts/smoke_post_only.py --binary target/release/pm-engine
 step cargo test -p pm-engine --features fault-injection --locked --test crash
+step python3 scripts/smoke_post_only.py --binary target/debug/pm-engine --crash
 step cargo deny check
 step scripts/dep_count.sh
 echo "ci.sh: ALL CHECKS PASSED"

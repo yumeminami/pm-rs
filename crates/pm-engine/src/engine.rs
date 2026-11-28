@@ -195,6 +195,7 @@ impl Engine {
                         require(
                             receipt.order_hash() == &hash
                                 && receipt.expiration().seconds() == input.expiration
+                                && receipt.post_only() == input.post_only
                                 && receipt.order_type() == input.intent()?.order_type(),
                             "private Prepared differs from intent",
                         )?;
@@ -619,8 +620,8 @@ impl Engine {
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;
         let (pending, receipt) = if self.account.opening.version >= 4 {
-            let prepared = pm_journal::PrivatePrepared::from_intent(
-                input.intent()?,
+            let prepared = pm_journal::PrivatePrepared::from_submission(
+                input.submission()?,
                 &reservation,
                 body,
                 hash,
@@ -666,6 +667,7 @@ impl Engine {
             }
             Transport::Authenticated(client) => {
                 let expected = pm_venue::ExpectedSignedOrder {
+                    post_only: input.post_only,
                     buy_budget: input.intent()?.budget(),
                     order: wire::order(&input, &self.account.identity)?,
                     domain: self.account.identity.domain(),

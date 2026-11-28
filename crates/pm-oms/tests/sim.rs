@@ -7,7 +7,7 @@
 #![allow(clippy::disallowed_macros, reason = "Integration assertions")]
 use pm_oms::{
     sim::{Error, Matcher, Model},
-    OrderState,
+    OrderState, Submission, SubmissionError,
 };
 use pm_types::{
     BuyBudget, DepthBook, InstrumentId, Intent, IntentId, Micros, OrderType, Price, Qty, Side,
@@ -34,6 +34,60 @@ fn order(id: u64, side: Side, p: u32, q: i64, kind: OrderType) -> Intent {
         UnixSeconds::new(if kind == OrderType::Gtd { 1000 } else { 0 }),
     )
     .unwrap()
+}
+#[test]
+fn shared_submission_preserves_maker_intent_when_book_moves_before_arrival() {
+    for side in [Side::Buy, Side::Sell] {
+        let mut m = Matcher::new(Model::Conservative);
+        m.observe(&book(1, &[(4000, 10_000_000)], &[(6000, 10_000_000)]))
+            .unwrap();
+        let intent = order(1, side, 4500, 5_000_000, OrderType::Gtd);
+        let maker = Submission::new(intent, true).unwrap();
+        let mut resting = m.clone();
+        assert!(resting.submit_order_at(maker, 10).unwrap().is_empty());
+        assert_eq!(resting.order(intent.id()).unwrap().state, OrderState::Live);
+        let (bid, ask) = if side == Side::Buy {
+            (3000, 4000)
+        } else {
+            (5000, 6000)
+        };
+        m.observe(&book(2, &[(bid, 10_000_000)], &[(ask, 10_000_000)]))
+            .unwrap();
+        let before = m.clone();
+        assert_eq!(m.submit_order_at(maker, 50), Err(Error::PostOnly));
+        assert_eq!(m, before);
+        let fills = m
+            .submit_order_at(Submission::new(intent, false).unwrap(), 50)
+            .unwrap();
+        assert_eq!(fills.len(), 1);
+        assert_eq!(fills.first().unwrap().shares, 5_000_000);
+        assert!(!fills.first().unwrap().maker);
+        assert_eq!(m.order(intent.id()).unwrap().state, OrderState::Matched);
+    }
+}
+
+#[test]
+fn incompatible_post_only_orders_fail_before_any_matcher_mutation() {
+    let mut m = Matcher::new(Model::Optimistic);
+    m.observe(&book(1, &[], &[(4000, 10_000_000)])).unwrap();
+    for side in [Side::Buy, Side::Sell] {
+        for kind in [OrderType::Fak, OrderType::Fok] {
+            let intent = order(1, side, 5000, 5_000_000, kind);
+            let before = m.clone();
+            assert_eq!(
+                Submission::new(intent, true),
+                Err(SubmissionError::PostOnlyRequiresGtd)
+            );
+            assert_eq!(
+                m.submit(intent, true),
+                Err(Error::InvalidSubmission(
+                    SubmissionError::PostOnlyRequiresGtd
+                ))
+            );
+            assert_eq!(m, before);
+            assert!(Submission::new(intent, false).is_ok());
+        }
+    }
 }
 #[test]
 fn fok_is_atomic_and_shadow_depth_never_refills_on_repeated_quotes() {

@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 fn fixture(version: u8) -> (Account, Value) {
     let input = Input {
+        post_only: false,
         buy_budget: None,
         id: 1,
         token: "1234".into(),
@@ -153,6 +154,7 @@ fn authenticated_envelope_matches_official_sdk_serialization() {
         let identity=crate::identity::Identity::from_json(&serde_json::to_vec(&json!({"protocol_version":2,"chain_id":137,"exchange":row["exchange"],"signature_type":3,
             "maker":fields["maker"],"signer":vectors["authorizer"],"metadata":fields["metadata"],"builder":fields["builder"]})).unwrap()).unwrap();
         let input = Input {
+            post_only: false,
             buy_budget: None,
             id: 1,
             token: fields["tokenId"].as_str().unwrap().into(),
@@ -216,6 +218,7 @@ fn v3_wire_matches_sdk_and_rejects_mixed_identity_or_collateral_budget_buys() {
         .unwrap();
         let signer = pm_sign::EoaSigner::new(&key).unwrap();
         let mut input = Input {
+            post_only: false,
             buy_budget: None,
             id: 1,
             token: fields["tokenId"].as_str().unwrap().into(),

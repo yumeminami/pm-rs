@@ -1,0 +1,80 @@
+{
+  "binary_sha256": "39caf91254470ec1ec43ea8a892dcddb211c90f922ed1be10dd155317a845fde",
+  "cases": [
+    {
+      "accepted": true,
+      "cross": false,
+      "get": 8,
+      "held_micros": 2200000,
+      "lost": false,
+      "name": "legacy_false",
+      "post": 1,
+      "post_only": false,
+      "request_sha256": "f763fe39aaf3d807275d61f1be593514af1de8e3dadaea399b7a7a54741dfcb4",
+      "state": "Ack",
+      "taker_shares": 0
+    },
+    {
+      "accepted": true,
+      "cross": false,
+      "get": 8,
+      "held_micros": 2200000,
+      "legacy_rejection": "Open(Io(InvalidData))",
+      "lost": false,
+      "name": "maker_live",
+      "post": 1,
+      "post_only": true,
+      "request_sha256": "14dd4f9240f5d3cdcd96faf16b8f684420ae8bd662b0098e137da2b78c5eec60",
+      "state": "Ack",
+      "taker_shares": 0
+    },
+    {
+      "accepted": false,
+      "cross": true,
+      "get": 8,
+      "held_micros": 2200000,
+      "legacy_rejection": "Open(Io(InvalidData))",
+      "lost": false,
+      "name": "maker_cross",
+      "post": 1,
+      "post_only": true,
+      "request_sha256": "14dd4f9240f5d3cdcd96faf16b8f684420ae8bd662b0098e137da2b78c5eec60",
+      "state": "UnknownHeld",
+      "taker_shares": 0
+    },
+    {
+      "accepted": true,
+      "cross": true,
+      "get": 1,
+      "held_micros": 2200000,
+      "lost": false,
+      "name": "ordinary_cross",
+      "post": 1,
+      "post_only": false,
+      "request_sha256": "f763fe39aaf3d807275d61f1be593514af1de8e3dadaea399b7a7a54741dfcb4",
+      "state": "Matched",
+      "taker_shares": 5000000
+    },
+    {
+      "accepted": true,
+      "cross": false,
+      "get": 2,
+      "held_micros": 2200000,
+      "legacy_rejection": "Open(Io(InvalidData))",
+      "lost": true,
+      "name": "lost_reply",
+      "post": 1,
+      "post_only": true,
+      "request_sha256": "14dd4f9240f5d3cdcd96faf16b8f684420ae8bd662b0098e137da2b78c5eec60",
+      "state": "Live",
+      "taker_shares": 0
+    }
+  ],
+  "crash": false,
+  "keyless_recovery_no_resend": true,
+  "legacy_sha256": "54872cbb53ceec176feca054ad851a89dd268aadaa7424cfe1773506bfb97f30",
+  "live_orders": 0,
+  "mode": "session",
+  "redacted_receipts": true,
+  "sdk_wire_and_hmac_verified": true
+}

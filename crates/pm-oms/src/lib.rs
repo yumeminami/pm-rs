@@ -11,6 +11,8 @@ extern crate alloc;
 
 use pm_types::{notional, Intent, Micros, Price, Qty, Side, TypesError};
 mod market;
+mod submission;
+pub use submission::{check_order_options, Submission, SubmissionError};
 pub mod sim;
 pub mod strategy;
 pub use market::{

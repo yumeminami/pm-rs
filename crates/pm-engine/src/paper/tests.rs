@@ -96,6 +96,42 @@ fn order(id: u64, side: &str, price: &str, qty: &str) -> pm_ctl::Action {
     }
 }
 #[test]
+fn maker_instruction_survives_latency_and_refuses_marketable_arrival() {
+    for side in ["BUY", "SELL"] {
+        for kind in ["FAK", "FOK"] {
+            let input: super::config::OrderInput = serde_json::from_value(json!({
+                "id":1,"token":"1234","side":side,"price":"0.4","size":"1",
+                "kind":kind,"expiration":0,"post_only":true
+            }))
+            .unwrap();
+            assert!(input.submission(&config(), 100).is_err());
+        }
+    }
+    for post_only in [true, false] {
+        let mut c = config();
+        c.submit_latency_ms = 50;
+        let mut s = setup(c);
+        let mut action = order(1, "BUY", "0.4", "1");
+        if let pm_ctl::Action::Place { input } = &mut action {
+            input["post_only"] = json!(post_only);
+        }
+        ctl(&mut s, 10_000, action);
+        let mut moved = snapshot(10_020);
+        moved["bids"] = json!([{"price":"0.3","size":"3"}]);
+        moved["asks"] = json!([{"price":"0.4","size":"20"}]);
+        frame(&mut s, 10_020, moved);
+        apply(&mut s, 10_050, Input::Clock);
+        if post_only {
+            assert_eq!(s.orders[&1].phase, "rejected");
+            assert_eq!(s.orders[&1].reason.as_deref(), Some("PostOnly"));
+            assert!(s.executions.is_empty());
+            assert_eq!(s.balances().unwrap()["reserved_cash"], 0);
+        } else {
+            assert_eq!(s.executions.len(), 1);
+        }
+    }
+}
+#[test]
 fn manual_paper_rejects_paired_parameter_authority() {
     let s = setup(config());
     for action in [

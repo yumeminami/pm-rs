@@ -15,12 +15,15 @@ use pm_oms::{sim::Fill, strategy as s};
 use pm_types::{Intent, IntentId, OrderType, Price, Qty, Side, UnixSeconds};
 impl State {
     pub fn intent(&self, spec: &Spec) -> Result<Intent> {
+        Ok(self.submission(spec)?.intent())
+    }
+    pub fn submission(&self, spec: &Spec) -> Result<pm_oms::Submission> {
         let m = self.market(spec.market)?;
         pm_types::price_on_market_tick(
             Price::new(spec.price_pips),
             Price::new(self.venue(spec.market, spec.leg)?.tick_pips),
         )?;
-        Ok(Intent::new(
+        let intent = Intent::new(
             IntentId::new(spec.id)?,
             m.token(spec.leg)?,
             Side::Buy,
@@ -36,7 +39,9 @@ impl State {
             } else {
                 0
             }),
-        )?)
+        )?;
+        pm_oms::Submission::new(intent, spec.kind == Kind::Maker)
+            .map_err(|_| Error::Invalid("paired post-only GTD"))
     }
     pub fn place(&mut self, spec: Spec) -> Result<()> {
         require(
@@ -103,13 +108,13 @@ impl State {
         if self.paused || !self.fresh(spec.market) || !self.market(spec.market)?.quoting(self.now) {
             return self.finish(id, "arrival_not_ready");
         }
-        let intent = self.intent(&spec)?;
+        let submission = self.submission(&spec)?;
         let now = self.now;
-        let fills = match self.venue_mut(spec.market, spec.leg)?.matcher.submit_at(
-            intent,
-            spec.kind == Kind::Maker,
-            now,
-        ) {
+        let fills = match self
+            .venue_mut(spec.market, spec.leg)?
+            .matcher
+            .submit_order_at(submission, now)
+        {
             Ok(fills) => fills,
             Err(pm_oms::sim::Error::PostOnly) => {
                 let o = self

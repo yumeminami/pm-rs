@@ -20,6 +20,8 @@ pub struct Input {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buy_budget: Option<BuyBudgetInput>,
     pub order_type: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub post_only: bool,
     pub expiration: u64,
     pub salt: u64,
     pub timestamp_ms: u64,
@@ -37,6 +39,9 @@ pub struct BuyBudgetInput {
 }
 impl Input {
     pub fn intent(&self) -> Result<Intent> {
+        Ok(self.submission()?.intent())
+    }
+    pub fn submission(&self) -> Result<pm_oms::Submission> {
         require(
             self.cash_fee_cap >= 0 && self.share_fee_cap >= 0,
             "negative fee cap",
@@ -55,14 +60,14 @@ impl Input {
             "FOK" => OrderType::Fok,
             _ => return Err(Error::Invalid("order type")),
         };
-        match &self.buy_budget {
+        let intent = match &self.buy_budget {
             Some(b) => {
                 require(b.version == 1, "unsupported buy budget version")?;
                 require(
                     self.size.is_empty() && side == Side::Buy && self.expiration == 0,
                     "budget requires BUY, no size, and zero expiration",
                 )?;
-                Ok(Intent::buy_budget(
+                Intent::buy_budget(
                     id,
                     token,
                     BuyBudget::new(
@@ -71,9 +76,9 @@ impl Input {
                         Price::from_decimal_str(&b.tick)?,
                     )?,
                     kind,
-                )?)
+                )?
             }
-            None => Ok(Intent::new(
+            None => Intent::new(
                 id,
                 token,
                 side,
@@ -81,8 +86,10 @@ impl Input {
                 Qty::from_decimal_str(&self.size)?,
                 kind,
                 UnixSeconds::new(self.expiration),
-            )?),
-        }
+            )?,
+        };
+        pm_oms::Submission::new(intent, self.post_only)
+            .map_err(|_| Error::Invalid("post-only requires GTD"))
     }
 }
 
@@ -371,6 +378,10 @@ impl Account {
     }
     pub fn reserve(&self, input: &Input) -> Result<Reservation> {
         let intent = input.intent()?;
+        require(
+            !input.post_only || self.opening.version >= 4,
+            "post-only requires authenticated account",
+        )?;
         self.identity.positions()?.check_intent(intent)?;
         self.market_order_allowed(input)?;
         require(!self.orders.contains_key(&input.id), "duplicate intent")?;
@@ -529,6 +540,10 @@ impl Account {
             "discovered_trades":o.discovery.trades.len(),"discovery_pending":o.discovery.pending(),"discovery_cursor":o.discovery.cursor,"discovery_error":o.discovery.error,
             "held": match o.risk_hold()? { Hold::Cash(n) => n.micros(), Hold::Shares(n) => n.map_or(0, Qty::micros) }
             });
+            if o.input.post_only {
+                value.as_object_mut().ok_or(Error::Invalid("order summary object"))?
+                    .insert("post_only".into(), serde_json::json!(true));
+            }
             if let Some(b) = o.intent.budget() {
                 let fields = value.as_object_mut().ok_or(Error::Invalid("order summary object"))?;
                 fields.insert("buy_budget_micros".into(), serde_json::json!(b.cash().micros()));

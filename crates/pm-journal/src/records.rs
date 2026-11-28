@@ -343,7 +343,7 @@ pub(crate) fn durable_prepared_index(
     while !bytes.is_empty() {
         let record = decode_at(bytes, 0).map_err(|_| ErrorKind::InvalidData)?;
         if record.header.kind == PREPARED {
-            let (id, hash) = if record.payload.starts_with(b"private=1\t") {
+            let (id, hash) = if record.payload.starts_with(b"private=") {
                 let receipt = crate::decode_prepared_receipt(record.payload)
                     .map_err(|_| ErrorKind::InvalidData)?;
                 (receipt.intent_id(), *receipt.order_hash())

@@ -1,0 +1,31 @@
+{
+  "binary_sha256": "80770503cebf4d295c5b1328f9a9572dfa89fa9502d8337527139e8384744fc1",
+  "buy_kind": "GTD",
+  "cash_fees_micros": 40000,
+  "cash_micros": 10460000,
+  "closed_market_held": true,
+  "counts": {
+    "authorizations": 18,
+    "balances": 40,
+    "delete": 0,
+    "get": 2,
+    "market": 1,
+    "post": 2,
+    "receipts": 32,
+    "time": 9
+  },
+  "crash_at": null,
+  "credential_canaries_absent": true,
+  "default_release": false,
+  "delayed_order_recovered_without_key": true,
+  "duplicate_receipts_idempotent": true,
+  "explicit_budget_verified": false,
+  "inventory_micros": 0,
+  "live_orders": 0,
+  "mode": "eoa",
+  "offline_replay_identical": true,
+  "position_manager_rpc_targets_verified": true,
+  "post_only": true,
+  "sdk_wire_and_challenges_verified": true,
+  "share_target_fak_fok_buys_rejected_without_key": true
+}

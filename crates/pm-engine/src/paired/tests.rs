@@ -100,6 +100,53 @@ pub(super) fn seeded(c: Config, reference: i64, bid: u32, ask: u32) -> State {
     s
 }
 #[test]
+fn maker_submission_rejects_crossing_arrival_without_spending_shared_cash() {
+    let mut s = seeded(config(), 100_000_000_000, 4000, 6000);
+    s.paused = false;
+    let spec = Spec {
+        id: 1,
+        market: 1,
+        leg: Leg::Up,
+        kind: Kind::Maker,
+        price_pips: 4500,
+        qty_micros: 1_000_000,
+        ready_ms: 1_000_250,
+        expires_ms: 1_300_000,
+    };
+    assert!(s.submission(&spec).unwrap().post_only());
+    let mut taker = spec.clone();
+    taker.kind = Kind::Fok;
+    assert!(!s.submission(&taker).unwrap().post_only());
+    let cash = s.ledger.available_cash().unwrap();
+    s.place(spec).unwrap();
+    let mut moved = pm_types::DepthBook::default();
+    moved
+        .snapshot(
+            1_000_020,
+            &[(
+                pm_types::Price::new(3000),
+                pm_types::Qty::new(10_000_000).unwrap(),
+            )],
+            &[(
+                pm_types::Price::new(4000),
+                pm_types::Qty::new(10_000_000).unwrap(),
+            )],
+        )
+        .unwrap();
+    s.venue_mut(1, Leg::Up)
+        .unwrap()
+        .matcher
+        .observe(&moved)
+        .unwrap();
+    s.now = 1_000_250;
+    s.arrive(1).unwrap();
+    assert_eq!(s.orders[&1].phase, Phase::Rejected);
+    assert_eq!(s.orders[&1].reason, "post_only_cross");
+    assert!(s.rows.is_empty());
+    assert_eq!(s.ledger.available_cash().unwrap(), cash);
+}
+
+#[test]
 fn paired_cash_is_reserved_in_source_order_and_queue_ids_survive_refresh() {
     let mut s = seeded(config(), 100_000_000_000, 4000, 6000);
     let r = apply(&mut s, 1_000_000, Input::Resume);

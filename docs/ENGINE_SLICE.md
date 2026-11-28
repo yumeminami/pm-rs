@@ -469,6 +469,14 @@ buffer. No public-record decoder can manufacture a send permit. Restart checks
 the order hash/economic metadata and holds exposure; it neither regenerates a
 signature nor claims that a redacted signature can be verified from disk.
 
+Authenticated GTD orders can now carry `post_only:true` through the shared
+`pm-oms::Submission` boundary used by both paper paths. It is not an EIP-712
+field, so true requires `private=2` with `post_only=1` in the durable receipt;
+false retains byte-identical `private=1` and omits the new input/INFO field.
+Replay and the venue edge compare the flag with the original input and expected
+order. Incompatible FAK/FOK and format-1/2/3 inputs are refused. See
+[the maker submission design and checks](POST_ONLY_EXECUTION.md).
+
 The venue edge accepts typed POST and DELETE permits, not arbitrary method/body
 pairs. Before opening a socket it rehashes the permit bytes, checks the durable
 receipt, parses the order exactly once, compares all expected signed fields,

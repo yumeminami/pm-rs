@@ -126,6 +126,7 @@ pub struct Exchange {
     pub error: Option<&'static str>,
 }
 pub struct ExpectedSignedOrder {
+    pub post_only: bool,
     pub buy_budget: Option<pm_types::BuyBudget>,
     pub order: pm_sign::Order,
     pub domain: pm_sign::Domain,
