@@ -43,7 +43,7 @@ impl Transport<'_> {
             "production placements held: live qualification incomplete",
         )
     }
-    pub fn get(&self, id: u64, hash: [u8; 32]) -> Result<Reply> {
+    pub fn get(&self, id: u64, hash: [u8; 32], timestamp: u64) -> Result<Reply> {
         match self {
             Self::Mock(addr) => network::request(
                 *addr,
@@ -52,7 +52,7 @@ impl Transport<'_> {
                 id,
                 Vec::new(),
             ),
-            Self::Authenticated(client) => Ok(reply(id, client.get(hash, timestamp()?)?)),
+            Self::Authenticated(client) => Ok(reply(id, client.get(hash, timestamp)?)),
         }
     }
 }

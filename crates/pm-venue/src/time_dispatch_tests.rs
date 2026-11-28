@@ -1,0 +1,205 @@
+//! Guard connection, queued HTTP and ciphertext already buffered by TLS.
+#![allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
+use super::*;
+use crate::{TimeLease, TimePoint};
+use std::{io::Read, net::TcpListener, time::Instant};
+
+#[test]
+fn stale_before_connect_never_opens_socket() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let clock = lease(endpoint.identity, 0);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let request = Request::builder()
+        .method("POST")
+        .uri("/order")
+        .body(Full::new(Bytes::from_static(b"{}")))
+        .unwrap();
+    assert!(runtime
+        .block_on(request_with_clock(
+            &endpoint,
+            &tls().unwrap(),
+            request,
+            64,
+            Some(&clock)
+        ))
+        .is_err());
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+#[test]
+fn expires_after_initial_guard_connects_but_sends_zero_http_bytes() {
+    connected_expiry(1);
+}
+#[test]
+fn expires_after_enqueue_guard_still_sends_zero_bytes_at_driver_write() {
+    connected_expiry(2);
+}
+#[test]
+fn expired_lease_blocks_ciphertext_already_buffered_by_tls() {
+    use crate::clock_stream::ClockStream;
+    use std::io::Write;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_rustls::{
+        rustls::{self, pki_types::PrivatePkcs8KeyDer},
+        TlsAcceptor,
+    };
+
+    // Existing public throwaway certificate, trusted by this test alone.
+    let cert = rustls::pki_types::CertificateDer::from(
+        include_bytes!("../../../fixtures/rpc-untrusted-cert.der").to_vec(),
+    );
+    let key = PrivatePkcs8KeyDer::from(
+        include_bytes!("../../../fixtures/rpc-untrusted-key.der").to_vec(),
+    );
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.clone()], key.into())
+        .unwrap();
+    let acceptor = TlsAcceptor::from(Arc::new(server));
+    let mut roots = RootCertStore::empty();
+    roots.add(cert).unwrap();
+    let client = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(client));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for expired in [false, true] {
+                let (client_io, server_io) = tokio::io::duplex(16_384);
+                let mut clock = lease([7; 32], 0);
+                let now = crate::wall_time_ns().unwrap();
+                clock.sample = pm_clock::Sample {
+                    sent_ns: now,
+                    received_ns: now,
+                    elapsed_ns: 0,
+                    seconds: now / pm_clock::SECOND,
+                };
+                clock.received = Instant::now();
+                clock.points.lock().unwrap().clear();
+                let acceptor = acceptor.clone();
+                let server = tokio::spawn(async move { acceptor.accept(server_io).await.unwrap() });
+                let mut client = connector
+                    .connect(
+                        ServerName::try_from("localhost").unwrap(),
+                        ClockStream::new(client_io, Some(&clock)),
+                    )
+                    .await
+                    .unwrap();
+                let mut server = server.await.unwrap();
+                let body = b"POST /order HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}";
+                // Queue ciphertext without touching the underlying transport.
+                client.get_mut().1.writer().write_all(body).unwrap();
+                assert!(client.get_ref().1.wants_write());
+                if expired {
+                    clock.points.lock().unwrap().push_back(TimePoint {
+                        wall_ns: now + pm_clock::MAX_AGE + 1,
+                        elapsed_ns: pm_clock::MAX_AGE + 1,
+                    });
+                    assert_eq!(
+                        client.flush().await.unwrap_err().kind(),
+                        std::io::ErrorKind::PermissionDenied
+                    );
+                } else {
+                    client.flush().await.unwrap();
+                }
+                drop(client);
+                let mut bytes = Vec::new();
+                let read = server.read_to_end(&mut bytes).await;
+                assert!(
+                    read.is_ok() || read.unwrap_err().kind() == std::io::ErrorKind::UnexpectedEof
+                );
+                assert_eq!(bytes, if expired { &[][..] } else { &body[..] });
+            }
+        })
+        .await
+        .unwrap();
+    });
+}
+fn connected_expiry(valid_checks: usize) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let endpoint = Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let worker = std::thread::spawn(move || {
+        let started = Instant::now();
+        let (mut socket, _) = loop {
+            match listener.accept() {
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(started.elapsed() < Duration::from_secs(3), "accept timeout");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                ready => break ready,
+            }
+        }
+        .unwrap();
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut bytes = Vec::new();
+        socket.read_to_end(&mut bytes).unwrap();
+        bytes
+    });
+    let clock = lease(endpoint.identity, valid_checks);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let request = Request::builder()
+        .method("POST")
+        .uri("/order")
+        .body(Full::new(Bytes::from_static(b"{}")))
+        .unwrap();
+    assert!(runtime
+        .block_on(request_with_clock(
+            &endpoint,
+            &tls().unwrap(),
+            request,
+            64,
+            Some(&clock)
+        ))
+        .is_err());
+    runtime.shutdown_background();
+    assert!(worker.join().unwrap().is_empty());
+}
+fn lease(provider: [u8; 32], valid_checks: usize) -> TimeLease {
+    let sample = pm_clock::Sample {
+        sent_ns: 1000 * pm_clock::SECOND,
+        received_ns: 1000 * pm_clock::SECOND,
+        elapsed_ns: 0,
+        seconds: 1000,
+    };
+    let expired = TimePoint {
+        wall_ns: sample.received_ns + pm_clock::MAX_AGE + 1,
+        elapsed_ns: pm_clock::MAX_AGE + 1,
+    };
+    let mut points = std::collections::VecDeque::new();
+    for _ in 0..valid_checks {
+        points.push_back(TimePoint {
+            wall_ns: sample.received_ns,
+            elapsed_ns: 0,
+        });
+    }
+    points.push_back(expired);
+    TimeLease {
+        sample,
+        received: Instant::now(),
+        provider,
+        points: std::sync::Arc::new(std::sync::Mutex::new(points)),
+    }
+}

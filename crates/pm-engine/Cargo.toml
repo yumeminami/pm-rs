@@ -10,6 +10,7 @@ publish.workspace = true
 fault-injection = []
 
 [dependencies]
+pm-clock = { path = "../pm-clock", version = "0.1.0" }
 pm-types = { path = "../pm-types", version = "0.1.0" }
 pm-codec = { path = "../pm-codec", version = "0.1.0" }
 pm-journal = { path = "../pm-journal", version = "0.1.0" }

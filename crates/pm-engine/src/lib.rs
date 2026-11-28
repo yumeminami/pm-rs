@@ -6,6 +6,7 @@
 
 mod authorizations;
 mod balances;
+mod clocks;
 mod discovery;
 mod engine;
 mod executions;

@@ -466,6 +466,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13bee6c73da26345c729282832b60b0363cf3dd9f4bfd81d8551b7a1c889a113"
 
 [[package]]
+name = "pm-clock"
+version = "0.1.0"
+
+[[package]]
 name = "pm-codec"
 version = "0.1.0"
 dependencies = [
@@ -481,6 +485,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "pm-clock",
  "pm-codec",
  "pm-journal",
  "pm-ledger",
@@ -563,6 +568,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "pm-clock",
  "pm-codec",
  "pm-journal",
  "pm-ledger",

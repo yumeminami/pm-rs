@@ -876,3 +876,103 @@ current scope/expiry and real-order accepted-hash qualification were not verifie
 in this slice. Production POST remains unconditionally held. Exchange clock,
 live qualification, heartbeat/kill controls, feed/strategy integration and
 operational soak remain part of the unfinished trading-system goal.
+
+## Exchange clock qualification (design before implementation, 2026-11-28)
+
+Requirement: qualify the CLOB clock explicitly, account for whole-second
+quantization and round-trip delay, and stop new sends after stale samples,
+clock steps or process suspension. Offline replay must apply recorded decisions
+without reading a clock or contacting a server. This implements the planned
+`pm-clock` and `GET /time` boundaries; market metadata/endDate integration and
+the existing production qualification gates remain outstanding.
+
+The [current official contract](https://docs.polymarket.com/api-reference/data/get-server-time.md)
+is an unauthenticated GET returning one JSON int64 of Unix seconds. No API
+credential, signature, arbitrary URL, redirect, retry or new endpoint is needed.
+Only the committed CLOB origin's `/time` is read, with a 64-byte response cap
+and the existing 2-second connect / 3-second call bounds. Request cache bypass
+headers do not establish server accuracy; the endpoint remains a trusted source.
+
+`pm-clock` is allocation-free no_std integer arithmetic with explicit samples.
+A timestamp S describes [S,S+1 second); at receive, extend the upper endpoint by
+the entire measured RTT, never by RTT/2. Include 50 ms for paired wall/monotonic
+measurement uncertainty and 500 ppm relative clock drift while extrapolating.
+Use checked arithmetic throughout. Qualification policy (ours, not an exchange
+promise): RTT <= 2 seconds, complete offset interval within +/-5 seconds, width
+<= 4 seconds, sample age <= 30 seconds, and wall vs monotonic elapsed disagreement
+<= 50 ms. Fresh samples are required after any failure. The pure API also exposes
+lower/upper bounds and the plan's conservative deadline calculation; market
+endDate must later come from verified metadata, not an invented deadline.
+Pauses invalidate a lease when they exceed its age limit or cause wall/monotonic
+disagreement; a shorter pause within those limits is not automatically a fault.
+
+`check-clock DIR` permanently binds this additional prerequisite to an existing
+format-4/5 account, using its committed public origin and no credentials. Bind,
+Begin, Round and Check are separate kind-13 clock decision records with schema
+version 1. Begin clears old success before I/O. Round records only selected
+seconds, local measurement facts and bounded response proofs, and Check records
+explicit wall/elapsed facts. Replay validates/recomputes the recorded decision;
+it cannot recreate a runtime lease. Existing account formats/goldens stay intact.
+
+Once bound, each new placement explicitly obtains one fresh sample in the
+engine before wallet signing. The sample's process-local Instant anchor never
+enters the journal. It is checked after signing and again at the HTTP dispatch
+point, after connection/handshake and immediately before send_request. A failed
+late guard consumes the committed permit without POST or automatic retry; the
+existing uncertain-order hold/recovery rules remain conservative. In-flight
+requests cannot be recalled. All new clock decisions are committed before they
+affect later placement decisions. Unbound legacy loopback accounts retain their
+existing behavior; production placement remains unconditionally closed.
+
+Hyper queues a request for a separate connection driver, so checking only before
+send_request is insufficient. The driver also owns a clone of the same
+non-serializable lease; a safe AsyncWrite wrapper around the raw TCP stream,
+below TLS, rechecks at poll_write, poll_flush and poll_shutdown. A wrapper above
+TLS would only guard admission of plaintext: rustls can buffer ciphertext and
+flush it later, including error-alert writes initiated by its read path. The
+raw-stream guard covers all these writes and handshake writes as well. A queued
+request cannot start writing after the lease has expired. Socket reads remain
+allowed for in-flight responses; a TLS read requiring a new write may fail.
+No production mutex,
+new thread or unsafe pin projection is introduced; the stream is Unpin. A
+test-only scripted clock exercises expiry between enqueue and actual write.
+As with all user-space checks, this is not an atomic real-time guarantee across
+arbitrary OS preemption between a check and a socket syscall.
+
+Authentication timestamps use a currently valid runtime interval's midpoint.
+Recovery/cancel/trade discovery refresh a bound clock once per command, not
+inside header construction; failed clock qualification does not prohibit these
+operations and their existing local timestamp is the fallback. This fallback
+may be rejected by the server, so it is not a claim of guaranteed cancellation.
+No signed input field is silently changed. Tests must cover quantization and
+adversarial delay, +/-2-second offsets, overflow, stale/stepped clocks, both
+dispatch checks, crash prefixes, redaction and no-key/offline recovery. A public
+read of the real endpoint may establish compatibility, never live trading.
+
+Implementation and verification: clock-bound orders obtain a fresh sample before
+signing; after signing and again before/within dispatch, the same lease is
+checked. The transport guard sits below TLS so buffered ciphertext and writes
+triggered by TLS reads cannot evade it. Cancellation and discovery preserve
+their existing no-signing-key behavior when time qualification fails. No account
+format was migrated, old fixtures remain unchanged, and production submission
+remains hard-held. Persisted bounded offsets use i64: using i128 initially
+failed the untagged journal deserializer, caught by reloading every golden prefix.
+
+On macOS 27.2 arm64 / Rust 1.93.0: workspace 332 passed / 2 ignored, process
+suite 58 passed, selected release engine/venue/clock/sign/journal with all
+features 277 passed / 1 ignored. Formatting, all-feature Clippy, pure-core,
+layer/self-test, debug/release production, cargo-deny and dependency checks
+passed; layer probes report 340 rejections and 26 controls. The default release
+binary was rebuilt last. All five previous Python account profiles and both
+new clock-bound owner/session profiles passed. The seven-event independent
+fixture reproduces byte for byte. Linux CI and long opt-in tests were not run.
+
+The single unauthenticated real-endpoint probe received no HTTP response and
+recorded Held/Transport at approximately two seconds; a separate TCP-only
+diagnostic also timed out. It is not a successful live compatibility check.
+No credentials existed during the time read, no signing key was created, and
+offline replay reproduced the failure with zero orders. Full results,
+provenance, limits and reproduction commands are in
+[clock evidence](evidence/clock/README.md). Market metadata and cutoff gates,
+live account qualification, heartbeat/kill and the continuous engine remain
+separate outstanding requirements.

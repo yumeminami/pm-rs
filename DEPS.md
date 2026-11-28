@@ -69,6 +69,18 @@ not covered by the root release cargo-deny result and it uses public keys only.
 
 ## What R2 counts
 
+Exchange-clock qualification adds the planned workspace crate `pm-clock`, with
+no dependencies or allocator and the same pure-core lint policy. Both engine
+and venue depend on it. The bounded `GET /time` reader reuses hyper/TLS/serde;
+its fixed-origin, no-authentication endpoint was already listed in the plan.
+The dispatch-time stream guard owns a copy of a process-local time lease and
+adds no production mutex, unsafe code, retry loop or third-party package.
+The workspace normal-edge graph now includes one additional in-repository
+package: 15 direct third-party dependencies, 93 total normal-edge packages and
+81 third-party packages on the x86_64 Linux graph. Cargo-deny passed and
+aws-lc-rs remains absent. Missing release roots still prevent a full-system
+dependency claim; this graph count is not a Linux execution result.
+
 Receipt retrieval adds the planned TLS pair: tokio-rustls =0.26.6 with defaults
 off and ring/tls12 enabled, and webpki-roots =1.0.11 (Mozilla trust anchors).
 The venue reuses the engine's hyper, hyper-util and Tokio versions. Direct

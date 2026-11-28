@@ -11,7 +11,7 @@ pub struct ClobBinding {
     pub origin: String,
     pub owner_sha256: [u8; 32],
 }
-fn endpoint(origin: &str) -> Result<http::Endpoint> {
+pub(crate) fn endpoint(origin: &str) -> Result<http::Endpoint> {
     let endpoint = http::Endpoint::parse(origin)?;
     require(
         (!endpoint.tls || (endpoint.host == "clob.polymarket.com" && endpoint.port == 443))
@@ -20,7 +20,7 @@ fn endpoint(origin: &str) -> Result<http::Endpoint> {
     )?;
     Ok(endpoint)
 }
-fn canonical(e: &http::Endpoint) -> String {
+pub(crate) fn canonical(e: &http::Endpoint) -> String {
     let host = if e.host.contains(':') {
         format!("[{}]", e.host)
     } else {
@@ -166,6 +166,38 @@ impl ClobClient {
         expected: &ExpectedSignedOrder,
         timestamp: u64,
     ) -> Result<Exchange> {
+        self.post_inner(permit, seq, receipt, expected, timestamp, None)
+    }
+    pub fn post_with_clock(
+        &self,
+        permit: SendPermit<PlaceOrder>,
+        seq: u64,
+        receipt: &PreparedReceipt,
+        expected: &ExpectedSignedOrder,
+        clock: &crate::TimeLease,
+    ) -> Result<Exchange> {
+        require(
+            clock.provider() == self.endpoint.identity,
+            "clock/order origin mismatch",
+        )?;
+        self.post_inner(
+            permit,
+            seq,
+            receipt,
+            expected,
+            clock.timestamp()?,
+            Some(clock),
+        )
+    }
+    fn post_inner(
+        &self,
+        permit: SendPermit<PlaceOrder>,
+        seq: u64,
+        receipt: &PreparedReceipt,
+        expected: &ExpectedSignedOrder,
+        timestamp: u64,
+        clock: Option<&crate::TimeLease>,
+    ) -> Result<Exchange> {
         let (actual_seq, digest, _, bytes) = permit.into_request();
         let request = RequestBinding::new(actual_seq, &bytes);
         require(
@@ -182,6 +214,7 @@ impl ClobClient {
             request,
             bytes,
             timestamp,
+            clock,
         )
     }
     pub fn cancel(
@@ -199,7 +232,14 @@ impl ClobClient {
                 && bytes == format!("{{\"orderID\":\"0x{}\"}}", hex::encode(hash)).as_bytes(),
             "DELETE permit binding",
         )?;
-        self.exchange(Operation::Delete, hash, request.clone(), bytes, timestamp)
+        self.exchange(
+            Operation::Delete,
+            hash,
+            request.clone(),
+            bytes,
+            timestamp,
+            None,
+        )
     }
     pub fn get(&self, hash: [u8; 32], timestamp: u64) -> Result<Exchange> {
         self.exchange(
@@ -208,6 +248,7 @@ impl ClobClient {
             RequestBinding::new(0, &[]),
             Vec::new(),
             timestamp,
+            None,
         )
     }
     fn exchange(
@@ -217,6 +258,7 @@ impl ClobClient {
         request_binding: RequestBinding,
         body: Vec<u8>,
         timestamp: u64,
+        clock: Option<&crate::TimeLease>,
     ) -> Result<Exchange> {
         require(hash != [0; 32], "order hash")?;
         let path = if operation == Operation::Get {
@@ -236,7 +278,13 @@ impl ClobClient {
             .enable_all()
             .build()
             .map_err(|_| Error::Transport("CLOB runtime"))?;
-        let result = runtime.block_on(http::request(&self.endpoint, &tls, request, 262_144));
+        let result = runtime.block_on(http::request_with_clock(
+            &self.endpoint,
+            &tls,
+            request,
+            262_144,
+            clock,
+        ));
         runtime.shutdown_background();
         let mut evidence = ExchangeEvidence {
             operation,

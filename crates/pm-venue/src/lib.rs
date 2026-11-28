@@ -8,11 +8,15 @@ pub use trades::{parse_trades, ExpectedOrder, GrossFill, TradePage};
 mod discovery;
 mod order_wire;
 mod orders;
+mod time;
+mod time_reader;
 mod wallet_signer;
 pub use orders::{
     ClobBinding, ClobClient, Exchange, ExchangeEvidence, ExpectedSignedOrder, Operation,
     RequestBinding,
 };
+pub use time::{wall_time_ns, TimeBinding, TimeFault, TimeLease, TimeObservation, TimePoint};
+pub use time_reader::{TimeClient, TimeRead};
 pub use wallet_signer::WalletSigner;
 mod authorization;
 mod authorization_rpc;
@@ -23,6 +27,7 @@ pub use authorization::{
     NEG_RISK_ADAPTER,
 };
 pub use authorization_rpc::AuthorizationRpc;
+mod clock_stream;
 mod http;
 mod receipts;
 mod rpc;

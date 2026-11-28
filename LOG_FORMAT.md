@@ -1085,6 +1085,28 @@ Opening, balance events and four authorization events/decisions. Its public
 key-01 signature uses unmodified polymarket-client 0.20.1; provider proofs are
 explicitly synthetic. `scripts/generate_session_fixture.py` reproduces it.
 
+Kind 13 additionally accepts `engine_json={"clock":{...},"decision":{...}}`
+for formats 4–5. The immutable time binding has version 1, committed CLOB origin,
+provider ID and fixed-policy SHA-256. It cannot be combined with another kind-13
+payload. Events are Bind, Begin, Round and Check; all structures deny unknown
+fields. Begin increments generation and invalidates any old result before I/O.
+Round consumes that generation, recording public selected seconds, local wall
+send/receive nanoseconds, monotonic elapsed duration and bounded HTTP status,
+length/SHA-256/fault. No raw error body or authentication material is stored.
+Check records an explicit wall timestamp and elapsed duration for that sample;
+clock jumps, expiry and generation mismatches cannot silently retain authority.
+
+The decision contains last observation, pending state, generation, fault, bounds
+and offset interval. Nanoseconds use u64; bounded offsets use i64 (the untagged
+record deserializer must support their representation). Replay validates the
+decision solely from these recorded facts. It does not read current time, fetch
+HTTP, or recreate an Instant/send lease. `Checked` in offline info means a
+recorded check, not authority to send now. Every new clock-bound placement must
+obtain a fresh process-local lease. Seven independent golden decisions are in
+`fixtures/clock_v1.json`, reproduced by `scripts/generate_clock_fixture.py`.
+Old clock-free journals keep their bytes and behavior; old readers refuse a
+clock payload, rather than ignoring a newly bound prerequisite.
+
 R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and
 updates the check tool and golden samples in that same PR. Review both

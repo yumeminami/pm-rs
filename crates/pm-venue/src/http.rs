@@ -64,7 +64,12 @@ impl Drop for Driver {
         self.0.abort();
     }
 }
-async fn http<S>(socket: S, request: Request<Full<Bytes>>, bound: usize) -> Result<Reply>
+async fn http<S>(
+    socket: S,
+    request: Request<Full<Bytes>>,
+    bound: usize,
+    clock: Option<&crate::TimeLease>,
+) -> Result<Reply>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -74,6 +79,11 @@ where
     let _driver = Driver(tokio::spawn(async move {
         let _ = connection.await;
     }));
+    // The lease is checked at dispatch, after connection work, not just when
+    // the caller prepared the request. A dropped permit never grants a retry.
+    if let Some(clock) = clock {
+        clock.bounds()?;
+    }
     let reply = sender
         .send_request(request)
         .await
@@ -95,6 +105,18 @@ pub(crate) async fn request(
     request: Request<Full<Bytes>>,
     bound: usize,
 ) -> Result<Reply> {
+    request_with_clock(endpoint, tls, request, bound, None).await
+}
+pub(crate) async fn request_with_clock(
+    endpoint: &Endpoint,
+    tls: &TlsConnector,
+    request: Request<Full<Bytes>>,
+    bound: usize,
+    clock: Option<&crate::TimeLease>,
+) -> Result<Reply> {
+    if let Some(clock) = clock {
+        clock.bounds()?;
+    }
     tokio::time::timeout(Duration::from_secs(3), async {
         let socket = tokio::time::timeout(
             Duration::from_secs(2),
@@ -103,6 +125,8 @@ pub(crate) async fn request(
         .await
         .map_err(|_| Error::Transport("RPC connect deadline"))?
         .map_err(|_| Error::Transport("RPC connect"))?;
+        // Guard ciphertext writes too: TLS can buffer after accepting plaintext.
+        let socket = crate::clock_stream::ClockStream::new(socket, clock);
         if endpoint.tls {
             let name = ServerName::try_from(endpoint.host.clone())
                 .map_err(|_| Error::Field("TLS server name"))?;
@@ -110,9 +134,9 @@ pub(crate) async fn request(
                 .connect(name, socket)
                 .await
                 .map_err(|_| Error::Transport("TLS handshake"))?;
-            http(socket, request, bound).await
+            http(socket, request, bound, clock).await
         } else {
-            http(socket, request, bound).await
+            http(socket, request, bound, clock).await
         }
     })
     .await
@@ -131,3 +155,6 @@ pub(crate) fn tls() -> Result<TlsConnector> {
     .with_no_client_auth();
     Ok(TlsConnector::from(Arc::new(config)))
 }
+#[cfg(test)]
+#[path = "time_dispatch_tests.rs"]
+mod time_dispatch_tests;

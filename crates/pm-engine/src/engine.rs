@@ -20,6 +20,8 @@ const SEGMENT: &str = "seg-00000000000000000001.pmj";
 
 #[path = "authorization_commands.rs"]
 mod authorization_commands;
+#[path = "clock_commands.rs"]
+mod clock_commands;
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
@@ -33,6 +35,7 @@ struct Control {
     reason: String,
 }
 struct Engine {
+    time_lease: Option<pm_venue::TimeLease>,
     writer: Writer,
     account: Account,
     placement_hold: bool,
@@ -44,6 +47,7 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    Clock(Box<crate::clocks::Record>),
     Authorization(Box<crate::authorizations::Record>),
     Balance(Box<BalanceRecord>),
     Execution(RawExecution),
@@ -101,6 +105,7 @@ impl Engine {
         append(&mut writer, 515, &opening)?;
         commit(&mut writer)?;
         Ok(Self {
+            time_lease: None,
             writer,
             account,
             placement_hold: false,
@@ -187,6 +192,7 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    ReconcileRecord::Clock(record) => a.apply_clock(&record)?,
                     ReconcileRecord::Authorization(record) => a.apply_authorizations(&record)?,
                     ReconcileRecord::Balance(record) => a.apply_balances(&record)?,
                     ReconcileRecord::Execution(raw) => {
@@ -253,6 +259,7 @@ impl Engine {
             }
         }
         let mut engine = Self {
+            time_lease: None,
             writer,
             account: account.ok_or(Error::Invalid("journal was not initialized"))?,
             placement_hold: report.placement_hold.is_some(),
@@ -402,6 +409,7 @@ impl Engine {
         if self.account.opening.version >= 4 {
             Transport::Authenticated(&client).validate(&self.account.opening)?;
         }
+        self.refresh_clock(false)?;
         let order = self
             .account
             .orders
@@ -431,10 +439,7 @@ impl Engine {
             if !visited.insert(cursor.clone()) {
                 return self.discovery_fault(id, Error::Invalid("trade cursor cycle"));
             }
-            let timestamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|_| Error::Invalid("authentication clock"))?
-                .as_secs();
+            let timestamp = self.authentication_timestamp()?;
             let page = match pm_venue::fetch_trade_page(
                 &client.binding().origin,
                 credentials,
@@ -504,6 +509,11 @@ impl Engine {
         self.tick_balances()?;
         self.tick_authorizations()?;
         transport.placement_gate()?;
+        self.refresh_clock(false)?;
+        require(
+            self.account.clock.is_none() || self.time_lease.is_some(),
+            "clock sample unavailable",
+        )?;
         require(
             !self.placement_hold
                 && !self.account.alarm
@@ -528,6 +538,7 @@ impl Engine {
         // become a Prepared merely because signing began while it was fresh.
         self.tick_balances()?;
         self.tick_authorizations()?;
+        self.check_runtime_clock()?;
         self.account.spendable()?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
@@ -578,23 +589,31 @@ impl Engine {
                 let (_, _, _, bytes) = permit.into_request();
                 network::request(addr, "POST", "/order", input.id, bytes)?
             }
-            Transport::Authenticated(client) => transport::reply(
-                input.id,
-                client.post(
-                    permit,
-                    prepared_seq,
-                    receipt
-                        .as_ref()
-                        .ok_or(Error::Invalid("missing private receipt"))?,
-                    &pm_venue::ExpectedSignedOrder {
-                        order: wire::order(&input, &self.account.identity)?,
-                        domain: self.account.identity.domain(),
-                        authorizer: self.account.identity.signer,
-                        wallet_signer: self.account.identity.wallet_signer,
-                    },
-                    transport::timestamp()?,
-                )?,
-            ),
+            Transport::Authenticated(client) => {
+                let expected = pm_venue::ExpectedSignedOrder {
+                    order: wire::order(&input, &self.account.identity)?,
+                    domain: self.account.identity.domain(),
+                    authorizer: self.account.identity.signer,
+                    wallet_signer: self.account.identity.wallet_signer,
+                };
+                let receipt = receipt
+                    .as_ref()
+                    .ok_or(Error::Invalid("missing private receipt"))?;
+                let result = if let Some(clock) = &self.time_lease {
+                    client.post_with_clock(permit, prepared_seq, receipt, &expected, clock)
+                } else {
+                    require(self.account.clock.is_none(), "missing runtime clock lease")?;
+                    client.post(
+                        permit,
+                        prepared_seq,
+                        receipt,
+                        &expected,
+                        transport::timestamp()?,
+                    )
+                };
+                self.check_runtime_clock()?;
+                transport::reply(input.id, result?)
+            }
         };
         self.record_reply(reply)
     }
@@ -608,7 +627,7 @@ impl Engine {
         if order.terminal() && !order.reconcile_needed {
             return Ok(());
         }
-        self.record_reply(transport.get(id, order.hash)?)
+        self.record_reply(transport.get(id, order.hash, self.authentication_timestamp()?)?)
     }
     fn recover(&mut self, transport: Transport<'_>) -> Result<()> {
         transport.validate(&self.account.opening)?;
@@ -688,7 +707,7 @@ impl Engine {
             }
             Transport::Authenticated(client) => transport::reply(
                 id,
-                client.cancel(permit, &request, hash, transport::timestamp()?)?,
+                client.cancel(permit, &request, hash, self.authentication_timestamp()?)?,
             ),
         };
         self.record_reply(reply)?;
@@ -754,7 +773,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -807,6 +826,7 @@ pub fn run(args: Vec<String>) -> Result<String> {
     let mut engine = Engine::load(dir)?;
     match (command, rest.as_slice()) {
         ("info", []) => {}
+        ("check-clock", []) => engine.refresh_clock(true)?,
         ("reconcile-balances", [config]) => engine.reconcile_balances(Path::new(config))?,
         ("check-authorizations", [config]) => engine.check_authorizations(Path::new(config))?,
         ("resume-balances", [approval]) => {
@@ -832,10 +852,14 @@ pub fn run(args: Vec<String>) -> Result<String> {
         }
         ("recover-clob", [config]) => {
             let client = transport::client(Path::new(config))?;
+            Transport::Authenticated(&client).validate(&engine.account.opening)?;
+            engine.refresh_clock(false)?;
             engine.recover(Transport::Authenticated(&client))?;
         }
         ("cancel-clob", [config, id]) => {
             let client = transport::client(Path::new(config))?;
+            Transport::Authenticated(&client).validate(&engine.account.opening)?;
+            engine.refresh_clock(false)?;
             engine.cancel(
                 Transport::Authenticated(&client),
                 id.parse().map_err(|_| Error::Invalid("id"))?,

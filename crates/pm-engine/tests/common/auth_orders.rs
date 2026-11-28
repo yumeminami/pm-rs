@@ -13,6 +13,7 @@ const PASSPHRASE: &str = "discovery-public-test-passphrase";
 type CapturedCalls = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 type OverrideReply = Arc<Mutex<Option<(u16, Vec<u8>)>>>;
 pub(super) struct Proxy {
+    pub(super) clock: clock_tests::ClockPeer,
     endpoint: String,
     calls: CapturedCalls,
     override_reply: OverrideReply,
@@ -45,6 +46,8 @@ fn read_request(stream: &mut TcpStream) -> (String, BTreeMap<String, String>, Ve
 }
 impl Proxy {
     fn new(upstream: String, eoa: String) -> Self {
+        let clock = clock_tests::ClockPeer::new();
+        let time = clock.clone();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         listener.set_nonblocking(true).unwrap();
@@ -68,6 +71,14 @@ impl Proxy {
                 let (first, headers, body) = read_request(&mut stream);
                 let parts: Vec<_> = first.split_whitespace().collect();
                 let (method, path) = (parts[0], parts[1]);
+                if method == "GET" && path == "/time" {
+                    assert!(body.is_empty());
+                    assert!(headers
+                        .keys()
+                        .all(|h| !h.starts_with("poly_") && h != "authorization"));
+                    time.reply(&mut stream);
+                    continue;
+                }
                 assert_eq!(headers["poly_api_key"], OWNER);
                 assert_eq!(headers["poly_passphrase"], PASSPHRASE);
                 assert_eq!(headers["poly_address"], eoa);
@@ -84,6 +95,7 @@ impl Proxy {
                 )
                 .unwrap();
                 assert_eq!(headers["poly_signature"], URL_SAFE.encode(signature));
+                time.capture(headers["poly_timestamp"].parse().unwrap());
                 logged.lock().unwrap().push((method.into(), body.clone()));
                 let mut target = TcpStream::connect(&upstream).unwrap();
                 target
@@ -122,6 +134,7 @@ impl Proxy {
             }
         });
         Self {
+            clock,
             endpoint,
             calls,
             override_reply,

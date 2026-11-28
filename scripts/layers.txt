@@ -2,6 +2,7 @@
 # Purity, production and no_std checks derive the core set from this table.
 pm-types core
 pm-codec core
+pm-clock core
 pm-journal stdio
 pm-oms core
 pm-risk core

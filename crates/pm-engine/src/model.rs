@@ -192,6 +192,7 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 }
 
 pub struct Account {
+    pub clock: Option<crate::clocks::Tracking>,
     pub identity: crate::identity::Identity,
     pub opening: Opening,
     pub ledger: Ledger,
@@ -227,6 +228,7 @@ impl Account {
             binding.validate()?;
         }
         Ok(Self {
+            clock: None,
             identity,
             ledger: Ledger::new(Micros::new(opening.cash))?,
             executions: ExecutionBook::new(Micros::new(opening.cash), Micros::new(0), 4096)?,
@@ -508,6 +510,17 @@ impl Account {
                 serde_json::json!(funds.shares),
             );
             if budget.is_none() {
+                fields.insert("alarm".into(), serde_json::json!(true));
+            }
+        }
+        if let Some(clock) = &self.clock {
+            let fields = summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?;
+            fields.insert("clock".into(), clock.view());
+            if !clock.ready() {
+                fields.insert("available_cash_micros".into(), serde_json::json!(0));
+                fields.insert("available_shares_micros".into(), serde_json::json!(0));
                 fields.insert("alarm".into(), serde_json::json!(true));
             }
         }

@@ -1,0 +1,26 @@
+{
+  "purpose": "Diagnose the recorded transport failure; TCP only, no second HTTP request",
+  "host": "clob.polymarket.com",
+  "proxy_environment_variables": [
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy"
+  ],
+  "dns_order": [
+    {
+      "family": "AF_INET",
+      "address": "69.171.229.73"
+    }
+  ],
+  "tcp_probes": [
+    {
+      "family": "AF_INET",
+      "address": "69.171.229.73",
+      "tcp_connected": false,
+      "error": "TimeoutError",
+      "errno": null,
+      "elapsed_ms": 2002.473
+    }
+  ]
+}

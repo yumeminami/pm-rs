@@ -207,8 +207,8 @@ External deposits/withdrawals are differences, never automatic ledger rewrites.
 the clock or RPC. `place-clob` commits a current funds-clock check before signing
 and again before Prepared. No tracking is required for old loopback fixtures;
 binding is irreversible in this slice. This is a single-wallet/instrument ledger
-starting with zero shares. Clock qualification, wallet approvals, continuous
-scheduling and mainnet balance acceptance remain pending; production is held.
+starting with zero shares. Continuous scheduling, operator-wallet approval
+evidence and mainnet balance acceptance remain pending; production is held.
 
 The reader has also completed a [public-address Polygon probe](docs/evidence/balances/public-20261128.json).
 Both providers agreed on a nonzero burn-address balance; its deliberately zero
@@ -254,6 +254,35 @@ placement remains held. The independent default-release smoke is:
 python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations
 python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations --session-key
 ```
+
+`check-clock DIR` reads public `GET /time` from the account's committed CLOB
+origin. It needs neither credential file nor a signing key, and permanently
+adds clock qualification to that format-4/5 account. No order is submitted.
+The whole-second reply and full round trip become a conservative time interval.
+Our policy requires RTT at most 2 seconds, the full offset interval within
+±5 seconds, uncertainty at most 4 seconds and samples at most 30 seconds old.
+Wall/monotonic disagreement above 50 ms holds new orders; drift is budgeted at
+500 ppm. These are local policy limits, not exchange guarantees.
+
+Clock-bound placements take a fresh sample before signing. The same lease is
+checked after signing, at dispatch and at actual socket writes, so an expired
+queued request cannot begin writing. Failed checks hold funds and do not retry
+POST. Recovery/cancel/discovery refresh the clock once per command and use a
+valid interval for authentication; otherwise they still attempt the existing
+local timestamp path. `info` reports the last recorded clock decision and
+never re-creates a runtime lease. Market endDate gates still require metadata
+integration, and production placement remains closed.
+
+```sh
+python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations --session-key --clock
+# Public compatibility read only; default release binary and synthetic empty account:
+python3 scripts/probe_exchange_clock.py
+```
+
+The [clock evidence](docs/evidence/clock/README.md) records passing owner/session
+release flows and a failed real-endpoint attempt: direct connectivity timed out,
+so the account stayed Held. Live `/time` compatibility remains unverified on
+this host.
 
 Current live blockers: credential rotation/revocation, operator-controlled wallet
 and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and

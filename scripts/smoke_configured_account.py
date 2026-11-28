@@ -26,16 +26,20 @@ parser.add_argument("--authenticated", action="store_true", help="Exercise forma
 parser.add_argument("--balances", action="store_true", help="Also exercise finalized funds qualification with independent Python RPC peers")
 parser.add_argument("--authorizations", action="store_true", help="Also check the fixed ERC-1271 challenge and finite exchange/adapter allowances")
 parser.add_argument("--session-key", action="store_true", help="Exercise format 5 with an independently signed session-key oracle")
+parser.add_argument("--clock", action="store_true", help="Qualify public server time and use fresh leases for authenticated commands")
 options = parser.parse_args()
 AUTH, BALANCES = options.authenticated, options.balances
 AUTHORIZATIONS = options.authorizations
 SESSION = options.session_key
+CLOCK = options.clock
 if BALANCES and not AUTH:
     parser.error("--balances requires --authenticated")
 if AUTHORIZATIONS and not BALANCES:
     parser.error("--authorizations requires --balances")
 if SESSION and not AUTHORIZATIONS:
     parser.error("--session-key requires --authenticated --balances --authorizations")
+if CLOCK and not AUTH:
+    parser.error("--clock requires --authenticated")
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / "target/release/pm-engine"
@@ -84,9 +88,10 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 check=True, timeout=10, env=env)
             return json.loads(reply.stdout)
 
-        counts = dict(auth=0, rpc=0, balances=0, authorizations=0)
+        counts = dict(auth=0, rpc=0, balances=0, authorizations=0, clock=0)
         counts_lock = threading.Lock()
         order_calls, signatures = [], []
+        clock_seconds = []
         balance_sample = dict(height=99, hash="0x" + "03" * 32,
                               timestamp=int(time.time()) - 10, cash=10000000, shares=0)
         checking_authorizations, generation = False, 0
@@ -117,6 +122,8 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 if not valid:
                     self.send(401, "authentication failed")
                     return
+                if CLOCK:
+                    assert clock_seconds[-1] <= int(timestamp) <= int(time.time()) + 4
                 order_calls.append(self.command)
                 if self.command == "POST":
                     order_body = json.loads(body)["order"]
@@ -146,6 +153,15 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 self.order_request()
 
             def do_GET(self):
+                if self.path == "/time":
+                    assert CLOCK and not any(key.lower().startswith("poly_") for key in self.headers)
+                    assert self.headers.get("Cache-Control") == "no-cache, no-store"
+                    with counts_lock:
+                        counts["clock"] += 1
+                    seconds = int(time.time()) + 2
+                    clock_seconds.append(seconds)
+                    self.send(200, str(seconds))
+                    return
                 if self.path.startswith("/data/order/"):
                     self.order_request()
                     return
@@ -162,6 +178,8 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 if not valid:
                     self.send(401, "authentication failed")
                     return
+                if CLOCK:
+                    assert clock_seconds[-1] <= int(timestamp) <= int(time.time()) + 4
                 with counts_lock:
                     counts["auth"] += 1
                 row = dict(id="python-smoke-trade", taker_order_id=order_hash, asset_id="1234", side="BUY",
@@ -261,6 +279,19 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         account_file.write_text(json.dumps(identity))
         opened = run("init-clob", "10000000", "1234", str(account_file), str(work / "clob.json")) if AUTH else run("init-account", "10000000", "1234", str(account_file))
         assert opened["account"] == identity and opened["accounting_version"] == account_version
+        if CLOCK:
+            # Public time qualification must not need either credential file.
+            key_file.unlink()
+            secret.unlink()
+            env["PM_ENGINE_PAUSE_AT"] = "after-clock-read"
+            checked_clock = run("check-clock")
+            assert checked_clock["clock"]["gate"] == "Checked"
+            assert not checked_clock["live_placement_qualified"]
+            key_file.write_text(key + "\n")
+            key_file.chmod(0o600)
+            secret.write_text(json.dumps(credentials))
+            secret.chmod(0o600)
+            env["PM_ENGINE_PAUSE_AT"] = "after-prepared-commit"
         if BALANCES:
             env["PM_ENGINE_PAUSE_AT"] = "after-balance-commit"
             first = run("reconcile-balances", str(work / "balances.json"))
@@ -305,7 +336,14 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         booked = run("sync-trades", *args)
         assert (booked["cash_micros"], booked["inventory_micros"], booked["cash_fees_micros"]) == (7970000, 5000000, 30000)
         assert booked["account"] == identity and not booked["alarm"] and not booked["financial_pending"]
-        assert run("sync-trades", *args) == booked and counts == dict(auth=2, rpc=8, balances=20 if BALANCES else 0, authorizations=14 if AUTHORIZATIONS else 0)
+        refreshed = run("sync-trades", *args)
+        if CLOCK:
+            assert {k: v for k, v in refreshed.items() if k != "clock"} == {k: v for k, v in booked.items() if k != "clock"}
+            assert refreshed["clock"]["gate"] == "Checked"
+            booked = refreshed
+        else:
+            assert refreshed == booked
+        assert counts == dict(auth=2, rpc=8, balances=20 if BALANCES else 0, authorizations=14 if AUTHORIZATIONS else 0, clock=6 if CLOCK else 0)
         if BALANCES:
             assert booked["available_cash_micros"] == (970000 if AUTHORIZATIONS else 7970000) and booked["available_shares_micros"] == 0
             if AUTHORIZATIONS:
@@ -363,6 +401,10 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         if SESSION:
             result.update(wallet_signer="session_key", official_sdk_session_order_verified=True,
                           official_sdk_session_challenges_verified=True)
+        if CLOCK:
+            result.update(public_clock_reads=counts["clock"], clock_gate_exercised=True,
+                          corrected_authentication_time=True, clock_qualification_without_credentials=True,
+                          binary_sha256=hashlib.sha256(ENGINE.read_bytes()).hexdigest())
         print(json.dumps(result))
     finally:
         for server, worker in servers:

@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+pm-clock = { path = "../pm-clock", version = "0.1.0" }
 pm-types = { path = "../pm-types", version = "0.1.0" }
 pm-ledger = { path = "../pm-ledger", version = "0.1.0" }
 pm-codec = { path = "../pm-codec", version = "0.1.0" }

@@ -29,6 +29,8 @@ mod balance_rpc;
 mod balance_tests;
 #[path = "common/clob.rs"]
 mod clob;
+#[path = "common/clock_tests.rs"]
+mod clock_tests;
 #[path = "common/discovery_tests.rs"]
 mod discovery_tests;
 #[path = "common/identity_tests.rs"]
