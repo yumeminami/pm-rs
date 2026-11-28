@@ -20,7 +20,9 @@
 
 mod backup;
 mod envelope;
+mod held;
 pub use backup::{query_placement_hold, release_placement_hold};
+pub use held::{reconcile_held_orders, ReconcileAnswer, VenueReconcile};
 mod kinds;
 mod open;
 mod outbox;

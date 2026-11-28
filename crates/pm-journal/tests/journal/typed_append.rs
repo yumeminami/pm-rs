@@ -712,3 +712,7 @@ fn duplicate_hash_refused_across_intents_and_reopen() {
     tail_record(&d, 3, 3, payload.as_bytes());
     assert_invalid_disk(&d);
 }
+
+pub(super) fn held_fixture(id: u64) -> (Prepared, Reservation) {
+    fixtures::prepared(id)
+}

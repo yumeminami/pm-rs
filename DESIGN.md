@@ -348,15 +348,30 @@ prefix and reject duplicate Prepared intent IDs. The four durable steps use `bac
 3. Truncate at the frame boundary, fdatasync the segment and fsync the journal directory.
 4. Emit the P1 warning with those four fields and report the cut and placement hold.
 
-After a crash, retry reuses matching evidence. If truncation already completed,
-KnownOnDisk reads the note, reports the outstanding cut and emits the warning again.
-`dropped_torn` describes bytes removed by this open. An unreleased auto note
-holds placements across reopens. D2 must refuse to mint a new `SendPermit` while
-`query_placement_hold` returns a hold. GETs and reconciliation remain available.
-After reconciliation, close the writer and call `release_placement_hold` with
-the specific hold and an operator acknowledgment. It publishes and fsyncs a
-sibling `.release` under LOCK. Query again for other outstanding holds. A later
-auto-cut at a released offset uses a new generation.
+A retry under an outstanding hold reuses byte-identical evidence. Different
+bytes at the same offset get a new whole-segment backup named
+`<original>.again-<counter>`. Its immutable `.extra` note extends the original
+hold. Each backup has a durable `.inventory` of complete dropped Prepared
+intent IDs and order hashes. A damaged length is recoverable when the complete
+payload and original frame CRC agree. A short fragment contributes no intent.
+Publish the backup, its inventory, and the note or addendum before truncating.
+Each publication uses a synced temporary, a hard link and directory fsync.
+
+KnownOnDisk re-emits the P1 on recovery. Known and acknowledged opens also report
+the outstanding hold. All three load the inventory into the writer's duplicate
+intent check, including after release. With the writer closed,
+`reconcile_held_orders` takes LOCK and asks `VenueReconcile` for a GET by hash.
+Tests supply an in-memory venue. Adopted and Terminal require idempotent durable
+OMS adoption before publishing the definitive receipt. Inconclusive is recorded
+and may be retried. Missing or inconclusive receipts cause release to return
+`UnknownHeld`. An empty inventory needs no GET. An operator acknowledgment
+releases the current maximum-offset hold, including its addenda, with one synced
+`.release`. Query again for smaller outstanding holds. A tear after release
+starts a new generation.
+
+D2 must have `Outbox::release` consult `query_placement_hold` under writer
+ownership before minting a SendPermit. `OpenReport.placement_hold` is a report
+from open time. GETs remain available while placements are held.
 
 Rejected: inferring UnknownOperatorAcked on live restart. LiveBound has no such variant.
 Without a recorded L, a new process cannot prove a complete frame with a bad CRC is cuttable. A bad-CRC
