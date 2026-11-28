@@ -68,13 +68,19 @@ fn begin(engine: &mut Engine, at: u64) -> pm_venue::AuthorizationContext {
         .unwrap();
     context
 }
-fn round(
+pub(super) fn round(
     engine: &Engine,
     context: pm_venue::AuthorizationContext,
     at: u64,
     allowance: u64,
 ) -> Auth {
-    let binding = &engine.account.authorizations.as_ref().unwrap().binding;
+    let binding = &engine
+        .account
+        .primary
+        .authorizations
+        .as_ref()
+        .unwrap()
+        .binding;
     let mut observations = Vec::new();
     for provider in binding.balances.providers {
         if context.signature_type == 3 {
@@ -152,6 +158,7 @@ fn session_mode_binds_account_format_policy_and_replayed_authorizations() {
     assert_eq!(
         engine
             .account
+            .primary
             .authorizations
             .as_ref()
             .unwrap()

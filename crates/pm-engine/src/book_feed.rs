@@ -2,6 +2,7 @@
 //! A recorded snapshot remains historical; current-process freshness is separate.
 use crate::{model::Account, require, Error, Result};
 use pm_feeds::{BookBinding, BookSummary, BookTracker, StreamEvent};
+use pm_types::InstrumentId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -19,6 +20,8 @@ pub struct View {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<[u8; 32]>,
     pub book_feed: Input,
     pub decision: View,
 }
@@ -36,7 +39,10 @@ impl Tracking {
     }
 }
 impl Account {
-    fn next_book_feed(&self, input: &Input) -> Result<Tracking> {
+    pub fn plan_book_feed(&self, event: Input) -> Result<Record> {
+        self.plan_book_feed_for(self.primary.id, event)
+    }
+    fn next_book_feed(&self, instrument: InstrumentId, input: &Input) -> Result<Tracking> {
         let runtime = self
             .runtime
             .as_ref()
@@ -52,11 +58,10 @@ impl Account {
         match input {
             Input::Session { binding, .. } => {
                 require(
-                    binding.instrument
-                        == pm_types::InstrumentId::from_decimal_str(&self.opening.token)?.bytes(),
+                    binding.instrument == instrument.bytes(),
                     "book feed account instrument",
                 )?;
-                if let Some(old) = &self.book_feed {
+                if let Some(old) = &self.instrument(instrument)?.book_feed {
                     require(
                         old.session < session && old.book.binding == *binding,
                         "book feed source/session changed",
@@ -69,6 +74,7 @@ impl Account {
             }
             Input::Stream { input, .. } => {
                 let mut next = self
+                    .instrument(instrument)?
                     .book_feed
                     .clone()
                     .ok_or(Error::Invalid("book feed input without binding"))?;
@@ -78,20 +84,22 @@ impl Account {
             }
         }
     }
-    pub fn plan_book_feed(&self, book_feed: Input) -> Result<Record> {
-        let decision = self.next_book_feed(&book_feed)?.view()?;
+    pub fn plan_book_feed_for(&self, instrument: InstrumentId, book_feed: Input) -> Result<Record> {
+        let decision = self.next_book_feed(instrument, &book_feed)?.view()?;
         Ok(Record {
+            instrument: self.scope(instrument)?,
             book_feed,
             decision,
         })
     }
     pub fn apply_book_feed(&mut self, record: &Record) -> Result<()> {
-        let next = self.next_book_feed(&record.book_feed)?;
+        let instrument = self.scoped_instrument(record.instrument)?;
+        let next = self.next_book_feed(instrument, &record.book_feed)?;
         require(
             next.view()? == record.decision,
             "book feed decision mismatch",
         )?;
-        self.book_feed = Some(next);
+        self.instrument_mut(instrument)?.book_feed = Some(next);
         Ok(())
     }
 }

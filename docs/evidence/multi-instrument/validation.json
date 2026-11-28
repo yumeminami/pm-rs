@@ -1,0 +1,285 @@
+{
+  "baseline_comparisons": {
+    "manual_paper_previous_release_results_identical": true,
+    "paired_baseline_sha256": "7f2a64a411a201d1dff5e9bb2113642fca726df48237689883a250d91c81646c",
+    "paired_debug_additional_sigkill_cases": 2,
+    "paired_previous_six_entire_scenario_results_identical": true
+  },
+  "binaries": {
+    "current_all_features_debug": {
+      "bytes": 33846616,
+      "features": [
+        "all-features"
+      ],
+      "path": "/tmp/pm-rs-multi-instrument-fault/pm-engine",
+      "sha256": "1bddfcd7333ed06f2e888957284c7576e1cd12f23fba760cd40ca62ea73dacbb"
+    },
+    "current_ctl_debug": {
+      "bytes": 2452808,
+      "features": [
+        "all-features"
+      ],
+      "path": "/tmp/pm-rs-multi-instrument-fault/pm-ctl",
+      "sha256": "3591985c192c5883af2063fb32fae5512b0215dc6ba738d8c39abae151f51db7"
+    },
+    "current_ctl_release": {
+      "bytes": 1072424,
+      "features": [],
+      "path": "/tmp/pm-rs-multi-instrument-paper-release/pm-ctl",
+      "sha256": "1d9c9077f3d227f1ce553b32f34ab00725aee2731675b8b20d3e5716bc1bd60e"
+    },
+    "current_default_release": {
+      "bytes": 7974312,
+      "features": [],
+      "path": "/tmp/pm-rs-multi-instrument-release/pm-engine",
+      "sha256": "13dea47c15b86bc54b4071a075a4fef3fc91a70ab96b7d36c2462b6b09ec4876"
+    },
+    "current_offline_release": {
+      "bytes": 9693848,
+      "features": [
+        "paired-paper"
+      ],
+      "path": "/tmp/pm-rs-multi-instrument-offline-release/pm-engine",
+      "sha256": "70580e2b656b9e45ca89e6845af042efd819dd50bd62376799ee876de455a855"
+    },
+    "current_paper_release": {
+      "bytes": 10717800,
+      "features": [
+        "paired-stream",
+        "paper"
+      ],
+      "path": "/tmp/pm-rs-multi-instrument-paper-release/pm-engine",
+      "sha256": "5d9c7329358d796604944b36222f2c8d7cd2b193f7d1da1eaa9393b7b687c1ff"
+    },
+    "mock_exchange_debug": {
+      "bytes": 1473120,
+      "features": [],
+      "path": "/Users/a32107/polymarket/pm-rs/target/debug/pm-mock-exchange",
+      "sha256": "e6ac796f5a540e6d17f5a034869d184c73583008ffa02886168f0e525b117795"
+    },
+    "retained_all_features_debug": {
+      "bytes": 33373928,
+      "features": [
+        "all-features"
+      ],
+      "path": "/tmp/pm-rs-shared-account-fault/pm-engine",
+      "sha256": "fdd6d55d54af858a60aa27be4dce46886845fd3e420ebeccd3ca6743f4d4d5fd"
+    },
+    "retained_default_release": {
+      "bytes": 7773384,
+      "features": [],
+      "path": "/tmp/pm-rs-shared-account-release/pm-engine",
+      "sha256": "a4cc0d75c62ad27abc8f181d1078e5f7247d8ca25ff4ed44bb56b88ac9b94ba3"
+    },
+    "retained_paper_release": {
+      "bytes": 10628344,
+      "features": [
+        "paired-stream",
+        "paper"
+      ],
+      "path": "/tmp/pm-rs-shared-account-paper-release/pm-engine",
+      "sha256": "e0f813c8d642cd8507e5f0e075c0fe61dcd32c59fb3eac1760d3210724dfe2a5"
+    }
+  },
+  "builds": [
+    {
+      "command": "scripts/ci.sh",
+      "exit_code": 0,
+      "log": "/tmp/pm-rs-multi-instrument-final-ci.log",
+      "log_sha256": "5538a4df3f6c0d7492a65b0e9fed76bfaa361102b94b3f3fc860a3b05d6a40f3"
+    },
+    {
+      "command": "cargo build -p pm-engine -p pm-ctl --all-features --locked",
+      "exit_code": 0,
+      "log": "/tmp/pm-rs-multi-instrument-final-build-debug.log",
+      "log_sha256": "63804448cba74aba72c206a30c0893cebce3a47e3024c4275a193b6505c06905"
+    }
+  ],
+  "checks": [
+    {
+      "command": "cargo test -p pm-engine --all-features --locked --lib",
+      "exit_code": 0,
+      "ignored_occurrences": 0,
+      "log": "/tmp/pm-rs-multi-instrument-final-all-features.log",
+      "log_sha256": "3d98d770fddb499e6924b30d010f01fbf66c80c708e20a6d0102a99248e65c08",
+      "test_pass_occurrences": 137
+    },
+    {
+      "command": "cargo test -p pm-oms -p pm-risk -p pm-ledger --locked",
+      "exit_code": 0,
+      "ignored_occurrences": 0,
+      "log": "/tmp/pm-rs-multi-instrument-final-core.log",
+      "log_sha256": "91c138fe7c3b40f8904f16df7174e28116889f7236ceedaaf0dc2c18ac2566b8",
+      "test_pass_occurrences": 84
+    },
+    {
+      "command": "scripts/ci.sh",
+      "exit_code": 0,
+      "ignored_occurrences": 2,
+      "log": "/tmp/pm-rs-multi-instrument-final-ci.log",
+      "log_sha256": "5538a4df3f6c0d7492a65b0e9fed76bfaa361102b94b3f3fc860a3b05d6a40f3",
+      "test_pass_occurrences": 556
+    },
+    {
+      "command": "cargo clippy -p pm-ctl -p pm-engine --all-targets --all-features --locked -- -D warnings",
+      "exit_code": 0,
+      "ignored_occurrences": 0,
+      "log": "/tmp/pm-rs-multi-instrument-final-clippy.log",
+      "log_sha256": "905bfd9b0a39dfdcc3a2b9aa0f81d3c7c36104af8b1654f3e8d4eb8905457068",
+      "test_pass_occurrences": 0
+    },
+    {
+      "command": "cargo test --release -p pm-oms -p pm-risk -p pm-ledger --locked; cargo test --release -p pm-engine --all-features --locked --lib account::tests::; cargo test --release -p pm-engine --all-features --locked --lib malformed_receipt_metadata; cargo test --release -p pm-engine --all-features --locked --lib portfolio; cargo test --release -p pm-engine --all-features --locked --lib paper::tests::; cargo test --release -p pm-engine --all-features --locked --lib paired::tests::; cargo build --release -p pm-engine -p pm-ctl --features paired-stream,paper --locked; cargo build --release -p pm-engine --features paired-paper --locked",
+      "exit_code": 0,
+      "ignored_occurrences": 0,
+      "log": "/tmp/pm-rs-multi-instrument-final-optional.log",
+      "log_sha256": "8937091a92ccbb7a6dbd3d5674e054df5efb2b76e51d6bad0d3fff796b82b653",
+      "test_pass_occurrences": 127
+    }
+  ],
+  "dependencies": {
+    "added": 0,
+    "direct": 16,
+    "scope": "Default whole-workspace normal-edge graph; scripts/dep_count.sh",
+    "scoped_tree_packages": 100,
+    "third_party_packages": 86
+  },
+  "environment": {
+    "cargo_home": "/Users/a32107/Library/Caches/pm-rs-balance-cargo",
+    "cargo_incremental": false,
+    "machine": "arm64",
+    "os": "macOS-27.2-arm64-arm-64bit",
+    "python": "3.9.6",
+    "rustc": "rustc 1.93.0 (254b59607 2026-01-19)",
+    "rustup_home": "/tmp/pm-rs-review-rustup"
+  },
+  "live_orders_sent": 0,
+  "not_qualified": [
+    "shared automatic service/dispatch loop",
+    "full evidence-gated revival/quarantine rules",
+    "funded production multi-instrument balance/authorization qualification",
+    "live instrument registration/rollover",
+    "production durable automatic sends",
+    "real fill calibration",
+    "sustained entitled-feed shadow operation",
+    "Linux runtime",
+    "planned pm-kill and pm-recorder release roots"
+  ],
+  "oracle": {
+    "client": "polymarket-client==0.20.1",
+    "generator": "docs/evidence/signing/generate_portfolio_vectors.py",
+    "generator_sha256": "4fe84ce7fbde9fdb96bd04a6d5f58ed513eea6de3029e34854bc1d97153b2c70",
+    "network_sockets_disabled": true,
+    "path": "docs/evidence/signing/portfolio_vectors.json",
+    "regenerated_fixture_identical": true,
+    "reproduction_command": "python docs/evidence/signing/generate_portfolio_vectors.py /tmp/portfolio-vectors.json; cmp /tmp/portfolio-vectors.json docs/evidence/signing/portfolio_vectors.json",
+    "rows": 42,
+    "sha256": "868a48f7f9469a4bfa1c354dea084cfdc30d2f718fed2b084bd76cc5cacd404c",
+    "typed_data_source_sha256": "bc54d550dacee91f7b86481305a7b4ce23998f8b2ca1f635a097c0b317f88ba2",
+    "versions": {
+      "eth-abi": "5.2.0",
+      "eth-account": "0.13.7",
+      "eth-utils": "5.3.1"
+    },
+    "wallet_source_sha256": "a18ee84f3614970e654325b9f5394b21df1188ecb7849c00f00d946501436f26"
+  },
+  "process_commands": [
+    "python3 scripts/smoke_execution_compat.py --binary /tmp/pm-rs-multi-instrument-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-account-release/pm-engine --venue target/debug/pm-mock-exchange --output /tmp/pm-rs-multi-instrument-compat-debug.json",
+    "python3 scripts/smoke_execution_compat.py --binary /tmp/pm-rs-multi-instrument-release/pm-engine --legacy-binary /tmp/pm-rs-shared-account-release/pm-engine --venue target/debug/pm-mock-exchange --output /tmp/pm-rs-multi-instrument-compat-release.json",
+    "python3 scripts/smoke_v3.py --binary /tmp/pm-rs-multi-instrument-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-account-fault/pm-engine --mode session --buy-kind FAK",
+    "python3 scripts/smoke_v3.py --binary /tmp/pm-rs-multi-instrument-release/pm-engine --legacy-binary /tmp/pm-rs-shared-account-release/pm-engine --mode eoa",
+    "python3 scripts/smoke_v3.py --binary /tmp/pm-rs-multi-instrument-release/pm-engine --legacy-binary /tmp/pm-rs-shared-account-release/pm-engine --mode session --buy-kind FOK",
+    "python3 scripts/smoke_v3.py --binary /tmp/pm-rs-multi-instrument-fault/pm-engine --mode owner --post-only --crash-at after-response-commit",
+    "python3 scripts/smoke_paired.py --binary /tmp/pm-rs-multi-instrument-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-account-paper-release/pm-engine --crash --output /tmp/pm-rs-multi-instrument-paired-debug.json",
+    "python3 scripts/smoke_paired.py --binary /tmp/pm-rs-multi-instrument-paper-release/pm-engine --legacy-binary /tmp/pm-rs-shared-account-paper-release/pm-engine --output /tmp/pm-rs-multi-instrument-paired-release.json",
+    "python3 scripts/smoke_paper.py --binary /tmp/pm-rs-multi-instrument-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-account-paper-release/pm-engine --crash",
+    "python3 scripts/smoke_paper.py --binary /tmp/pm-rs-multi-instrument-paper-release/pm-engine --legacy-binary /tmp/pm-rs-shared-account-paper-release/pm-engine",
+    "python3 scripts/smoke_paired_stream.py --binary /tmp/pm-rs-multi-instrument-paper-release/pm-engine --offline-binary /tmp/pm-rs-multi-instrument-offline-release/pm-engine --parameters --output /tmp/pm-rs-multi-instrument-stream-release.json",
+    "python3 scripts/smoke_portfolio.py --binary /tmp/pm-rs-multi-instrument-fault/pm-engine --legacy-binary /tmp/pm-rs-shared-account-release/pm-engine --mode eoa --crash --maintenance --ctl /tmp/pm-rs-multi-instrument-fault/pm-ctl --output /tmp/pm-rs-multi-instrument-portfolio-debug.json",
+    "python3 scripts/smoke_portfolio.py --binary /tmp/pm-rs-multi-instrument-release/pm-engine --legacy-binary /tmp/pm-rs-shared-account-release/pm-engine --mode eoa --maintenance --ctl /tmp/pm-rs-multi-instrument-paper-release/pm-ctl --output /tmp/pm-rs-multi-instrument-portfolio-release-eoa.json",
+    "python3 scripts/smoke_portfolio.py --binary /tmp/pm-rs-multi-instrument-release/pm-engine --legacy-binary /tmp/pm-rs-shared-account-release/pm-engine --mode owner --output /tmp/pm-rs-multi-instrument-portfolio-release-owner.json",
+    "python3 scripts/smoke_portfolio.py --binary /tmp/pm-rs-multi-instrument-release/pm-engine --legacy-binary /tmp/pm-rs-shared-account-release/pm-engine --mode session --output /tmp/pm-rs-multi-instrument-portfolio-release-session.json"
+  ],
+  "production_placement_held": true,
+  "real_credentials_used": false,
+  "recorded_at_utc": "2026-11-28T23:11:34.121472+00:00",
+  "regression_checks": {
+    "before_fix_log_sha256": "a6fa2e754ff54dbd8c78889b8dedbb87316f54d8fa19a3e89b0f2a0180d03b35",
+    "focused_final_log_sha256": "bac4674b451872d1cc2ae396d1187a067c93490318d7b620abd61c6c1782716c",
+    "focused_final_pass_occurrences": 11,
+    "malformed_input_market_rejection_regression_passed": true,
+    "shared_cash_and_allowance_failed_before_fix": 2
+  },
+  "reports": {
+    "authenticated-crash.json": {
+      "bytes": 930,
+      "sha256": "3d5a5d659f5e5772ec7e1681f5ad00efa2aa8ecad2fd8c562d948dfda0421c1c"
+    },
+    "authenticated-debug-budget.json": {
+      "bytes": 1218,
+      "sha256": "a6deb2739608447d3e6909f0a14a009cb5e928785d801488bc92f28058f20eed"
+    },
+    "authenticated-release-eoa.json": {
+      "bytes": 1210,
+      "sha256": "3fa76a0ce95055c3c28dd4a2636edf1ca11e4d961ad24bf990d3e7847232b200"
+    },
+    "authenticated-release-session.json": {
+      "bytes": 1218,
+      "sha256": "6693376004e0e2e1249c3ec99725e1311664a2721826885049e92883c319751f"
+    },
+    "compatibility-debug.json": {
+      "bytes": 36613,
+      "sha256": "865848e590690903b5a26611fa1b69693a81f2250bcfc8eb129713014f3c28f4"
+    },
+    "compatibility-release.json": {
+      "bytes": 36613,
+      "sha256": "6dab472d9b3de809b59f7438d06858d203593bf9e1970eeb3566002497c7ad3a"
+    },
+    "manual-paper-debug.json": {
+      "bytes": 1051,
+      "sha256": "09b56c88daf28619198215aafa72aa3cc9cc20978db36e28c8244f145ca6676f"
+    },
+    "manual-paper-release.json": {
+      "bytes": 936,
+      "sha256": "3613a55d48e4a5f9a57d5bfb68aee439ce3bb1428fc200d9e2bbc563ddf84ada"
+    },
+    "paired-debug.json": {
+      "bytes": 2720,
+      "sha256": "5f3aa20fc76e87a1103ed154c452466677fd3c45b4b4d80843d64ad74a614a50"
+    },
+    "paired-release.json": {
+      "bytes": 2267,
+      "sha256": "db6977e8893e968414e43be19142abc77b9ac3d09c3c1ba46fe4bc5821beb84e"
+    },
+    "portfolio-debug.json": {
+      "bytes": 2172,
+      "sha256": "0d1a8689fefa271fdf4e0e197ce58f33b8a66c5f118350acf5403f660482f4d5"
+    },
+    "portfolio-release-eoa.json": {
+      "bytes": 2174,
+      "sha256": "ea0d74361cc4217e3b7ec706ae520a47b001bee2c85e32d3d310355dd9cf174f"
+    },
+    "portfolio-release-owner.json": {
+      "bytes": 2176,
+      "sha256": "855da099237de103835589d5a4cee81ab686333a9c431e270ce7020123155d61"
+    },
+    "portfolio-release-session.json": {
+      "bytes": 2178,
+      "sha256": "14dd527286d2ce5bb9d73d1cbda1818d96c9d1461bfb2922c4b28744d56cd377"
+    },
+    "stream-release.json": {
+      "bytes": 1159,
+      "sha256": "041aaffeb489580323d3e50446b5574a6b86a76abeee805ff71de59fbbc57e3f"
+    }
+  },
+  "skipped": [
+    "random_differential_full (opt-in 600k decode stress)",
+    "kill_full_matrix (opt-in journal stress)"
+  ],
+  "source": {
+    "base_commit": "0bcef5c6d93ee29365a8e7a90a82de80700344e4",
+    "final_binaries_built_after_last_rust_or_cargo_manifest_edit": true,
+    "patch_command": "git diff --cached --binary HEAD -- . :!docs/evidence/multi-instrument/**",
+    "patch_sha256": "7cc6edc7ad3e181f69790c4e747870b58655d647adb416aba4293ed176fa3ad1"
+  }
+}

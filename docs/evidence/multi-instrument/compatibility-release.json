@@ -1,0 +1,1072 @@
+{
+  "binary_sha256": "13dea47c15b86bc54b4071a075a4fef3fc91a70ab96b7d36c2462b6b09ec4876",
+  "both_readers_equal": true,
+  "cases": [
+    {
+      "blocked_sell_attempts": 0,
+      "case": "old_new_buy_sell",
+      "fault": null,
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": false,
+        "available_cash_micros": 10150000,
+        "available_shares_micros": 0,
+        "cash_fees_micros": 50000,
+        "cash_micros": 10150000,
+        "financial_pending": false,
+        "inventory_micros": 0,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 5000000,
+            "state": "Matched"
+          },
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 4900000,
+            "hash": "0x252e02b363d0b723175efb7a98f6ffa1d4aa7bd551d75475b9227984abaa05f9",
+            "held": 0,
+            "id": 2,
+            "matched_micros": 4900000,
+            "needs_reconcile": false,
+            "net_filled_micros": 4900000,
+            "state": "Matched"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 100000
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "fae76dd1d86fb97b92c1b092ab33344a91605bd48d233d999f1bac31eb613cb6"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "old"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "old"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "2c9274dcba10f355204cb81d75af19267332e02ff4b81ce474b4d8531e05b7a4",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "new"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "ffd8c4c3bba667d864a926ea622d0b370de8ea16ca695145f3a45f0402dece69",
+          "writer": "new"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "ae3706afecd6ee1a17ca0d8c9cfea40e7435270b4e7789b60ae00467cc1f1021",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "c77163230180e3118f1002bcec459cc93454b22350d3d5e2b5b402d48756714a",
+          "writer": "new"
+        },
+        {
+          "action": "recover",
+          "summary_sha256": "c77163230180e3118f1002bcec459cc93454b22350d3d5e2b5b402d48756714a",
+          "writer": "old"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 0,
+      "case": "old_new_reversal",
+      "fault": null,
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": false,
+        "available_cash_micros": 10000000,
+        "available_shares_micros": 0,
+        "cash_fees_micros": 0,
+        "cash_micros": 10000000,
+        "financial_pending": false,
+        "inventory_micros": 0,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 0,
+            "state": "Canceled"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 0
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "138cd11e64674a07f7c831719b1cec1847ab0f3c6874cd044b3bea71a3756492"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "old"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "old"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "2c9274dcba10f355204cb81d75af19267332e02ff4b81ce474b4d8531e05b7a4",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "2c9274dcba10f355204cb81d75af19267332e02ff4b81ce474b4d8531e05b7a4",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "new"
+        },
+        {
+          "action": "recover",
+          "summary_sha256": "6ce4b7c58d0227233a85775f22ca2d1fadd0846304d1e696d9ecbef3f7a50ef6",
+          "writer": "old"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 0,
+      "case": "old_new_first_reversed",
+      "fault": null,
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": false,
+        "available_cash_micros": 10000000,
+        "available_shares_micros": 0,
+        "cash_fees_micros": 0,
+        "cash_micros": 10000000,
+        "financial_pending": false,
+        "inventory_micros": 0,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 0,
+            "state": "Canceled"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 0
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "8d13ed4bbae21325486c335f06243c1aa0a3df385736395ff25800ff104b8f09"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "old"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "old"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "new"
+        },
+        {
+          "action": "recover",
+          "summary_sha256": "6ce4b7c58d0227233a85775f22ca2d1fadd0846304d1e696d9ecbef3f7a50ef6",
+          "writer": "old"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 2,
+      "case": "old_new_conflicting_terms",
+      "fault": "Settlement(ChangedExecution)",
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": true,
+        "available_cash_micros": 7970000,
+        "available_shares_micros": 4900000,
+        "cash_fees_micros": 30000,
+        "cash_micros": 7970000,
+        "financial_pending": false,
+        "inventory_micros": 4900000,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 5000000,
+            "state": "Matched"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 100000
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "28d1be49ad3a610db4cfb2de37e4110f8ee8da477acc2d1625dca9af43786021"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "old"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "old"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "3853eeaf730f078e2929887c0927dad27bd0dc3b6dd78c1aeb186af44c82b6fc",
+          "writer": "new"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 2,
+      "case": "old_new_conflicting_finality",
+      "fault": "Settlement(ConflictingFinality)",
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": true,
+        "available_cash_micros": 7970000,
+        "available_shares_micros": 4900000,
+        "cash_fees_micros": 30000,
+        "cash_micros": 7970000,
+        "financial_pending": false,
+        "inventory_micros": 4900000,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 5000000,
+            "state": "Matched"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 100000
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "7fc818e81ee367a29fa3ea81124154c323b7338aef589367441b411a95eedf8c"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "old"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "old"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "3853eeaf730f078e2929887c0927dad27bd0dc3b6dd78c1aeb186af44c82b6fc",
+          "writer": "new"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 2,
+      "case": "old_new_late_overfill",
+      "fault": null,
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": true,
+        "available_cash_micros": -540000,
+        "available_shares_micros": 6000000,
+        "cash_fees_micros": 100000,
+        "cash_micros": -540000,
+        "financial_pending": false,
+        "inventory_micros": 6000000,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 6000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 0,
+            "needs_reconcile": false,
+            "net_filled_micros": 6000000,
+            "state": "Canceled"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 0
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "19238af971fbb1c3e3fc008d3b637a081c3b77bbcc812e0b052bc361631d3050"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "4024e42d2717805eda69c7610e6f448376d7509afe94ff334a0d27b021e28c5f",
+          "writer": "old"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "3d750fceee8c14948d2857612a10c38d693439420b9e9f56c4867540ffc7e887",
+          "writer": "old"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "3097796caacb7bd21300853b6b3b9496d3cfcfae56900088e312d7381b2cd77e",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "2c4bb08044c777d244f13642107e00c26e7390e16973a110b737373be2ef8815",
+          "writer": "new"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 0,
+      "case": "new_old_buy_sell",
+      "fault": null,
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": false,
+        "available_cash_micros": 10150000,
+        "available_shares_micros": 0,
+        "cash_fees_micros": 50000,
+        "cash_micros": 10150000,
+        "financial_pending": false,
+        "inventory_micros": 0,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 5000000,
+            "state": "Matched"
+          },
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 4900000,
+            "hash": "0x252e02b363d0b723175efb7a98f6ffa1d4aa7bd551d75475b9227984abaa05f9",
+            "held": 0,
+            "id": 2,
+            "matched_micros": 4900000,
+            "needs_reconcile": false,
+            "net_filled_micros": 4900000,
+            "state": "Matched"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 100000
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "fae76dd1d86fb97b92c1b092ab33344a91605bd48d233d999f1bac31eb613cb6"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "new"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "new"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "2c9274dcba10f355204cb81d75af19267332e02ff4b81ce474b4d8531e05b7a4",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "old"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "ffd8c4c3bba667d864a926ea622d0b370de8ea16ca695145f3a45f0402dece69",
+          "writer": "old"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "ae3706afecd6ee1a17ca0d8c9cfea40e7435270b4e7789b60ae00467cc1f1021",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "c77163230180e3118f1002bcec459cc93454b22350d3d5e2b5b402d48756714a",
+          "writer": "old"
+        },
+        {
+          "action": "recover",
+          "summary_sha256": "c77163230180e3118f1002bcec459cc93454b22350d3d5e2b5b402d48756714a",
+          "writer": "new"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 0,
+      "case": "new_old_reversal",
+      "fault": null,
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": false,
+        "available_cash_micros": 10000000,
+        "available_shares_micros": 0,
+        "cash_fees_micros": 0,
+        "cash_micros": 10000000,
+        "financial_pending": false,
+        "inventory_micros": 0,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 0,
+            "state": "Canceled"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 0
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "138cd11e64674a07f7c831719b1cec1847ab0f3c6874cd044b3bea71a3756492"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "new"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "new"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "2c9274dcba10f355204cb81d75af19267332e02ff4b81ce474b4d8531e05b7a4",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "2c9274dcba10f355204cb81d75af19267332e02ff4b81ce474b4d8531e05b7a4",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "old"
+        },
+        {
+          "action": "recover",
+          "summary_sha256": "6ce4b7c58d0227233a85775f22ca2d1fadd0846304d1e696d9ecbef3f7a50ef6",
+          "writer": "new"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 0,
+      "case": "new_old_first_reversed",
+      "fault": null,
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": false,
+        "available_cash_micros": 10000000,
+        "available_shares_micros": 0,
+        "cash_fees_micros": 0,
+        "cash_micros": 10000000,
+        "financial_pending": false,
+        "inventory_micros": 0,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 0,
+            "state": "Canceled"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 0
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "8d13ed4bbae21325486c335f06243c1aa0a3df385736395ff25800ff104b8f09"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "new"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "new"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "old"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "e596c10d19b8fb881cff4ad0c94fed1575d7f103278b96291bd04f2731328de7",
+          "writer": "old"
+        },
+        {
+          "action": "recover",
+          "summary_sha256": "6ce4b7c58d0227233a85775f22ca2d1fadd0846304d1e696d9ecbef3f7a50ef6",
+          "writer": "new"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 2,
+      "case": "new_old_conflicting_terms",
+      "fault": "Settlement(ChangedExecution)",
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": true,
+        "available_cash_micros": 7970000,
+        "available_shares_micros": 4900000,
+        "cash_fees_micros": 30000,
+        "cash_micros": 7970000,
+        "financial_pending": false,
+        "inventory_micros": 4900000,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 5000000,
+            "state": "Matched"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 100000
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "28d1be49ad3a610db4cfb2de37e4110f8ee8da477acc2d1625dca9af43786021"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "new"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "new"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "3853eeaf730f078e2929887c0927dad27bd0dc3b6dd78c1aeb186af44c82b6fc",
+          "writer": "old"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 2,
+      "case": "new_old_conflicting_finality",
+      "fault": "Settlement(ConflictingFinality)",
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": true,
+        "available_cash_micros": 7970000,
+        "available_shares_micros": 4900000,
+        "cash_fees_micros": 30000,
+        "cash_micros": 7970000,
+        "financial_pending": false,
+        "inventory_micros": 4900000,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 5000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 5000000,
+            "needs_reconcile": false,
+            "net_filled_micros": 5000000,
+            "state": "Matched"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 100000
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "7fc818e81ee367a29fa3ea81124154c323b7338aef589367441b411a95eedf8c"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "16910f0a29ad23ada85849406d47649482a9815a9d755988de2719b2e54e8625",
+          "writer": "new"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "a702ab288f6fd9634a47e271efdbe3c9bfa7def87cc04a496d73c8c547536495",
+          "writer": "new"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "b4fdfdd142e041c7710c76685b4681efcbafb42bc9a38f48f11857fc832cd620",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "6344ef5b569a4715ceb156b7c06d247cb725241e4105ef31dafd8a8f44992f05",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "3853eeaf730f078e2929887c0927dad27bd0dc3b6dd78c1aeb186af44c82b6fc",
+          "writer": "old"
+        }
+      ]
+    },
+    {
+      "blocked_sell_attempts": 2,
+      "case": "new_old_late_overfill",
+      "fault": null,
+      "final": {
+        "account": {
+          "builder": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "chain_id": 137,
+          "exchange": "0xe111180000d2663c0091e4f400237545b87b996b",
+          "maker": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+          "metadata": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "protocol_version": 2,
+          "signature_type": 0,
+          "signer": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+        },
+        "accounting_version": 2,
+        "alarm": true,
+        "available_cash_micros": -540000,
+        "available_shares_micros": 6000000,
+        "cash_fees_micros": 100000,
+        "cash_micros": -540000,
+        "financial_pending": false,
+        "inventory_micros": 6000000,
+        "mode": "loopback",
+        "orders": [
+          {
+            "discovered_trades": 0,
+            "discovery_cursor": null,
+            "discovery_error": null,
+            "discovery_pending": false,
+            "executed_micros": 6000000,
+            "hash": "0xac2e3e71a01fae00126ae0512368c651a2bfae7dc0d4999ace5b75473f1dec27",
+            "held": 0,
+            "id": 1,
+            "matched_micros": 0,
+            "needs_reconcile": false,
+            "net_filled_micros": 6000000,
+            "state": "Canceled"
+          }
+        ],
+        "placement_hold": false,
+        "share_fees_micros": 0
+      },
+      "journal_segments": [
+        [
+          "seg-00000000000000000001.pmj",
+          "19238af971fbb1c3e3fc008d3b637a081c3b77bbcc812e0b052bc361631d3050"
+        ]
+      ],
+      "prefixes": [
+        {
+          "action": "init",
+          "summary_sha256": "4024e42d2717805eda69c7610e6f448376d7509afe94ff334a0d27b021e28c5f",
+          "writer": "new"
+        },
+        {
+          "action": "place",
+          "summary_sha256": "3d750fceee8c14948d2857612a10c38d693439420b9e9f56c4867540ffc7e887",
+          "writer": "new"
+        },
+        {
+          "action": "cancel",
+          "summary_sha256": "3097796caacb7bd21300853b6b3b9496d3cfcfae56900088e312d7381b2cd77e",
+          "writer": "new"
+        },
+        {
+          "action": "execution",
+          "summary_sha256": "2c4bb08044c777d244f13642107e00c26e7390e16973a110b737373be2ef8815",
+          "writer": "old"
+        }
+      ]
+    }
+  ],
+  "journal_unchanged_by_readers": true,
+  "legacy_binary_sha256": "a4cc0d75c62ad27abc8f181d1078e5f7247d8ca25ff4ed44bb56b88ac9b94ba3",
+  "live_orders": 0,
+  "venue_sha256": "e6ac796f5a540e6d17f5a034869d184c73583008ffa02886168f0e525b117795"
+}

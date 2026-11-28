@@ -230,7 +230,9 @@ impl Engine {
                     ReconcileRecord::BookFeed(record) => a.apply_book_feed(&record)?,
                     ReconcileRecord::Market(record) => {
                         if let crate::markets::Event::Round { observation, .. } = &record.market {
+                            let instrument = a.scoped_instrument(record.instrument)?;
                             let binding = &a
+                                .instrument(instrument)?
                                 .market
                                 .as_ref()
                                 .ok_or(Error::Invalid("market round without binding"))?
@@ -579,6 +581,7 @@ impl Engine {
     }
     fn place(&mut self, transport: Transport<'_>, input: Input) -> Result<()> {
         self.stop.check()?;
+        let instrument = self.account.input_instrument(&input)?;
         require(
             self.account
                 .runtime
@@ -595,7 +598,7 @@ impl Engine {
             self.account.clock.is_none() || self.time_lease.is_some(),
             "clock sample unavailable",
         )?;
-        self.refresh_market()?;
+        self.refresh_market_for(instrument)?;
         self.check_market_order(&input)?;
         require(
             !self.placement_hold
@@ -624,7 +627,7 @@ impl Engine {
         self.tick_authorizations()?;
         self.check_runtime_clock()?;
         self.check_market_order(&input)?;
-        self.account.spendable()?;
+        self.account.spendable_for(instrument)?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;
@@ -691,7 +694,7 @@ impl Engine {
                     expected: &expected,
                     stop: &self.stop,
                 };
-                let result = if let Some(market) = &self.account.market {
+                let result = if let Some(market) = &self.account.instrument(instrument)?.market {
                     let clock = self
                         .time_lease
                         .as_ref()
@@ -833,22 +836,46 @@ impl Engine {
         apply_control(&mut self.account, &control)
     }
     fn record_balances(&mut self, event: BalanceEvent) -> Result<()> {
-        let record = self.account.plan_balances(event)?;
+        self.record_balances_for(self.account.primary.id, event)
+    }
+    fn record_balances_for(
+        &mut self,
+        instrument: pm_types::InstrumentId,
+        event: BalanceEvent,
+    ) -> Result<()> {
+        let record = self.account.plan_balances_for(instrument, event)?;
         append(&mut self.writer, 13, &record)?;
         commit(&mut self.writer)?;
         checkpoint("after-balance-commit")?;
         self.account.apply_balances(&record)
     }
     fn tick_balances(&mut self) -> Result<()> {
-        if let Some(tracking) = &self.account.balances {
-            let at = transport::timestamp()?;
-            if at != tracking.state.snapshot().as_of {
-                self.record_balances(BalanceEvent::Tick { at })?;
-            }
+        let at = transport::timestamp()?;
+        let instruments: Vec<_> = self
+            .account
+            .instrument_ids()
+            .filter(|id| {
+                self.account.instrument(*id).is_ok_and(|a| {
+                    a.balances
+                        .as_ref()
+                        .is_some_and(|b| b.state.snapshot().as_of != at)
+                })
+            })
+            .collect();
+        for instrument in instruments {
+            self.record_balances_for(instrument, BalanceEvent::Tick { at })?;
         }
         Ok(())
     }
     fn reconcile_balances(&mut self, path: &Path) -> Result<()> {
+        self.reconcile_balances_for(self.account.primary.id, path)
+    }
+    fn reconcile_balances_for(
+        &mut self,
+        instrument: pm_types::InstrumentId,
+        path: &Path,
+    ) -> Result<()> {
+        self.account.instrument(instrument)?;
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Providers {
@@ -859,36 +886,39 @@ impl Engine {
             &providers.providers,
             self.account.identity.positions()?,
         )?;
-        if let Some(tracking) = &self.account.balances {
+        if let Some(tracking) = &self.account.instrument(instrument)?.balances {
             require(
                 &tracking.binding == rpc.binding(),
                 "balance provider configuration changed",
             )?;
         } else {
-            self.record_balances(BalanceEvent::Bind {
-                at: transport::timestamp()?,
-                binding: rpc.binding().clone(),
-            })?;
+            self.record_balances_for(
+                instrument,
+                BalanceEvent::Bind {
+                    at: transport::timestamp()?,
+                    binding: rpc.binding().clone(),
+                },
+            )?;
         }
         let start = std::time::Instant::now();
-        let evidence = rpc.read(
-            self.account.identity.maker,
-            pm_types::InstrumentId::from_decimal_str(&self.account.opening.token)?,
-        );
+        let evidence = rpc.read(self.account.identity.maker, instrument);
         let elapsed_ms = u64::try_from(start.elapsed().as_millis())
             .map_err(|_| Error::Invalid("balance duration overflow"))?;
         let at = transport::timestamp()?;
         checkpoint("after-balance-read")?;
-        self.record_balances(BalanceEvent::Round {
-            at,
-            elapsed_ms,
-            evidence: Box::new(evidence),
-        })
+        self.record_balances_for(
+            instrument,
+            BalanceEvent::Round {
+                at,
+                elapsed_ms,
+                evidence: Box::new(evidence),
+            },
+        )
     }
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -912,6 +942,32 @@ pub fn run(args: Vec<String>) -> Result<String> {
     #[cfg(feature = "paper")]
     if command.starts_with("paper-") {
         return crate::paper::run(command, dir, &rest);
+    }
+    if let ("init-portfolio", [cash, assets, identity, config]) = (command, rest.as_slice()) {
+        let portfolio = crate::instruments::read(Path::new(assets))?;
+        let first = portfolio
+            .first()
+            .ok_or(Error::Invalid("empty portfolio"))?
+            .clone();
+        let identity = crate::identity::Identity::from_json(&read_input(Path::new(identity))?)?;
+        let client = transport::client(Path::new(config))?;
+        require(
+            identity.signer == client.credentials().address(),
+            "credential signer differs from account",
+        )?;
+        let engine = Engine::initialize(
+            dir,
+            Opening {
+                portfolio: Some(portfolio),
+                version: 6,
+                cash: cash.parse().map_err(|_| Error::Invalid("cash"))?,
+                token: first.token,
+                tick: first.tick,
+                identity: Some(identity),
+                clob: Some(client.binding().clone()),
+            },
+        )?;
+        return engine.account.summary(false);
     }
     if matches!(command, "init" | "init-account" | "init-clob") {
         let (cash, token, identity) = match (command, rest.as_slice()) {
@@ -938,6 +994,7 @@ pub fn run(args: Vec<String>) -> Result<String> {
         let engine = Engine::initialize(
             dir,
             Opening {
+                portfolio: None,
                 version: if clob.is_some() {
                     if identity.is_some_and(|i| !i.wallet_signer.is_owner()) {
                         5
@@ -964,8 +1021,30 @@ pub fn run(args: Vec<String>) -> Result<String> {
         ("info", []) => {}
         ("check-clock", []) => engine.refresh_clock(true)?,
         ("check-market", [config]) => engine.check_market(Path::new(config))?,
+        ("check-market", [token, config]) => engine.check_market_for(
+            pm_types::InstrumentId::from_decimal_str(token)?,
+            Path::new(config),
+        )?,
         ("reconcile-balances", [config]) => engine.reconcile_balances(Path::new(config))?,
+        ("reconcile-balances", [token, config]) => engine.reconcile_balances_for(
+            pm_types::InstrumentId::from_decimal_str(token)?,
+            Path::new(config),
+        )?,
         ("check-authorizations", [config]) => engine.check_authorizations(Path::new(config))?,
+        ("check-authorizations", [token, config]) => engine.check_authorizations_for(
+            pm_types::InstrumentId::from_decimal_str(token)?,
+            Path::new(config),
+        )?,
+        ("resume-balances", [token, approval]) => {
+            engine.tick_balances()?;
+            engine.record_balances_for(
+                pm_types::InstrumentId::from_decimal_str(token)?,
+                BalanceEvent::Resume {
+                    at: transport::timestamp()?,
+                    approval: (*approval).into(),
+                },
+            )?;
+        }
         ("resume-balances", [approval]) => {
             engine.tick_balances()?;
             engine.record_balances(BalanceEvent::Resume {

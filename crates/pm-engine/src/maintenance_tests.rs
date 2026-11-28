@@ -39,7 +39,7 @@ fn scheduler_delay_cannot_turn_old_evidence_into_fresh_funds() {
     work.complete(&mut engine, job.clone(), Outcome::Balances(proof), aged)
         .unwrap();
     assert_eq!(
-        engine.account.balances.as_ref().unwrap().rpc_fault,
+        engine.account.primary.balances.as_ref().unwrap().rpc_fault,
         Some(pm_venue::BalanceRpcFault::Deadline)
     );
     assert!(engine.account.balance_budget().unwrap().is_none());
@@ -137,4 +137,34 @@ fn replayed_unfinished_scan_requires_a_new_head_pass_before_placement() {
     assert!(!work.fresh(&engine.account));
     assert_eq!(finish_page(&mut engine, &mut work, None), "MA==");
     assert!(work.fresh(&engine.account));
+}
+
+#[test]
+fn portfolio_balance_lane_rotates_over_due_instruments() {
+    let (_dir, mut engine) = crate::engine::tests::portfolio::opened();
+    let mut work = maintenance(&mut engine);
+    let now = Instant::now();
+    let a = pm_types::InstrumentId::from_decimal_str("1234").unwrap();
+    let b = pm_types::InstrumentId::from_decimal_str("5678").unwrap();
+    for expected in [a, b, a] {
+        let Some(Job::Balances { token, .. }) =
+            work.prepare(&mut engine, Lane::Balances, now).unwrap()
+        else {
+            panic!("expected a balance job");
+        };
+        assert_eq!(token, expected);
+    }
+    work.balances_due.insert(a, after(now, 1000).unwrap());
+    let Some(Job::Balances { token, .. }) = work.prepare(&mut engine, Lane::Balances, now).unwrap()
+    else {
+        panic!("expected second instrument")
+    };
+    assert_eq!(token, b);
+    assert!(engine.account.instrument(a).unwrap().balances.is_some());
+    assert!(engine
+        .account
+        .instrument(b)
+        .unwrap()
+        .authorizations
+        .is_some());
 }

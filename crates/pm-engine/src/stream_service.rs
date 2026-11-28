@@ -63,6 +63,7 @@ impl Feed {
         })?;
         let book = &engine
             .account
+            .primary
             .book_feed
             .as_ref()
             .ok_or(Error::Invalid("book stream state"))?
@@ -83,6 +84,7 @@ impl Feed {
         let connection = self.reader.status()?;
         let age = self.last_book.map(|t| t.elapsed());
         let live = account
+            .primary
             .book_feed
             .as_ref()
             .is_some_and(|b| b.book.ready() && b.book.generation() == connection.generation)

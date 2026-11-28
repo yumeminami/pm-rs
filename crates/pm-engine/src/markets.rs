@@ -4,6 +4,7 @@ use crate::{
     require, Error, Result,
 };
 use pm_feeds::{MarketBinding, MarketFault, MarketObservation, Route};
+use pm_types::InstrumentId;
 use pm_venue::TimePoint;
 use serde::{Deserialize, Serialize};
 
@@ -159,6 +160,8 @@ pub enum Event {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<[u8; 32]>,
     pub market: Event,
     decision: Tracking,
 }
@@ -176,21 +179,32 @@ impl Account {
         }
     }
     pub fn market_ready(&self) -> bool {
-        self.market.as_ref().is_none_or(|market| {
-            market.ready()
-                && self.clock.as_ref().is_some_and(|clock| {
-                    market.clock_generation == clock.generation
-                        && clock.bounds().is_some_and(|bounds| {
-                            market.meta().is_ok_and(|meta| {
-                                pm_oms::check_market_window(meta, bounds, pm_types::OrderType::Fak)
+        self.market_ready_for(self.primary.id).unwrap_or(false)
+    }
+    pub fn market_ready_for(&self, instrument: InstrumentId) -> Result<bool> {
+        Ok(self
+            .instrument(instrument)?
+            .market
+            .as_ref()
+            .is_none_or(|market| {
+                market.ready()
+                    && self.clock.as_ref().is_some_and(|clock| {
+                        market.clock_generation == clock.generation
+                            && clock.bounds().is_some_and(|bounds| {
+                                market.meta().is_ok_and(|meta| {
+                                    pm_oms::check_market_window(
+                                        meta,
+                                        bounds,
+                                        pm_types::OrderType::Fak,
+                                    )
                                     .is_ok()
+                                })
                             })
-                        })
-                })
-        })
+                    })
+            }))
     }
     pub fn market_order_allowed(&self, input: &Input) -> Result<()> {
-        let Some(market) = &self.market else {
+        let Some(market) = &self.instrument(self.input_instrument(input)?)?.market else {
             return Ok(());
         };
         let clock = self
@@ -215,17 +229,19 @@ impl Account {
         )
         .map_err(|_| Error::Invalid("market LocalPolicy rejected"))
     }
-    fn next_market(&self, event: &Event) -> Result<Tracking> {
+    fn next_market(&self, instrument: InstrumentId, event: &Event) -> Result<Tracking> {
         require(
             self.opening.version >= 4 && self.clock.is_some(),
             "market requires authenticated account and clock",
         )?;
         if let Event::Bind { binding } = event {
-            require(self.market.is_none(), "market already bound")?;
+            require(
+                self.instrument(instrument)?.market.is_none(),
+                "market already bound",
+            )?;
             binding.validate()?;
             require(
-                binding.instrument
-                    == pm_types::InstrumentId::from_decimal_str(&self.opening.token)?.bytes(),
+                binding.instrument == instrument.bytes(),
                 "market/account instrument",
             )?;
             return Ok(Tracking {
@@ -243,6 +259,7 @@ impl Account {
             });
         }
         let mut next = self
+            .instrument(instrument)?
             .market
             .clone()
             .ok_or(Error::Invalid("market not bound"))?;
@@ -300,6 +317,14 @@ impl Account {
                 next.evaluate(self, *clock_generation, *point)?;
                 next.last_order = None;
                 if let Some(input) = order {
+                    if self.opening.version == 6 {
+                        require(
+                            !input
+                                .intent()
+                                .is_ok_and(|intent| intent.instrument() != instrument),
+                            "market check instrument differs",
+                        )?;
+                    }
                     let reason = if let Some(fault) = next.fault {
                         Some(format!("{fault:?}"))
                     } else {
@@ -332,19 +357,21 @@ impl Account {
         }
         Ok(next)
     }
-    pub fn plan_market(&self, event: Event) -> Result<Record> {
+    pub fn plan_market_for(&self, instrument: InstrumentId, event: Event) -> Result<Record> {
         Ok(Record {
-            decision: self.next_market(&event)?,
+            instrument: self.scope(instrument)?,
+            decision: self.next_market(instrument, &event)?,
             market: event,
         })
     }
     pub fn apply_market(&mut self, record: &Record) -> Result<()> {
-        let next = self.next_market(&record.market)?;
+        let instrument = self.scoped_instrument(record.instrument)?;
+        let next = self.next_market(instrument, &record.market)?;
         require(
             next == record.decision,
             "market decision differs from evidence",
         )?;
-        self.market = Some(next);
+        self.instrument_mut(instrument)?.market = Some(next);
         Ok(())
     }
 }

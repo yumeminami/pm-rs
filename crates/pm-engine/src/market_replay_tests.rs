@@ -159,7 +159,14 @@ fn position_metadata_requires_v3_identity_and_replays_with_its_raw_evidence() {
                 .record_market(serde_json::from_value(row["market"].clone()).unwrap())
                 .unwrap();
         }
-        let binding = engine.account.market.as_ref().unwrap().binding.clone();
+        let binding = engine
+            .account
+            .primary
+            .market
+            .as_ref()
+            .unwrap()
+            .binding
+            .clone();
         let old: pm_feeds::MarketObservation =
             serde_json::from_value(f["records"][2]["market"]["observation"].clone()).unwrap();
         let mut raw: serde_json::Value =
@@ -218,6 +225,7 @@ fn position_metadata_requires_v3_identity_and_replays_with_its_raw_evidence() {
             assert_eq!(
                 engine
                     .account
+                    .primary
                     .market
                     .as_ref()
                     .unwrap()

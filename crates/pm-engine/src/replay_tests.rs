@@ -20,6 +20,9 @@ mod market_replay;
 #[path = "post_only_tests.rs"]
 mod post_only;
 
+#[path = "portfolio_tests.rs"]
+pub(in crate::engine) mod portfolio;
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct Directory(pub(crate) PathBuf);
 impl Drop for Directory {
@@ -36,6 +39,7 @@ pub(super) fn prepared(version: u8) -> (Directory, Engine, [u8; 32]) {
     let mut engine = Engine::initialize(
         &dir.0,
         Opening {
+            portfolio: None,
             clob: None,
             identity: None,
             version,
@@ -270,6 +274,7 @@ fn private_prepared_with_protocol(
     let mut engine = Engine::initialize(
         &dir.0,
         Opening {
+            portfolio: None,
             version: if role.is_owner() { 4 } else { 5 },
             cash: 10_000_000,
             token: "1234".into(),

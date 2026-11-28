@@ -1,5 +1,14 @@
 # Release dependencies
 
+## Authenticated portfolios
+
+Format-6 engine accounts add bounded instrument qualification and scoped control
+commands using existing crates. One read worker and one account writer serve all
+instruments; no additional task, thread or external runtime package is introduced.
+The independent portfolio signing oracle uses the same pinned Python SDK as the
+existing V3 fixtures and is not part of release dependencies. See
+[account and qualification design](docs/MULTI_INSTRUMENT_ACCOUNT.md).
+
 ## Shared execution account
 
 The existing engine paths now use one account container for the private ledger

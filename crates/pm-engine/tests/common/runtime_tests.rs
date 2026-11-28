@@ -38,6 +38,7 @@ fn maintenance_qualifies_funds_and_permissions_and_survives_key_and_rpc_failures
             &s,
             1,
             pm_ctl::Action::ResumeBalances {
+                instrument: None,
                 approval: "not-latched".into()
             }
         )

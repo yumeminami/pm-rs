@@ -45,8 +45,14 @@ reversals and risk changes in all three paths; paper phases are output projectio
 One execution account now owns the private order map and ledger in all three
 paths. It validates execution changes before committing money and order progress
 together, and sums cash reservations globally and share reservations per instrument.
-The shared automatic service/dispatch loop and the full evidence-gated
-revival/quarantine rules still need integration. [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
+Authenticated format-6 portfolio accounts now bind up to 256 instruments to that
+same cash owner, with instrument-specific balance, authorization and market
+records. Every bound balance and observed allowance/operator restriction applies
+to shared funds, including while a token's challenge is being refreshed.
+Existing signed transport and recovery handle both legs; the read worker
+rotates over their qualifications. [Portfolio initialization and commands](docs/MULTI_INSTRUMENT_ACCOUNT.md).
+The shared automatic strategy dispatch loop, live instrument rollover and full
+evidence-gated revival/quarantine rules still need integration. [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
 [shared order risk](docs/SHARED_ORDER_RISK.md) and
 [shared order lifecycle](docs/SHARED_ORDER_LIFECYCLE.md), and
 [shared account transactions](docs/SHARED_EXECUTION_ACCOUNT.md).

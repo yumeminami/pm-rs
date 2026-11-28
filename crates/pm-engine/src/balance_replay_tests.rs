@@ -14,7 +14,7 @@ pub(super) fn bind(engine: &mut Engine, at: u64) {
         .unwrap();
 }
 pub(in crate::engine) fn round(engine: &Engine, at: u64, height: u64) -> BalanceEvent {
-    let tracking = engine.account.balances.as_ref().unwrap();
+    let tracking = engine.account.primary.balances.as_ref().unwrap();
     let mut observations = Vec::new();
     let block = json!({"height":height,"hash":([3;32].to_vec()),"timestamp":at});
     for provider in tracking.binding.providers {
@@ -56,7 +56,7 @@ fn immutable_account_rejects_another_ledgers_provider_binding() {
                     .clone()
             })
             .is_err());
-        assert!(engine.account.balances.is_none());
+        assert!(engine.account.primary.balances.is_none());
     }
 }
 
@@ -134,7 +134,14 @@ fn replay_recomputes_balance_decision_and_rejects_record_substitution() {
             "binding" => {
                 value["balance"] = serde_json::to_value(BalanceEvent::Bind {
                     at: 1_001,
-                    binding: engine.account.balances.as_ref().unwrap().binding.clone(),
+                    binding: engine
+                        .account
+                        .primary
+                        .balances
+                        .as_ref()
+                        .unwrap()
+                        .binding
+                        .clone(),
                 })
                 .unwrap()
             }

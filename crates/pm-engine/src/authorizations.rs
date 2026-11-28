@@ -33,6 +33,9 @@ pub struct Tracking {
     generation: u64,
     pending: Option<AuthorizationContext>,
     completed: Option<Completion>,
+    /// Format 6 retains shared restrictions across a token-specific refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shared: Option<Completion>,
     fault: Option<Fault>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -62,6 +65,8 @@ pub enum Event {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<[u8; 32]>,
     pub authorization: Event,
     decision: Tracking,
 }
@@ -85,12 +90,27 @@ impl Tracking {
     }
 }
 impl Account {
-    fn qualified_block(&self) -> Result<BalanceBlock> {
+    #[cfg(test)]
+    pub fn authorization_context(&self) -> Result<AuthorizationContext> {
+        self.authorization_context_for(self.primary.id)
+    }
+    #[cfg(test)]
+    pub fn plan_authorizations(&self, event: Event) -> Result<Record> {
+        self.plan_authorizations_for(self.primary.id, event)
+    }
+    pub fn authorization_budget(&self) -> Result<Option<Amounts>> {
+        self.authorization_budget_for(self.primary.id)
+    }
+    pub fn authorization_summary(&self) -> Result<serde_json::Value> {
+        self.authorization_summary_for(self.primary.id)
+    }
+    fn qualified_block(&self, instrument: InstrumentId) -> Result<BalanceBlock> {
         require(
-            self.balance_budget()?.is_some(),
+            self.balance_budget_for(instrument)?.is_some(),
             "authorization requires qualified funds",
         )?;
         let sample = self
+            .instrument(instrument)?
             .balances
             .as_ref()
             .and_then(|b| b.state.snapshot().last)
@@ -101,8 +121,12 @@ impl Account {
             timestamp: sample.block_time,
         })
     }
-    pub fn authorization_context(&self) -> Result<AuthorizationContext> {
+    pub fn authorization_context_for(
+        &self,
+        instrument: InstrumentId,
+    ) -> Result<AuthorizationContext> {
         let generation = self
+            .instrument(instrument)?
             .authorizations
             .as_ref()
             .ok_or(Error::Invalid("authorization not bound"))?
@@ -115,25 +139,29 @@ impl Account {
             signer: self.identity.signer,
             signature_type: self.identity.signature_type,
             wallet_signer: self.identity.wallet_signer,
-            token: InstrumentId::from_decimal_str(&self.opening.token)?.bytes(),
-            block: self.qualified_block()?,
+            token: instrument.bytes(),
+            block: self.qualified_block(instrument)?,
             generation,
         })
     }
-    fn next_authorizations(&self, event: &Event) -> Result<Tracking> {
+    fn next_authorizations(&self, instrument: InstrumentId, event: &Event) -> Result<Tracking> {
         require(
             self.opening.version >= 4,
             "authorization requires authenticated account",
         )?;
         if let Event::Bind { at, binding } = event {
-            require(self.authorizations.is_none(), "authorization already bound")?;
+            require(
+                self.instrument(instrument)?.authorizations.is_none(),
+                "authorization already bound",
+            )?;
             binding.validate()?;
             require(
                 binding.version == self.identity.wallet_signer.authorization_version(),
                 "authorization signer policy differs",
             )?;
             require(
-                self.balances
+                self.instrument(instrument)?
+                    .balances
                     .as_ref()
                     .is_some_and(|b| b.binding == binding.balances),
                 "authorization balance providers differ",
@@ -144,17 +172,19 @@ impl Account {
                 generation: 0,
                 pending: None,
                 completed: None,
+                shared: None,
                 fault: Some(Fault::Pending),
             });
         }
         let mut next = self
+            .instrument(instrument)?
             .authorizations
             .clone()
             .ok_or(Error::Invalid("authorization not bound"))?;
         match event {
             Event::Begin { at, context } => {
                 require(
-                    *context == self.authorization_context()?,
+                    *context == self.authorization_context_for(instrument)?,
                     "authorization challenge context differs",
                 )?;
                 context.validate()?;
@@ -188,6 +218,9 @@ impl Account {
                                 at: *at,
                                 reading,
                             });
+                            if self.opening.version == 6 {
+                                next.shared = next.completed.clone();
+                            }
                         }
                         AuthorizationOutcome::Fault(fault) => next.fault = Some(Fault::Rpc(fault)),
                     }
@@ -212,23 +245,30 @@ impl Account {
         }
         Ok(next)
     }
-    pub fn plan_authorizations(&self, authorization: Event) -> Result<Record> {
+    pub fn plan_authorizations_for(
+        &self,
+        instrument: InstrumentId,
+        authorization: Event,
+    ) -> Result<Record> {
         Ok(Record {
-            decision: self.next_authorizations(&authorization)?,
+            instrument: self.scope(instrument)?,
+            decision: self.next_authorizations(instrument, &authorization)?,
             authorization,
         })
     }
     pub fn apply_authorizations(&mut self, record: &Record) -> Result<()> {
-        let next = self.next_authorizations(&record.authorization)?;
+        let instrument = self.scoped_instrument(record.instrument)?;
+        let next = self.next_authorizations(instrument, &record.authorization)?;
         require(
             next == record.decision,
             "authorization decision differs from evidence",
         )?;
-        self.authorizations = Some(next);
+        self.instrument_mut(instrument)?.authorizations = Some(next);
         Ok(())
     }
-    pub fn authorization_budget(&self) -> Result<Option<Amounts>> {
+    pub fn authorization_budget_for(&self, instrument: InstrumentId) -> Result<Option<Amounts>> {
         let tracking = self
+            .instrument(instrument)?
             .authorizations
             .as_ref()
             .ok_or(Error::Invalid("authorization not bound"))?;
@@ -239,23 +279,24 @@ impl Account {
         {
             return Ok(None);
         }
-        let Some(funds) = self.balance_budget()? else {
+        let Some(funds) = self.balance_budget_for(instrument)? else {
             return Ok(None);
         };
         let balances = self
+            .instrument(instrument)?
             .balances
             .as_ref()
             .ok_or(Error::Invalid("authorization balances"))?;
         let at = tracking.as_of.max(balances.state.snapshot().as_of);
         if at < completed.at
             || at.saturating_sub(completed.at) > pm_reconcile::FRESH_SECONDS
-            || self.qualified_block()? != completed.context.block
+            || self.qualified_block(instrument)? != completed.context.block
         {
             return Ok(None);
         }
-        let debts = self.balance_debts(completed.context.block.height)?;
+        let debts = self.balance_debts_for(instrument, completed.context.block.height)?;
         require(debts.nonnegative(), "negative authorization debts")?;
-        Ok(Some(Amounts {
+        let mut budget = Amounts {
             cash: funds.cash.min(
                 completed
                     .reading
@@ -268,11 +309,33 @@ impl Account {
             } else {
                 0
             },
-        }))
+        };
+        if self.opening.version == 6 {
+            for id in self.instrument_ids() {
+                let Some(shared) = self
+                    .instrument(id)?
+                    .authorizations
+                    .as_ref()
+                    .and_then(|a| a.shared.as_ref())
+                else {
+                    continue;
+                };
+                let debts = self.balance_debts_for(id, shared.context.block.height)?;
+                require(debts.nonnegative(), "negative shared authorization debts")?;
+                budget.cash = budget
+                    .cash
+                    .min(shared.reading.cash_cap().saturating_sub(debts.cash).max(0));
+                if !shared.reading.sell_approved {
+                    budget.shares = 0;
+                }
+            }
+        }
+        Ok(Some(budget))
     }
-    pub fn authorization_summary(&self) -> Result<serde_json::Value> {
-        let budget = self.authorization_budget()?;
+    pub fn authorization_summary_for(&self, instrument: InstrumentId) -> Result<serde_json::Value> {
+        let budget = self.authorization_budget_for(instrument)?;
         let tracking = self
+            .instrument(instrument)?
             .authorizations
             .as_ref()
             .ok_or(Error::Invalid("authorization not bound"))?;

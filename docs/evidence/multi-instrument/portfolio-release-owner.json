@@ -1,0 +1,64 @@
+{
+  "binary_sha256": "13dea47c15b86bc54b4071a075a4fef3fc91a70ab96b7d36c2462b6b09ec4876",
+  "counts": {
+    "authorization": 40,
+    "balance_tokens": {
+      "483658073380911891008354985578278634084779236756921550288614049073602756608": 12,
+      "483658073380911891008354985578278634084779236756921550288614049073602756609": 12
+    },
+    "delete": 0,
+    "get": 8,
+    "market": 2,
+    "post": 4,
+    "receipt": 24
+  },
+  "crash": false,
+  "cross_instrument_sell_refused": true,
+  "final_cash_micros": 10940000,
+  "keyless_replay_identical": true,
+  "legacy_binary_sha256": "a4cc0d75c62ad27abc8f181d1078e5f7247d8ca25ff4ed44bb56b88ac9b94ba3",
+  "live_orders_sent": 0,
+  "maintenance_both_instruments": false,
+  "mode": "owner",
+  "old_reader_refused_without_journal_mutation": true,
+  "per_instrument_market_bound": true,
+  "real_credentials_used": false,
+  "redacted_journal": true,
+  "sdk_vectors_sha256": "868a48f7f9469a4bfa1c354dea084cfdc30d2f718fed2b084bd76cc5cacd404c",
+  "shared_allowance_and_cash": true,
+  "signed_wire_matches_sdk": true,
+  "snapshots": [
+    {
+      "after_order": 1,
+      "cash": 7980000,
+      "inventories": {
+        "483658073380911891008354985578278634084779236756921550288614049073602756608": 5000000,
+        "483658073380911891008354985578278634084779236756921550288614049073602756609": 0
+      }
+    },
+    {
+      "after_order": 2,
+      "cash": 5960000,
+      "inventories": {
+        "483658073380911891008354985578278634084779236756921550288614049073602756608": 5000000,
+        "483658073380911891008354985578278634084779236756921550288614049073602756609": 5000000
+      }
+    },
+    {
+      "after_order": 3,
+      "cash": 8450000,
+      "inventories": {
+        "483658073380911891008354985578278634084779236756921550288614049073602756608": 0,
+        "483658073380911891008354985578278634084779236756921550288614049073602756609": 5000000
+      }
+    },
+    {
+      "after_order": 4,
+      "cash": 10940000,
+      "inventories": {
+        "483658073380911891008354985578278634084779236756921550288614049073602756608": 0,
+        "483658073380911891008354985578278634084779236756921550288614049073602756609": 0
+      }
+    }
+  ]
+}

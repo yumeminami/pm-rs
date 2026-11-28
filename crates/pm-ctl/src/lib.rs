@@ -29,15 +29,35 @@ pub struct Request {
 pub enum Action {
     Info,
     PairedParameters,
-    PairedConfigure { expected: String, document: String },
-    Pause { reason: String },
-    Resume { approval: String },
-    ResumeBalances { approval: String },
-    PaperResolve { payout_pips: u32, reference: String },
-    Place { input: serde_json::Value },
-    Cancel { id: u64 },
+    PairedConfigure {
+        expected: String,
+        document: String,
+    },
+    Pause {
+        reason: String,
+    },
+    Resume {
+        approval: String,
+    },
+    ResumeBalances {
+        approval: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instrument: Option<String>,
+    },
+    PaperResolve {
+        payout_pips: u32,
+        reference: String,
+    },
+    Place {
+        input: serde_json::Value,
+    },
+    Cancel {
+        id: u64,
+    },
     CancelAll,
-    Shutdown { reason: String },
+    Shutdown {
+        reason: String,
+    },
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -137,8 +157,16 @@ impl Request {
                 Action::Pause { reason } | Action::Shutdown { reason } => {
                     self.session > 0 && valid_reason(reason)
                 }
-                Action::Resume { approval } | Action::ResumeBalances { approval } => {
-                    self.session > 0 && valid_id(approval)
+                Action::Resume { approval } => self.session > 0 && valid_id(approval),
+                Action::ResumeBalances {
+                    approval,
+                    instrument,
+                } => {
+                    self.session > 0
+                        && valid_id(approval)
+                        && instrument.as_ref().is_none_or(|s| {
+                            !s.is_empty() && s.len() <= 78 && s.bytes().all(|b| b.is_ascii_digit())
+                        })
                 }
                 Action::PaperResolve {
                     payout_pips,

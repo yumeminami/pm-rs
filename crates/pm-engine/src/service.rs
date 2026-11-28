@@ -193,15 +193,30 @@ impl Engine {
                 }
                 self.runtime_control(Action::Resume, work.uid, &request.request_id, approval)?;
             }
-            Command::ResumeBalances { approval } => {
+            Command::ResumeBalances {
+                approval,
+                instrument,
+            } => {
+                let instrument = match instrument
+                    .as_ref()
+                    .map(|s| pm_types::InstrumentId::from_decimal_str(s))
+                    .transpose()
+                {
+                    Ok(id) => id.unwrap_or(self.account.primary.id),
+                    Err(_) => return error("invalid-instrument"),
+                };
                 let event = BalanceEvent::Resume {
                     at: transport::timestamp()?,
                     approval: approval.clone(),
                 };
-                if self.account.plan_balances(event.clone()).is_err() {
+                if self
+                    .account
+                    .plan_balances_for(instrument, event.clone())
+                    .is_err()
+                {
                     return error("balance-resume-not-ready");
                 }
-                self.record_balances(event)?;
+                self.record_balances_for(instrument, event)?;
             }
             Command::Shutdown { reason } => {
                 self.runtime_control(Action::Shutdown, work.uid, &request.request_id, reason)?;
@@ -274,7 +289,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
     let config: Config = serde_json::from_slice(&read_input(path)?)?;
     #[cfg(feature = "market-stream")]
     require(
-        engine.account.book_feed.is_none() || config.book_feed.is_some(),
+        engine.account.primary.book_feed.is_none() || config.book_feed.is_some(),
         "enrolled account requires book feed configuration",
     )?;
     require(

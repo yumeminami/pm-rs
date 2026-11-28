@@ -311,7 +311,7 @@ The writer also indexes buffered and durable order hashes. A repeated `IntentId`
 After commit, drop and KnownOnDisk or Known reopen, decode_prepared and decode_cancel return
 the original owned fields, including the full signed bytes. Replay never sends.
 
-Engine formats 4–5 use `PrivatePrepared` and `append_private_prepared`. Kind 3
+Engine formats 4–6 use `PrivatePrepared` and `append_private_prepared`. Kind 3
 starts with `private=1`, followed by these canonical tab-separated fields:
 `request_sha256`, `request_len`, `expiration`, `order_type`, `intent_id`,
 `order_hash`, `sig_sha256`. Hashes are lowercase 64-digit hex and nonzero;
@@ -583,8 +583,8 @@ a displayed copy cannot remove credentials already written to disk.
 | Reply headers | Allow only content-type, content-length, date, cf-ray. |
 | POLY_* auth headers | Drop all of them. |
 | Private WS subscription | Remove the entire auth object, including apiKey, secret and passphrase. |
-| Signed order | Formats 4–5 store unsigned intent fields and request/order/signature hashes only (§4). Legacy formats 1–3 retain full signed_order solely for the old mock path. |
-| owner in a body | Formats 4–5 bind the full SHA-256 of the ID; short references are for display only. Never persist the owner key. |
+| Signed order | Formats 4–6 store unsigned intent fields and request/order/signature hashes only (§4). Legacy formats 1–3 retain full signed_order solely for the old mock path. |
+| owner in a body | Formats 4–6 bind the full SHA-256 of the ID; short references are for display only. Never persist the owner key. |
 | Parsed reply | Field-redact before retaining up to 64 KiB (ours). Store only SHA-256 for the excess. |
 | Unparseable authenticated reply | Store only length, SHA-256 and a coarse class of the first bytes. Never copy a prefix into the class. |
 
@@ -1167,6 +1167,41 @@ absent for legacy orders, preserving old decision bytes. Replay recomputes it
 from committed execution evidence; altering or omitting it fails comparison.
 Budget `matched`/`gross`/`net` remain microshares and may exceed the signed minimum.
 See [budget design and verification](docs/BUY_BUDGET.md).
+
+Engine account format 6 adds authenticated portfolios. Opening (kind 515) includes
+`portfolio: [{"token": decimal-string, "tick": decimal-string}, ...]` with 1–256
+unique parsed instrument IDs. The first entry must equal Opening's primary token
+and tick. The list is immutable and there is one opening cash balance, identity,
+CLOB binding and execution account for the entire portfolio. Format 6 accepts
+the existing owner/session signer policies, uses PrivatePrepared and the redacted
+authenticated response format, and never persists order signatures or API keys.
+Formats 1–5 omit `portfolio`; adding it to those versions is invalid.
+
+Format-6 kind-13 balance, authorization, market and optional book-feed payloads
+include `instrument: [u8; 32]` alongside their event and decision. This is the
+unsigned 256-bit instrument's big-endian byte representation. Replay requires a
+registered scope and recomputes the decision against that instrument's evidence.
+Balance cuts and debts aggregate cash across all instruments while selecting
+shares only for the scoped instrument. Clock and runtime records remain account
+wide. Raw market bodies retain content addressing; replay verifies each Round
+against its scoped binding even when two outcomes share the same body.
+
+Format-6 authorization decisions also retain `shared`, the last successful
+completion's context, observation time and reading. A token's Begin or failed
+challenge clears its current permission but preserves this shared allowance and
+operator-approval restriction. Every instrument's budget applies all retained
+restrictions; successful evidence alone replaces them. Old formats omit the
+field. Replay recomputes it and rejects erased or modified retained evidence.
+All bound balance trackers also constrain the shared cash budget, so choosing
+another token cannot bypass a lower balance or a held reconciliation.
+
+Formats 1–5 omit the scope and preserve their previous serialization. Replay
+rejects a missing format-6 scope or a scope attached to an older account. Older
+executables refuse format 6 rather than reconstructing a partial account. PMJ1
+framing and kind/schema numbers are unchanged; the account Opening version gates
+this payload contract. See [portfolio design](docs/MULTI_INSTRUMENT_ACCOUNT.md),
+[bounded and tampered replay tests](crates/pm-engine/src/portfolio_tests.rs) and
+[signed process/compatibility evidence](docs/evidence/multi-instrument/README.md).
 
 R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and

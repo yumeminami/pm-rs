@@ -35,10 +35,18 @@ fn book_records_replay_and_new_session_cannot_inherit_a_ready_snapshot() {
     begin(&mut engine);
     let input = snapshot(&engine);
     engine.record_book_feed(input).unwrap();
-    assert!(engine.account.book_feed.as_ref().unwrap().book.ready());
+    assert!(engine
+        .account
+        .primary
+        .book_feed
+        .as_ref()
+        .unwrap()
+        .book
+        .ready());
     let before = engine.account.summary(false).unwrap();
     let binding = engine
         .account
+        .primary
         .book_feed
         .as_ref()
         .unwrap()
@@ -57,7 +65,14 @@ fn book_records_replay_and_new_session_cannot_inherit_a_ready_snapshot() {
             binding,
         })
         .unwrap();
-    assert!(!engine.account.book_feed.as_ref().unwrap().book.ready());
+    assert!(!engine
+        .account
+        .primary
+        .book_feed
+        .as_ref()
+        .unwrap()
+        .book
+        .ready());
     assert!(engine.account.plan_book_feed(snapshot(&engine)).is_err());
 }
 #[test]

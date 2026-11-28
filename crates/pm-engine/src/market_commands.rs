@@ -10,13 +10,29 @@ struct Source {
     outcome: String,
 }
 impl Engine {
+    #[cfg(test)]
     pub(super) fn record_market(&mut self, event: Event) -> Result<()> {
-        let record = self.account.plan_market(event)?;
+        self.record_market_for(self.account.primary.id, event)
+    }
+    pub(super) fn record_market_for(
+        &mut self,
+        instrument: pm_types::InstrumentId,
+        event: Event,
+    ) -> Result<()> {
+        let record = self.account.plan_market_for(instrument, event)?;
         append(&mut self.writer, 13, &record)?;
         commit(&mut self.writer)?;
         self.account.apply_market(&record)
     }
     pub(super) fn check_market(&mut self, config: &Path) -> Result<()> {
+        self.check_market_for(self.account.primary.id, config)
+    }
+    pub(super) fn check_market_for(
+        &mut self,
+        instrument: pm_types::InstrumentId,
+        config: &Path,
+    ) -> Result<()> {
+        self.account.instrument(instrument)?;
         let metadata = fs::symlink_metadata(config)?;
         require(
             metadata.is_file() && metadata.len() <= 8192,
@@ -27,7 +43,7 @@ impl Engine {
             &source.endpoint,
             &source.market_id,
             &source.outcome,
-            pm_types::InstrumentId::from_decimal_str(&self.account.opening.token)?.bytes(),
+            instrument.bytes(),
         )?;
         require(
             self.account.opening.version >= 4,
@@ -35,23 +51,24 @@ impl Engine {
         )?;
         require(
             self.account
+                .instrument(instrument)?
                 .market
                 .as_ref()
                 .is_none_or(|m| m.binding == binding),
             "market source cannot be rebound",
         )?;
         self.refresh_clock(true)?;
-        if self.account.market.is_none() {
-            self.record_market(Event::Bind { binding })?;
+        if self.account.instrument(instrument)?.market.is_none() {
+            self.record_market_for(instrument, Event::Bind { binding })?;
         }
-        self.refresh_market()
+        self.refresh_market_for(instrument)
     }
     fn market_point(&self) -> Option<pm_venue::TimePoint> {
         self.time_lease.as_ref()?;
         self.account.clock.as_ref().map(|c| c.last_point())
     }
-    pub(super) fn refresh_market(&mut self) -> Result<()> {
-        let Some(tracking) = &self.account.market else {
+    pub(super) fn refresh_market_for(&mut self, instrument: pm_types::InstrumentId) -> Result<()> {
+        let Some(tracking) = &self.account.instrument(instrument)?.market else {
             return Ok(());
         };
         let generation = tracking
@@ -65,26 +82,33 @@ impl Engine {
             .as_ref()
             .ok_or(Error::Invalid("market clock missing"))?
             .generation;
-        self.record_market(Event::Begin {
-            generation,
-            clock_generation,
-        })?;
+        self.record_market_for(
+            instrument,
+            Event::Begin {
+                generation,
+                clock_generation,
+            },
+        )?;
         checkpoint("after-market-begin")?;
         let read = client.read()?;
         checkpoint("after-market-read")?;
         market_raw::persist(&self.directory, generation, &read)?;
         checkpoint("after-market-raw-commit")?;
         self.check_runtime_clock()?;
-        self.record_market(Event::Round {
-            generation,
-            observation: read.observation,
-            point: self.market_point(),
-        })?;
+        self.record_market_for(
+            instrument,
+            Event::Round {
+                generation,
+                observation: read.observation,
+                point: self.market_point(),
+            },
+        )?;
         checkpoint("after-market-round-commit")?;
         Ok(())
     }
     pub(super) fn check_market_order(&mut self, input: &Input) -> Result<()> {
-        let Some(market) = &self.account.market else {
+        let instrument = self.account.input_instrument(input)?;
+        let Some(market) = &self.account.instrument(instrument)?.market else {
             return Ok(());
         };
         let generation = market.generation;
@@ -94,14 +118,18 @@ impl Engine {
             .as_ref()
             .ok_or(Error::Invalid("market clock missing"))?
             .generation;
-        self.record_market(Event::Check {
-            generation,
-            clock_generation,
-            point: self.market_point(),
-            order: Some(input.clone()),
-        })?;
+        self.record_market_for(
+            instrument,
+            Event::Check {
+                generation,
+                clock_generation,
+                point: self.market_point(),
+                order: Some(input.clone()),
+            },
+        )?;
         require(
             self.account
+                .instrument(instrument)?
                 .market
                 .as_ref()
                 .and_then(|m| m.last_order.as_ref())

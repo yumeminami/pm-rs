@@ -1,0 +1,142 @@
+//! Instrument qualification is separate from the account's one cash owner.
+//! Format 6 binds every instrument decision; legacy histories select the primary.
+use crate::{model::Account, require, Error, Result};
+use pm_types::{InstrumentId, Price};
+use serde::{Deserialize, Serialize};
+use std::{io::Read, path::Path};
+
+pub const LIMIT: usize = 256;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub token: String,
+    pub tick: String,
+}
+impl Config {
+    pub fn state(&self) -> Result<State> {
+        let id = InstrumentId::from_decimal_str(&self.token)?;
+        let tick = Price::from_decimal_str(&self.tick)?;
+        Ok(State {
+            id,
+            tick,
+            balances: None,
+            authorizations: None,
+            market: None,
+            #[cfg(feature = "market-stream")]
+            book_feed: None,
+        })
+    }
+}
+pub struct State {
+    pub id: InstrumentId,
+    pub tick: Price,
+    pub balances: Option<crate::balances::Tracking>,
+    pub authorizations: Option<crate::authorizations::Tracking>,
+    pub market: Option<crate::markets::Tracking>,
+    #[cfg(feature = "market-stream")]
+    pub book_feed: Option<crate::book_feed::Tracking>,
+}
+impl Account {
+    /// Select qualification before validating the full intent so malformed
+    /// orders still receive the legacy durable market rejection decision.
+    pub fn input_instrument(&self, input: &crate::model::Input) -> Result<InstrumentId> {
+        let id = if self.opening.version == 6 {
+            InstrumentId::from_decimal_str(&input.token)?
+        } else {
+            self.primary.id
+        };
+        self.instrument(id)?;
+        Ok(id)
+    }
+    pub fn instrument(&self, id: InstrumentId) -> Result<&State> {
+        if id == self.primary.id {
+            Ok(&self.primary)
+        } else {
+            self.additional
+                .get(&id)
+                .ok_or(Error::Invalid("unregistered account instrument"))
+        }
+    }
+    pub fn instrument_mut(&mut self, id: InstrumentId) -> Result<&mut State> {
+        if id == self.primary.id {
+            Ok(&mut self.primary)
+        } else {
+            self.additional
+                .get_mut(&id)
+                .ok_or(Error::Invalid("unregistered account instrument"))
+        }
+    }
+    pub fn instrument_ids(&self) -> impl Iterator<Item = InstrumentId> + '_ {
+        std::iter::once(self.primary.id).chain(self.additional.keys().copied())
+    }
+    pub fn scope(&self, id: InstrumentId) -> Result<Option<[u8; 32]>> {
+        self.instrument(id)?;
+        require(
+            self.opening.version == 6 || id == self.primary.id,
+            "legacy instrument scope",
+        )?;
+        Ok((self.opening.version == 6).then_some(id.bytes()))
+    }
+    pub fn scoped_instrument(&self, scope: Option<[u8; 32]>) -> Result<InstrumentId> {
+        require(
+            (self.opening.version == 6) == scope.is_some(),
+            "instrument scope/version mismatch",
+        )?;
+        let id = scope
+            .map(InstrumentId::new)
+            .transpose()?
+            .unwrap_or(self.primary.id);
+        self.instrument(id)?;
+        Ok(id)
+    }
+}
+
+/// Portfolio files may contain 256 full-width instrument identifiers.
+pub fn read(path: &Path) -> Result<Vec<Config>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct File {
+        version: u8,
+        instruments: Vec<Config>,
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(65_537)
+        .read_to_end(&mut bytes)?;
+    require(bytes.len() <= 65_536, "portfolio file bound")?;
+    let file: File = serde_json::from_slice(&bytes)?;
+    require(
+        file.version == 1 && !file.instruments.is_empty() && file.instruments.len() <= LIMIT,
+        "portfolio file version/bound",
+    )?;
+    Ok(file.instruments)
+}
+impl Account {
+    pub fn portfolio_view(&self) -> Result<Vec<serde_json::Value>> {
+        self.instrument_ids().map(|id| {
+            let asset = self.instrument(id)?;
+            let mut token = [0u8; 78];
+            let token = id.write_decimal(&mut token)?;
+            let ledger = self.execution.book().ledger(id)?;
+            let (cash, shares) = self.available_for(id)?;
+            let spendable = self.spendable_for(id);
+            let (funds, held) = match spendable {
+                Ok(funds) => (funds, None),
+                Err(error) => ((0,0), Some(error.to_string())),
+            };
+            Ok(serde_json::json!({
+                "token": token, "tick_pips": asset.tick.pips(),
+                "inventory_micros": ledger.inventory()?.micros(),
+                "settled_shares_micros": ledger.settled_shares().micros(),
+                "share_fees_micros": ledger.share_fees().micros(),
+                "ledger_available_cash_micros": cash, "ledger_available_shares_micros": shares,
+                "available_cash_micros": funds.0, "available_shares_micros": funds.1,
+                "held": held,
+                "balances": asset.balances.as_ref().map(|b| b.view()),
+                "authorizations": if asset.authorizations.is_some() {Some(self.authorization_summary_for(id)?)} else {None},
+                "market": asset.market.as_ref().map(|m| m.view(self.market_ready_for(id).unwrap_or(false))),
+            }))
+        }).collect()
+    }
+}

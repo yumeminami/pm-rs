@@ -22,6 +22,7 @@ fn fixture(version: u8) -> (Account, Value) {
     };
     let (_, hash, _) = build(&input).unwrap();
     let mut account = Account::new(Opening {
+        portfolio: None,
         clob: None,
         identity: None,
         version,

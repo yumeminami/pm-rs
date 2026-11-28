@@ -40,6 +40,7 @@ fn setup(row: &Value) -> (Directory, Engine) {
     let mut engine = Engine::initialize(
         &dir.0,
         Opening {
+            portfolio: None,
             version: if row["mode"] == "session" { 5 } else { 4 },
             cash: 10_000_000,
             token: input.token.clone(),

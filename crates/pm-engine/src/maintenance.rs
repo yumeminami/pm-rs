@@ -4,6 +4,7 @@ use crate::{
     authorizations::Event as AuthEvent,
     read_worker::{Job, Outcome, Sources, Worker},
 };
+use pm_types::InstrumentId;
 use std::{
     collections::{BTreeSet, VecDeque},
     sync::Arc,
@@ -41,8 +42,10 @@ pub(super) struct Maintenance {
     config: Config,
     lanes: VecDeque<Lane>,
     pending: Option<(Job, Instant)>,
-    balances_due: Instant,
-    authorizations_due: Instant,
+    balances_due: BTreeMap<InstrumentId, Instant>,
+    authorizations_due: BTreeMap<InstrumentId, Instant>,
+    last_balance: Option<InstrumentId>,
+    last_authorization: Option<InstrumentId>,
     receipt_due: Instant,
     last_page: u64,
     last_receipt: (u64, [u8; 32]),
@@ -53,6 +56,16 @@ pub(super) struct Maintenance {
 fn after(now: Instant, ms: u64) -> Result<Instant> {
     now.checked_add(Duration::from_millis(ms))
         .ok_or(Error::Invalid("maintenance deadline"))
+}
+fn next_due(
+    due: &BTreeMap<InstrumentId, Instant>,
+    last: Option<InstrumentId>,
+    now: Instant,
+) -> Option<InstrumentId> {
+    let ready = || due.iter().filter(|(_, at)| **at <= now).map(|(id, _)| *id);
+    ready()
+        .find(|id| last.is_none_or(|last| *id > last))
+        .or_else(|| ready().next())
 }
 impl Maintenance {
     pub(super) fn new(
@@ -96,33 +109,48 @@ impl Maintenance {
             client,
             providers: config.providers.clone(),
         };
-        require(
-            engine
-                .account
-                .balances
-                .as_ref()
-                .is_none_or(|b| &b.binding == sources.balances.binding()),
-            "maintenance balance providers differ",
-        )?;
-        require(
-            engine
-                .account
-                .authorizations
-                .as_ref()
-                .is_none_or(|a| &a.binding == sources.authorizations.binding()),
-            "maintenance authorization providers differ",
-        )?;
-        if engine.account.balances.is_none() {
-            engine.record_balances(BalanceEvent::Bind {
-                at: transport::timestamp()?,
-                binding: sources.balances.binding().clone(),
-            })?;
+        let instruments: Vec<_> = engine.account.instrument_ids().collect();
+        for instrument in &instruments {
+            let asset = engine.account.instrument(*instrument)?;
+            require(
+                asset
+                    .balances
+                    .as_ref()
+                    .is_none_or(|b| &b.binding == sources.balances.binding()),
+                "maintenance balance providers differ",
+            )?;
+            require(
+                asset
+                    .authorizations
+                    .as_ref()
+                    .is_none_or(|a| &a.binding == sources.authorizations.binding()),
+                "maintenance authorization providers differ",
+            )?;
         }
-        if engine.account.authorizations.is_none() {
-            engine.record_authorizations(AuthEvent::Bind {
-                at: transport::timestamp()?,
-                binding: sources.authorizations.binding().clone(),
-            })?;
+        for instrument in &instruments {
+            if engine.account.instrument(*instrument)?.balances.is_none() {
+                engine.record_balances_for(
+                    *instrument,
+                    BalanceEvent::Bind {
+                        at: transport::timestamp()?,
+                        binding: sources.balances.binding().clone(),
+                    },
+                )?;
+            }
+            if engine
+                .account
+                .instrument(*instrument)?
+                .authorizations
+                .is_none()
+            {
+                engine.record_authorizations_for(
+                    *instrument,
+                    AuthEvent::Bind {
+                        at: transport::timestamp()?,
+                        binding: sources.authorizations.binding().clone(),
+                    },
+                )?;
+            }
         }
         let now = Instant::now();
         Ok(Self {
@@ -136,8 +164,10 @@ impl Maintenance {
             ]
             .into(),
             pending: None,
-            balances_due: now,
-            authorizations_due: now,
+            balances_due: instruments.iter().map(|id| (*id, now)).collect(),
+            authorizations_due: instruments.iter().map(|id| (*id, now)).collect(),
+            last_balance: None,
+            last_authorization: None,
             receipt_due: now,
             last_page: 0,
             last_receipt: (0, [0; 32]),
@@ -257,28 +287,43 @@ impl Maintenance {
     }
     fn prepare(&mut self, engine: &mut Engine, lane: Lane, now: Instant) -> Result<Option<Job>> {
         match lane {
-            Lane::Balances if now >= self.balances_due => Ok(Some(Job::Balances {
-                maker: engine.account.identity.maker,
-                token: pm_types::InstrumentId::from_decimal_str(&engine.account.opening.token)?,
-            })),
-            Lane::Authorizations if now >= self.authorizations_due => {
+            Lane::Balances => {
+                let Some(token) = next_due(&self.balances_due, self.last_balance, now) else {
+                    return Ok(None);
+                };
+                self.last_balance = Some(token);
+                Ok(Some(Job::Balances {
+                    maker: engine.account.identity.maker,
+                    token,
+                }))
+            }
+            Lane::Authorizations => {
+                let Some(instrument) =
+                    next_due(&self.authorizations_due, self.last_authorization, now)
+                else {
+                    return Ok(None);
+                };
+                self.last_authorization = Some(instrument);
                 engine.tick_balances()?;
                 engine.tick_authorizations()?;
-                if engine.account.balance_budget()?.is_none() {
-                    self.authorizations_due = after(now, self.config.authorizations_ms)?;
+                if engine.account.balance_budget_for(instrument)?.is_none() {
+                    self.authorizations_due
+                        .insert(instrument, after(now, self.config.authorizations_ms)?);
                     return Ok(None);
                 }
-                let context = engine.account.authorization_context()?;
-                engine.record_authorizations(AuthEvent::Begin {
-                    at: transport::timestamp()?,
-                    context,
-                })?;
+                let context = engine.account.authorization_context_for(instrument)?;
+                engine.record_authorizations_for(
+                    instrument,
+                    AuthEvent::Begin {
+                        at: transport::timestamp()?,
+                        context,
+                    },
+                )?;
                 checkpoint("after-authorization-begin")?;
                 Ok(Some(Job::Authorizations { context }))
             }
             Lane::Page => self.page_job(engine, now),
             Lane::Receipt => Ok(self.receipt_job(engine, now)),
-            _ => Ok(None),
         }
     }
     fn complete(
@@ -295,33 +340,45 @@ impl Maintenance {
         self.finished.insert(job.name(), at);
         self.fault = None;
         match (job, outcome) {
-            (Job::Balances { .. }, Outcome::Balances(evidence)) => {
-                engine.record_balances(BalanceEvent::Round {
-                    at,
-                    elapsed_ms,
-                    evidence: Box::new(evidence),
-                })?;
-                self.balances_due = after(now, self.config.balances_ms)?;
-                if engine.account.authorization_budget()?.is_none() {
-                    self.authorizations_due = now;
-                }
-            }
-            (Job::Authorizations { context }, Outcome::Authorizations(result)) => {
-                match result {
-                    Ok(evidence) => engine.record_authorizations(AuthEvent::Round {
+            (Job::Balances { token, .. }, Outcome::Balances(evidence)) => {
+                engine.record_balances_for(
+                    token,
+                    BalanceEvent::Round {
                         at,
                         elapsed_ms,
                         evidence: Box::new(evidence),
-                    })?,
-                    Err(_) => {
-                        engine.record_authorizations(AuthEvent::Unavailable {
+                    },
+                )?;
+                self.balances_due
+                    .insert(token, after(now, self.config.balances_ms)?);
+                if engine.account.authorization_budget_for(token)?.is_none() {
+                    self.authorizations_due.insert(token, now);
+                }
+            }
+            (Job::Authorizations { context }, Outcome::Authorizations(result)) => {
+                let instrument = InstrumentId::new(context.token)?;
+                match result {
+                    Ok(evidence) => engine.record_authorizations_for(
+                        instrument,
+                        AuthEvent::Round {
                             at,
-                            generation: context.generation,
-                        })?;
+                            elapsed_ms,
+                            evidence: Box::new(evidence),
+                        },
+                    )?,
+                    Err(_) => {
+                        engine.record_authorizations_for(
+                            instrument,
+                            AuthEvent::Unavailable {
+                                at,
+                                generation: context.generation,
+                            },
+                        )?;
                         self.fault = Some("challenge-unavailable");
                     }
                 }
-                self.authorizations_due = after(now, self.config.authorizations_ms)?;
+                self.authorizations_due
+                    .insert(instrument, after(now, self.config.authorizations_ms)?);
             }
             (Job::Page { id, .. }, Outcome::Page(result)) => {
                 let accepted = match result {
@@ -383,7 +440,9 @@ impl Maintenance {
                 };
                 match result {
                     Ok(()) => {
-                        self.balances_due = now;
+                        for due in self.balances_due.values_mut() {
+                            *due = now;
+                        }
                     }
                     Err(Error::Venue(_)) => self.fault(engine, id, "receipt-not-verified")?,
                     Err(error) => return Err(error),

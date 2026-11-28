@@ -15,6 +15,7 @@ mod discovery;
 mod engine;
 mod executions;
 mod identity;
+mod instruments;
 mod markets;
 mod model;
 mod network;

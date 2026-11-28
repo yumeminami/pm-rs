@@ -97,6 +97,8 @@ impl Input {
 #[serde(deny_unknown_fields)]
 pub struct Opening {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portfolio: Option<Vec<crate::instruments::Config>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clob: Option<pm_venue::ClobBinding>,
     pub version: u8,
     pub cash: i64,
@@ -195,28 +197,61 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 }
 
 pub struct Account {
-    #[cfg(feature = "market-stream")]
-    pub book_feed: Option<crate::book_feed::Tracking>,
+    pub primary: crate::instruments::State,
+    pub additional: BTreeMap<InstrumentId, crate::instruments::State>,
     pub runtime: Option<crate::runtime_control::State>,
-    pub market: Option<crate::markets::Tracking>,
     pub clock: Option<crate::clocks::Tracking>,
     pub identity: crate::identity::Identity,
     pub opening: Opening,
     pub ledger: Ledger,
     pub execution: crate::account::ExecutionAccount<OrderData>,
     pub alarm: bool,
-    pub balances: Option<crate::balances::Tracking>,
-    pub authorizations: Option<crate::authorizations::Tracking>,
     pub receipt_anchors: BTreeMap<pm_ledger::ExecutionKey, crate::balances::Anchor>,
 }
 impl Account {
     pub fn new(opening: Opening) -> Result<Self> {
         require(
-            matches!(opening.version, 1..=5),
+            matches!(opening.version, 1..=6),
             "unsupported engine version",
         )?;
-        let instrument = InstrumentId::from_decimal_str(&opening.token)?;
-        Price::from_decimal_str(&opening.tick)?;
+        let primary = crate::instruments::Config {
+            token: opening.token.clone(),
+            tick: opening.tick.clone(),
+        }
+        .state()?;
+        let mut additional = BTreeMap::new();
+        require(
+            (opening.version == 6) == opening.portfolio.is_some(),
+            "portfolio/version mismatch",
+        )?;
+        if let Some(assets) = &opening.portfolio {
+            require(
+                !assets.is_empty() && assets.len() <= crate::instruments::LIMIT,
+                "portfolio instrument bound",
+            )?;
+            let first = assets
+                .first()
+                .ok_or(Error::Invalid("empty portfolio"))?
+                .state()?;
+            price_on_market_tick(first.tick, first.tick)?;
+            require(
+                first.id == primary.id && first.tick == primary.tick,
+                "portfolio primary differs",
+            )?;
+            for asset in assets.iter().skip(1) {
+                let state = asset.state()?;
+                price_on_market_tick(state.tick, state.tick)?;
+                require(
+                    state.id != primary.id && !additional.contains_key(&state.id),
+                    "duplicate portfolio instrument",
+                )?;
+                additional.insert(state.id, state);
+            }
+        }
+        let opening_assets: Vec<_> = std::iter::once(primary.id)
+            .chain(additional.keys().copied())
+            .map(|id| (id, Micros::new(0)))
+            .collect();
         require(
             (opening.version >= 3) == opening.identity.is_some()
                 && (opening.version >= 4) == opening.clob.is_some(),
@@ -231,31 +266,28 @@ impl Account {
             "ExchangeV3 requires authenticated account",
         )?;
         require(
-            (opening.version == 5) != identity.wallet_signer.is_owner(),
+            opening.version == 6 || (opening.version == 5) != identity.wallet_signer.is_owner(),
             "session signer requires account format 5",
         )?;
         if let Some(binding) = &opening.clob {
             binding.validate()?;
         }
         Ok(Self {
-            #[cfg(feature = "market-stream")]
-            book_feed: None,
+            primary,
+            additional,
             runtime: None,
-            market: None,
             clock: None,
             identity,
             ledger: Ledger::new(Micros::new(opening.cash))?,
             execution: crate::account::ExecutionAccount::new(
                 Micros::new(opening.cash),
-                &[(instrument, Micros::new(0))],
-                1,
+                &opening_assets,
+                opening_assets.len(),
                 4096,
                 None,
             )?,
             opening,
             alarm: false,
-            balances: None,
-            authorizations: None,
             receipt_anchors: BTreeMap::new(),
         })
     }
@@ -266,7 +298,10 @@ impl Account {
             .ledger(InstrumentId::from_decimal_str(&self.opening.token)?)?)
     }
     pub fn available(&self) -> Result<(i64, i64)> {
-        let instrument = InstrumentId::from_decimal_str(&self.opening.token)?;
+        self.available_for(self.primary.id)
+    }
+    pub fn available_for(&self, instrument: InstrumentId) -> Result<(i64, i64)> {
+        self.instrument(instrument)?;
         let available = if self.opening.version == 1 {
             let value = self.execution.available_from(
                 instrument,
@@ -296,24 +331,21 @@ impl Account {
             self.opening.version >= 2 || (input.cash_fee_cap == 0 && input.share_fee_cap == 0),
             "legacy account does not support fee caps",
         )?;
-        let tick = match &self.market {
+        let asset = self.instrument(intent.instrument())?;
+        let tick = match &asset.market {
             Some(m) => m.meta()?.tick,
-            None => Price::from_decimal_str(&self.opening.tick)?,
+            None => asset.tick,
         };
         price_on_market_tick(intent.price(), tick)?;
         require(
             intent.budget().is_none_or(|b| b.tick() == tick),
             "budget tick mismatch",
         )?;
-        require(
-            intent.instrument() == InstrumentId::from_decimal_str(&self.opening.token)?,
-            "different instrument",
-        )?;
         let reservation = match pm_risk::reserve(&intent) {
             RiskDecision::Reserved(r) => r,
             RiskDecision::Rejected(e) => return Err(e.into()),
         };
-        let (cash, shares) = self.spendable()?;
+        let (cash, shares) = self.spendable_for(intent.instrument())?;
         require(
             match reservation.held() {
                 Hold::Cash(n) => {
@@ -474,7 +506,7 @@ impl Account {
                 self.execution_ledger()?.inventory()?.micros(),
             )
         };
-        let mut summary = serde_json::json!({ "mode": match self.opening.version {4 | 5 => "authenticated",3 => "configured-loopback",_ => "loopback"}, "account":self.identity.summary(), "accounting_version":self.opening.version,"cash_micros": ledger_cash,
+        let mut summary = serde_json::json!({ "mode": match self.opening.version {4..=6 => "authenticated",3 => "configured-loopback",_ => "loopback"}, "account":self.identity.summary(), "accounting_version":self.opening.version,"cash_micros": ledger_cash,
             "inventory_micros": inventory, "available_cash_micros": cash,
             "available_shares_micros": shares, "placement_hold": placement_hold,"financial_pending":self.financial_pending(),
             "cash_fees_micros":self.execution_ledger()?.cash_fees().micros(),"share_fees_micros":self.execution_ledger()?.share_fees().micros(),
@@ -493,7 +525,7 @@ impl Account {
             fields.insert("clob".into(), serde_json::to_value(binding)?);
             fields.insert("live_placement_qualified".into(), serde_json::json!(false));
         }
-        if let Some(tracking) = &self.balances {
+        if let Some(tracking) = &self.primary.balances {
             let budget = self.balance_budget()?;
             let funds = budget.unwrap_or_default();
             let fields = summary
@@ -526,7 +558,7 @@ impl Account {
             );
             fields.insert("alarm".into(), serde_json::json!(alarm || budget.is_none()));
         }
-        if self.authorizations.is_some() {
+        if self.primary.authorizations.is_some() {
             let budget = self.authorization_budget()?;
             let fields = summary
                 .as_object_mut()
@@ -556,7 +588,7 @@ impl Account {
                 fields.insert("alarm".into(), serde_json::json!(true));
             }
         }
-        if let Some(market) = &self.market {
+        if let Some(market) = &self.primary.market {
             let fields = summary
                 .as_object_mut()
                 .ok_or(Error::Invalid("summary object"))?;
@@ -568,7 +600,7 @@ impl Account {
             }
         }
         #[cfg(feature = "market-stream")]
-        if let Some(feed) = &self.book_feed {
+        if let Some(feed) = &self.primary.book_feed {
             summary
                 .as_object_mut()
                 .ok_or(Error::Invalid("summary object"))?
@@ -576,6 +608,22 @@ impl Account {
                     "book_feed".into(),
                     serde_json::json!({"historical":feed.view()?}),
                 );
+        }
+        if self.opening.version == 6 {
+            let assets = self.portfolio_view()?;
+            let qualified = assets
+                .iter()
+                .all(|a| a.get("held").is_some_and(serde_json::Value::is_null));
+            let fields = summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?;
+            fields.insert("instruments".into(), serde_json::to_value(assets)?);
+            fields.insert("portfolio_qualified".into(), serde_json::json!(qualified));
+            if self.primary.balances.is_none() || self.primary.authorizations.is_none() {
+                fields.insert("available_cash_micros".into(), serde_json::json!(0));
+                fields.insert("available_shares_micros".into(), serde_json::json!(0));
+                fields.insert("alarm".into(), serde_json::json!(true));
+            }
         }
         Ok(serde_json::to_string(&summary)?)
     }

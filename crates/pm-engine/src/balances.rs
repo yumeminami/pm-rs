@@ -113,18 +113,37 @@ struct Decision {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<[u8; 32]>,
     pub balance: Event,
     decision: Decision,
 }
 
 impl Account {
+    #[cfg(test)]
+    pub fn plan_balances(&self, event: Event) -> Result<Record> {
+        self.plan_balances_for(self.primary.id, event)
+    }
+    pub fn balance_budget(&self) -> Result<Option<Amounts>> {
+        self.balance_budget_for(self.primary.id)
+    }
+    #[cfg(test)]
+    pub fn spendable(&self) -> Result<(i64, i64)> {
+        self.spendable_for(self.primary.id)
+    }
     /// Missing provenance holds the gate even if offsetting trades net to zero.
-    pub fn balance_at(&self, block: BalanceBlock) -> Result<Option<Amounts>> {
+    pub fn balance_at_for(
+        &self,
+        instrument: InstrumentId,
+        block: BalanceBlock,
+    ) -> Result<Option<Amounts>> {
+        self.instrument(instrument)?;
         let mut amounts = Amounts {
             cash: self.opening.cash,
             shares: 0,
         };
         for (key, trade) in self.execution.book().trades() {
+            let same_instrument = trade.instrument() == instrument;
             let trade = trade.trade();
             if trade.state() != Some(Settlement::Final) {
                 continue;
@@ -140,21 +159,30 @@ impl Account {
                     .cash
                     .checked_add(trade.execution().cash_delta().micros())
                     .ok_or(TypesError::Overflow)?;
-                amounts.shares = amounts
-                    .shares
-                    .checked_add(trade.execution().share_delta().micros())
-                    .ok_or(TypesError::Overflow)?;
+                if same_instrument {
+                    amounts.shares = amounts
+                        .shares
+                        .checked_add(trade.execution().share_delta().micros())
+                        .ok_or(TypesError::Overflow)?;
+                }
             }
         }
         Ok(Some(amounts))
     }
-    fn next_balances(&self, event: &Event) -> Result<(Tracking, Option<Money>)> {
+    fn next_balances(
+        &self,
+        instrument: InstrumentId,
+        event: &Event,
+    ) -> Result<(Tracking, Option<Money>)> {
         require(
             self.opening.version >= 4,
             "balances require authenticated account",
         )?;
         if let Event::Bind { at, binding } = event {
-            require(self.balances.is_none(), "balance providers already bound")?;
+            require(
+                self.instrument(instrument)?.balances.is_none(),
+                "balance providers already bound",
+            )?;
             binding.validate()?;
             require(
                 binding.positions == self.identity.positions()?,
@@ -170,6 +198,7 @@ impl Account {
             ));
         }
         let mut next = self
+            .instrument(instrument)?
             .balances
             .clone()
             .ok_or(Error::Invalid("balance providers not bound"))?;
@@ -184,7 +213,7 @@ impl Account {
                     evidence,
                     &next.binding,
                     self.identity.maker,
-                    InstrumentId::from_decimal_str(&self.opening.token)?,
+                    instrument,
                 )?;
                 // Scheduler stalls/suspend can outlast a runtime deadline.
                 // Persist that failed attempt instead of rejecting its record,
@@ -210,7 +239,7 @@ impl Account {
                                 shares: sample.share_micros,
                             },
                         }),
-                        self.balance_at(sample.block)?,
+                        self.balance_at_for(instrument, sample.block)?,
                     ),
                     BalanceOutcome::Fault(pm_venue::BalanceRpcFault::Disagree) => {
                         (Err(Fault::Disagree), None)
@@ -239,9 +268,10 @@ impl Account {
         }
         Ok((next, compared))
     }
-    pub fn plan_balances(&self, event: Event) -> Result<Record> {
-        let (next, compared) = self.next_balances(&event)?;
+    pub fn plan_balances_for(&self, instrument: InstrumentId, event: Event) -> Result<Record> {
+        let (next, compared) = self.next_balances(instrument, &event)?;
         Ok(Record {
+            instrument: self.scope(instrument)?,
             balance: event,
             decision: Decision {
                 state: next.view(),
@@ -250,7 +280,8 @@ impl Account {
         })
     }
     pub fn apply_balances(&mut self, record: &Record) -> Result<()> {
-        let (next, compared) = self.next_balances(&record.balance)?;
+        let instrument = self.scoped_instrument(record.instrument)?;
+        let (next, compared) = self.next_balances(instrument, &record.balance)?;
         require(
             record.decision
                 == Decision {
@@ -259,11 +290,29 @@ impl Account {
                 },
             "balance decision differs from evidence",
         )?;
-        self.balances = Some(next);
+        self.instrument_mut(instrument)?.balances = Some(next);
         Ok(())
     }
-    pub fn balance_budget(&self) -> Result<Option<Amounts>> {
+    pub fn balance_budget_for(&self, instrument: InstrumentId) -> Result<Option<Amounts>> {
+        let Some(mut funds) = self.local_balance_budget_for(instrument)? else {
+            return Ok(None);
+        };
+        if self.opening.version == 6 {
+            for id in self.instrument_ids().filter(|id| *id != instrument) {
+                if self.instrument(id)?.balances.is_none() {
+                    continue;
+                }
+                let Some(other) = self.local_balance_budget_for(id)? else {
+                    return Ok(None);
+                };
+                funds.cash = funds.cash.min(other.cash);
+            }
+        }
+        Ok(Some(funds))
+    }
+    fn local_balance_budget_for(&self, instrument: InstrumentId) -> Result<Option<Amounts>> {
         let tracking = self
+            .instrument(instrument)?
             .balances
             .as_ref()
             .ok_or(Error::Invalid("balance tracking"))?;
@@ -271,26 +320,25 @@ impl Account {
             return Ok(None);
         };
         if self
-            .balance_at(BalanceBlock {
-                height: sample.height,
-                hash: sample.hash,
-                timestamp: sample.block_time,
-            })?
+            .balance_at_for(
+                instrument,
+                BalanceBlock {
+                    height: sample.height,
+                    hash: sample.hash,
+                    timestamp: sample.block_time,
+                },
+            )?
             .is_none()
         {
             return Ok(None);
         }
-        let debts = self.balance_debts(sample.height)?;
-        let (cash, shares) = self.available()?;
+        let debts = self.balance_debts_for(instrument, sample.height)?;
+        let (cash, shares) = self.available_for(instrument)?;
         Ok(tracking.state.available(Amounts { cash, shares }, debts))
     }
-    pub fn balance_debts(&self, height: u64) -> Result<Amounts> {
-        let ledger = self.execution_ledger()?;
-        let (held_cash, held_shares) = self.execution.available_from(
-            InstrumentId::from_decimal_str(&self.opening.token)?,
-            0,
-            0,
-        )?;
+    pub fn balance_debts_for(&self, instrument: InstrumentId, height: u64) -> Result<Amounts> {
+        let ledger = self.execution.book().ledger(instrument)?;
+        let (held_cash, held_shares) = self.execution.available_from(instrument, 0, 0)?;
         let mut debts = Amounts {
             cash: ledger
                 .settled_cash()
@@ -306,6 +354,7 @@ impl Account {
                 .ok_or(TypesError::Overflow)?,
         };
         for (key, trade) in self.execution.book().trades() {
+            let same_instrument = trade.instrument() == instrument;
             let trade = trade.trade();
             if trade.state() != Some(Settlement::Final) {
                 continue;
@@ -319,28 +368,36 @@ impl Account {
                     .cash
                     .checked_sub(trade.execution().cash_delta().micros().min(0))
                     .ok_or(TypesError::Overflow)?;
-                debts.shares = debts
-                    .shares
-                    .checked_sub(trade.execution().share_delta().micros().min(0))
-                    .ok_or(TypesError::Overflow)?;
+                if same_instrument {
+                    debts.shares = debts
+                        .shares
+                        .checked_sub(trade.execution().share_delta().micros().min(0))
+                        .ok_or(TypesError::Overflow)?;
+                }
             }
         }
         Ok(debts)
     }
-    pub fn spendable(&self) -> Result<(i64, i64)> {
-        require(self.market_ready(), "market metadata held")?;
+    pub fn spendable_for(&self, instrument: InstrumentId) -> Result<(i64, i64)> {
+        let asset = self.instrument(instrument)?;
+        require(
+            self.opening.version != 6
+                || (asset.balances.is_some() && asset.authorizations.is_some()),
+            "portfolio qualification not bound",
+        )?;
+        require(self.market_ready_for(instrument)?, "market metadata held")?;
         require(self.clock_ready(), "exchange clock held")?;
-        if self.authorizations.is_some() {
+        if self.instrument(instrument)?.authorizations.is_some() {
             let funds = self
-                .authorization_budget()?
+                .authorization_budget_for(instrument)?
                 .ok_or(Error::Invalid("authorization gate holds new orders"))?;
             return Ok((funds.cash, funds.shares));
         }
-        if self.balances.is_none() {
-            return self.available();
+        if self.instrument(instrument)?.balances.is_none() {
+            return self.available_for(instrument);
         }
         let funds = self
-            .balance_budget()?
+            .balance_budget_for(instrument)?
             .ok_or(Error::Invalid("balance gate holds new orders"))?;
         Ok((funds.cash, funds.shares))
     }
