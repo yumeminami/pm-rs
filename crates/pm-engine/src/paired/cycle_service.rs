@@ -23,8 +23,8 @@ pub(super) struct Service {
     resolve_next: bool,
 }
 impl Service {
-    pub fn new(policy: &Policy) -> Result<Self> {
-        let client = LifecycleClient::new(&policy.gamma_origin, &policy.data_origin)?;
+    pub fn new(policy: &Policy, proxy: Option<&str>) -> Result<Self> {
+        let client = LifecycleClient::with_proxy(&policy.gamma_origin, &policy.data_origin, proxy)?;
         let (requests, rx) = mpsc::sync_channel(1);
         let (tx, replies) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()

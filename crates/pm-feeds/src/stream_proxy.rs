@@ -1,4 +1,4 @@
-//! Explicit local CONNECT routing; see MARKET_STREAM.md. TLS remains end-to-end.
+//! Shared explicit local CONNECT routing for feeds. TLS remains end-to-end.
 use crate::{require, Error, Result};
 use http_body_util::Empty;
 use hyper::{body::Bytes, Request};
@@ -27,6 +27,12 @@ impl Proxy {
                 && !uri.authority().is_some_and(|a| a.as_str().contains('@'))
                 && uri.path_and_query().is_none_or(|p| p.as_str() == "/"),
             "stream proxy allowlist",
+        )?;
+        // Uri::port_u16() also returns None for an out-of-range explicit port.
+        // Only a genuinely absent port may select the default.
+        require(
+            uri.port_u16().is_some() || uri.authority().is_some_and(|a| a.as_str() == a.host()),
+            "stream proxy port",
         )?;
         let port = uri.port_u16().unwrap_or(80);
         require(port > 0, "stream proxy port")?;

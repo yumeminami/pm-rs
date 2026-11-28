@@ -13,6 +13,7 @@ cargo clippy --workspace --all-targets --features pm-engine/paired-paper,pm-engi
 cargo test --workspace --features pm-engine/paired-paper,pm-engine/paper --locked
 cargo build -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --output "$reports/debug.json"
+python3 scripts/smoke_public_resolution.py --binary target/debug/pm-engine --output "$reports/resolution-debug.json"
 python3 scripts/smoke_paired_retention.py --binary target/debug/pm-engine --output "$reports/retention-debug.json"
 python3 scripts/smoke_paired_archive.py --binary target/debug/pm-engine --output "$reports/archive-debug.json"
 if [[ $log_stress == 1 ]]; then
@@ -22,6 +23,7 @@ cargo test --release -p pm-engine --lib --features paired-paper --locked
 cargo test --release -p pm-ledger --test portfolio --locked
 cargo build --release -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --output "$reports/release.json"
+python3 scripts/smoke_public_resolution.py --binary target/release/pm-engine --output "$reports/resolution-release.json"
 python3 scripts/smoke_paired_retention.py --output "$reports/retention-release.json"
 python3 scripts/smoke_paired_archive.py --output "$reports/archive-release.json"
 cargo test --release -p pm-journal --lib --test segmented_kill --locked
@@ -36,6 +38,10 @@ debug, release = (json.loads((root/f"{p}.json").read_text()) for p in ("debug", 
 for report in (debug, release): report.pop("engine_sha256")
 assert debug == release
 print("paired debug/release states identical")
+resolution = [json.loads((root/f"resolution-{p}.json").read_text()) for p in ("debug", "release")]
+for report in resolution: report.pop("engine_sha256")
+assert resolution[0] == resolution[1]
+print("public resolution debug/release states identical")
 retention = [json.loads((root/f"retention-{p}.json").read_text()) for p in ("debug", "release")]
 for report in retention: report.pop("engine_sha256")
 assert retention[0] == retention[1]

@@ -1,4 +1,4 @@
-//! Fixed public origin, verified TLS and bounded direct requests; no credentials.
+//! Fixed public origin, verified TLS and bounded requests; no credentials.
 use crate::{require, Error, Result};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{body::Bytes, Request, Uri};
@@ -14,7 +14,7 @@ pub(crate) struct Endpoint {
     host: String,
     authority: String,
     port: u16,
-    tls: bool,
+    pub(crate) tls: bool,
 }
 impl Endpoint {
     pub fn parse(origin: &str) -> Result<Self> {
@@ -49,6 +49,10 @@ impl Endpoint {
             Some("http") if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) => false,
             _ => return Err(Error::Field("metadata origin allowlist")),
         };
+        require(
+            uri.port_u16().is_some() || uri.authority().is_some_and(|a| a.as_str() == a.host()),
+            "metadata port",
+        )?;
         let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
         require(port > 0 && (!tls || port == 443), "metadata port")?;
         let authority = if host.contains(':') {
@@ -104,6 +108,34 @@ pub(crate) fn fetch(endpoint: &Endpoint, id: &str) -> Result<Reply> {
     fetch_path(endpoint, &format!("/markets/{id}"))
 }
 pub(crate) fn fetch_path(endpoint: &Endpoint, path: &str) -> Result<Reply> {
+    fetch_path_proxy(endpoint, path, None)
+}
+async fn secure_http<S>(
+    socket: S,
+    tls: &TlsConnector,
+    endpoint: &Endpoint,
+    request: Request<Full<Bytes>>,
+) -> Result<Reply>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let name = ServerName::try_from(endpoint.host.clone())
+        .map_err(|_| Error::Field("metadata server name"))?;
+    let stream = tls
+        .connect(name, socket)
+        .await
+        .map_err(|_| Error::Transport("TLS handshake"))?;
+    http(stream, request).await
+}
+pub(crate) fn fetch_path_proxy(
+    endpoint: &Endpoint,
+    path: &str,
+    proxy: Option<&crate::stream_proxy::Proxy>,
+) -> Result<Reply> {
+    require(
+        proxy.is_none() || endpoint.tls,
+        "metadata proxy requires TLS",
+    )?;
     let request = Request::builder()
         .method("GET")
         .uri(path)
@@ -128,6 +160,16 @@ pub(crate) fn fetch_path(endpoint: &Endpoint, path: &str) -> Result<Reply> {
         .map_err(|_| Error::Transport("metadata runtime"))?;
     let result = runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(3), async {
+            if let Some(proxy) = proxy {
+                let socket = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    proxy.connect(&format!("{}:{}", endpoint.host, endpoint.port)),
+                )
+                .await
+                .map_err(|_| Error::Transport("metadata proxy deadline"))?
+                .map_err(Error::Transport)?;
+                return secure_http(socket, &tls, endpoint, request).await;
+            }
             let socket = tokio::time::timeout(
                 Duration::from_secs(2),
                 tokio::net::TcpStream::connect((endpoint.host.as_str(), endpoint.port)),
@@ -136,13 +178,7 @@ pub(crate) fn fetch_path(endpoint: &Endpoint, path: &str) -> Result<Reply> {
             .map_err(|_| Error::Transport("metadata connect deadline"))?
             .map_err(|_| Error::Transport("metadata connect"))?;
             if endpoint.tls {
-                let name = ServerName::try_from(endpoint.host.clone())
-                    .map_err(|_| Error::Field("metadata server name"))?;
-                let stream = tls
-                    .connect(name, socket)
-                    .await
-                    .map_err(|_| Error::Transport("TLS handshake"))?;
-                http(stream, request).await
+                secure_http(socket, &tls, endpoint, request).await
             } else {
                 http(socket, request).await
             }

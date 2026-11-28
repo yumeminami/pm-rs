@@ -231,6 +231,7 @@ fn public_stream_binding_rejects_credentials_redirect_targets_and_wrong_origins(
         "http://localhost:7890",
         "http://user:secret@127.0.0.1:7890",
         "http://127.0.0.1:0",
+        "http://127.0.0.1:65536",
         "http://127.0.0.1:7890/path",
         "http://127.0.0.1:7890/?key=secret",
         "http://127.0.0.1:7890/#x",

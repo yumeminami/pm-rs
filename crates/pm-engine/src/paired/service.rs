@@ -43,6 +43,8 @@ struct CycleConfig {
     market_endpoint: String,
     #[serde(default)]
     market_proxy: Option<String>,
+    #[serde(default)]
+    lifecycle_proxy: Option<String>,
     quote_delay_s: u64,
     quote_cutoff_s: u64,
     settlement_delay_ms: u64,
@@ -57,8 +59,13 @@ impl CycleConfig {
         }
     }
     fn policy(&self, reference: &ReferenceConfig) -> Result<super::cycle::Policy> {
+        pm_feeds::LifecycleClient::with_proxy(
+            &self.gamma_origin,
+            &self.data_origin,
+            self.lifecycle_proxy.as_deref(),
+        )?;
         let p = super::cycle::Policy {
-            version: 1,
+            version: 2,
             symbols: reference
                 .symbols
                 .iter()
@@ -231,7 +238,15 @@ pub fn serve(mut owner: Owner, source_file: &Path, socket: &Path) -> Result<Stri
     }
     let mut lifecycle = cycle_policy
         .as_ref()
-        .map(super::cycle_service::Service::new)
+        .map(|p| {
+            super::cycle_service::Service::new(
+                p,
+                config
+                    .cycle
+                    .as_ref()
+                    .and_then(|c| c.lifecycle_proxy.as_deref()),
+            )
+        })
         .transpose()?;
     let mut last_tick = Instant::now();
     let mut resets = vec![None; books.len().saturating_add(1)];

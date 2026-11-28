@@ -11,9 +11,10 @@ parameters, an actual Chainlink entitlement, or production readiness.
 Use the [paired configuration](PAIRED_PAPER_RUNBOOK.md) with actual token IDs,
 current quote windows, tick/minimum size and explicitly identified parameters.
 The historical fixture's window has expired and is only an offline example.
-There is no automatic market discovery or rollover in this mode. Expired market
-inventory remains in shared risk until an explicitly implemented settlement path;
-paired redemption and realized PnL are still unfinished.
+There is no automatic market discovery, rollover or payout in this fixed-market
+mode. Expired inventory remains in shared risk. The optional
+[cycle mode](PAIRED_CYCLE_RUNBOOK.md) provides public discovery, rollover and explicit
+paper payouts with realized PnL across windows.
 
 [Source configuration](../examples/paired-sources.json) maps each configured market
 ID to a public market connection and its real condition ID. Its condition is a

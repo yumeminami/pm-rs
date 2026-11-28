@@ -23,14 +23,13 @@ pub use reference_stream::{
 };
 #[cfg(feature = "market-stream")]
 mod stream;
-#[cfg(feature = "market-stream")]
 mod stream_proxy;
 #[cfg(feature = "market-stream")]
 mod ws;
 pub use book::{BookBinding, BookSummary, BookTracker, MarketFact, StreamEvent, FRAME_LIMIT};
 pub use lifecycle::{
-    discover_market, parse_resolution, LifecycleClient, LifecycleReply, LifecycleRequest,
-    Resolution,
+    discover_market, parse_market_resolution, parse_resolution, LifecycleClient, LifecycleReply,
+    LifecycleRequest, Resolution,
 };
 pub use market::{MarketBinding, MarketData, MarketFault, MarketObservation, Route, BODY_LIMIT};
 pub use parse::parse_market;

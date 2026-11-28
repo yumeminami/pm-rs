@@ -65,6 +65,11 @@ The fixture is parsed without rewriting the response. The real result endpoint
 returned HTTP 403 for the recorded condition; its end-to-end compatibility remains
 unverified. The documented result schema is exercised with synthetic peers only.
 
+Subsequent evidence: the [public resolution compatibility milestone](../public-resolution/README.md)
+records a successful real Rust GET through explicit local CONNECT routing and the
+fix for the response's omitted `market_type`. The HTTP 403 above remains the result
+of this original milestone, not the current transport qualification.
+
 No Linux/Docker execution, real reference entitlement, live signing/placement,
 chain redemption, seven-day shadow run or fill calibration is established. The
 two existing opt-in long tests remain skipped. Inventory closure assumes the paper

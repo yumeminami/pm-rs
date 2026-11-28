@@ -1,0 +1,427 @@
+{
+  "schema": "public-resolution-validation-1",
+  "baseline": "98d5582c72ed9681f3b58d42e067663320ab4875",
+  "generated_at": "2026-11-28T19:54:42.990917+00:00",
+  "source_diff_sha256": "ecc8e7b6034b7acb1acc5c69a388c086923bf6f44ddb5545bb4068613f6d17ae",
+  "source_diff_command": "git diff --binary 98d5582c72ed9681f3b58d42e067663320ab4875 -- . :!docs/evidence/public-resolution",
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "cpu": "Apple M4",
+  "memory_bytes": 17179869184,
+  "rustc": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "cargo": "cargo 1.93.0 (083ac5135 2025-12-15)",
+  "dependencies_changed": false,
+  "default_dependency_budget": {
+    "direct": 16,
+    "tree": 100
+  },
+  "gates": {
+    "stream_before_strict_port": {
+      "passed": true,
+      "log_sha256": "c6526ed3f13d93d048eb8b8b167efb66fc6a6350b637d2f04aadff2e495c2019",
+      "rust_pass_events": 638,
+      "ignored": [
+        "kill_full_matrix",
+        "random_differential_full"
+      ],
+      "baseline": "98d5582c72ed9681f3b58d42e067663320ab4875",
+      "source_diff_sha256_before_strict_port": "c2d5df5bdcbcd60794e7c24bdc25edeb3731b65b8b75e6219f2eb1ac6c26fa2b",
+      "scope_note": "Full stream gate ran before the final invalid-explicit-port guard. Final code then passed workspace all-features clippy, all feed tests in debug/release, release cycle and SIGKILL cycle with matching offline recovery, public reads, and the default gate."
+    },
+    "final_feed_debug_release_and_processes": {
+      "passed": true,
+      "log_sha256": "e97cff26b63edd868d3754f17429ac84500d8ac30ecbe0e28976b67e7ad10848",
+      "rust_pass_events": 66,
+      "ignored": []
+    },
+    "default": {
+      "passed": true,
+      "log_sha256": "d246bcb920c327ec729586d31b078df2b3f2ae93199b80e3a1907fde82164f32",
+      "rust_pass_events": 512,
+      "ignored": [
+        "kill_full_matrix",
+        "random_differential_full"
+      ]
+    }
+  },
+  "artifacts": {
+    "offline_debug": {
+      "path": "/tmp/pm-rs-resolution-offline-debug/pm-engine",
+      "sha256": "98605724cfe84a0930272542ee83758cadb0f6461cfaa682c4aba6d6e0f1cc1d",
+      "bytes": 29464424,
+      "features": [
+        "paired-paper"
+      ],
+      "profile": "debug"
+    },
+    "offline_release": {
+      "path": "/tmp/pm-rs-resolution-offline-release/pm-engine",
+      "sha256": "e6b5532f7fb2db03746d1ffd82955e24d5ddcf63b614a8bcb245424ab52c721d",
+      "bytes": 9535192,
+      "features": [
+        "paired-paper"
+      ],
+      "profile": "release"
+    },
+    "stream_release": {
+      "path": "/tmp/pm-rs-resolution-stream-release/pm-engine",
+      "sha256": "41e0404cd54b0bc4e1020b55d8d6e527cc764381c9655f3de960ce0be5896aee",
+      "bytes": 10337336,
+      "features": [
+        "paired-stream"
+      ],
+      "profile": "release"
+    },
+    "stream_fault": {
+      "path": "/tmp/pm-rs-resolution-stream-fault/pm-engine",
+      "sha256": "3f35a684e0d35538072aa87e8bba3bfbdebab136c3ecfaafae5f92828b6640c7",
+      "bytes": 32382008,
+      "features": [
+        "paired-stream",
+        "fault-injection"
+      ],
+      "profile": "debug"
+    },
+    "public_probe": {
+      "path": "/tmp/pm-rs-resolution-probe/lifecycle_probe",
+      "sha256": "472709d5a096ad3ce7dc09e8f38b952d5449a8d333eb08c1ab2f426106d258be",
+      "bytes": 3758048,
+      "features": [],
+      "profile": "release example"
+    },
+    "legacy_offline": {
+      "path": "/tmp/pm-paired-archive-offline-release/pm-engine",
+      "sha256": "f4bed5733d21a71b7232856486c21238cb7bebec3b84938311a667fd45f46ea6",
+      "bytes": 9287960,
+      "features": [
+        "paired-paper"
+      ],
+      "profile": "release"
+    },
+    "default_restored": {
+      "path": "/Users/a32107/polymarket/pm-rs/target/release/pm-engine",
+      "sha256": "f6254e42d56201a62fc2946ad74b4a08f7c689d599033d5c55adb90a389d2d24",
+      "bytes": 7751752,
+      "features": [],
+      "profile": "release"
+    }
+  },
+  "final_cycle": {
+    "release": {
+      "profile": "normal",
+      "binary_sha256": "41e0404cd54b0bc4e1020b55d8d6e527cc764381c9655f3de960ce0be5896aee",
+      "live_orders": false,
+      "sampled_local_clock_checked": true,
+      "prior_payout_micros": 6000000,
+      "control_during_slow_http_ms": 25.38,
+      "reference_survived_rotation": true,
+      "conflict_paused": true,
+      "resolution_policy": 2,
+      "market_type_omitted": true,
+      "offline_recovery": true,
+      "payout_once": true,
+      "final_state_sha256": "4621d9b95c840ddc4e7dd1ec84ca94363526c69357dd3806a8c5315a85595fc6",
+      "public_get_count": 14,
+      "execution_count": 2
+    },
+    "crash": {
+      "profile": "crash",
+      "binary_sha256": "3f35a684e0d35538072aa87e8bba3bfbdebab136c3ecfaafae5f92828b6640c7",
+      "live_orders": false,
+      "resolution_policy": 2,
+      "market_type_omitted": true,
+      "offline_recovery": true,
+      "payout_once": true,
+      "final_state_sha256": "ab6b5e194fc7030cd44c36237444ad9fd42e2ca7281d65b26d43a9b2272d4aeb",
+      "public_get_count": 2,
+      "execution_count": 1
+    }
+  },
+  "initial_stream_profiles": {
+    "debug": {
+      "app_pings": 0,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": false,
+      "engine_sha256": "667c69cd041a468fe264cc31e23ee34ccd1723acde4f01fa25e8c40e19f2c4e8",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": true,
+      "private_file_checked": true,
+      "provider_failure_parked": true,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "sampled_local_clock_checked": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": true,
+      "server_ping_pongs": 4,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    },
+    "release": {
+      "app_pings": 1,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": false,
+      "engine_sha256": "39005b310b3c1a0851b0eafa3e012c599edf13bbbe011fc2a7368f160b088f55",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": true,
+      "private_file_checked": true,
+      "provider_failure_parked": true,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "sampled_local_clock_checked": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": true,
+      "server_ping_pongs": 4,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    },
+    "crash": {
+      "app_pings": 0,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": true,
+      "engine_sha256": "0da28c44738d31ed4c93316154d3bd3f3b028fa393a1536893d635c47754a6d8",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": false,
+      "private_file_checked": true,
+      "provider_failure_parked": false,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "sampled_local_clock_checked": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": false,
+      "server_ping_pongs": 2,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    }
+  },
+  "initial_cycle_profiles": {
+    "debug": {
+      "profile": "normal",
+      "binary_sha256": "667c69cd041a468fe264cc31e23ee34ccd1723acde4f01fa25e8c40e19f2c4e8",
+      "live_orders": false,
+      "sampled_local_clock_checked": true,
+      "prior_payout_micros": 6000000,
+      "control_during_slow_http_ms": 33.93,
+      "reference_survived_rotation": true,
+      "conflict_paused": true,
+      "resolution_policy": 2,
+      "market_type_omitted": true,
+      "offline_recovery": true,
+      "payout_once": true,
+      "final_state_sha256": "c5fe715e848fb210d96a2d3f77614eb28d7646e777b0610e1cd6923bc3ae97f5",
+      "public_get_count": 14,
+      "execution_count": 2
+    },
+    "release": {
+      "profile": "normal",
+      "binary_sha256": "39005b310b3c1a0851b0eafa3e012c599edf13bbbe011fc2a7368f160b088f55",
+      "live_orders": false,
+      "sampled_local_clock_checked": true,
+      "prior_payout_micros": 6000000,
+      "control_during_slow_http_ms": 20.69,
+      "reference_survived_rotation": true,
+      "conflict_paused": true,
+      "resolution_policy": 2,
+      "market_type_omitted": true,
+      "offline_recovery": true,
+      "payout_once": true,
+      "final_state_sha256": "06594883de24d3b1dc96af652c90f639803186c861ac00c04ed2d461a62dccf1",
+      "public_get_count": 14,
+      "execution_count": 2
+    },
+    "crash": {
+      "profile": "crash",
+      "binary_sha256": "0da28c44738d31ed4c93316154d3bd3f3b028fa393a1536893d635c47754a6d8",
+      "live_orders": false,
+      "resolution_policy": 2,
+      "market_type_omitted": true,
+      "offline_recovery": true,
+      "payout_once": true,
+      "final_state_sha256": "76bb759cab2a7c0eaf914b4a124f193eb8339361b4f44bb25b19b0b165f2d4a3",
+      "public_get_count": 2,
+      "execution_count": 1
+    }
+  },
+  "public_capture": {
+    "path": "capture.json",
+    "sha256": "780c62f28eb1a309896f45d3a5b06e3721e7d0922752b8d6712114252b31fb84",
+    "elapsed_ms": 1543,
+    "receipt_ms": 1795895307722,
+    "discovery_status": 200,
+    "resolution_status": 200,
+    "direct_rust_attempt": "Transport fault",
+    "direct_curl_attempts": "Both origins timed out connecting (exit 28)",
+    "proxy": "http://127.0.0.1:7890",
+    "tls_verified": true,
+    "credentials_used": false,
+    "resolution_sha256": "818400f54bd7d49f4e76b854476856120580adceaaa0dc7a8d29f3ddbf23afb4"
+  },
+  "accounting_debug_release_identical": true,
+  "deterministic_fixture_debug_release_identical": true,
+  "deterministic_fixture_reports": [
+    {
+      "profile": "captured-public-resolution-paper-migration",
+      "engine_sha256": "98605724cfe84a0930272542ee83758cadb0f6461cfaa682c4aba6d6e0f1cc1d",
+      "legacy_sha256": null,
+      "public_discovery_sha256": "8747c16b5492654e02eabdd9f619312e82945820549e982fe30e08a496cf70a3",
+      "public_resolution_sha256": "818400f54bd7d49f4e76b854476856120580adceaaa0dc7a8d29f3ddbf23afb4",
+      "public_capture_receipt": false,
+      "received_ms": 1795880131000,
+      "discovery_received_ms": 1795880028336,
+      "synthetic_inputs": [
+        "reference",
+        "book",
+        "trade"
+      ],
+      "live_orders": false,
+      "cases": [
+        {
+          "leg": "down",
+          "settled_cash_micros": 16000000,
+          "realized_micros": 6000000,
+          "old_rejection_preserved": true,
+          "upgrade_did_not_settle": true,
+          "malformed_results_rejected": 6,
+          "payout_once": true,
+          "replay_resim_identical": true,
+          "legacy_refused_upgrade": false,
+          "state_sha256": "00586408aed6fb9fe239ba7e98f5bdda15809c3e719d262e980a14d32d2a0ac2"
+        },
+        {
+          "leg": "up",
+          "settled_cash_micros": 6000000,
+          "realized_micros": -4000000,
+          "old_rejection_preserved": true,
+          "upgrade_did_not_settle": true,
+          "malformed_results_rejected": 6,
+          "payout_once": true,
+          "replay_resim_identical": true,
+          "legacy_refused_upgrade": false,
+          "state_sha256": "7291b555a62dfeb536abb7edc33e3a8cd694183fc0c2dfb5adb80f68e3675d9c"
+        }
+      ]
+    },
+    {
+      "profile": "captured-public-resolution-paper-migration",
+      "engine_sha256": "e6b5532f7fb2db03746d1ffd82955e24d5ddcf63b614a8bcb245424ab52c721d",
+      "legacy_sha256": null,
+      "public_discovery_sha256": "8747c16b5492654e02eabdd9f619312e82945820549e982fe30e08a496cf70a3",
+      "public_resolution_sha256": "818400f54bd7d49f4e76b854476856120580adceaaa0dc7a8d29f3ddbf23afb4",
+      "public_capture_receipt": false,
+      "received_ms": 1795880131000,
+      "discovery_received_ms": 1795880028336,
+      "synthetic_inputs": [
+        "reference",
+        "book",
+        "trade"
+      ],
+      "live_orders": false,
+      "cases": [
+        {
+          "leg": "down",
+          "settled_cash_micros": 16000000,
+          "realized_micros": 6000000,
+          "old_rejection_preserved": true,
+          "upgrade_did_not_settle": true,
+          "malformed_results_rejected": 6,
+          "payout_once": true,
+          "replay_resim_identical": true,
+          "legacy_refused_upgrade": false,
+          "state_sha256": "00586408aed6fb9fe239ba7e98f5bdda15809c3e719d262e980a14d32d2a0ac2"
+        },
+        {
+          "leg": "up",
+          "settled_cash_micros": 6000000,
+          "realized_micros": -4000000,
+          "old_rejection_preserved": true,
+          "upgrade_did_not_settle": true,
+          "malformed_results_rejected": 6,
+          "payout_once": true,
+          "replay_resim_identical": true,
+          "legacy_refused_upgrade": false,
+          "state_sha256": "7291b555a62dfeb536abb7edc33e3a8cd694183fc0c2dfb5adb80f68e3675d9c"
+        }
+      ]
+    }
+  ],
+  "old_scenarios_unchanged": {
+    "calibration": "uncalibrated",
+    "engine_sha256": "e6b5532f7fb2db03746d1ffd82955e24d5ddcf63b614a8bcb245424ab52c721d",
+    "network": false,
+    "results": [
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "maker-optimistic",
+        "state_sha256": "3e1241c04be16abb1b24d17a36f74b9b225fadc15b563ecf1548470f1ecd474f"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "maker-conservative",
+        "state_sha256": "3f50f6b162bde548415535554ebf9c83a76e93f35e00fa6c4e06b0fce5d82580"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "taker-final",
+        "state_sha256": "2b2a1ae918a46db8958c3aed2182f33c9418b2d29fff50b464a67873a1a7850c"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "taker-reversed",
+        "state_sha256": "ec956934690c739d7fd1412df0ca9448cc471c05803c3eacdf6cd84950be7e9f"
+      },
+      {
+        "events": 8,
+        "executions": 0,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "gap-restart",
+        "state_sha256": "6bae440fc5c589a4b9a4ce0fc2e6b140b52e36e3421e0dfde27135428d47acdf"
+      },
+      {
+        "events": 5,
+        "executions": 0,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "one-cash-owner",
+        "state_sha256": "d2760ada9e5ebf805db4dd70d87d1ccff1a9fd6c1949e356260437985e2bae61"
+      }
+    ],
+    "scope": "recorded-input-paired-paper"
+  },
+  "limitations": [
+    "Darwin arm64 only; no Linux run",
+    "One historical public market/result, no sustained live feeds",
+    "Synthetic references, books, trades, parameters and optimistic matching in accounting proof",
+    "No real reference entitlement or fill calibration",
+    "No signed orders or chain transactions",
+    "Indexer result is not finalized RPC evidence",
+    "PositionManager missing-type route remains unsupported",
+    "Optional full differential/kill matrix, wall-clock rollover and largest archive stress not repeated"
+  ]
+}

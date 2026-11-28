@@ -34,8 +34,19 @@ target/debug/pm-engine paired-resim /tmp/cycle-paper
 Read the session from INFO. Each service restart increments it and starts paused.
 Rotation never resumes an operator-paused account. Policy/origin/quote window/model
 delay changes require a fresh experiment; startup rejects changes to the recorded
-cycle policy. The optional market proxy follows the existing stream proxy contract.
-The public HTTP worker uses direct connections only.
+cycle policy. The service now records policy version 2. An existing version 1 cycle
+upgrades through one durable `cycle_start` input with otherwise identical fields;
+old observations retain their original interpretation. Older binaries refuse the
+upgraded journal. This does not retry old responses or reset funds/halt state.
+
+The optional `market_proxy` follows the existing stream proxy contract. For public
+HTTP discovery/results, `cycle.lifecycle_proxy` independently accepts an explicit
+numeric-loopback HTTP proxy such as `http://127.0.0.1:7890`. Use it only when that
+local proxy is already running and routing is needed. CONNECT retains end-to-end
+certificate/hostname verification against the fixed public origins, the two-second
+connection and three-second call limits, and the response bound. Environment proxy
+variables are ignored. Omit the field for direct connections. A proxy cannot be
+combined with loopback HTTP fixture origins, accept credentials or redirect requests.
 `config_sha256` includes the admitted market registry and therefore changes as
 markets are discovered; the recorded account parameters remain fixed. After a
 restart, a reference snapshot may lack the start-of-window TWAP anchor. The model
@@ -67,6 +78,9 @@ payouts totaling 1,000,000 micros per share, and include valid time/block/transa
 log provenance. Missing, malformed, stale, early, unsupported or HTTP-failed replies
 leave funds locked. Changed metadata identity fences that market. New snapshots
 are required after the service removes and later restores its subscription.
+Policy 2 accepts omitted/null `market_type` only for already validated standard CTF
+Up/Down metadata. An explicit value must be `BINARY`; other routes still require
+that explicit value. See the [compatibility and upgrade contract](PAIRED_RESOLUTION_COMPAT.md).
 
 The result API is an indexer, **not finalized chain evidence**. The model
 `public-resolution-paper-model-v1` assumes remaining simulated fills finalize
@@ -100,10 +114,26 @@ remain unqualified. This does not qualify the system for unattended live trading
 The [design](PAIRED_CYCLE_DESIGN.md) links official API contracts. A public Gamma
 read of `btc-updown-5m-1795879800` succeeded; its exact body is
 `fixtures/paired/public-discovery.json` and is parsed by a regression test. The
-public result endpoint returned HTTP 403 from this environment for the recorded
-condition. Its real transport/schema path therefore remains unverified end to end.
-Synthetic peers use the documented response shape; they are not evidence of live
-entitlement or successful chain redemption.
+public result endpoint originally returned HTTP 403. A later real Rust probe read
+both public endpoints successfully using an explicit local CONNECT proxy; its
+unchanged result body is `fixtures/paired/public-resolution.json`. That response
+exposed the optional-type incompatibility corrected by policy 2. Direct connections
+timed out on this host. [Captured evidence](evidence/public-resolution/README.md)
+separates these real reads from synthetic paper trades and verifies old-binary
+migration, losing/winning payouts, recovery and resimulation. This is not evidence
+of reference entitlement, real fills or successful chain redemption.
+
+The read-only probe does not need CLOB/Chainlink credentials or a paper account:
+
+```sh
+cargo run -p pm-feeds --example lifecycle_probe --locked -- btc-updown-5m-1795879800 > /tmp/capture.json
+# If an existing local proxy is required, add http://127.0.0.1:7890 before the redirection.
+python3 scripts/smoke_public_resolution.py --binary target/debug/pm-engine --capture /tmp/capture.json
+```
+
+The accounting proof uses historical public discovery plus synthetic books,
+reference prices and trades. Without `--capture`, it uses the checked result fixture
+and a deterministic recorded-input clock. It never makes network requests.
 
 `scripts/ci_paired_stream.sh` runs both the old fixed-market proof and cycle
 debug/release/crash proofs. `scripts/smoke_paired_cycle.py --rollover` adds a real

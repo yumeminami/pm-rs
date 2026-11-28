@@ -120,12 +120,16 @@ fn only_fixed_gamma_or_numeric_loopback_origins_and_canonical_ids_are_allowed() 
     for origin in [
         "http://gamma-api.polymarket.com",
         "https://gamma-api.polymarket.com:444",
+        "https://gamma-api.polymarket.com:65536",
         "https://gamma-api.polymarket.com/markets",
         "https://evil.test",
         "http://localhost:123",
         "http://user@127.0.0.1:123",
         "http://127.0.0.1:123/?x=1",
         "http://127.0.0.1:123/#x",
+        "http://127.0.0.1:65536",
+        "http://[::1]:65536",
+        "http://127.0.0.1:",
     ] {
         assert!(
             MarketBinding::new(origin, "123", "Up", token).is_err(),
@@ -139,4 +143,94 @@ fn only_fixed_gamma_or_numeric_loopback_origins_and_canonical_ids_are_allowed() 
         binding("https://GAMMA-API.POLYMARKET.COM:443/").origin,
         "https://gamma-api.polymarket.com"
     );
+}
+#[test]
+fn lifecycle_connect_cannot_supply_plaintext_results_redirect_or_wait_without_bound() {
+    use pm_feeds::{LifecycleClient, LifecycleRequest};
+    for mode in ["refused", "redirect", "plaintext", "stall"] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let client = LifecycleClient::with_proxy(
+            "https://gamma-api.polymarket.com",
+            "https://data-api.polymarket.com",
+            Some(&format!("http://{}", listener.local_addr().unwrap())),
+        )
+        .unwrap();
+        let request = if mode == "refused" {
+            LifecycleRequest::Discover {
+                slug: "btc-updown-5m-300".into(),
+            }
+        } else {
+            LifecycleRequest::Resolve { condition: [3; 32] }
+        };
+        let host = if mode == "refused" {
+            "gamma-api.polymarket.com"
+        } else {
+            "data-api.polymarket.com"
+        };
+        let worker = thread::spawn(move || {
+            let began = Instant::now();
+            let (mut socket, _) = loop {
+                match listener.accept() {
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            began.elapsed() < Duration::from_secs(5),
+                            "proxy accept watchdog"
+                        );
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    result => break result.unwrap(),
+                }
+            };
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            socket
+                .set_write_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut bytes = Vec::new();
+            while !bytes.ends_with(b"\r\n\r\n") {
+                let mut one = [0];
+                socket.read_exact(&mut one).unwrap();
+                bytes.extend(one);
+                assert!(bytes.len() < 4096);
+            }
+            let request = String::from_utf8(bytes).unwrap().to_ascii_lowercase();
+            assert!(request.starts_with(&format!("connect {host}:443 http/1.1\r\n")));
+            for forbidden in [
+                "authorization",
+                "cookie",
+                "condition=",
+                "markets/slug",
+                "get ",
+            ] {
+                assert!(!request.contains(forbidden), "{request}");
+            }
+            match mode {
+                "stall" => thread::sleep(Duration::from_millis(2200)),
+                "plaintext" => {
+                    socket.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").unwrap();
+                    let mut record = [0; 5];
+                    socket.read_exact(&mut record).unwrap();
+                    assert_eq!(record[0], 22); // TLS handshake, not an origin HTTP request.
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"data\":[]}").unwrap();
+                }
+                "redirect" => socket.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/forbidden\r\nContent-Length: 0\r\n\r\n").unwrap(),
+                _ => socket.write_all(b"HTTP/1.1 407 Authentication required\r\nContent-Length: 0\r\n\r\n").unwrap(),
+            }
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+        });
+        let began = Instant::now();
+        let response = client.read(request.clone()).unwrap();
+        assert!(began.elapsed() < Duration::from_secs(5));
+        assert_eq!(response.request, request);
+        assert_eq!(response.status, 0);
+        assert_eq!(response.fault, Some(MarketFault::Transport));
+        assert!(response.body.is_empty());
+        worker.join().unwrap();
+    }
 }

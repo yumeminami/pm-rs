@@ -476,10 +476,34 @@ fn more_than_128_markets_keep_one_account_and_all_historical_guards() {
             .fault
             .is_some());
     }
-    apply(&mut owner, at, resolve(1, [1_000_000, 0], at));
+    let mut policy = owner.state.cycle.as_ref().unwrap().policy.clone();
+    policy.version = 2;
+    apply(&mut owner, at, Input::CycleStart { policy });
+    let without_type = |mut input: Input| {
+        if let Input::CycleReply { reply, .. } = &mut input {
+            let mut value: Value = serde_json::from_str(&reply.body).unwrap();
+            value["data"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("market_type");
+            reply.body = value.to_string();
+        }
+        input
+    };
+    apply(&mut owner, at, without_type(resolve(1, [1_000_000, 0], at)));
     assert!(!owner.state.cycle.as_ref().unwrap().halted);
+    assert!(owner
+        .state
+        .cycle
+        .as_ref()
+        .unwrap()
+        .last
+        .as_ref()
+        .unwrap()
+        .fault
+        .is_none());
     assert_eq!(owner.state.ledger.cash().unwrap().micros(), 934_000_000);
-    apply(&mut owner, at, resolve(1, [0, 1_000_000], at));
+    apply(&mut owner, at, without_type(resolve(1, [0, 1_000_000], at)));
     assert!(owner.state.cycle.as_ref().unwrap().halted && owner.state.paused);
     assert_eq!(owner.state.realized().unwrap(), 834_000_000);
     let digest = owner.state.digest().unwrap();

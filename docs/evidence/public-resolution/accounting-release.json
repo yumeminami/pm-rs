@@ -1,0 +1,42 @@
+{
+  "profile": "captured-public-resolution-paper-migration",
+  "engine_sha256": "e6b5532f7fb2db03746d1ffd82955e24d5ddcf63b614a8bcb245424ab52c721d",
+  "legacy_sha256": "f4bed5733d21a71b7232856486c21238cb7bebec3b84938311a667fd45f46ea6",
+  "public_discovery_sha256": "8747c16b5492654e02eabdd9f619312e82945820549e982fe30e08a496cf70a3",
+  "public_resolution_sha256": "818400f54bd7d49f4e76b854476856120580adceaaa0dc7a8d29f3ddbf23afb4",
+  "public_capture_receipt": true,
+  "received_ms": 1795895307722,
+  "discovery_received_ms": 1795880028336,
+  "synthetic_inputs": [
+    "reference",
+    "book",
+    "trade"
+  ],
+  "live_orders": false,
+  "cases": [
+    {
+      "leg": "down",
+      "settled_cash_micros": 16000000,
+      "realized_micros": 6000000,
+      "old_rejection_preserved": true,
+      "upgrade_did_not_settle": true,
+      "malformed_results_rejected": 6,
+      "payout_once": true,
+      "replay_resim_identical": true,
+      "legacy_refused_upgrade": true,
+      "state_sha256": "0f2c1a2b4e612aaf0e144a9d5c6c56a0fbce9c5dcc0b0e706230ee1a9c0edb79"
+    },
+    {
+      "leg": "up",
+      "settled_cash_micros": 6000000,
+      "realized_micros": -4000000,
+      "old_rejection_preserved": true,
+      "upgrade_did_not_settle": true,
+      "malformed_results_rejected": 6,
+      "payout_once": true,
+      "replay_resim_identical": true,
+      "legacy_refused_upgrade": true,
+      "state_sha256": "1b148689b3f1e3f8c0f4ba165d248c877562967ecb297ce845af3f1c3d1e0b48"
+    }
+  ]
+}

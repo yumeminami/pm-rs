@@ -41,6 +41,7 @@ execution calibration and live qualification remain incomplete.
 [Order retention and compatibility](docs/PAIRED_ORDER_RETENTION.md).
 [Settled market history and inspection](docs/PAIRED_MARKET_ARCHIVE_RUNBOOK.md).
 [Paired stream clock correction and replay evidence](docs/evidence/paired-clock/README.md).
+[Public result compatibility, transport and replay upgrade](docs/evidence/public-resolution/README.md).
 [Source, reproduction and remaining work](docs/STRATEGY_PORT.md).
 It is not ready for live funds.
 

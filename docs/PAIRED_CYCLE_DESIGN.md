@@ -51,6 +51,12 @@ and records transport/parse faults as observations. Network delay cannot block t
 control/event loop. Publication through Rust channels orders completed observations;
 no custom atomics. Drop closes channels and joins within the existing HTTP deadline.
 
+Update 2026-11-29: [resolution compatibility](PAIRED_RESOLUTION_COMPAT.md) versions
+the parser to accept an optional type from validated standard CTF metadata, while
+preserving policy 1 replay. It also adds explicit numeric-loopback CONNECT routing
+for these fixed public HTTPS origins, retaining TLS and all deadlines. Direct
+connections remain the default; environment proxy variables are ignored.
+
 At an owner-loop boundary, a durable subscription replacement cancels removed
 paper quotes and resets only changed book trackers. Retained workers and reference
 history survive rotation; index assignment follows the new mapping before dequeue.

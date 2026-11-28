@@ -55,12 +55,25 @@ impl LifecycleReply {
 pub struct LifecycleClient {
     gamma: http::Endpoint,
     data: http::Endpoint,
+    proxy: Option<crate::stream_proxy::Proxy>,
 }
 impl LifecycleClient {
     pub fn new(gamma: &str, data: &str) -> Result<Self> {
+        Self::with_proxy(gamma, data, None)
+    }
+    /// Optional numeric-loopback CONNECT proxy, for the fixed HTTPS origins only.
+    /// TLS still authenticates the public origin; environment proxies are ignored.
+    pub fn with_proxy(gamma: &str, data: &str, proxy: Option<&str>) -> Result<Self> {
+        let gamma = http::Endpoint::parse(gamma)?;
+        let data = http::Endpoint::parse_data(data)?;
+        require(
+            proxy.is_none() || (gamma.tls && data.tls),
+            "lifecycle proxy requires TLS",
+        )?;
         Ok(Self {
-            gamma: http::Endpoint::parse(gamma)?,
-            data: http::Endpoint::parse_data(data)?,
+            gamma,
+            data,
+            proxy: proxy.map(crate::stream_proxy::Proxy::parse).transpose()?,
         })
     }
     pub fn origins(&self) -> (&str, &str) {
@@ -72,16 +85,17 @@ impl LifecycleClient {
             LifecycleRequest::Discover { .. } => &self.gamma,
             LifecycleRequest::Resolve { .. } => &self.data,
         };
-        let (status, body, fault) = match http::fetch_path(endpoint, &path) {
-            Ok(r) => match String::from_utf8(r.body) {
-                Ok(body) => (r.status, body, None),
-                Err(_) => (r.status, String::new(), Some(MarketFault::Parse)),
-            },
-            Err(Error::Transport("body bound/read")) => {
-                (0, String::new(), Some(MarketFault::Bound))
-            }
-            Err(_) => (0, String::new(), Some(MarketFault::Transport)),
-        };
+        let (status, body, fault) =
+            match http::fetch_path_proxy(endpoint, &path, self.proxy.as_ref()) {
+                Ok(r) => match String::from_utf8(r.body) {
+                    Ok(body) => (r.status, body, None),
+                    Err(_) => (r.status, String::new(), Some(MarketFault::Parse)),
+                },
+                Err(Error::Transport("body bound/read")) => {
+                    (0, String::new(), Some(MarketFault::Bound))
+                }
+                Err(_) => (0, String::new(), Some(MarketFault::Transport)),
+            };
         Ok(LifecycleReply {
             request,
             status,
@@ -145,7 +159,27 @@ struct Row {
     market_type: Option<String>,
     resolution_source: Option<String>,
 }
+/// Original strict contract, retained for deterministic replay of cycle policy 1.
 pub fn parse_resolution(body: &[u8], condition: [u8; 32]) -> Result<Option<Resolution>> {
+    resolution(body, condition, false)
+}
+/// Policy 2 contract for metadata already validated by discovery/journal recovery.
+/// The public API may omit its type. Only standard CTF Up/Down metadata supplies
+/// the missing binary-route evidence; other routes still need an explicit type.
+/// Receipt/expiry causality and previous-result conflicts remain owner checks.
+pub fn parse_market_resolution(body: &[u8], market: &MarketData) -> Result<Option<Resolution>> {
+    let known_binary = market.route == crate::Route::Ctf
+        && market.labels.iter().any(|s| s == "Up")
+        && market.labels.iter().any(|s| s == "Down")
+        && market.instruments.iter().all(|id| *id != [0; 32])
+        && market.instruments.first() != market.instruments.get(1);
+    resolution(body, market.condition, known_binary)
+}
+fn resolution(
+    body: &[u8],
+    condition: [u8; 32],
+    allow_missing_type: bool,
+) -> Result<Option<Resolution>> {
     require(
         body.len() <= BODY_LIMIT && condition != [0; 32],
         "resolution input",
@@ -175,7 +209,8 @@ pub fn parse_resolution(body: &[u8], condition: [u8; 32]) -> Result<Option<Resol
         return Ok(None);
     }
     require(
-        row.market_type.as_deref() == Some("BINARY")
+        (row.market_type.as_deref() == Some("BINARY")
+            || (allow_missing_type && row.market_type.is_none()))
             && row.resolution_source.as_deref() == Some("reported"),
         "resolution route",
     )?;

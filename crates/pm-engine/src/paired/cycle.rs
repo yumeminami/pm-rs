@@ -32,7 +32,7 @@ pub struct Policy {
 impl Policy {
     pub fn check(&self) -> Result<()> {
         require(
-            self.version == 1
+            matches!(self.version, 1 | 2)
                 && !self.symbols.is_empty()
                 && self.symbols.len() <= 2
                 && self.symbols.iter().collect::<BTreeSet<_>>().len() == self.symbols.len()
@@ -48,6 +48,13 @@ impl Policy {
             client.origins() == (self.gamma_origin.as_str(), self.data_origin.as_str()),
             "paired cycle canonical origins",
         )
+    }
+    fn resolution(&self, body: &[u8], market: &MarketData) -> Result<Option<Resolution>> {
+        Ok(match self.version {
+            1 => pm_feeds::parse_resolution(body, market.condition)?,
+            2 => pm_feeds::parse_market_resolution(body, market)?,
+            _ => return Err(Error::Invalid("paired cycle policy")),
+        })
     }
     pub fn discovery(&self, now: u64) -> Result<Vec<LifecycleRequest>> {
         let start = (now / 300_000)
@@ -321,7 +328,9 @@ impl State {
                         old.tracked.metadata.end_ns / 1_000_000 <= received,
                         "paired early archived resolution read",
                     )?;
-                    let resolution = pm_feeds::parse_resolution(reply.body.as_bytes(), *condition)?;
+                    let resolution = c
+                        .policy
+                        .resolution(reply.body.as_bytes(), &old.tracked.metadata)?;
                     let accepted = old
                         .tracked
                         .resolution
@@ -354,7 +363,7 @@ impl State {
                     m.metadata.end_ns / 1_000_000 <= received,
                     "paired early resolution read",
                 )?;
-                let resolution = pm_feeds::parse_resolution(reply.body.as_bytes(), *condition)?;
+                let resolution = c.policy.resolution(reply.body.as_bytes(), &m.metadata)?;
                 if let Some(old) = &m.resolution {
                     if resolution
                         .as_ref()
@@ -388,8 +397,20 @@ impl State {
     ) -> Result<()> {
         if let Input::CycleStart { policy } = input {
             policy.check()?;
-            if let Some(old) = &self.cycle {
-                return require(old.policy == *policy, "paired changed cycle policy");
+            if let Some(old) = &mut self.cycle {
+                if old.policy == *policy {
+                    return Ok(());
+                }
+                // A durable input changes interpretation only for future replies.
+                // Do not reset accepted evidence, positions, history or halt state.
+                let mut upgraded = old.policy.clone();
+                upgraded.version = 2;
+                require(
+                    old.policy.version == 1 && upgraded == *policy,
+                    "paired changed cycle policy",
+                )?;
+                old.policy = upgraded;
+                return Ok(());
             }
             require(
                 self.config.markets.is_empty() && self.sources.is_none(),

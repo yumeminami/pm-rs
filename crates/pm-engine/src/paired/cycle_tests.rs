@@ -64,6 +64,14 @@ fn apply(s: &mut State, records: &mut Vec<Record>, at: u64, input: Input) {
     *s = next;
     records.push(r);
 }
+fn without_type(mut input: Input) -> Input {
+    if let Input::CycleReply { reply, .. } = &mut input {
+        let mut v: Value = serde_json::from_str(&reply.body).unwrap();
+        v["data"][0].as_object_mut().unwrap().remove("market_type");
+        reply.body = v.to_string();
+    }
+    input
+}
 fn seed(s: &mut State, rows: &mut Vec<Record>, id: u64, at: u64) {
     apply(s, rows, at, discovery(id, at));
     let start = at / 1000;
@@ -216,6 +224,99 @@ fn two_windows_use_one_cash_account_and_payout_survives_replay_without_double_cr
     );
     assert!(s.paused && s.cycle.as_ref().unwrap().halted);
     assert_eq!(s.ledger.settled_cash().micros(), 12_000_000);
+}
+#[test]
+fn policy_upgrade_preserves_rejected_history_and_only_changes_subsequent_resolution_reads() {
+    let mut s = State::new(config()).unwrap();
+    let mut records = Vec::new();
+    apply(
+        &mut s,
+        &mut records,
+        1_200_000,
+        Input::CycleStart { policy: policy() },
+    );
+    seed(&mut s, &mut records, 1, 1_200_000);
+    apply(
+        &mut s,
+        &mut records,
+        1_200_251,
+        Input::Trade {
+            market: 1,
+            leg: Leg::Up,
+            source_ms: 1_200_251,
+            sell_aggressor: true,
+            price_pips: 4000,
+            qty_micros: 10_000_000,
+        },
+    );
+    apply(&mut s, &mut records, 1_200_252, Input::Pause);
+    let response = without_type(resolved(1, 1_501_000, [1_000_000, 0]));
+    apply(&mut s, &mut records, 1_501_000, response.clone());
+    assert!(s.cycle.as_ref().unwrap().markets[&1].resolution.is_none());
+    assert_eq!(s.ledger.cash().unwrap().micros(), 6_000_000);
+    let rejected_digest = s.digest().unwrap();
+    let rejected_records = records.len();
+    let mut upgraded = policy();
+    upgraded.version = 2;
+    let mut changed = upgraded.clone();
+    changed.settlement_delay_ms += 1;
+    for p in [changed, {
+        let mut p = upgraded.clone();
+        p.version = 3;
+        p
+    }] {
+        assert!(s
+            .plan(Event {
+                sequence: s.sequence + 1,
+                at_ms: s.now,
+                input: Input::CycleStart { policy: p }
+            })
+            .is_err());
+        assert_eq!(s.digest().unwrap(), rejected_digest);
+    }
+    let old_cycle = serde_json::to_value(s.cycle.as_ref().unwrap()).unwrap();
+    apply(
+        &mut s,
+        &mut records,
+        1_501_000,
+        Input::CycleStart {
+            policy: upgraded.clone(),
+        },
+    );
+    let mut expected_cycle = old_cycle;
+    expected_cycle["policy"]["version"] = json!(2);
+    assert_eq!(
+        serde_json::to_value(s.cycle.as_ref().unwrap()).unwrap(),
+        expected_cycle
+    );
+    assert_eq!(s.ledger.cash().unwrap().micros(), 6_000_000); // Upgrade is not a retry.
+    assert!(s
+        .plan(Event {
+            sequence: s.sequence + 1,
+            at_ms: s.now,
+            input: Input::CycleStart { policy: policy() }
+        })
+        .is_err());
+    apply(&mut s, &mut records, 1_501_000, response.clone());
+    assert_eq!(s.ledger.settled_cash().micros(), 16_000_000);
+    apply(
+        &mut s,
+        &mut records,
+        1_501_000,
+        Input::CycleStart { policy: upgraded },
+    );
+    apply(&mut s, &mut records, 1_501_000, response);
+    assert_eq!(s.ledger.settled_cash().micros(), 16_000_000);
+    for resim in [false, true] {
+        let mut replay = State::new(config()).unwrap();
+        for (i, record) in records.iter().enumerate() {
+            replay.replay(record, resim).unwrap();
+            if i + 1 == rejected_records {
+                assert_eq!(replay.digest().unwrap(), rejected_digest);
+            }
+        }
+        assert_eq!(replay.digest().unwrap(), s.digest().unwrap());
+    }
 }
 #[test]
 fn bad_discovery_is_atomic_and_stale_metadata_fences_both_legs() {

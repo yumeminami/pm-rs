@@ -58,7 +58,7 @@ def meta(at):
 def result(at):
     return dict(data=[dict(condition_id=condition(at),status='resolved',payouts=[1_000_000,0],
         resolved_at=iso(at+300),resolved_block=100,transaction_hash='0x'+'07'*32,
-        log_index='0',market_type='BINARY',resolution_source='reported')])
+        log_index='0',resolution_source='reported')])
 def packet(data, opcode=1):
     if not isinstance(data, bytes): data=json.dumps(data,separators=(',',':')).encode()
     n=len(data)
@@ -308,7 +308,8 @@ try:
         for f in (journal/'seg-00000000000000000001.pmj',home/'stdout',home/'stderr'):
             raw=f.read_bytes()
             assert all(s.encode() not in raw for s in secrets.values())
-        report.update(offline_recovery=True,payout_once=True,final_state_sha256=recovered['state_sha256'],public_get_count=len(requests),execution_count=len(recovered['executions']))
+        assert recovered['lifecycle']['policy']['version']==2
+        report.update(resolution_policy=2,market_type_omitted=True,offline_recovery=True,payout_once=True,final_state_sha256=recovered['state_sha256'],public_get_count=len(requests),execution_count=len(recovered['executions']))
 finally:
     stop.set(); server.shutdown(); server.server_close()
     for proc in processes:
