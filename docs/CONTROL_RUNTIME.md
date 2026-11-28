@@ -39,6 +39,13 @@ queue deadlines are explicit; expired requests are rejected before execution.
 Timeout after execution starts is ambiguous, so clients do not automatically retry.
 Input JSON and output sizes, active clients and queued requests have fixed limits.
 
+The subsequent [continuous accounting extension](SERVICE_MAINTENANCE.md) adds one
+optional read worker with at most one admitted job: a trade page, receipt, balance
+round or authorization round. It owns no account, writer or send permit. The owner
+validates and commits each result; elapsed time includes time waiting for the
+owner. Enrollment persists across restarts and requires maintenance configuration
+on subsequent starts. A new process must obtain fresh trade-scan coverage.
+
 The socket is 0600 in a directory owned by the process uid without group/other
 write access. The server checks each connection's OS peer uid, using Tokio's Unix
 credentials interface. A socketpair supplies the server's own uid without shell
@@ -133,8 +140,10 @@ Place `service.json` in a private state directory outside the journal:
 For an existing authenticated account, transport is instead
 `{"kind":"clob","config":"clob.json"}`. Config and socket paths resolve relative
 to the service configuration file. Signing keys use the existing credential
-directory; cancellation and querying do not load signing keys. Configure and
-qualify the account's market, balances and authorizations before starting service.
+directory; cancellation and querying do not load signing keys. Configure the
+account's market before starting service. Without maintenance, qualify balances
+and authorizations with the existing one-shot commands. With maintenance, the
+paused service can bind and qualify them automatically using its two providers.
 
 ```sh
 pm-engine serve /private/state/journal /private/state/service.json
@@ -180,7 +189,8 @@ Each cycle handles at most one order. Single-order cancel may perform a lookup,
 DELETE and confirming lookup; control is not preemptive during these operations.
 Disk stalls are not bounded by network deadlines. Persistent query history grows
 on disk; archival/rotation, sustained-load qualification, cross-uid/Linux runtime
-tests and automatic receipt/funds refresh remain outstanding. Unexpected owner
+tests remain outstanding. Automatic receipt/funds/authorization refresh is now
+available through the optional maintenance configuration. Unexpected owner
 errors terminate the process; restarting pauses it. The runtime neither books
 money from order status nor silently treats a missing receipt as a fill.
 

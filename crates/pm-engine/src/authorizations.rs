@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Fault {
+    ChallengeUnavailable,
     Pending,
     Clock,
     Stale,
@@ -49,6 +50,10 @@ pub enum Event {
         at: u64,
         elapsed_ms: u64,
         evidence: Box<AuthorizationEvidence>,
+    },
+    Unavailable {
+        at: u64,
+        generation: u64,
     },
     Tick {
         at: u64,
@@ -191,6 +196,17 @@ impl Account {
             }
             Event::Tick { at } => {
                 next.tick(*at);
+            }
+            Event::Unavailable { at, generation } => {
+                require(
+                    next.pending.is_some_and(|c| c.generation == *generation),
+                    "authorization failure generation",
+                )?;
+                if next.tick(*at) {
+                    next.fault = Some(Fault::ChallengeUnavailable);
+                }
+                next.pending = None;
+                next.completed = None;
             }
             Event::Bind { .. } => return Err(Error::Invalid("duplicate authorization binding")),
         }

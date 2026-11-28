@@ -15,6 +15,7 @@ mod identity;
 mod markets;
 mod model;
 mod network;
+mod read_worker;
 mod runtime_control;
 mod transport;
 mod wire;

@@ -28,7 +28,7 @@ fn service_restart_is_paused_and_one_shot_cannot_bypass_durable_management() {
 
 #[test]
 fn replay_rejects_forged_runtime_state_and_false_cancel_completion() {
-    for mutation in 0..5 {
+    for mutation in 0..6 {
         let (directory, mut engine, _) = crate::engine::tests::prepared(2);
         engine
             .runtime_control(Action::Start, 10, "start", "start paused")
@@ -36,6 +36,7 @@ fn replay_rejects_forged_runtime_state_and_false_cancel_completion() {
         let record = runtime_control::plan(
             engine.account.runtime.as_ref(),
             State {
+                maintenance: false,
                 session: 1,
                 paused: true,
                 cancel_all: false,
@@ -53,7 +54,8 @@ fn replay_rejects_forged_runtime_state_and_false_cancel_completion() {
             1 => value["after"]["session"] = serde_json::json!(2),
             2 => value["runtime_control"] = serde_json::json!(2),
             3 => value["after"]["action"] = serde_json::json!("cancel-all-finished"),
-            _ => value["after"]["cancel_all"] = serde_json::json!(true),
+            4 => value["after"]["cancel_all"] = serde_json::json!(true),
+            _ => value["after"]["maintenance"] = serde_json::json!(true),
         }
         append(&mut engine.writer, 9, &value).unwrap();
         commit(&mut engine.writer).unwrap();
@@ -86,7 +88,7 @@ fn expired_request_is_rejected_before_any_journal_mutation() {
     };
     let before = fs::read(engine.directory.join(SEGMENT)).unwrap();
     let (response, shutdown) = engine
-        .handle(Transport::Mock("127.0.0.1:1".parse().unwrap()), &work)
+        .handle(Transport::Mock("127.0.0.1:1".parse().unwrap()), &work, true)
         .unwrap();
     assert_eq!(response.code, "request-expired");
     assert!(!shutdown);

@@ -7,6 +7,175 @@ fn config(s: &Scenario) -> PathBuf {
     fs::write(&path, json!({"version":1,"socket":"ctl.sock","poll_ms":100,"transport":{"kind":"mock","address":s.addr}}).to_string()).unwrap();
     path
 }
+
+fn maintenance_config(
+    s: &Scenario,
+    clob: &Path,
+    a: &balance_rpc::Rpc,
+    b: &balance_rpc::Rpc,
+) -> PathBuf {
+    let path = config(s);
+    edit(
+        &path,
+        json!({"transport":{"kind":"clob","config":clob},"maintenance":{"version":1,"providers":[a.endpoint,b.endpoint],"balances_ms":200,"authorizations_ms":400,"discovery_ms":1000,"receipt_ms":200}}),
+    );
+    path
+}
+
+#[test]
+fn maintenance_qualifies_funds_and_permissions_and_survives_key_and_rpc_failures() {
+    let (s, proxy, clob) = auth_orders::setup(3);
+    let (a, b) = (balance_rpc::Rpc::new(100), balance_rpc::Rpc::new(102));
+    let config = maintenance_config(&s, &clob, &a, &b);
+    let mut service = start_file(&s, &config);
+    let state = wait_for(&s, |v| v["authorizations"]["gate"] == "Checked");
+    assert_eq!(state["balances"]["gate"], "Open");
+    assert_eq!(state["runtime"]["paused"], true);
+    assert_eq!(state["maintenance"]["enabled"], true);
+    assert_eq!(state["runtime"]["maintenance"], true);
+    assert!(
+        !request(
+            &s,
+            1,
+            pm_ctl::Action::ResumeBalances {
+                approval: "not-latched".into()
+            }
+        )
+        .ok
+    );
+    identity_tests::remove_key(&s);
+    let missing = wait_for(&s, |v| {
+        v["authorizations"]["state"]["fault"] == "ChallengeUnavailable"
+    });
+    assert_eq!(missing["authorizations"]["gate"], "Held");
+    identity_tests::write_key(&s, hex::encode([2; 32]).as_bytes());
+    wait_for(&s, |v| v["authorizations"]["gate"] == "Checked");
+    b.set(json!({"fail_id":1,"fault":"http"}));
+    wait_for(&s, |v| v["balances"]["rpc_fault"] == "Http");
+    assert!(
+        request(
+            &s,
+            1,
+            pm_ctl::Action::Pause {
+                reason: "RPC unavailable".into()
+            }
+        )
+        .ok
+    );
+    b.set(json!({"fail_id":0}));
+    wait_for(&s, |v| {
+        v["balances"]["rpc_fault"].is_null() && v["authorizations"]["gate"] == "Checked"
+    });
+    assert!(
+        request(
+            &s,
+            1,
+            pm_ctl::Action::Shutdown {
+                reason: "maintenance test".into()
+            }
+        )
+        .ok
+    );
+    assert!(exited(&mut service).success());
+    assert_eq!(s.posts(), 0);
+    auth_orders::secrets_absent(&s, &proxy);
+    edit(&config, json!({"maintenance":null}));
+    s.rejects("serve", &[config.to_str().unwrap()]);
+}
+
+#[test]
+fn slow_background_rpc_does_not_block_operator_pause_or_info() {
+    let (s, _proxy, clob) = auth_orders::setup(0);
+    let (a, b) = (balance_rpc::Rpc::new(100), balance_rpc::Rpc::new(102));
+    b.set(json!({"fail_id":1,"fault":"timeout"}));
+    let mut service = start_file(&s, &maintenance_config(&s, &clob, &a, &b));
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while b.calls().is_empty() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    let started = Instant::now();
+    assert_eq!(info(&s)["maintenance"]["active"], "balances");
+    assert!(
+        request(
+            &s,
+            1,
+            pm_ctl::Action::Pause {
+                reason: "slow RPC".into()
+            }
+        )
+        .ok
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "owner waited for RPC"
+    );
+    assert!(
+        request(
+            &s,
+            1,
+            pm_ctl::Action::Shutdown {
+                reason: "slow RPC complete".into()
+            }
+        )
+        .ok
+    );
+    assert!(exited(&mut service).success());
+}
+
+#[test]
+fn maintenance_read_and_authorization_begin_crashes_require_new_reads() {
+    for point in ["after-maintenance-read", "after-authorization-begin"] {
+        let (s, _proxy, clob) = auth_orders::setup(0);
+        let (a, b) = (balance_rpc::Rpc::new(100), balance_rpc::Rpc::new(102));
+        let config = maintenance_config(&s, &clob, &a, &b);
+        let mut service = Process(
+            s.command("serve", &[config.to_str().unwrap()])
+                .env("PM_ENGINE_PAUSE_AT", point)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let stdout = service.0.stdout.take().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                if sender.send(line.unwrap()).is_err() {
+                    break;
+                }
+            }
+        });
+        let ready: Value =
+            serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(10)).unwrap()).unwrap();
+        assert_eq!(ready["event"], "ready");
+        assert_eq!(
+            receiver.recv_timeout(Duration::from_secs(10)).unwrap(),
+            format!("CHECKPOINT {point}")
+        );
+        service.0.kill().unwrap();
+        service.0.wait().unwrap();
+        let old_reads = a.calls().len();
+        let state = s.run("info", &[]);
+        assert_eq!(state["authorizations"]["gate"], "Held");
+        assert_eq!(a.calls().len(), old_reads);
+        let mut service = start_file(&s, &config);
+        let checked = wait_for(&s, |v| v["authorizations"]["gate"] == "Checked");
+        assert!(a.calls().len() > old_reads);
+        assert_eq!(checked["runtime"]["paused"], true);
+        assert!(
+            request(
+                &s,
+                2,
+                pm_ctl::Action::Shutdown {
+                    reason: "maintenance crash test".into()
+                }
+            )
+            .ok
+        );
+        assert!(exited(&mut service).success());
+        assert_eq!(s.posts(), 0);
+    }
+}
 fn start(s: &Scenario) -> Process {
     start_file(s, &config(s))
 }

@@ -67,6 +67,7 @@ fn run(args: &[String]) -> Result<bool> {
             let action = match (*command, tail) {
                 ("pause", [reason]) => Action::Pause { reason: (*reason).into() },
                 ("resume", [approval]) => Action::Resume { approval: (*approval).into() },
+                ("resume-balances", [approval]) => Action::ResumeBalances { approval: (*approval).into() },
                 ("shutdown", [reason]) => Action::Shutdown { reason: (*reason).into() },
                 ("cancel", [order]) => Action::Cancel { id: order.parse()? },
                 ("cancel-all", []) => Action::CancelAll,

@@ -29,6 +29,7 @@ pub enum Action {
     Info,
     Pause { reason: String },
     Resume { approval: String },
+    ResumeBalances { approval: String },
     Place { input: serde_json::Value },
     Cancel { id: u64 },
     CancelAll,
@@ -81,7 +82,9 @@ impl Request {
                 Action::Pause { reason } | Action::Shutdown { reason } => {
                     self.session > 0 && valid_reason(reason)
                 }
-                Action::Resume { approval } => self.session > 0 && valid_id(approval),
+                Action::Resume { approval } | Action::ResumeBalances { approval } => {
+                    self.session > 0 && valid_id(approval)
+                }
                 Action::Cancel { id } => self.session > 0 && *id > 0,
                 Action::Place { .. } | Action::CancelAll => self.session > 0,
             }

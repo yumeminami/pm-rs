@@ -10,7 +10,7 @@ use std::{
 #[path = "authorization_replay_tests.rs"]
 mod authorization_replay;
 #[path = "balance_replay_tests.rs"]
-mod balance_replay;
+pub(super) mod balance_replay;
 #[path = "budget_tests.rs"]
 mod budget;
 #[path = "clock_replay_tests.rs"]
@@ -207,7 +207,7 @@ fn receipt_raw_bytes_are_bound_to_the_generated_execution_during_replay() {
     }
 }
 
-fn private_prepared() -> (Directory, Engine, Reply) {
+pub(super) fn private_prepared() -> (Directory, Engine, Reply) {
     private_prepared_with_role(pm_venue::WalletSigner::Owner)
 }
 fn private_prepared_with_role(role: pm_venue::WalletSigner) -> (Directory, Engine, Reply) {

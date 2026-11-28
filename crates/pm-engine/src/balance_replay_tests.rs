@@ -13,7 +13,7 @@ pub(super) fn bind(engine: &mut Engine, at: u64) {
         })
         .unwrap();
 }
-pub(super) fn round(engine: &Engine, at: u64, height: u64) -> BalanceEvent {
+pub(in crate::engine) fn round(engine: &Engine, at: u64, height: u64) -> BalanceEvent {
     let tracking = engine.account.balances.as_ref().unwrap();
     let mut observations = Vec::new();
     let block = json!({"height":height,"hash":([3;32].to_vec()),"timestamp":at});

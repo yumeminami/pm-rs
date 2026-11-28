@@ -1149,3 +1149,17 @@ policy. Existing order-control and account records keep their prior meaning.
 The service remains a serial execution runtime: continuous market/strategy feeds,
 automatic receipt/funds refresh and the independent full emergency-stop workflow
 are still required. See the runtime evidence directory for measured checks.
+
+## Continuous execution accounting
+
+The subsequent [maintenance extension](SERVICE_MAINTENANCE.md) closes the preceding
+manual receipt/funds refresh gap. A bounded read worker acquires trade pages,
+finalized receipts, balances and wallet authorization while the owner continues
+servicing control requests and known orders. Only the owner commits account
+changes. Delayed earlier receipts do not starve later confirmed transactions;
+restarts recover committed evidence and obtain new scan coverage before placement.
+Maintenance enrollment is durable, so removing its configuration cannot disable
+the scan gate. Missing signing keys inhibit authorization but do not prevent
+receipt accounting or query/cancel. Runtime pause and latched balance-outage
+resume remain separate explicit controls. This does not provide continuous feeds,
+strategy orchestration, remote orphan reconciliation or full heartbeat/kill.

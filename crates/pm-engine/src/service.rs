@@ -21,6 +21,8 @@ struct Config {
     socket: String,
     poll_ms: u64,
     transport: Route,
+    #[serde(default)]
+    maintenance: Option<maintenance::Config>,
 }
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
@@ -43,6 +45,7 @@ impl Engine {
         let record = runtime_control::plan(
             previous,
             State {
+                maintenance: false,
                 session,
                 paused: true,
                 cancel_all: false,
@@ -122,7 +125,12 @@ impl Engine {
         }
         Ok(())
     }
-    fn handle(&mut self, route: Transport<'_>, work: &Work) -> Result<(Response, bool)> {
+    fn handle(
+        &mut self,
+        route: Transport<'_>,
+        work: &Work,
+        maintenance_fresh: bool,
+    ) -> Result<(Response, bool)> {
         let request = &work.request;
         let error = |code| Ok((Response::error(&request.request_id, code), false));
         if Instant::now() >= work.deadline {
@@ -139,6 +147,13 @@ impl Engine {
         if !matches!(request.action, Command::Info) && request.session != state.session {
             return error("stale-session");
         }
+        self.tick_balances()?;
+        self.tick_authorizations()?;
+        let state = self
+            .account
+            .runtime
+            .as_ref()
+            .ok_or(Error::Invalid("service state"))?;
         let mut shutdown = false;
         match &request.action {
             Command::Info => {}
@@ -150,6 +165,16 @@ impl Engine {
                     return error("cancel-all-pending");
                 }
                 self.runtime_control(Action::Resume, work.uid, &request.request_id, approval)?;
+            }
+            Command::ResumeBalances { approval } => {
+                let event = BalanceEvent::Resume {
+                    at: transport::timestamp()?,
+                    approval: approval.clone(),
+                };
+                if self.account.plan_balances(event.clone()).is_err() {
+                    return error("balance-resume-not-ready");
+                }
+                self.record_balances(event)?;
             }
             Command::Shutdown { reason } => {
                 self.runtime_control(Action::Shutdown, work.uid, &request.request_id, reason)?;
@@ -170,6 +195,9 @@ impl Engine {
             Command::Place { input } => {
                 if state.paused || state.cancel_all {
                     return error("runtime-paused");
+                }
+                if !maintenance_fresh {
+                    return error("maintenance-scan-stale");
                 }
                 if self.account.orders.len() >= ORDER_LIMIT {
                     return error("order-limit");
@@ -216,12 +244,21 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
     )?;
     let config: Config = serde_json::from_slice(&read_input(path)?)?;
     require(
+        !engine
+            .account
+            .runtime
+            .as_ref()
+            .is_some_and(|r| r.maintenance)
+            || config.maintenance.is_some(),
+        "enrolled account requires maintenance configuration",
+    )?;
+    require(
         config.version == 1 && (100..=60_000).contains(&config.poll_ms),
         "runtime configuration",
     )?;
     let base = path.parent().unwrap_or(Path::new("."));
     let client = match &config.transport {
-        Route::Clob { config } => Some(transport::client(&base.join(config))?),
+        Route::Clob { config } => Some(std::sync::Arc::new(transport::client(&base.join(config))?)),
         _ => None,
     };
     let route = match &config.transport {
@@ -251,6 +288,25 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         "service startup requires explicit resume",
     )?;
     engine.service_active = true;
+    let mut maintenance = config
+        .maintenance
+        .map(|config| {
+            let client = std::sync::Arc::clone(
+                client
+                    .as_ref()
+                    .ok_or(Error::Invalid("maintenance requires CLOB transport"))?,
+            );
+            maintenance::Maintenance::new(&mut engine, client, config)
+        })
+        .transpose()?;
+    if maintenance.is_some() {
+        engine.runtime_control(
+            Action::EnableMaintenance,
+            uid,
+            "maintenance-enable",
+            "continuous accounting requires maintenance on subsequent starts",
+        )?;
+    }
     {
         use std::io::Write;
         let mut stdout = std::io::stdout().lock();
@@ -266,12 +322,35 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
     let mut last = 0;
     loop {
         engine.stop.check()?;
+        if let Some(work) = maintenance.as_mut() {
+            work.advance(&mut engine)?;
+        }
         let wait = due
             .saturating_duration_since(Instant::now())
             .min(Duration::from_millis(100));
         match requests.recv_timeout(wait) {
-            Ok(work) => match engine.handle(route, &work) {
-                Ok((response, shutdown)) => {
+            Ok(work) => match engine.handle(
+                route,
+                &work,
+                maintenance
+                    .as_ref()
+                    .is_none_or(|m| m.fresh(&engine.account)),
+            ) {
+                Ok((mut response, shutdown)) => {
+                    if response.ok {
+                        response
+                            .data
+                            .as_object_mut()
+                            .ok_or(Error::Invalid("service response"))?
+                            .insert(
+                                "maintenance".into(),
+                                maintenance
+                                    .as_ref()
+                                    .map_or(serde_json::json!({"enabled":false}), |m| {
+                                        m.view(&engine.account)
+                                    }),
+                            );
+                    }
                     let _ = work.reply.send(response);
                     if shutdown {
                         break;

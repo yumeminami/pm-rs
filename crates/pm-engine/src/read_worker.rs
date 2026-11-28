@@ -1,0 +1,154 @@
+//! One immutable read job in flight. This thread has no writer or send permits.
+use crate::{Error, Result};
+use pm_types::{InstrumentId, Side};
+use pm_venue::{
+    AuthorizationContext, AuthorizationEvidence, AuthorizationRpc, BalanceEvidence, BalanceRpc,
+    ClobClient, DiscoveryPage, ReceiptEvidence,
+};
+use std::{
+    sync::{
+        mpsc::{self, Receiver, SyncSender, TryRecvError},
+        Arc,
+    },
+    thread::JoinHandle,
+};
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Job {
+    Balances {
+        maker: [u8; 20],
+        token: InstrumentId,
+    },
+    Authorizations {
+        context: AuthorizationContext,
+    },
+    Page {
+        id: u64,
+        hash: [u8; 32],
+        wallet: [u8; 20],
+        token: InstrumentId,
+        side: Side,
+        cursor: String,
+        timestamp: u64,
+    },
+    Receipt {
+        id: u64,
+        transaction: [u8; 32],
+    },
+}
+impl Job {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Balances { .. } => "balances",
+            Self::Authorizations { .. } => "authorizations",
+            Self::Page { .. } => "discovery",
+            Self::Receipt { .. } => "receipt",
+        }
+    }
+}
+pub enum Outcome {
+    Balances(BalanceEvidence),
+    Authorizations(Result<AuthorizationEvidence>),
+    Page(Result<DiscoveryPage>),
+    Receipt(Result<ReceiptEvidence>),
+}
+pub struct Completed {
+    pub job: Job,
+    pub outcome: Outcome,
+}
+pub struct Sources {
+    pub client: Arc<ClobClient>,
+    pub providers: [String; 2],
+    pub balances: BalanceRpc,
+    pub authorizations: AuthorizationRpc,
+}
+impl Sources {
+    fn read(&self, job: &Job) -> Outcome {
+        match job {
+            Job::Balances { maker, token } => Outcome::Balances(self.balances.read(*maker, *token)),
+            Job::Authorizations { context } => Outcome::Authorizations(
+                crate::identity::authorization_challenge(*context)
+                    .map(|c| self.authorizations.read(&c)),
+            ),
+            Job::Page {
+                hash,
+                wallet,
+                token,
+                side,
+                cursor,
+                timestamp,
+                ..
+            } => {
+                let expected = pm_venue::ExpectedOrder {
+                    hash: *hash,
+                    owner: self.client.credentials().owner(),
+                    wallet: *wallet,
+                    instrument: *token,
+                    side: *side,
+                };
+                Outcome::Page(
+                    pm_venue::fetch_trade_page(
+                        &self.client.binding().origin,
+                        self.client.credentials(),
+                        &expected,
+                        cursor,
+                        *timestamp,
+                    )
+                    .map_err(Error::Venue),
+                )
+            }
+            Job::Receipt { transaction, .. } => Outcome::Receipt(
+                pm_venue::fetch_receipt(&self.providers, *transaction).map_err(Error::Venue),
+            ),
+        }
+    }
+}
+pub struct Worker {
+    requests: Option<SyncSender<Job>>,
+    results: Receiver<Completed>,
+    join: Option<JoinHandle<()>>,
+}
+impl Worker {
+    pub fn new(sources: Sources) -> Result<Self> {
+        let (requests, work) = mpsc::sync_channel::<Job>(1);
+        let (completed, results) = mpsc::sync_channel(1);
+        let join = std::thread::Builder::new()
+            .name("pm-read".into())
+            .spawn(move || {
+                while let Ok(job) = work.recv() {
+                    let outcome = sources.read(&job);
+                    // Admission is one-at-a-time. Never block shutdown on a full result queue.
+                    if completed.try_send(Completed { job, outcome }).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self {
+            requests: Some(requests),
+            results,
+            join: Some(join),
+        })
+    }
+    pub fn submit(&self, job: Job) -> Result<()> {
+        self.requests
+            .as_ref()
+            .ok_or(Error::Invalid("read worker closed"))?
+            .try_send(job)
+            .map_err(|_| Error::Invalid("read worker admission"))
+    }
+    pub fn take(&self) -> Result<Option<Completed>> {
+        match self.results.try_recv() {
+            Ok(result) => Ok(Some(result)),
+            Err(TryRecvError::Empty) => Ok(None),
+            Err(TryRecvError::Disconnected) => Err(Error::Invalid("read worker stopped")),
+        }
+    }
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.requests.take();
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}

@@ -5,6 +5,40 @@ use crate::authorizations::Event as Auth;
 fn ready() -> (Directory, Engine) {
     ready_with_role(pm_venue::WalletSigner::Owner)
 }
+
+#[test]
+fn unavailable_challenge_is_generation_bound_durable_and_requires_a_new_begin() {
+    let (dir, mut engine) = ready();
+    let context = begin(&mut engine, 1002);
+    assert!(engine
+        .account
+        .plan_authorizations(Auth::Unavailable {
+            at: 1003,
+            generation: context.generation + 1
+        })
+        .is_err());
+    engine
+        .record_authorizations(Auth::Unavailable {
+            at: 1003,
+            generation: context.generation,
+        })
+        .unwrap();
+    assert!(engine.account.authorization_budget().unwrap().is_none());
+    assert!(engine
+        .account
+        .plan_authorizations(round(&engine, context, 1004, 5_000_000))
+        .is_err());
+    let before = engine.account.summary(false).unwrap();
+    drop(engine);
+    let mut engine = Engine::load(&dir.0).unwrap();
+    assert_eq!(engine.account.summary(false).unwrap(), before);
+    let next = begin(&mut engine, 1004);
+    assert!(next.generation > context.generation);
+    engine
+        .record_authorizations(round(&engine, next, 1005, 5_000_000))
+        .unwrap();
+    assert!(engine.account.authorization_budget().unwrap().is_some());
+}
 fn ready_with_role(role: pm_venue::WalletSigner) -> (Directory, Engine) {
     let (dir, mut engine, _) = private_prepared_with_role(role);
     balance_replay::bind(&mut engine, 1000);

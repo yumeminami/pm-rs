@@ -27,6 +27,8 @@ const SEGMENT: &str = "seg-00000000000000000001.pmj";
 mod authorization_commands;
 #[path = "clock_commands.rs"]
 mod clock_commands;
+#[path = "maintenance.rs"]
+mod maintenance;
 #[path = "market_commands.rs"]
 mod market_commands;
 #[path = "market_raw.rs"]
@@ -432,6 +434,9 @@ impl Engine {
         .map_err(|_| Error::Invalid("transaction hash"))?;
         let evidence = pm_venue::fetch_receipt(&providers.providers, tx)?;
         checkpoint("after-receipt-read")?;
+        self.apply_receipt(id, evidence)
+    }
+    fn apply_receipt(&mut self, id: u64, evidence: pm_venue::ReceiptEvidence) -> Result<()> {
         let input = self.account.receipt_input(id, &evidence)?;
         let mut raw = RawExecution::new(serde_json::to_vec(&input)?)?;
         raw.receipt = Some(Box::new(evidence));

@@ -10,6 +10,8 @@ is implemented. The engine can initialize an account, sign and commit before
 sending, cancel, query by hash, and reconstruct balances and holds after a crash.
 It also provides a persistent execution service with a local `pm-ctl` client,
 durable pause/resume and a STOP fence checked at actual socket writes.
+An optional bounded read worker continuously discovers trades, books finalized
+receipts and refreshes balances and wallet authorization while the service runs.
 It is not ready for live funds.
 
 Run the independent-process crash scenarios:
@@ -349,10 +351,18 @@ See [runtime setup, protocol and limits](docs/CONTROL_RUNTIME.md). Verify the
 default release executables with `python3 scripts/smoke_runtime.py` after
 `cargo build --release -p pm-engine -p pm-ctl -p pm-mock-exchange --locked`.
 
+Add [continuous accounting configuration](docs/SERVICE_MAINTENANCE.md) to enable
+automatic trade discovery, receipt settlement, balance and authorization reads.
+The owner remains the only journal/account writer; a single bounded worker reads
+external evidence. Every restart needs fresh scan coverage before placement.
+Enabling this mode is durable: later starts must supply maintenance configuration.
+Run `python3 scripts/smoke_maintenance.py` for the independent BUY, partial receipt,
+SIGKILL/restart, remaining receipt, funds/authorization refresh and SELL flow.
+
 Current live blockers: credential rotation/revocation, operator-controlled wallet
 and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and
 verification of authenticated discovery, balances and V3 budget order responses,
-CLOB balance-cache refresh, automatic service receipt/balance/authorization refresh,
+CLOB balance-cache refresh, remote open-order/orphan reconciliation,
 independent heartbeat/kill controls, continuous feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual

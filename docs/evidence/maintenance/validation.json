@@ -1,0 +1,75 @@
+{
+  "date": "2026-11-28",
+  "platform": "macOS 27.2 arm64",
+  "rustc": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "python": "3.9.6",
+  "base_commit": "b4d0f7019015720ee28163e6dc04c14914b5476f",
+  "source_patch_paths": [
+    "crates",
+    "scripts/smoke_maintenance.py"
+  ],
+  "source_patch_sha256": "a2b84cd6d08046c0eee2b31cb5c2ef91fe906becc124d43d75f706ce5006eb54",
+  "ci": {
+    "workspace": {
+      "passed": 382,
+      "failed": 0,
+      "ignored": 2
+    },
+    "process": {
+      "passed": 73,
+      "failed": 0,
+      "ignored": 0
+    },
+    "all_checks_passed": true
+  },
+  "all_features_all_targets_clippy": true,
+  "release_library_tests": {
+    "passed": 79,
+    "failed": 0,
+    "ignored": 0
+  },
+  "default_release_binaries": {
+    "pm-engine": {
+      "bytes": 7521832,
+      "sha256": "26e97418f2672d90314f0537a5c76d59a72ce578ed85253c4b3f7b2a7310522a"
+    },
+    "pm-ctl": {
+      "bytes": 1052360,
+      "sha256": "06234fd2d4bc84bfc7a857cd06adb0caa09f02a73149c526b7086fec84b2688e"
+    },
+    "pm-mock-exchange": {
+      "bytes": 709200,
+      "sha256": "3d641cbd64c4d4ddfda39957dce904d57dbcc150d4a0962660ae710820b68a2d"
+    }
+  },
+  "fault_debug_engine_sha256": "7126d4f775f51b85adaea82dd4f75aba20fa27bc902452be824401c08e82d007",
+  "smokes": [
+    "release_eoa",
+    "release_owner",
+    "release_session",
+    "release_cursor_cycle",
+    "fault_execution_commit",
+    "legacy_runtime"
+  ],
+  "dependency_graph": {
+    "direct_external": 16,
+    "external": 86,
+    "including_workspace": 100,
+    "limit_raised": false
+  },
+  "live_orders": 0,
+  "limitations": [
+    "Synthetic loopback account with two orders; no live wallet or order qualification",
+    "No Linux/cross-uid or disk/power-loss runtime qualification",
+    "random_differential_full and kill_full_matrix remain opt-in and unrun",
+    "Foreground query/cancel/place paths are synchronous; no production latency guarantee",
+    "All known orders are scanned; 512 is an admission bound, not proven capacity for 30-second coverage",
+    "Remote open-order/orphan reconciliation, continuous feed/strategy, heartbeat and independent emergency cancellation remain work"
+  ],
+  "logs": {
+    "pm-rs-maintenance-verified-ci.log": "cfd266512df90b5ec02859eb957a728a8ca0e185a5c4b5ef810631e381d82d03",
+    "pm-rs-maintenance-verified-clippy.log": "98965e98e253bebd919c86c263c4b8ab4604338f8256bc975cb22df756bd0465",
+    "pm-rs-maintenance-verified-release-tests.log": "1e2a00fff996261642ee260f21cb3ab9612cbe898f44cb9456b2d2eb73433dca",
+    "pm-rs-maintenance-verified-build.log": "b69d45bfdcdc451bcbe320d33fee5b3c8e4907ab4bd2fa8702ac266d757fd3da"
+  }
+}

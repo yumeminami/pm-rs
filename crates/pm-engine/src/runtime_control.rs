@@ -11,10 +11,16 @@ pub enum Action {
     Shutdown,
     CancelAll,
     CancelAllFinished,
+    EnableMaintenance,
+}
+fn is_false(value: &bool) -> bool {
+    !value
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct State {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub maintenance: bool,
     pub session: u64,
     pub paused: bool,
     pub cancel_all: bool,
@@ -46,11 +52,13 @@ pub fn plan(previous: Option<&State>, mut next: State) -> Result<Record> {
         )?;
         next.paused = true;
         next.cancel_all = previous.is_some_and(|s| s.cancel_all);
+        next.maintenance = previous.is_some_and(|s| s.maintenance);
     } else {
         let current = previous.ok_or(Error::Invalid("runtime control without start"))?;
         require(next.session == session, "stale runtime session")?;
         next.paused = current.paused;
         next.cancel_all = current.cancel_all;
+        next.maintenance = current.maintenance;
         match next.action {
             Action::Resume => {
                 require(
@@ -67,6 +75,13 @@ pub fn plan(previous: Option<&State>, mut next: State) -> Result<Record> {
             Action::CancelAllFinished => {
                 require(current.cancel_all, "no cancel-all job")?;
                 next.cancel_all = false;
+            }
+            Action::EnableMaintenance => {
+                require(
+                    current.paused,
+                    "maintenance enrollment requires paused runtime",
+                )?;
+                next.maintenance = true;
             }
             Action::Start => return Err(Error::Invalid("runtime start branch")),
         }
