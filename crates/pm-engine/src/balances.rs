@@ -275,6 +275,11 @@ impl Account {
         {
             return Ok(None);
         }
+        let debts = self.balance_debts(sample.height)?;
+        let (cash, shares) = self.available()?;
+        Ok(tracking.state.available(Amounts { cash, shares }, debts))
+    }
+    pub fn balance_debts(&self, height: u64) -> Result<Amounts> {
         let ledger = self.executions.ledger();
         let (held_cash, held_shares) = self.available_after(0, 0, None)?;
         let mut debts = Amounts {
@@ -299,7 +304,7 @@ impl Account {
                 .receipt_anchors
                 .get(key)
                 .ok_or(Error::Invalid("missing receipt anchor"))?;
-            if anchor.height > sample.height {
+            if anchor.height > height {
                 debts.cash = debts
                     .cash
                     .checked_sub(trade.execution().cash_delta().micros().min(0))
@@ -310,10 +315,15 @@ impl Account {
                     .ok_or(TypesError::Overflow)?;
             }
         }
-        let (cash, shares) = self.available()?;
-        Ok(tracking.state.available(Amounts { cash, shares }, debts))
+        Ok(debts)
     }
     pub fn spendable(&self) -> Result<(i64, i64)> {
+        if self.authorizations.is_some() {
+            let funds = self
+                .authorization_budget()?
+                .ok_or(Error::Invalid("authorization gate holds new orders"))?;
+            return Ok((funds.cash, funds.shares));
+        }
         if self.balances.is_none() {
             return self.available();
         }

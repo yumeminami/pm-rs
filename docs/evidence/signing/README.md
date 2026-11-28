@@ -56,3 +56,19 @@ default release build. Python independently verifies the exact POST/DELETE bodie
 and GET paths, forwards to the independent mock, and verifies redaction and
 receipt accounting. It never connects to production or creates API credentials.
 The L2 contract follows the [official API authentication documentation](https://docs.polymarket.com/getting-started/api).
+
+`authorization_vectors.json` adds twelve fixed zero-maker/zero-taker challenges
+from the same pinned Python client: EOA and owner-style deposit signatures,
+both CTF exchanges, two ordinary block/generation pairs and uint256/u64 bounds.
+`generate_authorization_vectors.py` regenerates them offline. Venue tests compare
+every digest and signature byte. These challenges cannot pass the scoped CTF
+exchange's zero-maker-amount check; they are not accepted-order evidence.
+
+The authorization release smoke uses these Python-produced signatures to check
+the entire ERC-1271 calldata received by independent HTTP peers, together with
+both negative-risk spender approvals. Its recorded result is in
+`../authorizations/release_smoke.json`. Reproduce with the default release build:
+
+```sh
+python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations
+```

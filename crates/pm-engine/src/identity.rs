@@ -206,3 +206,16 @@ pub fn prepare(
         .join()
         .map_err(|_| Error::Invalid("signer thread failed"))?
 }
+
+pub fn authorization_challenge(
+    context: pm_venue::AuthorizationContext,
+) -> Result<pm_venue::AuthorizationChallenge> {
+    std::thread::Builder::new()
+        .name("pm-signer".into())
+        .spawn(move || {
+            let signer = credential_signer()?;
+            Ok(pm_venue::AuthorizationChallenge::new(context, &signer)?)
+        })?
+        .join()
+        .map_err(|_| Error::Invalid("signer thread failed"))?
+}

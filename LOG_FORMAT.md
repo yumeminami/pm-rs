@@ -1046,6 +1046,26 @@ anchors are rebuilt from the existing raw execution evidence, so old execution
 decisions retain their bytes and semantics. The fixture `fixtures/balances_v1.json`
 pins Bind and two successful Round records and their expected decisions.
 
+Kind 13 also accepts a separate version-1 authorization payload for format 4:
+`engine_json={"authorization":{...},"decision":{...}}`. It cannot be combined
+with execution or balance fields. Its events are `Bind`, `Begin`, `Round` and
+`Tick`, and all structures deny unknown fields. Bind commits a distinct policy
+digest and the existing balance-provider binding. Begin commits the exact
+zero-amount challenge context and advances its generation while clearing all
+previous permission results. Round must match that pending context, contains
+only a challenge receipt (digest, signature length/SHA-256) and bounded selected
+RPC response proofs, and consumes the pending generation. Tick records expiry
+or clock rollback. Replay recomputes and compares the entire decision, using no
+key, network or current clock. Full challenge signatures are intentionally
+unavailable for offline cryptographic recovery.
+
+The fixture `fixtures/authorizations_v1.json` pins all four events, independent
+expected finite-allowance budgets and expiry. Its provider IDs/config/response
+hashes are explicitly synthetic, while its EOA challenge comes from the pinned
+Python client. Process tests kill after Begin, after read and after Round commit;
+only a completed committed Round can supply a result. The new authorization
+payload leaves existing account and balance versions unchanged.
+
 R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and
 updates the check tool and golden samples in that same PR. Review both

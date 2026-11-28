@@ -199,6 +199,7 @@ pub struct Account {
     pub orders: BTreeMap<u64, Order>,
     pub alarm: bool,
     pub balances: Option<crate::balances::Tracking>,
+    pub authorizations: Option<crate::authorizations::Tracking>,
     pub receipt_anchors: BTreeMap<pm_ledger::ExecutionKey, crate::balances::Anchor>,
 }
 impl Account {
@@ -229,6 +230,7 @@ impl Account {
             orders: BTreeMap::new(),
             alarm: false,
             balances: None,
+            authorizations: None,
             receipt_anchors: BTreeMap::new(),
         })
     }
@@ -485,6 +487,25 @@ impl Account {
                 serde_json::json!(funds.shares),
             );
             fields.insert("alarm".into(), serde_json::json!(alarm || budget.is_none()));
+        }
+        if self.authorizations.is_some() {
+            let budget = self.authorization_budget()?;
+            let fields = summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?;
+            let funds = budget.unwrap_or_default();
+            fields.insert("authorizations".into(), self.authorization_summary()?);
+            fields.insert(
+                "available_cash_micros".into(),
+                serde_json::json!(funds.cash),
+            );
+            fields.insert(
+                "available_shares_micros".into(),
+                serde_json::json!(funds.shares),
+            );
+            if budget.is_none() {
+                fields.insert("alarm".into(), serde_json::json!(true));
+            }
         }
         Ok(serde_json::to_string(&summary)?)
     }

@@ -7,6 +7,8 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
+#[path = "authorization_replay_tests.rs"]
+mod authorization_replay;
 #[path = "balance_replay_tests.rs"]
 mod balance_replay;
 

@@ -28,7 +28,7 @@ impl Rpc {
             .unwrap()
             .as_secs();
         let settings = Arc::new(Mutex::new(
-            json!({"head":head,"cash":10_000_000,"shares":0,"timestamp":now-10}),
+            json!({"head":head,"cash":10_000_000,"shares":0,"timestamp":now-10,"allowance":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","adapter_allowance":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","approved":1,"adapter_approved":1,"code":"0x6000","signature_valid":true}),
         ));
         let calls = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -112,14 +112,46 @@ impl Rpc {
                         };
                         json!({"number":format!("0x{height:x}"),"hash":config["hash"].as_str().map(str::to_owned).unwrap_or_else(||hash(height)),"timestamp":format!("0x{:x}",config["timestamp"].as_u64().unwrap()),"unknown_secret":"public-provider-secret-canary"})
                     }
+                    "eth_getCode" => {
+                        assert_eq!(call["params"][1]["requireCanonical"], true);
+                        config["code"].clone()
+                    }
                     "eth_call" => {
                         assert_eq!(call["params"][1]["requireCanonical"], true);
-                        let field = match call["params"][0]["to"].as_str().unwrap() {
-                            pm_venue::PUSD_TOKEN => "cash",
-                            pm_venue::CTF_TOKEN => "shares",
-                            _ => panic!("unexpected contract"),
-                        };
-                        json!(format!("0x{:064x}", config[field].as_u64().unwrap()))
+                        let data = call["params"][0]["data"].as_str().unwrap();
+                        let selector = data.get(2..10).unwrap();
+                        if selector == "1626ba7e" {
+                            assert_eq!(data.len(), 842);
+                            assert_eq!(call["params"][0]["from"], pm_venue::CTF_EXCHANGE);
+                            json!(if config["signature_valid"] == true {
+                                format!("0x1626ba7e{}", "00".repeat(28))
+                            } else {
+                                format!("0xffffffff{}", "00".repeat(28))
+                            })
+                        } else if selector == "dd62ed3e" {
+                            assert_eq!(call["params"][0]["to"], pm_venue::PUSD_TOKEN);
+                            let field = if id == 6 {
+                                "adapter_allowance"
+                            } else {
+                                "allowance"
+                            };
+                            json!(format!("0x{}", config[field].as_str().unwrap()))
+                        } else if selector == "e985e9c5" {
+                            assert_eq!(call["params"][0]["to"], pm_venue::CTF_TOKEN);
+                            let field = if id == 7 {
+                                "adapter_approved"
+                            } else {
+                                "approved"
+                            };
+                            json!(format!("0x{:064x}", config[field].as_u64().unwrap()))
+                        } else {
+                            let field = match call["params"][0]["to"].as_str().unwrap() {
+                                pm_venue::PUSD_TOKEN => "cash",
+                                pm_venue::CTF_TOKEN => "shares",
+                                _ => panic!("unexpected contract"),
+                            };
+                            json!(format!("0x{:064x}", config[field].as_u64().unwrap()))
+                        }
                     }
                     _ => panic!("unexpected RPC method"),
                 };

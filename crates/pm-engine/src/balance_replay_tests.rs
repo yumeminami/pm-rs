@@ -2,7 +2,7 @@
 //! the production CLI an environment-variable time override.
 use super::*;
 
-fn bind(engine: &mut Engine, at: u64) {
+pub(super) fn bind(engine: &mut Engine, at: u64) {
     let rpc =
         pm_venue::BalanceRpc::new(&["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()])
             .unwrap();
@@ -13,7 +13,7 @@ fn bind(engine: &mut Engine, at: u64) {
         })
         .unwrap();
 }
-fn round(engine: &Engine, at: u64, height: u64) -> BalanceEvent {
+pub(super) fn round(engine: &Engine, at: u64, height: u64) -> BalanceEvent {
     let tracking = engine.account.balances.as_ref().unwrap();
     let mut observations = Vec::new();
     let block = json!({"height":height,"hash":([3;32].to_vec()),"timestamp":at});
@@ -40,7 +40,7 @@ fn state(engine: &Engine) -> serde_json::Value {
 #[test]
 fn prolonged_pause_survives_replay_and_requires_recorded_operator_reference() {
     let (dir, mut engine, _) = private_prepared();
-    let now = transport::timestamp().unwrap();
+    let now = 1_602u64;
     let old = now.checked_sub(602).unwrap();
     bind(&mut engine, old);
     engine.record_balances(round(&engine, old, 100)).unwrap();
@@ -48,7 +48,9 @@ fn prolonged_pause_survives_replay_and_requires_recorded_operator_reference() {
         .record_balances(round(&engine, old.checked_add(1).unwrap(), 101))
         .unwrap();
     assert_eq!(state(&engine)["balances"]["gate"], "Open");
-    engine.tick_balances().unwrap();
+    engine
+        .record_balances(BalanceEvent::Tick { at: now })
+        .unwrap();
     assert_eq!(state(&engine)["balances"]["gate"], "Paused");
     assert!(engine
         .record_balances(BalanceEvent::Resume {

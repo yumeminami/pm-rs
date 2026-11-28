@@ -24,10 +24,14 @@ from urllib.parse import parse_qs, urlsplit
 parser = argparse.ArgumentParser()
 parser.add_argument("--authenticated", action="store_true", help="Exercise format 4 L2 POST/GET/DELETE and redacted journal")
 parser.add_argument("--balances", action="store_true", help="Also exercise finalized funds qualification with independent Python RPC peers")
+parser.add_argument("--authorizations", action="store_true", help="Also check the fixed ERC-1271 challenge and finite exchange/adapter allowances")
 options = parser.parse_args()
 AUTH, BALANCES = options.authenticated, options.balances
+AUTHORIZATIONS = options.authorizations
 if BALANCES and not AUTH:
     parser.error("--balances requires --authenticated")
+if AUTHORIZATIONS and not BALANCES:
+    parser.error("--authorizations requires --balances")
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / "target/release/pm-engine"
@@ -71,11 +75,15 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 check=True, timeout=10, env=env)
             return json.loads(reply.stdout)
 
-        counts = dict(auth=0, rpc=0, balances=0)
+        counts = dict(auth=0, rpc=0, balances=0, authorizations=0)
         counts_lock = threading.Lock()
         order_calls, signatures = [], []
-        balance_sample = dict(height=99, hash="0x" + "43" * 32,
+        balance_sample = dict(height=99, hash="0x" + "03" * 32,
                               timestamp=int(time.time()) - 10, cash=10000000, shares=0)
+        checking_authorizations, generation = False, 0
+        allowances = dict(exchange=5000000, adapter=3000000)
+        permission_budgets = {}
+        challenge_vectors = json.loads((ROOT / "docs/evidence/signing/authorization_vectors.json").read_text()) if AUTHORIZATIONS else None
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -152,8 +160,39 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 value = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/balances":
                     with counts_lock:
-                        counts["balances"] += 1
+                        counts["authorizations" if checking_authorizations else "balances"] += 1
                     call_id, method, params = value["id"], value["method"], value["params"]
+                    if checking_authorizations:
+                        if call_id == 1:
+                            assert method == "eth_chainId" and params == []
+                            result = "0x89"
+                        else:
+                            assert params[1] == dict(blockHash=balance_sample["hash"], requireCanonical=True)
+                            if call_id == 2:
+                                assert method == "eth_getCode" and params[0] == wallet
+                                result = "0x6000"
+                            elif call_id == 3:
+                                oracle = next(v for v in challenge_vectors["rows"] if v["kind"] == 3
+                                    and v["exchange"] == identity["exchange"] and v["block"] == balance_sample["hash"]
+                                    and v["generation"] == generation)
+                                signature = bytes.fromhex(oracle["signature"][2:])
+                                assert len(signature) == 317
+                                calldata = "0x1626ba7e" + oracle["digest"][2:] + format(64, "064x") + format(len(signature), "064x")
+                                calldata += signature.hex() + "00" * ((-len(signature)) % 32)
+                                assert method == "eth_call"
+                                assert params[0] == {"from": identity["exchange"], "to": wallet, "data": calldata}
+                                signatures.append(oracle["signature"])
+                                result = "0x1626ba7e" + "00" * 28
+                            else:
+                                assert method == "eth_call" and call_id in (4, 5, 6, 7)
+                                cash = call_id in (4, 6)
+                                spender = "0xd91e80cf2e7be2e162c6513ced06f1dd0da35296" if call_id >= 6 else identity["exchange"]
+                                contract = "0xc011a7e12a19f7b1f670d46f03b03f3342e82dfb" if cash else "0x4d97dcd97ec945f40cf65f87097ace5ea0476045"
+                                calldata = ("0xdd62ed3e" if cash else "0xe985e9c5") + wallet[2:].rjust(64, "0") + spender[2:].rjust(64, "0")
+                                assert params[0] == dict(to=contract, data=calldata)
+                                result = "0x" + format(allowances["adapter" if call_id >= 6 else "exchange"] if cash else 1, "064x")
+                        self.send(200, json.dumps(dict(jsonrpc="2.0", id=call_id, result=result)))
+                        return
                     if call_id == 1:
                         assert method == "eth_chainId" and params == []
                         result = "0x89"
@@ -211,10 +250,20 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
             assert qualified["balances"]["gate"] == "Open" and qualified["funds_qualified"]
             assert qualified["available_cash_micros"] == 10000000
             env["PM_ENGINE_PAUSE_AT"] = "after-prepared-commit"
+        if AUTHORIZATIONS:
+            checking_authorizations, generation = True, 1
+            env["PM_ENGINE_PAUSE_AT"] = "after-authorization-begin"
+            checked = run("check-authorizations", str(work / "balances.json"))
+            checking_authorizations = False
+            assert checked["authorizations"]["gate"] == "Checked" and checked["available_cash_micros"] == 3000000
+            permission_budgets["before_order"] = checked["available_cash_micros"]
         order = json.loads((ROOT / "examples/loopback-buy.json").read_text())
         order["cash_fee_cap"] = 100000
         (work / "input.json").write_text(json.dumps(order))
-        run("place-clob" if AUTH else "place", str(work / "input.json"))
+        placed = run("place-clob" if AUTH else "place", str(work / "input.json"))
+        if AUTHORIZATIONS:
+            assert placed["available_cash_micros"] == 700000
+            permission_budgets["after_prepared"] = placed["available_cash_micros"]
         key_file.unlink()
         account_file.unlink()
         run("recover-clob" if AUTH else "recover")
@@ -235,16 +284,37 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         booked = run("sync-trades", *args)
         assert (booked["cash_micros"], booked["inventory_micros"], booked["cash_fees_micros"]) == (7970000, 5000000, 30000)
         assert booked["account"] == identity and not booked["alarm"] and not booked["financial_pending"]
-        assert run("sync-trades", *args) == booked and counts == dict(auth=2, rpc=8, balances=20 if BALANCES else 0)
+        assert run("sync-trades", *args) == booked and counts == dict(auth=2, rpc=8, balances=20 if BALANCES else 0, authorizations=14 if AUTHORIZATIONS else 0)
         if BALANCES:
-            assert booked["available_cash_micros"] == 7970000 and booked["available_shares_micros"] == 0
+            assert booked["available_cash_micros"] == (970000 if AUTHORIZATIONS else 7970000) and booked["available_shares_micros"] == 0
+            if AUTHORIZATIONS:
+                permission_budgets["after_settlement"] = booked["available_cash_micros"]
             balance_sample.update(height=100, hash="0x" + "44" * 32, cash=7970000, shares=5000000)
             env["PM_ENGINE_PAUSE_AT"] = "after-balance-read"
             booked = run("reconcile-balances", str(work / "balances.json"))
-            assert booked["funds_qualified"] and booked["available_shares_micros"] == 5000000
+            assert booked["funds_qualified"] and booked["available_shares_micros"] == (0 if AUTHORIZATIONS else 5000000)
             assert booked["balances"]["expected"] == dict(cash_micros=7970000, share_micros=5000000)
             assert counts["balances"] == 30
+            if AUTHORIZATIONS:
+                assert booked["authorizations"]["gate"] == "Held" and booked["available_cash_micros"] == 0
+                permission_budgets["after_balance_block_changed"] = booked["available_cash_micros"]
+                # Recovery/cancel above ran with no key. Restore only this
+                # public fixture key for the second read-only challenge.
+                key_file.write_text(vectors["private_key"] + "\n")
+                key_file.chmod(0o600)
+                checking_authorizations, generation = True, 2
+                allowances["exchange"] = 2970000
+                env["PM_ENGINE_PAUSE_AT"] = "after-authorization-read"
+                booked = run("check-authorizations", str(work / "balances.json"))
+                checking_authorizations = False
+                key_file.unlink()
+                assert booked["authorizations"]["gate"] == "Checked"
+                assert (booked["available_cash_micros"], booked["available_shares_micros"]) == (2970000, 5000000)
+                assert counts["authorizations"] == 28
+                permission_budgets["after_authorization_refresh"] = booked["available_cash_micros"]
         secret.unlink()
+        for config_name in ("clob.json", "rpc.json", "balances.json"):
+            (work / config_name).unlink()
         for server, worker in servers:
             server.shutdown()
             server.server_close()
@@ -258,11 +328,16 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         posts = sum(line.startswith("ATTEMPT\tPOST\t/order\t") for line in (work / "venue-log").read_text().splitlines())
         assert posts == 1
         assert not AUTH or (order_calls.count("POST") == 1 and order_calls.count("DELETE") == 1 and order_calls.count("GET") >= 1)
-        print(json.dumps(dict(accounting_version=4 if AUTH else 3, signature_type=3, exchange="neg-risk", default_release=True,
+        result = dict(accounting_version=4 if AUTH else 3, signature_type=3, exchange="neg-risk", default_release=True,
             python_hmac_verified=True, authenticated_order_calls=len(order_calls), auth_reads=counts["auth"], rpc_reads=counts["rpc"], cash_micros=7970000,
             inventory_micros=5000000, fees_micros=30000, posts=posts, offline_replay_identical=True,
             balance_reads=counts["balances"], balance_gate_exercised=BALANCES,
-            signing_key_removed_before_recovery=True, credential_canaries_absent=True, fault_hook_ignored=True)))
+            authorization_reads=counts["authorizations"], authorization_gate_exercised=AUTHORIZATIONS,
+            python_zero_challenge_verified=AUTHORIZATIONS,
+            signing_key_removed_before_recovery=True, credential_canaries_absent=True, fault_hook_ignored=True)
+        if AUTHORIZATIONS:
+            result["permission_cash_budgets_micros"] = permission_budgets
+        print(json.dumps(result))
     finally:
         for server, worker in servers:
             server.shutdown()

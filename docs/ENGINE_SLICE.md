@@ -659,3 +659,114 @@ The release verification initially encountered missing source files in the
 temporary Cargo registry cache. Cached crate archives were checked against the
 unchanged lockfile checksums and restored to a separate user cache; final Clippy,
 workspace and release checks then passed. No dependency version changed.
+
+## Finalized authorization checks (design before implementation, 2026-11-28)
+
+Requirement: balances alone do not establish permission to spend pUSD or CTF,
+nor does a configured EOA address prove that a deposit wallet accepts its
+signature. Add a read-only, journal-owned check for the existing CTF exchange
+scope (signature types 0 and owner-style 3). This does not submit approvals,
+enable live placement, infer owner() semantics, or implement session signing.
+
+Primary contracts: Polymarket/ctf-exchange-v2 at
+`ccc0596074f4dfd62c944fbca4de252893b82b4b`, Trading.sol `_validateOrder`
+rejects makerAmount == 0 before signature validation; both taker and maker
+matching paths call it. Signatures.sol `_verifyPoly1271Signature` requires
+maker == signer, nonempty wallet code and ERC-1271 validation. The official
+wallets-auth documentation additionally requires pUSD and CTF approvals to
+NegRiskAdapter `0xd91e80cf2e7be2e162c6513ced06f1dd0da35296` for negative-risk
+CTF orders. This is not the similarly named collateral adapter.
+
+Sources: [Trading.sol](https://github.com/Polymarket/ctf-exchange-v2/blob/ccc0596074f4dfd62c944fbca4de252893b82b4b/src/exchange/mixins/Trading.sol#L54),
+[Signatures.sol](https://github.com/Polymarket/ctf-exchange-v2/blob/ccc0596074f4dfd62c944fbca4de252893b82b4b/src/exchange/mixins/Signatures.sol#L156),
+[wallet approvals](https://docs.polymarket.com/trading/wallets-auth.md).
+
+Mechanism: a dedicated AuthorizationRpc, with its own versioned policy digest,
+uses the same two committed balance providers. It checks chain 137 and reads
+fixed allowance/isApprovedForAll calls pinned with EIP-1898 requireCanonical
+to the last qualified finalized balance block. Both providers must agree on
+every selected value. Normal CTF needs its exchange; negative-risk CTF also
+needs the NegRiskAdapter. uint256 allowances stay exact in evidence and are
+conservatively capped only when converted to engine micro-units. The balance
+reader remains balanceOf-only; no arbitrary eth_call interface is exposed.
+
+The signer constructs only a zero-maker/zero-taker order challenge, with a
+fixed metadata discriminator, block hash as salt, and a monotonic journal
+generation as timestamp. The committed maker, token, exchange and signing
+identity determine the remaining fields. Type 0 uses local ECDSA recovery;
+type 3 additionally checks nonempty code and ERC-1271 (from the exchange
+address) with the existing ERC-7739 wrapper. The ephemeral signer thread
+checks the configured key; neither key nor full challenge signature enters
+the journal. Persist only context, digest, signature hash/length and selected
+RPC evidence with raw response hash/length. Replay verifies context, digest,
+binding, response shape and the resulting decision. As with private Prepared,
+redacted signature bytes cannot be cryptographically reverified offline.
+The challenge proves acceptance of this non-executable challenge only: it is
+not proof that a wallet's arbitrary policy or the CLOB accepts a real order.
+Unsupported session formats or contract responses hold qualification.
+
+Commit Bind and Begin before loading a key or making requests. Begin clears
+the prior result, so interruption, missing credentials or SIGKILL cannot leave
+an old success active. A Round must match the pending generation and context;
+failed attempts are durable and immediately hold new placement. The RPC round
+has the existing 2 s connect / 3 s call / 8 s total bounds, no retry/redirect,
+and at most fourteen selected observations. A pair owns its tasks and sockets;
+JoinSet cancellation aborts unfinished children. The single journal writer
+owns all gate state; no concurrent mutation occurs. Value responses are 4 KiB;
+code responses are 64 KiB, stored only as code hash/length. RPC errors and URL
+secrets are not persisted. Oversized, mismatching and malformed replies fail
+closed. This administrative path allocates and blocks; it is not a hot path.
+
+Authorization validity ends on any changed finalized balance block, failed
+attempt, clock rollback, unavailable funds gate, or more than 120 seconds
+since the successful read. Explicit Tick records before signing and Prepared
+make expiry replayable. Finite allowances cap buy funds after subtracting the
+same pending/open/post-block outgoing amounts used by balance reconciliation;
+incoming funds never replenish an allowance. Missing CTF approval caps sells
+to zero. Existing unbound loopback fixtures stay compatible; binding is
+permanent and cannot be undone by deleting a config file. Cancellation and
+recovery do not require new permissions or a signing key.
+
+Alternatives rejected: owner() guesses (not equivalent to ERC-1271, especially
+with delegated/session accounts); broadcasting an actual order signature to
+RPC before Prepared; recording private signatures; treating maxUint256 as a
+signed integer; reusing cached success after an interrupted check; adding
+general call or transaction methods to the balance RPC boundary. Validation
+will cover independent ABI/signature fixtures, two-peer faults, replay
+substitution/expiry, finite-allowance accounting and process interruption.
+
+Implementation and validation (Rust 1.93.0, Darwin 27.2.0 arm64): the new
+`check-authorizations` command implements the above contract. Twelve zero-amount
+EOA/deposit-wallet signatures match py-clob-client-v2 1.0.2 byte for byte across
+both CTF exchanges, two block/generation pairs and integer bounds. The four-event
+golden journal is generated independently in Python and checks the finite
+allowance budget and expiry as well as selected evidence and decision fields.
+
+The workspace passed 315 tests with zero failures and the same two opt-in long
+tests ignored. All 51 process scenarios passed; 109 engine/venue release tests
+passed. Formatting, all-feature Clippy, debug/release production checks, core and
+layer checks, 340 rejecting probes/26 controls, cargo-deny and dependency bounds
+passed. No dependency changed (15 direct third-party, 92 total packages in the
+normal workspace graph). The broad runs exposed two test clock assumptions:
+the old prolonged-pause unit test mixed recorded and real time, and a new crash
+test compared state across a deliberately time-recording rejected placement.
+Both assertions now respect explicit event time; production timing logic was
+unchanged. The failed test stages and release verification were rerun to pass.
+
+All four default-release Python smoke modes passed. The authorization mode
+independently checks 28 RPC requests, including exact ERC-1271 calldata against
+the Python signature oracle and both negative-risk spenders. It also checks
+30 balance reads, 8 receipt reads, 2 authenticated trade reads and 7 authenticated
+order calls (one POST, to loopback only). Permission cash budgets progress from
+3,000,000 to 700,000 after Prepared, 970,000 after actual 2,030,000 debit,
+zero after changing the balance block, then 2,970,000 after a new authorization
+read. Settled cash is 7,970,000, shares 5,000,000 and fees 30,000. Recovery/cancel
+run without the signing key; only the public fixture key is restored for the
+second challenge and removed again. Deleted credentials/config and stopped peers
+do not change offline replay. Secret/signature canaries are absent, and default
+release ignores fault hooks. See [release_smoke.json](evidence/authorizations/release_smoke.json).
+
+This is local protocol and lifecycle evidence. No operator-controlled wallet
+was qualified, no approval transaction or production order was sent, and Linux,
+session-key signatures, real-order authorization/accepted hashes, exchange-clock
+qualification, heartbeat/kill controls and operational soak remain outstanding.

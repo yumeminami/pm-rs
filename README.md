@@ -213,8 +213,40 @@ python3 scripts/probe_public_balances.py --output /tmp/pm-public-balances.json
 This uses public synthetic local configuration and the public burn address.
 It establishes no operator wallet authorization or live trading qualification.
 
-Current live blockers: credential rotation/revocation, on-chain wallet
-authorization, live signing/hash acceptance and
+`check-authorizations DIR PROVIDERS.json` adds a permanent permission gate to a
+format-4 account. First obtain two clean `reconcile-balances` readings using the
+same provider file. The command loads the configured signing key on the signer
+thread, signs a fixed zero-amount challenge, and reads both providers at the
+qualified finalized balance block. It needs no CLOB API credential. It never
+submits an approval or transaction.
+
+For owner-style signature type 3 it checks nonempty wallet code and ERC-1271
+acceptance of the existing ERC-7739 signature. Type 0 uses local ECDSA recovery.
+Both modes check pUSD allowance and CTF operator approval for the selected
+exchange. Negative-risk CTF also checks the Neg Risk Adapter. Finite allowances
+cap buy funds after existing reservations and unsettled/post-block debits;
+missing CTF approval caps sell funds to zero. uint256 max approvals are accepted
+without integer overflow.
+
+Each attempt commits `Begin` before key loading or RPC. A failed or interrupted
+attempt holds new orders, including after restart. Authorization expires after
+120 seconds or a changed finalized balance block. `info` reports
+`authorizations.gate` (`Held` or `Checked`), recorded context, selected results
+and capped funds. `Checked` means this prerequisite was checked; zero allowance
+can still prevent buys. Neither raw signatures nor provider error bodies enter
+the journal. Cancellation/recovery remain available with their API credentials.
+
+The zero-amount challenge is non-executable under the scoped CTF exchange
+contract. Its acceptance does not establish acceptance of a real order, session
+key support, or authorization of an operator-controlled wallet. Production
+placement remains held. The independent default-release smoke is:
+
+```sh
+python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations
+```
+
+Current live blockers: credential rotation/revocation, operator-controlled wallet
+and real-order authorization evidence, session signatures, live signing/hash acceptance and
 verification of authenticated discovery and balances, heartbeat/kill controls, feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual

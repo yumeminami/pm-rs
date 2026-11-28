@@ -18,6 +18,9 @@ use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
 const SEGMENT: &str = "seg-00000000000000000001.pmj";
 
+#[path = "authorization_commands.rs"]
+mod authorization_commands;
+
 #[cfg(test)]
 #[path = "replay_tests.rs"]
 mod tests;
@@ -41,6 +44,7 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    Authorization(Box<crate::authorizations::Record>),
     Balance(Box<BalanceRecord>),
     Execution(RawExecution),
 }
@@ -183,6 +187,7 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    ReconcileRecord::Authorization(record) => a.apply_authorizations(&record)?,
                     ReconcileRecord::Balance(record) => a.apply_balances(&record)?,
                     ReconcileRecord::Execution(raw) => {
                         a.plan_execution(frame.header.seq, &raw)?;
@@ -497,6 +502,7 @@ impl Engine {
     fn place(&mut self, transport: Transport<'_>, input: Input) -> Result<()> {
         transport.validate(&self.account.opening)?;
         self.tick_balances()?;
+        self.tick_authorizations()?;
         transport.placement_gate()?;
         require(
             !self.placement_hold
@@ -521,6 +527,7 @@ impl Engine {
         // clock immediately before reserving durably; a stale sample cannot
         // become a Prepared merely because signing began while it was fresh.
         self.tick_balances()?;
+        self.tick_authorizations()?;
         self.account.spendable()?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
@@ -746,7 +753,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -796,6 +803,7 @@ pub fn run(args: Vec<String>) -> Result<String> {
     match (command, rest.as_slice()) {
         ("info", []) => {}
         ("reconcile-balances", [config]) => engine.reconcile_balances(Path::new(config))?,
+        ("check-authorizations", [config]) => engine.check_authorizations(Path::new(config))?,
         ("resume-balances", [approval]) => {
             engine.tick_balances()?;
             engine.record_balances(BalanceEvent::Resume {

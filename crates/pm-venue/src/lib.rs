@@ -12,7 +12,15 @@ pub use orders::{
     ClobBinding, ClobClient, Exchange, ExchangeEvidence, ExpectedSignedOrder, Operation,
     RequestBinding,
 };
+mod authorization;
+mod authorization_rpc;
 mod balances;
+pub use authorization::{
+    verify_authorizations, AuthorizationBinding, AuthorizationChallenge, AuthorizationContext,
+    AuthorizationEvidence, AuthorizationOutcome, AuthorizationReading, ChallengeReceipt,
+    NEG_RISK_ADAPTER,
+};
+pub use authorization_rpc::AuthorizationRpc;
 mod http;
 mod receipts;
 mod rpc;
