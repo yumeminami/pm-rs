@@ -96,6 +96,33 @@ fn order(id: u64, side: &str, price: &str, qty: &str) -> pm_ctl::Action {
     }
 }
 #[test]
+fn manual_paper_rejects_paired_parameter_authority() {
+    let s = setup(config());
+    for action in [
+        pm_ctl::Action::PairedParameters,
+        pm_ctl::Action::PairedConfigure {
+            expected: "ab".repeat(32),
+            document: "{}".into(),
+        },
+    ] {
+        let mut copy = s.clone();
+        assert!(copy
+            .fold(&Event {
+                at_ms: 10_000,
+                input: Input::Control {
+                    uid: 1,
+                    request: pm_ctl::Request {
+                        version: 1,
+                        session: 1,
+                        request_id: "paired-unsupported".into(),
+                        action
+                    },
+                }
+            })
+            .is_err());
+    }
+}
+#[test]
 fn provisional_incoming_inventory_cannot_fund_sell_and_cumulative_fees_do_not_repeat() {
     let mut s = setup(config());
     ctl(&mut s, 10_000, order(1, "BUY", "0.4", "1"));

@@ -87,7 +87,7 @@ impl State {
                     model.probability_ppt,
                     b.bid_pips.ok_or(Error::Invalid("paired bid"))?,
                     b.ask_pips.ok_or(Error::Invalid("paired ask"))?,
-                    self.config.params.shrink_ppt,
+                    self.params_for_market(market)?.shrink_ppt,
                 ))?);
                 v.probability_ppt = Some(model.probability_ppt);
                 v.reference_micros = Some(model.reference_micros);
@@ -261,7 +261,7 @@ impl State {
                         context,
                         portfolio,
                         book,
-                        self.config.params.maker(),
+                        self.params_for_market(m.id)?.maker(),
                         old,
                         expires_ms,
                     ))?;
@@ -310,7 +310,7 @@ impl State {
                         context,
                         portfolio,
                         book,
-                        self.config.params.taker(),
+                        self.params_for_market(m.id)?.taker(),
                         old,
                         pending,
                         self.venue(m.id, leg)?.taken,

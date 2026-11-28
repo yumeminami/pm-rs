@@ -65,6 +65,34 @@ pub struct Params {
     pub total_cost_micros: i64,
 }
 impl Params {
+    pub fn check(&self) -> Result<()> {
+        let p = self;
+        require(
+            [
+                p.shrink_ppt,
+                p.delta_ppt,
+                p.maker_edge_ppt,
+                p.taker_edge_ppt,
+                p.fee_rate_ppt,
+            ]
+            .iter()
+            .all(|v| (0..=1_000_000_000_000).contains(v)),
+            "paired parameter rate",
+        )?;
+        require(
+            [
+                p.base_qty_micros,
+                p.market_net_micros,
+                p.market_cost_micros,
+                p.total_net_micros,
+                p.total_cost_micros,
+            ]
+            .iter()
+            .all(|n| *n > 0),
+            "paired parameter amount",
+        )?;
+        Ok(())
+    }
     pub fn limits(&self) -> s::Limits {
         s::Limits {
             market_net_micros: self.market_net_micros,
@@ -117,31 +145,7 @@ impl Config {
             self.cash_micros > 0 && self.markets.len() <= 128,
             "paired account bounds",
         )?;
-        let p = &self.params;
-        require(
-            [
-                p.shrink_ppt,
-                p.delta_ppt,
-                p.maker_edge_ppt,
-                p.taker_edge_ppt,
-                p.fee_rate_ppt,
-            ]
-            .iter()
-            .all(|v| (0..=1_000_000_000_000).contains(v)),
-            "paired parameter rate",
-        )?;
-        require(
-            [
-                p.base_qty_micros,
-                p.market_net_micros,
-                p.market_cost_micros,
-                p.total_net_micros,
-                p.total_cost_micros,
-            ]
-            .iter()
-            .all(|n| *n > 0),
-            "paired parameter amount",
-        )?;
+        self.params.check()?;
         let mut ids = BTreeSet::new();
         let mut tokens = BTreeSet::new();
         for m in &self.markets {

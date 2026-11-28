@@ -1,0 +1,12 @@
+{
+  "profile": "crash",
+  "binary_sha256": "4bccbc35c1aec10b8e7b6439610d59439727eb51221cb7bd8a7fd412e2a7b5f3",
+  "live_orders": false,
+  "resolution_policy": 2,
+  "market_type_omitted": true,
+  "offline_recovery": true,
+  "payout_once": true,
+  "final_state_sha256": "fc91056d094af05e76b006606befcb8278820a865fbc1f479bf3a21a39fbffce",
+  "public_get_count": 2,
+  "execution_count": 1
+}

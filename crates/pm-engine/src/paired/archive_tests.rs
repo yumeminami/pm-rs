@@ -195,6 +195,51 @@ fn empty_window(owner: &mut Owner, id: u64) {
 }
 
 #[test]
+fn effective_revision_survives_rollover_archive_and_owner_reconstruction() {
+    let home = Home::new();
+    let mut owner = init(&home);
+    window(&mut owner, 1);
+    let current = owner.state.effective_parameters();
+    let mut document = current.document.clone();
+    document.reference = "synthetic-archive-parameters".into();
+    document.profiles[0].base_qty_micros = 3_000_000;
+    let at = owner.state.now;
+    apply(
+        &mut owner,
+        at,
+        Input::Parameters {
+            expected: super::owner::hash(&current).unwrap(),
+            document,
+        },
+    );
+    let parameters = owner.state.parameter_view().unwrap();
+    let cash = owner.state.ledger.cash().unwrap();
+    for id in 2..=65 {
+        empty_window(&mut owner, id);
+    }
+    assert_eq!(owner.state.parameter_view().unwrap(), parameters);
+    assert_eq!(owner.state.ledger.cash().unwrap(), cash);
+    assert_eq!(owner.state.history.as_ref().unwrap().markets, 2);
+    assert_eq!(
+        owner
+            .archive_lookup(Key::Market(1))
+            .unwrap()
+            .unwrap()
+            .executions[0]
+            .cash,
+        4_000_000
+    );
+    let digest = owner.state.digest().unwrap();
+    drop(owner);
+    for resim in [false, true] {
+        let recovered = Owner::load(&home.0, resim).unwrap();
+        assert_eq!(recovered.state.parameter_view().unwrap(), parameters);
+        assert_eq!(recovered.state.digest().unwrap(), digest);
+        assert_eq!(recovered.state.ledger.cash().unwrap(), cash);
+    }
+}
+
+#[test]
 fn archive_record_and_context_cannot_omit_or_replace_derived_evidence() {
     let home = Home::new();
     let mut owner = init(&home);

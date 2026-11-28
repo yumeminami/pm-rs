@@ -63,6 +63,7 @@ fn run(args: &[String]) -> Result<bool> {
     }
     let (path, session, request_id, action) = match args.as_slice() {
         ["info", path] => (*path, 0, format!("info-{}", std::process::id()), Action::Info),
+        ["paired-parameters", path] => (*path, 0, format!("params-{}", std::process::id()), Action::PairedParameters),
         [command, path, session, id, tail @ ..] => {
             let action = match (*command, tail) {
                 ("pause", [reason]) => Action::Pause { reason: (*reason).into() },
@@ -72,6 +73,12 @@ fn run(args: &[String]) -> Result<bool> {
                 ("cancel", [order]) => Action::Cancel { id: order.parse()? },
                 ("cancel-all", []) => Action::CancelAll,
                 ("paper-resolve", [payout, reference]) => Action::PaperResolve { payout_pips: payout.parse()?, reference: (*reference).into() },
+                ("paired-configure", [expected, file]) => {
+                    let mut bytes = Vec::new();
+                    std::fs::File::open(file)?.take(8193).read_to_end(&mut bytes)?;
+                    if bytes.len() > pm_ctl::PAIRED_DOCUMENT_LIMIT { return Err("parameters too large".into()); }
+                    Action::PairedConfigure { expected: (*expected).into(), document: String::from_utf8(bytes)? }
+                }
                 ("place", [file]) => {
                     let mut bytes = Vec::new();
                     std::fs::File::open(file)?.take(16_385).read_to_end(&mut bytes)?;
@@ -82,7 +89,7 @@ fn run(args: &[String]) -> Result<bool> {
             };
             (*path, session.parse()?, (*id).into(), action)
         }
-        _ => return Err("info SOCKET | COMMAND SOCKET SESSION REQUEST_ID [ARG] | stop ROOT ID REASON | clear-stop ROOT ID APPROVAL | stop-status ROOT".into()),
+        _ => return Err("info SOCKET | paired-parameters SOCKET | paired-configure SOCKET SESSION REQUEST_ID EXPECTED_SHA256 FILE | COMMAND SOCKET SESSION REQUEST_ID [ARG] | stop ROOT ID REASON | clear-stop ROOT ID APPROVAL | stop-status ROOT".into()),
     };
     let response = pm_ctl::call(
         Path::new(path),

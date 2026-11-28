@@ -8,6 +8,7 @@ use tokio::{
 };
 
 pub const REQUEST_LIMIT: usize = 16_384;
+pub const PAIRED_DOCUMENT_LIMIT: usize = 8192;
 pub const RESPONSE_LIMIT: usize = 1_048_576;
 pub const CLIENT_LIMIT: usize = 16;
 pub const QUEUE_LIMIT: usize = 16;
@@ -27,6 +28,8 @@ pub struct Request {
 #[serde(tag = "command", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Action {
     Info,
+    PairedParameters,
+    PairedConfigure { expected: String, document: String },
     Pause { reason: String },
     Resume { approval: String },
     ResumeBalances { approval: String },
@@ -74,12 +77,63 @@ pub fn valid_id(s: &str) -> bool {
 pub fn valid_reason(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control)
 }
+pub fn valid_sha256(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[test]
+fn paired_control_bounds_preserve_raw_documents_and_require_mutation_session() {
+    let query = Request {
+        version: 1,
+        session: 0,
+        request_id: "query".into(),
+        action: Action::PairedParameters,
+    };
+    assert!(query.validate());
+    let configure = |session, expected: String, document: String| Request {
+        version: 1,
+        session,
+        request_id: "configure".into(),
+        action: Action::PairedConfigure { expected, document },
+    };
+    // The protocol does not normalize nested JSON; its owner must reject duplicates.
+    let raw = "{\"version\":1,\"version\":1}";
+    let r = configure(1, "ab".repeat(32), raw.into());
+    assert!(r.validate());
+    let roundtrip =
+        serde_json::to_vec(&r).and_then(|bytes| serde_json::from_slice::<Request>(&bytes));
+    assert!(roundtrip.is_ok_and(|copy| copy == r));
+    assert!(!configure(0, "ab".repeat(32), raw.into()).validate());
+    for expected in [
+        "a".repeat(63),
+        "a".repeat(65),
+        "AB".repeat(32),
+        "g".repeat(64),
+    ] {
+        assert!(!configure(1, expected, raw.into()).validate());
+    }
+    assert!(!configure(1, "ab".repeat(32), String::new()).validate());
+    assert!(!configure(
+        1,
+        "ab".repeat(32),
+        "x".repeat(PAIRED_DOCUMENT_LIMIT.saturating_add(1))
+    )
+    .validate());
+}
 impl Request {
     pub fn validate(&self) -> bool {
         self.version == 1
             && valid_id(&self.request_id)
             && match &self.action {
-                Action::Info => true,
+                Action::Info | Action::PairedParameters => true,
+                Action::PairedConfigure { expected, document } => {
+                    self.session > 0
+                        && valid_sha256(expected)
+                        && !document.is_empty()
+                        && document.len() <= PAIRED_DOCUMENT_LIMIT
+                }
                 Action::Pause { reason } | Action::Shutdown { reason } => {
                     self.session > 0 && valid_reason(reason)
                 }

@@ -1,0 +1,111 @@
+{
+  "all_six_original_reports_unchanged_in_both_profiles": true,
+  "binaries": {
+    "default-release": {
+      "bytes": 7771160,
+      "sha256": "54872cbb53ceec176feca054ad851a89dd268aadaa7424cfe1773506bfb97f30"
+    },
+    "legacy-debug": {
+      "bytes": 29464424,
+      "sha256": "98605724cfe84a0930272542ee83758cadb0f6461cfaa682c4aba6d6e0f1cc1d"
+    },
+    "legacy-release": {
+      "bytes": 9535192,
+      "sha256": "e6b5532f7fb2db03746d1ffd82955e24d5ddcf63b614a8bcb245424ab52c721d"
+    },
+    "offline-debug": {
+      "bytes": 29715224,
+      "sha256": "26976a88d245f63c15dbc389a56fd29a36a2fcaf30c282deea7f4905b92837a2"
+    },
+    "offline-release": {
+      "bytes": 9622552,
+      "sha256": "3c86b5971c2c91c793e15e6326d3baa091677cfa32ce0b1c071ea6012d7a18c1"
+    },
+    "stream-debug": {
+      "bytes": 32632904,
+      "control_sha256": "0829a11ada2567d058919700a394300b348c39d681e423ae37f2d304ae0b27f4",
+      "sha256": "0555b7d07600f93d5b044e142f95a81fca5bbc837c4aa38883ce423a32539966"
+    },
+    "stream-fault": {
+      "bytes": 32652056,
+      "control_sha256": "0829a11ada2567d058919700a394300b348c39d681e423ae37f2d304ae0b27f4",
+      "sha256": "4bccbc35c1aec10b8e7b6439610d59439727eb51221cb7bd8a7fd412e2a7b5f3"
+    },
+    "stream-release": {
+      "bytes": 10382264,
+      "control_sha256": "9a05a4f79a7d8cc16e8c7eb3ec225d1f54112939ddf0ef565071974d983fd315",
+      "sha256": "721a6af40ef46dedf9e1bfe28e1beb78d4962f07859e7802f7b721bf7eb01962"
+    }
+  },
+  "build_environment": {
+    "CARGO_INCREMENTAL": "0",
+    "gate_python": "3.12",
+    "locked": true,
+    "offline_proof_python": "3.14"
+  },
+  "commands": [
+    "bash scripts/ci_paired_stream.sh",
+    "python3.14 scripts/smoke_paired_parameters.py --binary <debug|release paired-paper> --legacy-binary <777c21b corresponding paired-paper>",
+    "python3.14 scripts/smoke_paired.py --binary <debug|release paired-paper>",
+    "bash scripts/ci.sh",
+    "cargo build --release -p pm-engine --locked"
+  ],
+  "dependency_counts": {
+    "default_packages": 100,
+    "direct_third_party": 16,
+    "third_party_packages": 86
+  },
+  "deterministic_offline_reports_identical_except_executable_hashes": true,
+  "gates": {
+    "default": {
+      "ignored_occurrences": 2,
+      "log_sha256": "4ac4266ff867579dcc37d54227098b2ba98b9d0749c3f37e1cf8b55da4b27142",
+      "passed": true,
+      "rust_pass_occurrences": 513
+    },
+    "stream": {
+      "ignored_occurrences": 2,
+      "log_sha256": "42fe8f6aafc21ab161848f25e9d004affb27581dc8911112855f3c018e4c30a7",
+      "passed": true,
+      "rust_pass_occurrences": 652
+    }
+  },
+  "limits": {
+    "control_request_bytes": 16384,
+    "current_profiles": 2,
+    "parameter_document_bytes": 8192
+  },
+  "live_orders_sent": false,
+  "local_date": "2026-11-29",
+  "manifests_lock_and_dependency_graph_unchanged": true,
+  "notes": [
+    "Full stream gate includes debug/release 65-window parameter archival and existing 140-market owner tests",
+    "Full paired stress gate not rerun; its new parameter script and parity checks executed separately",
+    "R2 still reports missing release roots pm-kill and pm-recorder; package delivery remains incomplete",
+    "Shipped examples/paired-parameters.json applied through release CLI and resimulated successfully",
+    "No new dependency, thread, queue, watcher or unsafe code",
+    "Local commit only; no push retried"
+  ],
+  "patch_definition": "git diff --binary 777c21b -- . :(exclude)docs/evidence/parameters; includes staged new files",
+  "platform": "macOS 27.2 build 26B118, Darwin 27.2.0 arm64",
+  "real_credentials_used": false,
+  "remaining_goal": [
+    "shared automatic paper/live strategy execution core",
+    "verified current deployed parameter and fee provenance",
+    "real-feed/fill calibration and sustained operation",
+    "Linux qualification",
+    "standalone configuration/strategy/replay/recorder/kill artifacts"
+  ],
+  "rust": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "schema": "effective-parameter-validation-1",
+  "skipped": [
+    "random_differential_full and kill_full_matrix remain opt-in ignored tests",
+    "largest 160-market/5120-fill and long-log process stresses not repeated",
+    "real wall-clock rollover not repeated",
+    "Linux, sustained real entitled feeds, actual-fill calibration not available"
+  ],
+  "source_base": "777c21b76a0ab9404be129d9c4729b95d63c9a15",
+  "source_patch_sha256_excluding_this_evidence": "eb9b1dd0334816f7edb0fdeea2fe351c6f9cb232c02c3df36d4cf839abbfe533",
+  "utc": "2026-11-28T20:20:34.005462+00:00",
+  "wallet_transactions_sent": false
+}

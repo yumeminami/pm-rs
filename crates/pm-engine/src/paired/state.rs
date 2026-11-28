@@ -27,6 +27,10 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
+    Parameters {
+        expected: [u8; 32],
+        document: super::parameters::Document,
+    },
     CycleStart {
         policy: super::cycle::Policy,
     },
@@ -201,6 +205,7 @@ pub struct State {
     pub cycle: Option<super::cycle::Cycle>,
     pub sources: Option<super::sources::Sources>,
     pub config: Config,
+    pub parameters: Option<super::parameters::Applied>,
     pub now: u64,
     pub sequence: u64,
     pub paused: bool,
@@ -269,6 +274,7 @@ impl State {
                 EXECUTION_LIMIT,
             )?,
             config,
+            parameters: None,
             now: 0,
             sequence: 0,
             paused: true,
@@ -336,7 +342,10 @@ impl State {
             if spec.kind == Kind::Maker {
                 0
             } else {
-                fee_unit(self.config.params.fee_rate_ppt, spec.price_pips)?
+                fee_unit(
+                    self.params_for_market(spec.market)?.fee_rate_ppt,
+                    spec.price_pips,
+                )?
             },
         )
     }
@@ -356,6 +365,7 @@ impl State {
     /// Executable cash and cost budgets include rounding cushions on every hold.
     /// Source policy room alone does not account for per-fill integer rounding.
     pub fn execution_budget(&self, market: u64) -> Result<i64> {
+        let params = self.params_for_market(market)?;
         let positions = self.positions()?;
         let local = positions
             .iter()
@@ -372,11 +382,11 @@ impl State {
         Ok(self
             .free_cash()?
             .min(minus(
-                self.config.params.market_cost_micros,
+                params.market_cost_micros,
                 plus(local.cost_micros, local_holds)?,
             )?)
             .min(minus(
-                self.config.params.total_cost_micros,
+                params.total_cost_micros,
                 plus(total, self.holds()?)?,
             )?))
     }
@@ -530,6 +540,7 @@ impl State {
             | Input::StreamMarket { .. }
             | Input::StreamReference { .. }
             | Input::Control { .. } => return Err(Error::Invalid("paired stream input branch")),
+            Input::Parameters { expected, document } => self.configure(*expected, document)?,
             Input::Clock | Input::Trade { .. } => {}
             Input::Pause | Input::Restart => {
                 self.paused = true;

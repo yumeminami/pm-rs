@@ -17,6 +17,8 @@ pub struct Record {
     pub archive: Option<super::archive::Record>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retirement: Option<super::retention::Retirement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameters_sha256: Option<[u8; 32]>,
     pub input: Event,
     pub decisions: Decisions,
     pub executions: Vec<Row>,
@@ -107,6 +109,12 @@ impl State {
         let mut value = serde_json::json!({"schema":"paired-state-1","config":self.config,"now":self.now,"sequence":self.sequence,
             "paused":self.paused,"next_id":self.next_id,"references":self.references,"venues":venues,"orders":self.orders,
             "executions":self.rows,"valuations":self.valuations,"balances":self.balances()?});
+        if let Some(parameters) = &self.parameters {
+            value
+                .as_object_mut()
+                .ok_or(Error::Invalid("paired state object"))?
+                .insert("parameter_state".into(), serde_json::to_value(parameters)?);
+        }
         if let Some(sources) = &self.sources {
             let ticks: Vec<_> = self
                 .venues
@@ -173,6 +181,7 @@ impl State {
             },
             archive: capsule.as_ref().map(|c| c.record()).transpose()?,
             retirement,
+            parameters_sha256: next.parameter_hash()?,
             input: event,
             decisions,
             executions,
@@ -202,6 +211,10 @@ impl State {
         )?;
         let previous = self.rows.clone();
         self.ingest_with_history(&r.input, historical)?;
+        require(
+            self.parameter_hash()? == r.parameters_sha256,
+            "paired parameter evidence mismatch",
+        )?;
         if r.paired_event == 3 && resim {
             let candidate = self.archive_candidate();
             require(
@@ -270,7 +283,6 @@ impl Owner {
     pub(super) fn check_stop(&self) -> Result<()> {
         Ok(self.stop.check()?)
     }
-    #[cfg(feature = "paired-stream")]
     pub(super) fn input(&mut self, at_ms: u64, input: super::state::Input) -> Result<()> {
         self.apply(Event {
             sequence: super::add(self.state.sequence, 1)?,
@@ -374,6 +386,9 @@ impl Owner {
         self.stop.check()?;
         commit(&mut self.writer, 13, &bytes)?;
         crate::checkpoint("after-paired-commit")?;
+        if next.parameters != self.state.parameters {
+            crate::checkpoint("after-paired-parameters-commit")?;
+        }
         if r.retirement.is_some() {
             crate::checkpoint("after-paired-retirement-commit")?;
         }
@@ -431,7 +446,7 @@ impl Owner {
         let mut value = serde_json::json!({"mode":"paired-paper","strategy_driven":true,
             "input":if self.state.sources.is_some() {"recorded-stream"} else {"recorded-normalized"},"calibration":"uncalibrated","finality":"explicit-simulated-evidence",
             "live_authority":false,"resimulation_verified":resim,"policy":self.state.config.policy,
-            "parameter_ref":self.state.config.parameter_ref,"config_sha256":hex::encode(hash(&self.state.config)?),
+            "parameter_ref":self.state.parameter_ref(),"config_sha256":hex::encode(hash(&self.state.config)?),
             "state_sha256":hex::encode(self.state.digest()?),"clock_ms":self.state.now,"sequence":self.state.sequence,
             "paused":self.state.paused,"balances":self.state.balances()?,"orders":self.state.orders,
             "order_retention":{"resident_limit":super::state::ORDER_LIMIT,"resident_orders":self.state.orders.len(),"allocated_orders":self.state.next_id.saturating_sub(1),
@@ -440,6 +455,12 @@ impl Owner {
             "executions":self.state.rows,"valuations":self.state.valuations,"latest_decisions":self.latest,
             "sources":self.state.sources.as_ref().map(|s|s.view()).transpose()?,
             "journal":{"segments":self.writer.segment_count(),"bytes":self.writer.byte_len()?,"input_cache_limit":INPUT_CACHE}});
+        if self.state.parameters.is_some() {
+            value
+                .as_object_mut()
+                .ok_or(Error::Invalid("paired info object"))?
+                .insert("effective_parameters".into(), self.state.parameter_view()?);
+        }
         if let Some(cycle) = &self.state.cycle {
             let object = value
                 .as_object_mut()
@@ -514,6 +535,15 @@ pub fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
         ("paired-serve",[sources,socket])=>return super::service::serve(Owner::load(dir,false)?,Path::new(sources),Path::new(socket)),
         ("paired-init",[file])=>Owner::init(dir,serde_json::from_slice(&read(Path::new(file),1_048_576)?)?)?,
         ("paired-info"|"paired-resim",[])=>Owner::load(dir,resim)?,
+        ("paired-parameters",[])=>return Ok(serde_json::to_string(&Owner::load(dir,false)?.state.parameter_view()?)?),
+        ("paired-configure",[at,expected,file])=>{
+            let at=at.parse().map_err(|_|Error::Invalid("paired parameter timestamp"))?;
+            let expected=super::parameters::fingerprint(expected)?;
+            let document=super::parameters::Document::parse(&read(Path::new(file),8192)?)?;
+            let mut owner=Owner::load(dir,false)?;
+            owner.input(at,super::state::Input::Parameters{expected,document})?;
+            return Ok(serde_json::to_string(&owner.state.parameter_view()?)?);
+        },
         ("paired-archive",[ordinal])=>{
             let ordinal=ordinal.parse().map_err(|_|Error::Invalid("paired archive ordinal"))?;
             let mut owner=Owner::load(dir,false)?;
@@ -537,7 +567,7 @@ pub fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
             for event in batch.events {owner.apply(event)?;}
             owner
         }
-        _=>return Err(Error::Invalid("paired-init DIR CONFIG.json | paired-apply DIR EVENTS.json | paired-info DIR | paired-resim DIR | paired-archive DIR ORDINAL | paired-execution DIR ID")),
+        _=>return Err(Error::Invalid("paired-init DIR CONFIG.json | paired-apply DIR EVENTS.json | paired-info DIR | paired-resim DIR | paired-parameters DIR | paired-configure DIR AT_MS EXPECTED_SHA256 FILE | paired-archive DIR ORDINAL | paired-execution DIR ID")),
     };
     owner.view(resim)
 }

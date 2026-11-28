@@ -23,6 +23,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=Path, default=Path("target/debug/pm-engine"))
 parser.add_argument("--crash", action="store_true")
 parser.add_argument("--heartbeat", action="store_true")
+parser.add_argument("--parameters", action="store_true")
 parser.add_argument("--output", type=Path)
 parser.add_argument("--offline-binary", type=Path)
 args = parser.parse_args()
@@ -278,11 +279,13 @@ try:
             request_count += 1
             return invoke(ctl, action, sock, force_session or session, "stream-" + str(request_count), *words, ok=ok)
 
-        def start(crash=False):
+        def start(crash=False, parameter_crash=False):
             before = len(peers)
             env = dict(os.environ)
             if crash:
                 env["PM_ENGINE_PAUSE_AT"] = "after-paired-fill-commit"
+            if parameter_crash:
+                env["PM_ENGINE_PAUSE_AT"] = "after-paired-parameters-commit"
             process = subprocess.Popen([str(engine), "paired-serve", str(journal), str(source_file), str(sock)],
                 env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             processes.append(process)
@@ -367,6 +370,82 @@ try:
             session = 2
             process, lines = start()
         assert info()["paused"] and len(info()["executions"]) == 1
+        if args.parameters:
+            def parameters():
+                return invoke(ctl, "paired-parameters", sock)["data"]
+
+            opening = parameters()
+            assert opening["revision"] == 0
+            document = opening["document"]
+            document = json.loads(json.dumps(document))
+            document["reference"] = "synthetic-stream-parameters-v1"
+            document["profiles"][0]["base_qty_micros"] = 3_000_000
+            document["profiles"][1]["base_qty_micros"] = 5_000_000
+            parameter_file = root / "parameters.json"
+            raw_document = json.dumps(document)
+            parameter_file.write_text(raw_document)
+            command("resume", "check-configuration-pause-boundary")
+            command("paired-configure", opening["sha256"], parameter_file, ok=False)
+            command("pause", "change effective parameters")
+            request_total = info()["sources"]["control_request_count"]
+            command("paired-configure", "00" * 32, parameter_file, ok=False)
+            parameter_file.write_text('{"version":1,' + raw_document[1:])
+            command("paired-configure", opening["sha256"], parameter_file, ok=False)
+            parameter_file.write_text(raw_document)
+            assert parameters() == opening
+            assert info()["sources"]["control_request_count"] == request_total
+            if args.crash:
+                command("shutdown", "arm parameter commit checkpoint")
+                assert process.wait(6) == 0
+                session += 1
+                process, lines = start(parameter_crash=True)
+                job = subprocess.Popen([str(ctl), "paired-configure", str(sock), str(session),
+                    "parameter-crash", opening["sha256"], str(parameter_file)],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                processes.append(job)
+                assert lines.get(timeout=15).strip() == "CHECKPOINT after-paired-parameters-commit"
+                process.kill()
+                assert process.wait(6) == -9
+                assert job.wait(6) != 0  # durable commit without a success reply
+                offline = args.offline_binary.resolve() if args.offline_binary else engine
+                durable = invoke(offline, "paired-parameters", journal)
+                assert durable["revision"] == 1 and durable["document"] == document
+                session += 1
+                process, lines = start()
+            else:
+                command("paired-configure", opening["sha256"], parameter_file)
+            effective = parameters()
+            assert effective["revision"] == 1 and effective["document"] == document
+            assert effective["previous"] == list(bytes.fromhex(opening["sha256"]))
+            assert info()["paused"] and info()["balances"]["exposure_cash"] == 6_000_000
+            assert info()["balances"]["reserved_cash"] == 0
+            command("resume", "verify-changed-quote-size")
+            def resized():
+                active = [o for o in info()["orders"].values() if o["phase"] == "live"]
+                return len(active) == 2 and all(o["spec"]["qty_micros"] == 3_000_000 for o in active)
+            wait(resized)
+            command("pause", "lower cost limit below unresolved position")
+            document["total_cost_micros"] = 3_000_000
+            parameter_file.write_text(json.dumps(document))
+            command("paired-configure", effective["sha256"], parameter_file)
+            effective = parameters()
+            assert effective["revision"] == 2
+            command("paired-configure", effective["sha256"], parameter_file, ok=False)  # no change
+            command("paired-configure", opening["sha256"], parameter_file, ok=False)
+            command("resume", "verify-retained-exposure-limits-new-orders")
+            view = info()
+            assert not any(o["phase"] in ("live", "waiting") for o in view["orders"].values())
+            assert view["balances"]["exposure_cash"] == 6_000_000 and len(view["executions"]) == 1
+            command("shutdown", "verify effective parameter restart")
+            assert process.wait(6) == 0
+            before = (journal / "seg-00000000000000000001.pmj").read_bytes()
+            stopped = invoke(engine, "paired-info", journal)
+            refusal = invoke(engine, "paired-configure", journal, stopped["clock_ms"], effective["sha256"], parameter_file, ok=False)
+            assert "normalized input after streaming session" in refusal, refusal
+            assert (journal / "seg-00000000000000000001.pmj").read_bytes() == before
+            session += 1
+            process, lines = start()
+            assert parameters() == effective and info()["paused"]
         command("resume", "stale", ok=False, force_session=1)
         command("cancel-all")
         command("shutdown", "verified")
@@ -393,6 +472,14 @@ try:
             provider_failure_parked=not args.crash, sequence_gap_reconnected=not args.crash,
             opposite_book_retained=not args.crash, real_credentials_used=False, live_orders_sent=False)
         report["sampled_local_clock_checked"] = True
+        if args.parameters:
+            assert recovered["effective_parameters"] == effective
+            assert recovered["balances"]["exposure_cash"] == 6_000_000
+            report["effective_parameters"] = dict(revision=effective["revision"],
+                paused_change=True, duplicate_fields_rejected=True, stale_compare_rejected=True,
+                failed_requests_not_consumed=True, offline_stream_bypass_rejected=True,
+                quote_size_micros=3_000_000, lower_cost_limit_preserved_inventory=True,
+                restarted_and_resimulated_identically=True, committed_parameter_sigkill=args.crash)
         print(json.dumps(report, sort_keys=True))
         if args.output:
             args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")

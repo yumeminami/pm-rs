@@ -143,7 +143,7 @@ impl State {
             } else {
                 cost(
                     f.shares,
-                    fee_unit(self.config.params.fee_rate_ppt, f.price.pips())?,
+                    fee_unit(self.params_for_market(market)?.fee_rate_ppt, f.price.pips())?,
                 )?
             };
             let row = Row {

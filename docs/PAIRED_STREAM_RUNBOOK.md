@@ -57,6 +57,10 @@ After streaming starts, normalized reference/book/resume events cannot be mixed
 into that journal. Explicit simulated finality remains an offline event; stream
 fills remain provisional until that evidence is supplied.
 
+Complete BTC/ETH profiles can be inspected and switched in the same paused account.
+See [effective parameter commands](PAIRED_PARAMETERS.md) for the compare fingerprint,
+strict document schema, unchanged old fees and restart/replay behavior.
+
 ## Inspect and recover
 
 INFO includes `sources.runtime`, link generations/faults, reference snapshot

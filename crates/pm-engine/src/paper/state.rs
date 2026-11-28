@@ -175,6 +175,9 @@ impl State {
         )?;
         use pm_ctl::Action as A;
         match &r.action {
+            A::PairedParameters | A::PairedConfigure { .. } => {
+                return Err(Error::Invalid("paired-only command"))
+            }
             A::Info => {}
             A::Pause { reason } => {
                 self.control_state(runtime::Action::Pause, uid, &r.request_id, reason)?

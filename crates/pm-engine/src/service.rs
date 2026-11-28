@@ -165,6 +165,9 @@ impl Engine {
             .ok_or(Error::Invalid("service state"))?;
         let mut shutdown = false;
         match &request.action {
+            Command::PairedParameters | Command::PairedConfigure { .. } => {
+                return error("paired-only-command")
+            }
             Command::PaperResolve { .. } => return error("paper-only-command"),
             Command::Info => {}
             Command::Pause { reason } => {

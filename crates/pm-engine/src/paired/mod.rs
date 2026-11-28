@@ -14,6 +14,9 @@ mod cycle_tests;
 mod decisions;
 mod execution;
 mod owner;
+#[cfg(test)]
+mod parameter_tests;
+mod parameters;
 mod retention;
 #[cfg(test)]
 mod retention_tests;

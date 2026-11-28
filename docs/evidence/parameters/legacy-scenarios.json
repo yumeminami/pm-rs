@@ -1,0 +1,171 @@
+{
+  "all_six_reports_identical_except_executable_hash": true,
+  "debug": {
+    "calibration": "uncalibrated",
+    "engine_sha256": "26976a88d245f63c15dbc389a56fd29a36a2fcaf30c282deea7f4905b92837a2",
+    "network": false,
+    "results": [
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "maker-optimistic",
+        "state_sha256": "3e1241c04be16abb1b24d17a36f74b9b225fadc15b563ecf1548470f1ecd474f"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "maker-conservative",
+        "state_sha256": "3f50f6b162bde548415535554ebf9c83a76e93f35e00fa6c4e06b0fce5d82580"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "taker-final",
+        "state_sha256": "2b2a1ae918a46db8958c3aed2182f33c9418b2d29fff50b464a67873a1a7850c"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "taker-reversed",
+        "state_sha256": "ec956934690c739d7fd1412df0ca9448cc471c05803c3eacdf6cd84950be7e9f"
+      },
+      {
+        "events": 8,
+        "executions": 0,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "gap-restart",
+        "state_sha256": "6bae440fc5c589a4b9a4ce0fc2e6b140b52e36e3421e0dfde27135428d47acdf"
+      },
+      {
+        "events": 5,
+        "executions": 0,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "one-cash-owner",
+        "state_sha256": "d2760ada9e5ebf805db4dd70d87d1ccff1a9fd6c1949e356260437985e2bae61"
+      }
+    ],
+    "scope": "recorded-input-paired-paper"
+  },
+  "previous": {
+    "calibration": "uncalibrated",
+    "engine_sha256": "e6b5532f7fb2db03746d1ffd82955e24d5ddcf63b614a8bcb245424ab52c721d",
+    "network": false,
+    "results": [
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "maker-optimistic",
+        "state_sha256": "3e1241c04be16abb1b24d17a36f74b9b225fadc15b563ecf1548470f1ecd474f"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "maker-conservative",
+        "state_sha256": "3f50f6b162bde548415535554ebf9c83a76e93f35e00fa6c4e06b0fce5d82580"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "taker-final",
+        "state_sha256": "2b2a1ae918a46db8958c3aed2182f33c9418b2d29fff50b464a67873a1a7850c"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "taker-reversed",
+        "state_sha256": "ec956934690c739d7fd1412df0ca9448cc471c05803c3eacdf6cd84950be7e9f"
+      },
+      {
+        "events": 8,
+        "executions": 0,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "gap-restart",
+        "state_sha256": "6bae440fc5c589a4b9a4ce0fc2e6b140b52e36e3421e0dfde27135428d47acdf"
+      },
+      {
+        "events": 5,
+        "executions": 0,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "one-cash-owner",
+        "state_sha256": "d2760ada9e5ebf805db4dd70d87d1ccff1a9fd6c1949e356260437985e2bae61"
+      }
+    ],
+    "scope": "recorded-input-paired-paper"
+  },
+  "release": {
+    "calibration": "uncalibrated",
+    "engine_sha256": "3c86b5971c2c91c793e15e6326d3baa091677cfa32ce0b1c071ea6012d7a18c1",
+    "network": false,
+    "results": [
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "maker-optimistic",
+        "state_sha256": "3e1241c04be16abb1b24d17a36f74b9b225fadc15b563ecf1548470f1ecd474f"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "maker-conservative",
+        "state_sha256": "3f50f6b162bde548415535554ebf9c83a76e93f35e00fa6c4e06b0fce5d82580"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "taker-final",
+        "state_sha256": "2b2a1ae918a46db8958c3aed2182f33c9418b2d29fff50b464a67873a1a7850c"
+      },
+      {
+        "events": 10,
+        "executions": 1,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "taker-reversed",
+        "state_sha256": "ec956934690c739d7fd1412df0ca9448cc471c05803c3eacdf6cd84950be7e9f"
+      },
+      {
+        "events": 8,
+        "executions": 0,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "gap-restart",
+        "state_sha256": "6bae440fc5c589a4b9a4ce0fc2e6b140b52e36e3421e0dfde27135428d47acdf"
+      },
+      {
+        "events": 5,
+        "executions": 0,
+        "resimulation_identical": true,
+        "retry_identical": true,
+        "scenario": "one-cash-owner",
+        "state_sha256": "d2760ada9e5ebf805db4dd70d87d1ccff1a9fd6c1949e356260437985e2bae61"
+      }
+    ],
+    "scope": "recorded-input-paired-paper"
+  }
+}

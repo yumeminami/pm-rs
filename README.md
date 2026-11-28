@@ -32,7 +32,9 @@ archived without resetting active quotes, execution identities or funds; cumulat
 order creation can exceed 512 while resident state stays bounded. Paid cycle markets
 and terminal executions now leave the working set while retaining historical
 identity, payout checks and account totals; lifetime history can exceed 128 markets
-and 4096 fills. Long-duration operation,
+and 4096 fills. [Effective BTC/ETH parameters](docs/PAIRED_PARAMETERS.md) can be
+changed in the same paused account, with revisions bound to recorded decisions.
+Long-duration operation,
 execution calibration and live qualification remain incomplete.
 [Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md) or the
 [fixed-market streaming experiment](docs/PAIRED_STREAM_RUNBOOK.md), then the

@@ -466,38 +466,49 @@ impl State {
                         && sources.requests.insert(request.request_id.clone()),
                     "paired control duplicate/capacity",
                 )?;
-                let (action, reason) = match &request.action {
-                    pm_ctl::Action::Pause { reason } => (runtime::Action::Pause, reason.as_str()),
-                    pm_ctl::Action::Resume { approval } => {
-                        require(
-                            self.cycle.as_ref().is_none_or(|c| !c.halted),
-                            "paired lifecycle halted",
-                        )?;
-                        (runtime::Action::Resume, approval.as_str())
+                if let pm_ctl::Action::PairedConfigure { expected, document } = &request.action {
+                    require(
+                        sources.runtime.paused,
+                        "paired parameters require operator pause",
+                    )?;
+                    let document = super::parameters::Document::parse(document.as_bytes())?;
+                    self.configure(super::parameters::fingerprint(expected)?, &document)?;
+                } else {
+                    let (action, reason) = match &request.action {
+                        pm_ctl::Action::Pause { reason } => {
+                            (runtime::Action::Pause, reason.as_str())
+                        }
+                        pm_ctl::Action::Resume { approval } => {
+                            require(
+                                self.cycle.as_ref().is_none_or(|c| !c.halted),
+                                "paired lifecycle halted",
+                            )?;
+                            (runtime::Action::Resume, approval.as_str())
+                        }
+                        pm_ctl::Action::Shutdown { reason } => {
+                            (runtime::Action::Shutdown, reason.as_str())
+                        }
+                        pm_ctl::Action::CancelAll => {
+                            (runtime::Action::Pause, "paired cancel all complete")
+                        }
+                        _ => return Err(Error::Invalid("paired automatic strategy control")),
+                    };
+                    sources.runtime = runtime::plan(
+                        Some(&sources.runtime),
+                        runtime::State {
+                            action,
+                            actor_uid: *uid,
+                            request_id: request.request_id.clone(),
+                            reason: reason.into(),
+                            at: self.now,
+                            ..sources.runtime.clone()
+                        },
+                    )?
+                    .after;
+                    self.paused = sources.runtime.paused;
+                    if self.paused {
+                        self.cancel_quotes(None)?;
                     }
-                    pm_ctl::Action::Shutdown { reason } => {
-                        (runtime::Action::Shutdown, reason.as_str())
-                    }
-                    pm_ctl::Action::CancelAll => {
-                        (runtime::Action::Pause, "paired cancel all complete")
-                    }
-                    _ => return Err(Error::Invalid("paired automatic strategy control")),
-                };
-                sources.runtime = runtime::plan(
-                    Some(&sources.runtime),
-                    runtime::State {
-                        action,
-                        actor_uid: *uid,
-                        request_id: request.request_id.clone(),
-                        reason: reason.into(),
-                        at: self.now,
-                        ..sources.runtime.clone()
-                    },
-                )?
-                .after;
-                self.paused = sources.runtime.paused;
-                if self.paused {
-                    self.cancel_quotes(None)?;
                 }
             }
             _ => return Err(Error::Invalid("paired source input")),

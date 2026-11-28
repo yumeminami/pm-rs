@@ -105,7 +105,8 @@ are 128 resident markets, 256 instruments, 512 resident order objects, 4096 resi
 fails closed and never forgets an execution identity or outstanding inventory. Input identity
 checks use a 4096-entry cache with immutable-log lookup for older retries. The
 [cycle policy](PAIRED_CYCLE_RUNBOOK.md) adds market discovery and paper resolution;
-effective parameter changes are not runtime events.
+[effective parameter revisions](PAIRED_PARAMETERS.md) are explicit runtime events.
+The current deployed parameter file and real fee provenance still require external evidence.
 
 [Order retention](PAIRED_ORDER_RETENTION.md) removes terminal order objects from
 the owner and matcher when resident history reaches 256, targeting the newest 64

@@ -237,6 +237,7 @@ fn version_one_replay_does_not_invent_retirement_at_the_new_threshold() {
         paired_event: 1,
         archive: None,
         retirement: None,
+        parameters_sha256: None,
         input: event,
         decisions: s.decide().unwrap(),
         executions: vec![],

@@ -94,6 +94,11 @@ current venue fees or market specifications. Parameters must be supplied as a
 versioned effective snapshot; source defaults are not silently promoted to the
 user's current running settings.
 
+The paired owner now implements [recorded effective revisions](PAIRED_PARAMETERS.md)
+with separate BTC/ETH profiles and shared total limits. Its pause/drain updates
+retain the same account and bind every later record to the effective fingerprint;
+deployment provenance and the shared live adapter remain unfinished.
+
 ## Acceptance and current omissions
 
 Reproduce all component checks without credentials or network inputs:

@@ -122,10 +122,14 @@ in [the local validation record](evidence/paired/README.md).
 
 The [paired-stream service](PAIRED_STREAM_RUNBOOK.md) now adds authenticated
 reference ingestion, both public books and durable input provenance to this owner.
-Still required for the complete trading system: current effective parameters,
+Still required for the complete trading system: verified current parameter provenance,
 settlement availability beyond the finite [cycle experiment](PAIRED_CYCLE_RUNBOOK.md),
 actual-fill calibration,
 standalone strategy/replay artifacts, performance/soak qualification and the live
 gates. This runtime is an executable integration step, not industrial qualification.
 [Settled-market history](PAIRED_MARKET_ARCHIVE_RUNBOOK.md) now reclaims eligible
 cycle markets and executions while retaining one account and historical checks.
+
+Effective BTC/ETH parameter revisions can be inspected and changed while retaining
+this account and its unresolved positions. See [effective parameters](PAIRED_PARAMETERS.md)
+for offline and service commands, pause/drain requirements and historical compatibility.

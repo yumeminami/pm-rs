@@ -13,6 +13,7 @@ cargo clippy --workspace --all-targets --features pm-engine/paired-paper,pm-engi
 cargo test --workspace --features pm-engine/paired-paper,pm-engine/paper --locked
 cargo build -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --output "$reports/debug.json"
+python3 scripts/smoke_paired_parameters.py --binary target/debug/pm-engine --output "$reports/parameters-debug.json"
 python3 scripts/smoke_public_resolution.py --binary target/debug/pm-engine --output "$reports/resolution-debug.json"
 python3 scripts/smoke_paired_retention.py --binary target/debug/pm-engine --output "$reports/retention-debug.json"
 python3 scripts/smoke_paired_archive.py --binary target/debug/pm-engine --output "$reports/archive-debug.json"
@@ -23,6 +24,7 @@ cargo test --release -p pm-engine --lib --features paired-paper --locked
 cargo test --release -p pm-ledger --test portfolio --locked
 cargo build --release -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --output "$reports/release.json"
+python3 scripts/smoke_paired_parameters.py --binary target/release/pm-engine --output "$reports/parameters-release.json"
 python3 scripts/smoke_public_resolution.py --binary target/release/pm-engine --output "$reports/resolution-release.json"
 python3 scripts/smoke_paired_retention.py --output "$reports/retention-release.json"
 python3 scripts/smoke_paired_archive.py --output "$reports/archive-release.json"
@@ -38,6 +40,10 @@ debug, release = (json.loads((root/f"{p}.json").read_text()) for p in ("debug", 
 for report in (debug, release): report.pop("engine_sha256")
 assert debug == release
 print("paired debug/release states identical")
+parameters = [json.loads((root/f"parameters-{p}.json").read_text()) for p in ("debug", "release")]
+for report in parameters: report.pop("engine_sha256")
+assert parameters[0] == parameters[1]
+print("effective parameter debug/release states identical")
 resolution = [json.loads((root/f"resolution-{p}.json").read_text()) for p in ("debug", "release")]
 for report in resolution: report.pop("engine_sha256")
 assert resolution[0] == resolution[1]

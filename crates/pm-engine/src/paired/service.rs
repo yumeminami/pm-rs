@@ -333,6 +333,8 @@ pub fn serve(mut owner: Owner, source_file: &Path, socket: &Path) -> Result<Stri
                     .ok_or(Error::Invalid("paired control info object"))?
                     .insert("local_clock".into(), clock.view());
                 pm_ctl::Response::success(&id, value)
+            } else if matches!(request.action, pm_ctl::Action::PairedParameters) {
+                pm_ctl::Response::success(&id, owner.state.parameter_view()?)
             } else {
                 let event = Event {
                     sequence: add(owner.state.sequence, 1)?,
