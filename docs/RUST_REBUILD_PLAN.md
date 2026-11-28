@@ -785,6 +785,7 @@ SDK 能帮上的地方：
 | Heartbeat | `POST /heartbeats`（legacy）和 `POST /v1/heartbeats`（带 `heartbeat_id`），二者共用一个登记；M2 确认用哪个以及请求体（[v4] 路径来自官方文档） | engine |
 | PolygonCall | Polygon JSON-RPC，只允许 `eth_chainId`、`eth_getBlockByNumber`（`finalized`）、`eth_call` 的 `balanceOf`（pUSD、CTF），对账的余额主来源；≥ 2 个提供者互相核对，超时 2 / 3 / 8 秒，块号和哈希进日志（[v4]，[v5] 合同见 2.7，F55） | engine |
 | AuthorizationRpc | 2026-11-28 实现补充：独立只读接口，只允许 chainId、getCode、固定零金额挑战的 isValidSignature，以及 pUSD allowance / CTF isApprovedForAll；绑定已有双提供者和已核验的 finalized 余额块。负风险 CTF 包含 Neg Risk Adapter。原 PolygonCall 的 balanceOf 限制不变；没有授权交易、任意调用或生产下单开关。合同和边界见 [ENGINE_SLICE](ENGINE_SLICE.md#finalized-authorization-checks-design-before-implementation-2026-11-28)。 | engine |
+| Session signing | 2026-11-28 实现补充：format 5 固定 `wallet_signer=session_key`、type 3 和会话 EOA；使用官方 SDK 同字节的 480 字节签名、独立 authorization v2 策略及既有脱敏发送与恢复流程。owner 的旧格式不迁移。没有授权/撤销交易，当前 scope/expiry 与真实订单接受证据仍待核验；[设计与验证](ENGINE_SLICE.md#session-key-signing-design-before-implementation-2026-11-28)。 | sign / venue / engine |
 | Time | `GET /time` | engine |
 
 - 市场元数据（协议版本、neg_risk、tick、`endDate`）从 Gamma 的公开只读接口读取，走 `pm-feeds`，不经过 `pm-venue`。[v5] `pm-feeds` 属于场所层（0.5 可移植性原则）：Gamma 的字段名只在这里出现，输出的是场所无关的 `MarketMeta`。

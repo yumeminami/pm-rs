@@ -12,6 +12,8 @@ pub struct Identity {
     pub chain_id: u64,
     pub exchange: [u8; 20],
     pub signature_type: u8,
+    #[serde(default, skip_serializing_if = "pm_venue::WalletSigner::is_owner")]
+    pub wallet_signer: pm_venue::WalletSigner,
     pub maker: [u8; 20],
     pub signer: [u8; 20],
     pub builder: [u8; 32],
@@ -35,6 +37,7 @@ impl Identity {
             chain_id: 137,
             exchange: fixed(pm_venue::CTF_EXCHANGE)?,
             signature_type: 0,
+            wallet_signer: pm_venue::WalletSigner::Owner,
             maker: signer,
             signer,
             builder: [0; 32],
@@ -49,6 +52,8 @@ impl Identity {
             chain_id: u64,
             exchange: String,
             signature_type: u8,
+            #[serde(default)]
+            wallet_signer: pm_venue::WalletSigner,
             maker: String,
             signer: String,
             #[serde(default)]
@@ -63,6 +68,7 @@ impl Identity {
             chain_id: config.chain_id,
             exchange: fixed(&config.exchange)?,
             signature_type: config.signature_type,
+            wallet_signer: config.wallet_signer,
             maker: fixed(&config.maker)?,
             signer: fixed(&config.signer)?,
             builder: config
@@ -82,6 +88,7 @@ impl Identity {
         Ok(result)
     }
     pub fn validate(&self) -> Result<()> {
+        self.wallet_signer.signature_len(self.signature_type)?;
         require(
             self.protocol_version == 2 && self.chain_id == 137,
             "unsupported account protocol/chain",
@@ -114,10 +121,20 @@ impl Identity {
         }
     }
     pub fn summary(&self) -> serde_json::Value {
-        serde_json::json!({"protocol_version":self.protocol_version,"chain_id":self.chain_id,
+        let mut value = serde_json::json!({"protocol_version":self.protocol_version,"chain_id":self.chain_id,
             "exchange":format!("0x{}",hex::encode(self.exchange)),"signature_type":self.signature_type,
             "maker":format!("0x{}",hex::encode(self.maker)),"signer":format!("0x{}",hex::encode(self.signer)),
-            "builder":format!("0x{}",hex::encode(self.builder)),"metadata":format!("0x{}",hex::encode(self.metadata))})
+            "builder":format!("0x{}",hex::encode(self.builder)),"metadata":format!("0x{}",hex::encode(self.metadata))});
+        if let Some(object) = value
+            .as_object_mut()
+            .filter(|_| !self.wallet_signer.is_owner())
+        {
+            object.insert(
+                "wallet_signer".into(),
+                serde_json::json!(self.wallet_signer),
+            );
+        }
+        value
     }
 }
 

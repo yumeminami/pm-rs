@@ -1,6 +1,6 @@
 //! Fixed zero-amount challenges and selected authorization evidence. No
 //! transaction or arbitrary calldata capability. See ENGINE_SLICE.md.
-use crate::{require, BalanceBinding, BalanceBlock, BalanceRpcFault, Error, Result};
+use crate::{require, BalanceBinding, BalanceBlock, BalanceRpcFault, Error, Result, WalletSigner};
 use pm_sign::{Domain, EoaSigner, Order, Word};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -20,7 +20,7 @@ impl AuthorizationBinding {
     pub fn validate(&self) -> Result<()> {
         self.balances.validate()?;
         require(
-            self.version == 1 && self.config_sha256 != [0; 32],
+            matches!(self.version, 1 | 2) && self.config_sha256 != [0; 32],
             "authorization binding",
         )
     }
@@ -33,12 +33,15 @@ pub struct AuthorizationContext {
     pub maker: [u8; 20],
     pub signer: [u8; 20],
     pub signature_type: u8,
+    #[serde(default, skip_serializing_if = "WalletSigner::is_owner")]
+    pub wallet_signer: WalletSigner,
     pub token: Word,
     pub block: BalanceBlock,
     pub generation: u64,
 }
 impl AuthorizationContext {
     pub fn validate(&self) -> Result<()> {
+        self.wallet_signer.signature_len(self.signature_type)?;
         require(
             matches!(self.signature_type, 0 | 3)
                 && self.maker != [0; 20]
@@ -121,11 +124,9 @@ impl ChallengeReceipt {
                 && self.digest == expected.digest()?
                 && self.signature_sha256 != [0; 32]
                 && self.signature_len
-                    == if expected.signature_type == 3 {
-                        pm_sign::POLY_1271_SIGNATURE_LEN
-                    } else {
-                        65
-                    },
+                    == expected
+                        .wallet_signer
+                        .signature_len(expected.signature_type)?,
             "challenge receipt binding",
         )
     }
@@ -147,22 +148,13 @@ impl AuthorizationChallenge {
             "challenge signer mismatch",
         )?;
         let digest = context.digest()?;
-        let signature = if context.signature_type == 3 {
-            let order = context.order()?;
-            let signature = signer
-                .sign_poly1271(&context.domain(), &order)
-                .map_err(|_| Error::Field("challenge signature"))?;
-            pm_sign::verify_poly1271(&context.domain(), &order, &signature, &context.signer)
-                .map_err(|_| Error::Field("challenge recovery"))?;
-            signature.to_vec()
-        } else {
-            let signature = signer
-                .sign(&digest)
-                .map_err(|_| Error::Field("challenge signature"))?;
-            pm_sign::verify_eoa(&digest, &signature, &context.signer)
-                .map_err(|_| Error::Field("challenge recovery"))?;
-            signature.to_vec()
-        };
+        let order = context.order()?;
+        let signature = context
+            .wallet_signer
+            .sign(&context.domain(), &order, signer)?;
+        context
+            .wallet_signer
+            .verify(&context.domain(), &order, &signature, &context.signer)?;
         Ok(Self {
             receipt: ChallengeReceipt {
                 context,
@@ -328,6 +320,10 @@ pub fn verify_authorizations(
     expected: &AuthorizationContext,
 ) -> Result<AuthorizationOutcome> {
     binding.validate()?;
+    require(
+        binding.version == expected.wallet_signer.authorization_version(),
+        "authorization signer policy differs",
+    )?;
     evidence.challenge.validate(expected)?;
     let ids = expected.ids()?;
     require(

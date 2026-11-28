@@ -107,19 +107,9 @@ pub(crate) fn verify(
         hash == *receipt.order_hash() && pm_codec::sha256(&signature) == *receipt.sig_sha256(),
         "outbound signature hash",
     )?;
-    match o.signature_type {
-        0 => pm_sign::verify_eoa(
-            &hash,
-            signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::Field("signature length"))?,
-            &expected.authorizer,
-        ),
-        3 => pm_sign::verify_poly1271(&expected.domain, &o, &signature, &expected.authorizer),
-        _ => return Err(Error::Field("signature type")),
-    }
-    .map_err(|_| Error::Field("outbound signature"))
+    expected
+        .wallet_signer
+        .verify(&expected.domain, &o, &signature, &expected.authorizer)
 }
 #[derive(Deserialize, Serialize)]
 struct Post {

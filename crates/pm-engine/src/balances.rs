@@ -149,7 +149,7 @@ impl Account {
     }
     fn next_balances(&self, event: &Event) -> Result<(Tracking, Option<Money>)> {
         require(
-            self.opening.version == 4,
+            self.opening.version >= 4,
             "balances require authenticated account",
         )?;
         if let Event::Bind { at, binding } = event {

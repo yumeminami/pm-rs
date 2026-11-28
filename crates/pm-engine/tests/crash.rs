@@ -35,6 +35,8 @@ mod discovery_tests;
 mod identity_tests;
 #[path = "common/rpc.rs"]
 mod receipt_rpc;
+#[path = "common/session_tests.rs"]
+mod session_tests;
 
 struct Process(Child);
 impl Drop for Process {

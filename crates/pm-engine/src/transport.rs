@@ -18,7 +18,7 @@ impl Transport<'_> {
     pub fn validate(&self, opening: &Opening) -> Result<()> {
         match self {
             Self::Mock(_) => require(
-                opening.version != 4,
+                opening.version < 4,
                 "authenticated account requires CLOB commands",
             ),
             Self::Authenticated(client) => require(

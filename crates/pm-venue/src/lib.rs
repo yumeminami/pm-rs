@@ -8,10 +8,12 @@ pub use trades::{parse_trades, ExpectedOrder, GrossFill, TradePage};
 mod discovery;
 mod order_wire;
 mod orders;
+mod wallet_signer;
 pub use orders::{
     ClobBinding, ClobClient, Exchange, ExchangeEvidence, ExpectedSignedOrder, Operation,
     RequestBinding,
 };
+pub use wallet_signer::WalletSigner;
 mod authorization;
 mod authorization_rpc;
 mod balances;

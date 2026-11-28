@@ -1,0 +1,33 @@
+{
+  "accounting_version": 5,
+  "signature_type": 3,
+  "exchange": "neg-risk",
+  "default_release": true,
+  "python_hmac_verified": true,
+  "authenticated_order_calls": 7,
+  "auth_reads": 2,
+  "rpc_reads": 8,
+  "cash_micros": 7970000,
+  "inventory_micros": 5000000,
+  "fees_micros": 30000,
+  "posts": 1,
+  "offline_replay_identical": true,
+  "balance_reads": 30,
+  "balance_gate_exercised": true,
+  "authorization_reads": 28,
+  "authorization_gate_exercised": true,
+  "python_zero_challenge_verified": true,
+  "signing_key_removed_before_recovery": true,
+  "credential_canaries_absent": true,
+  "fault_hook_ignored": true,
+  "permission_cash_budgets_micros": {
+    "before_order": 3000000,
+    "after_prepared": 700000,
+    "after_settlement": 970000,
+    "after_balance_block_changed": 0,
+    "after_authorization_refresh": 2970000
+  },
+  "wallet_signer": "session_key",
+  "official_sdk_session_order_verified": true,
+  "official_sdk_session_challenges_verified": true
+}

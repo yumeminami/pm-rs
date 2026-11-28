@@ -10,7 +10,11 @@ use serde_json::json;
 #[test]
 fn fixed_calldata_uses_maker_selected_exchange_and_canonical_hash() {
     let signer = pm_sign::EoaSigner::new(&[2; 32]).unwrap();
-    for kind in [0, 3] {
+    for (kind, role) in [
+        (0, crate::WalletSigner::Owner),
+        (3, crate::WalletSigner::Owner),
+        (3, crate::WalletSigner::SessionKey),
+    ] {
         for negative in [false, true] {
             let context = crate::AuthorizationContext {
                 exchange: address(if negative {
@@ -26,6 +30,7 @@ fn fixed_calldata_uses_maker_selected_exchange_and_canonical_hash() {
                 },
                 signer: signer.address().unwrap(),
                 signature_type: kind,
+                wallet_signer: role,
                 token: pm_sign::word(&1234u64.to_be_bytes()).unwrap(),
                 block: crate::BalanceBlock {
                     height: 100,
@@ -64,12 +69,20 @@ fn fixed_calldata_uses_maker_selected_exchange_and_canonical_hash() {
                     assert_eq!(&data[..4], &[0x16, 0x26, 0xba, 0x7e]);
                     assert_eq!(&data[4..36], &c.receipt.digest);
                     assert_eq!(data[67], 64);
+                    let length = if role.is_owner() { 317usize } else { 480 };
                     assert_eq!(
                         &data[68..100],
-                        &pm_sign::word(&317u64.to_be_bytes()).unwrap()
+                        &pm_sign::word(&length.to_be_bytes()).unwrap()
                     );
-                    assert_eq!(&data[100..417], &c.signature);
-                    assert_eq!(&data[417..], &[0, 0, 0]);
+                    assert_eq!(&data[100..100 + length], &c.signature);
+                    assert_eq!(
+                        &data[100 + length..],
+                        if role.is_owner() {
+                            &[0, 0, 0][..]
+                        } else {
+                            &[][..]
+                        }
+                    );
                     assert_eq!(
                         v["params"][0]["from"],
                         format!("0x{}", hex::encode(context.exchange))

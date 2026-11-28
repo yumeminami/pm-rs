@@ -205,20 +205,24 @@ pub struct Account {
 impl Account {
     pub fn new(opening: Opening) -> Result<Self> {
         require(
-            matches!(opening.version, 1..=4),
+            matches!(opening.version, 1..=5),
             "unsupported engine version",
         )?;
         InstrumentId::from_decimal_str(&opening.token)?;
         Price::from_decimal_str(&opening.tick)?;
         require(
             (opening.version >= 3) == opening.identity.is_some()
-                && (opening.version == 4) == opening.clob.is_some(),
+                && (opening.version >= 4) == opening.clob.is_some(),
             "account identity/version mismatch",
         )?;
         let identity = opening
             .identity
             .unwrap_or(crate::identity::Identity::legacy()?);
         identity.validate()?;
+        require(
+            (opening.version == 5) != identity.wallet_signer.is_owner(),
+            "session signer requires account format 5",
+        )?;
         if let Some(binding) = &opening.clob {
             binding.validate()?;
         }
@@ -443,7 +447,7 @@ impl Account {
                 self.executions.ledger().inventory()?.micros(),
             )
         };
-        let mut summary = serde_json::json!({ "mode": match self.opening.version {4 => "authenticated",3 => "configured-loopback",_ => "loopback"}, "account":self.identity.summary(), "accounting_version":self.opening.version,"cash_micros": ledger_cash,
+        let mut summary = serde_json::json!({ "mode": match self.opening.version {4 | 5 => "authenticated",3 => "configured-loopback",_ => "loopback"}, "account":self.identity.summary(), "accounting_version":self.opening.version,"cash_micros": ledger_cash,
             "inventory_micros": inventory, "available_cash_micros": cash,
             "available_shares_micros": shares, "placement_hold": placement_hold,"financial_pending":self.financial_pending(),
             "cash_fees_micros":self.executions.ledger().cash_fees().micros(),"share_fees_micros":self.executions.ledger().share_fees().micros(),

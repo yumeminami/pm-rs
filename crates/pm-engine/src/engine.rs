@@ -143,7 +143,7 @@ impl Engine {
                 }
                 2 => reserved = Some(parse::<u64>(p)?),
                 3 => {
-                    if a.opening.version == 4 {
+                    if a.opening.version >= 4 {
                         let receipt = pm_journal::decode_prepared_receipt(p)?;
                         let id = receipt.intent_id().get();
                         require(reserved == Some(id), "Prepared without reservation")?;
@@ -231,7 +231,7 @@ impl Engine {
                     let Target::OrderHash(hash) = cancel.target() else {
                         return Err(Error::Invalid("cancel target"));
                     };
-                    if a.opening.version == 4 {
+                    if a.opening.version >= 4 {
                         let expected = format!("{{\"orderID\":\"0x{}\"}}", hex::encode(hash));
                         require(
                             cancel.request() == Some(expected.as_bytes()),
@@ -399,7 +399,7 @@ impl Engine {
             credentials.address() == self.account.identity.signer,
             "credential signer differs from account",
         )?;
-        if self.account.opening.version == 4 {
+        if self.account.opening.version >= 4 {
             Transport::Authenticated(&client).validate(&self.account.opening)?;
         }
         let order = self
@@ -520,7 +520,7 @@ impl Engine {
             input.clone(),
             self.account.identity,
             self.account.opening.version >= 3,
-            (self.account.opening.version == 4).then(|| transport.owner().to_owned()),
+            (self.account.opening.version >= 4).then(|| transport.owner().to_owned()),
         )?;
         self.account.unique_hash(&hash)?;
         // Key loading/signing may have taken time. Recheck the explicit funds
@@ -532,7 +532,7 @@ impl Engine {
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;
-        let (pending, receipt) = if self.account.opening.version == 4 {
+        let (pending, receipt) = if self.account.opening.version >= 4 {
             let prepared = pm_journal::PrivatePrepared::from_intent(
                 input.intent()?,
                 &reservation,
@@ -590,6 +590,7 @@ impl Engine {
                         order: wire::order(&input, &self.account.identity)?,
                         domain: self.account.identity.domain(),
                         authorizer: self.account.identity.signer,
+                        wallet_signer: self.account.identity.wallet_signer,
                     },
                     transport::timestamp()?,
                 )?,
@@ -784,7 +785,11 @@ pub fn run(args: Vec<String>) -> Result<String> {
             dir,
             Opening {
                 version: if clob.is_some() {
-                    4
+                    if identity.is_some_and(|i| !i.wallet_signer.is_owner()) {
+                        5
+                    } else {
+                        4
+                    }
                 } else if identity.is_some() {
                     3
                 } else {

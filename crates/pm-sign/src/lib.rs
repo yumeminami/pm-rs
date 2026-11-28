@@ -9,6 +9,9 @@
 use k256::ecdsa::SigningKey;
 use sha3::{Digest, Keccak256};
 
+mod session;
+pub use session::{verify_poly1271_session, POLY_1271_SESSION_SIGNATURE_LEN};
+
 pub type Word = [u8; 32];
 const ORDER_TYPE: &[u8] = b"Order(uint256 salt,address maker,address signer,uint256 tokenId,uint256 makerAmount,uint256 takerAmount,uint8 side,uint8 signatureType,uint256 timestamp,bytes32 metadata,bytes32 builder)";
 pub const POLY_1271_SIGNATURE_LEN: usize = 65 + 32 + 32 + ORDER_TYPE.len() + 2;

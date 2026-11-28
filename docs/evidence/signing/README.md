@@ -72,3 +72,37 @@ both negative-risk spender approvals. Its recorded result is in
 ```sh
 python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations
 ```
+
+`session_vectors.json` contains fifteen session signatures produced by the
+unmodified **polymarket-client 0.20.1**: eight ordinary/wide orders, six zero-amount
+challenges and the default-release smoke order. The public session key is `03`
+repeated 32 times, distinct from the owner fixtures. The generator first verifies
+that this SDK reproduces the old owner's inner signatures, then signs with the
+session key and calls its canonical wrapper. Network sockets are disabled during
+generation. Tests compare all bytes and reject single-byte mutations throughout
+the 480-byte envelope, noncanonical lengths, wrong EOAs and signer-mode downgrades.
+
+Use a separate Python environment because the current client and older V2 client
+require different eth-account/eth-abi versions:
+
+```sh
+python3 -m venv /tmp/pm-session-python
+/tmp/pm-session-python/bin/pip install polymarket-client==0.20.1 eth-account==0.13.7 eth-abi==5.2.0 eth-utils==5.3.1
+/tmp/pm-session-python/bin/python docs/evidence/signing/generate_session_vectors.py /tmp/session_vectors.json
+cmp /tmp/session_vectors.json docs/evidence/signing/session_vectors.json
+/tmp/pm-session-python/bin/python scripts/generate_session_fixture.py
+python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations --session-key
+```
+
+The SDK wallet file is SHA-256
+`a18ee84f3614970e654325b9f5394b21df1188ecb7849c00f00d946501436f26`, identical
+to [the pinned official implementation](https://github.com/Polymarket/py-sdk/blob/aca3b8fc7bc9a486d8dbc9ca9faaafacca4ed5ef/src/polymarket/_internal/wallet.py).
+The downloaded wheel hash is
+`45109077df2b22aafb63879c4dbd292149de63bcadbefbc9686fd7cb71227997`.
+The fixture records versions and both wallet/typed-data source hashes.
+`session_release_smoke.json` records format-5 results: Python checks the actual
+outbound order against this independent SDK fixture and both zero-challenge
+calldata values, including inner signatures. It then tests keyless recovery,
+cancellation, receipt accounting, balance/allowance refresh and offline replay.
+It establishes no live wallet grant, current session scope/expiry, or mainnet
+accepted-order hash. See the [official session contract](https://docs.polymarket.com/trading/session-keys.md).

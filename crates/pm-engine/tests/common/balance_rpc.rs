@@ -121,7 +121,10 @@ impl Rpc {
                         let data = call["params"][0]["data"].as_str().unwrap();
                         let selector = data.get(2..10).unwrap();
                         if selector == "1626ba7e" {
-                            assert_eq!(data.len(), 842);
+                            assert_eq!(
+                                data.len(),
+                                if config["session"] == true { 1162 } else { 842 }
+                            );
                             assert_eq!(call["params"][0]["from"], pm_venue::CTF_EXCHANGE);
                             json!(if config["signature_valid"] == true {
                                 format!("0x1626ba7e{}", "00".repeat(28))

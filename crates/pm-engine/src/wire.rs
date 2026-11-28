@@ -93,11 +93,7 @@ fn build_envelope(
     let order = order(input, identity)?;
     let domain = identity.domain();
     let hash = pm_sign::order_digest(&domain, &order)?;
-    let signature = if identity.signature_type == 3 {
-        signer.sign_poly1271(&domain, &order)?.to_vec()
-    } else {
-        signer.sign(&hash)?.to_vec()
-    };
+    let signature = identity.wallet_signer.sign(&domain, &order, signer)?;
     Ok((
         envelope(input, identity, &signature, owner, numeric_salt)?,
         hash,
@@ -134,15 +130,9 @@ pub fn verify(
     let order = order(input, identity)?;
     let domain = identity.domain();
     let hash = pm_sign::order_digest(&domain, &order)?;
-    if identity.signature_type == 3 {
-        pm_sign::verify_poly1271(&domain, &order, &signature, &identity.signer)?;
-    } else {
-        let bytes = signature
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::Invalid("signature length"))?;
-        pm_sign::verify_eoa(&hash, bytes, &identity.signer)?;
-    }
+    identity
+        .wallet_signer
+        .verify(&domain, &order, &signature, &identity.signer)?;
     require(
         prepared.signed_order() == envelope(input, identity, &signature, OWNER, false)?
             && prepared.order_hash() == &hash

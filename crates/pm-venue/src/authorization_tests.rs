@@ -24,6 +24,7 @@ pub(super) fn fixture(kind: u8, negative: bool) -> (AuthorizationBinding, Author
         },
         signer: signer.address().unwrap(),
         signature_type: kind,
+        wallet_signer: WalletSigner::Owner,
         token: pm_sign::word(&1234u64.to_be_bytes()).unwrap(),
         block: BalanceBlock {
             height: 100,
@@ -77,6 +78,48 @@ pub(super) fn fixture(kind: u8, negative: bool) -> (AuthorizationBinding, Author
 }
 fn check(b: &AuthorizationBinding, e: &AuthorizationEvidence) -> Result<AuthorizationOutcome> {
     verify_authorizations(e, b, &e.challenge.context)
+}
+#[test]
+fn session_policy_cannot_reuse_owner_authority_and_signs_the_official_challenge() {
+    let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
+    let owner = AuthorizationRpc::new(&providers).unwrap();
+    let session =
+        AuthorizationRpc::for_wallet_signer(&providers, WalletSigner::SessionKey).unwrap();
+    assert_eq!(owner.binding().version, 1);
+    assert_eq!(session.binding().version, 2);
+    assert_eq!(owner.binding().balances, session.binding().balances);
+    assert_ne!(
+        owner.binding().config_sha256,
+        session.binding().config_sha256
+    );
+    let (_, mut evidence) = fixture(3, false);
+    assert!(check(session.binding(), &evidence).is_err());
+    let signer = EoaSigner::new(&[3; 32]).unwrap();
+    evidence.challenge.context.signer = signer.address().unwrap();
+    evidence.challenge.context.wallet_signer = WalletSigner::SessionKey;
+    let challenge = AuthorizationChallenge::new(evidence.challenge.context, &signer).unwrap();
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../docs/evidence/signing/session_vectors.json"
+    ))
+    .unwrap();
+    let oracle = vectors["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| {
+            r["kind"] == "challenge" && r["exchange"] == crate::CTF_EXCHANGE && r["generation"] == 1
+        })
+        .unwrap();
+    assert_eq!(
+        format!("0x{}", hex::encode(challenge.signature)),
+        oracle["signature"]
+    );
+    evidence.challenge = challenge.receipt;
+    assert!(check(owner.binding(), &evidence).is_err());
+    assert!(matches!(
+        check(session.binding(), &evidence).unwrap(),
+        AuthorizationOutcome::Reading(_)
+    ));
 }
 fn replace(e: &mut AuthorizationEvidence, id: u64, selected: Selected) {
     for o in &mut e.observations {

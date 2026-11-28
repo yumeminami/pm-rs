@@ -52,7 +52,7 @@ Type 3 uses the wallet for both order addresses and the EOA for the nested
 POLY_1271 signature and L2 authentication. The account's identity cannot change
 after initialization; changing the JSON file does not alter replay.
 
-For configured accounts, only `place` and `place-clob` read
+For configured accounts, `place`, `place-clob` and `check-authorizations` read
 `CREDENTIALS_DIRECTORY/pm-signing-key`, following systemd's LoadCredential
 convention. The operator-owned directory must contain a regular, non-symlink
 file without group/other permissions; contents are 64 hex digits with an optional
@@ -61,11 +61,20 @@ arguments. A short-lived signer thread loads it, checks the derived EOA and
 clears its input buffers. Recovery, cancellation and accounting require no
 signing key. Existing format-1/2 journals retain their public fixture identity.
 The process tests use public synthetic keys only. Formats 1–3 retain the old
-mock transport and full signed Prepared records; use format 4 for the redacted
+mock transport and full signed Prepared records; use formats 4–5 for the redacted
 authenticated path. Wallet contract authorization and live acceptance have not
 been established.
 
-`init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json` creates format 4. Its
+`init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json` creates format 4 for
+owner signing, or format 5 when identity includes `"wallet_signer":"session_key"`.
+Omitting `wallet_signer` keeps owner signing. Session mode requires type 3;
+`maker` is the deposit wallet and `signer` is the authorized session EOA. The
+signing credential and L2 API credentials must both belong to that EOA. The
+480-byte wrapper is checked against the official SDK and its mode is immutable
+after initialization. `init-account` rejects session mode. Existing journals
+are not migrated and old binaries reject format 5. The engine does not enroll
+or revoke session keys. See [session evidence](docs/evidence/signing/README.md).
+The authenticated account's
 opening record binds the public identity, canonical CLOB origin and SHA-256 of
 the API owner. The CLOB config has `endpoint` and `credentials_file`; the latter
 is relative to the config directory and must be a private regular file (0600).
@@ -79,11 +88,11 @@ The production destination is restricted to `https://clob.polymarket.com:443`;
 numeric loopback HTTP supports independent test peers. New production orders
 are unconditionally held pending live balance/clock qualification, authorization
 and accepted-hash gates.
-The old mock commands cannot operate a format-4 account. Recovery and cancellation
+The old mock commands cannot operate a format-4/5 account. Recovery and cancellation
 need API credentials but no wallet signing key; `info` needs neither. Its output
 includes the committed CLOB binding and `live_placement_qualified: false`.
 
-The format-4 journal contains unsigned intent fields and request/signature hashes,
+The format-4/5 journal contains unsigned intent fields and request/signature hashes,
 never the outbound signature or owner key. Authenticated replies retain validated
 public fields with a hashed owner; malformed/error bodies retain only status,
 length, SHA-256 and a coarse class. Request sequence, digest, operation and account
@@ -237,16 +246,17 @@ can still prevent buys. Neither raw signatures nor provider error bodies enter
 the journal. Cancellation/recovery remain available with their API credentials.
 
 The zero-amount challenge is non-executable under the scoped CTF exchange
-contract. Its acceptance does not establish acceptance of a real order, session
-key support, or authorization of an operator-controlled wallet. Production
+contract. Its acceptance does not establish acceptance of a real order, current
+session scope/expiry, or authorization of an operator-controlled wallet. Production
 placement remains held. The independent default-release smoke is:
 
 ```sh
 python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations
+python3 scripts/smoke_configured_account.py --authenticated --balances --authorizations --session-key
 ```
 
 Current live blockers: credential rotation/revocation, operator-controlled wallet
-and real-order authorization evidence, session signatures, live signing/hash acceptance and
+and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and
 verification of authenticated discovery and balances, heartbeat/kill controls, feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual

@@ -309,7 +309,7 @@ The writer also indexes buffered and durable order hashes. A repeated `IntentId`
 After commit, drop and KnownOnDisk or Known reopen, decode_prepared and decode_cancel return
 the original owned fields, including the full signed bytes. Replay never sends.
 
-Engine format 4 uses `PrivatePrepared` and `append_private_prepared`. Kind 3
+Engine formats 4–5 use `PrivatePrepared` and `append_private_prepared`. Kind 3
 starts with `private=1`, followed by these canonical tab-separated fields:
 `request_sha256`, `request_len`, `expiration`, `order_type`, `intent_id`,
 `order_hash`, `sig_sha256`. Hashes are lowercase 64-digit hex and nonzero;
@@ -581,8 +581,8 @@ a displayed copy cannot remove credentials already written to disk.
 | Reply headers | Allow only content-type, content-length, date, cf-ray. |
 | POLY_* auth headers | Drop all of them. |
 | Private WS subscription | Remove the entire auth object, including apiKey, secret and passphrase. |
-| Signed order | Format 4 stores unsigned intent fields and request/order/signature hashes only (§4). Legacy formats 1–3 retain full signed_order solely for the old mock path. |
-| owner in a body | Format 4 binds the full SHA-256 of the ID; short references are for display only. Never persist the owner key. |
+| Signed order | Formats 4–5 store unsigned intent fields and request/order/signature hashes only (§4). Legacy formats 1–3 retain full signed_order solely for the old mock path. |
+| owner in a body | Formats 4–5 bind the full SHA-256 of the ID; short references are for display only. Never persist the owner key. |
 | Parsed reply | Field-redact before retaining up to 64 KiB (ours). Store only SHA-256 for the excess. |
 | Unparseable authenticated reply | Store only length, SHA-256 and a coarse class of the first bytes. Never copy a prefix into the class. |
 
@@ -1027,7 +1027,7 @@ the real OMS and venue, where point C follows an actual request.
 ## 12. Golden samples rule
 
 The integration engine adds a version-1 balance payload to kind 13 (Reconcile)
-for format-4 accounts. It is `engine_json={"balance":{...},"decision":{...}}`.
+for format-4/5 accounts. It is `engine_json={"balance":{...},"decision":{...}}`.
 The `balance.event` tag is `Bind`, `Round`, `Tick` or `Resume`; the binding's
 `version` is 1. Existing execution payloads (`body`, `sha256`, optional `receipt`)
 retain their original untagged meaning and cannot be combined with a balance
@@ -1065,6 +1065,25 @@ hashes are explicitly synthetic, while its EOA challenge comes from the pinned
 Python client. Process tests kill after Begin, after read and after Round commit;
 only a completed committed Round can supply a result. The new authorization
 payload leaves existing account and balance versions unchanged.
+
+Engine format 5 adds explicit session signing to the authenticated/redacted
+format-4 path. Its Opening identity must include `wallet_signer:"session_key"`
+and signature_type 3; the maker is the deposit wallet and signer is the session
+EOA. Formats 1–4 require the default owner role. Owner role is omitted on
+serialization, preserving old golden bytes. Format 5 requires a CLOB binding;
+old binaries reject it and no in-place migration is provided. Kind 3 remains
+the same public PreparedReceipt, never the inner or outer signature. Before
+Pending, the journal structural check permits type-3 length 317 or 480; exact
+signature and committed role are checked again at the typed send edge.
+
+For session accounts, authorization Bind has version 2 and a distinct policy
+digest. Begin/Round context includes `wallet_signer:"session_key"`; a challenge
+receipt has signature_len 480. An owner policy/context or 317-byte receipt
+cannot authorize a session account. Owner v1 payloads and the balance schema
+remain unchanged. `fixtures/authorizations_session_v2.json` pins format-5
+Opening, balance events and four authorization events/decisions. Its public
+key-01 signature uses unmodified polymarket-client 0.20.1; provider proofs are
+explicitly synthetic. `scripts/generate_session_fixture.py` reproduces it.
 
 R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and

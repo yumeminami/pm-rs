@@ -770,3 +770,109 @@ This is local protocol and lifecycle evidence. No operator-controlled wallet
 was qualified, no approval transaction or production order was sent, and Linux,
 session-key signatures, real-order authorization/accepted hashes, exchange-clock
 qualification, heartbeat/kill controls and operational soak remain outstanding.
+
+## Session-key signing (design before implementation, 2026-11-28)
+
+Requirement: an already-authorized deposit-wallet session EOA must be usable
+for the same authenticated order, reconciliation and keyless-recovery lifecycle.
+Do not infer its role from maker != EOA, change the exchange order hash, fall
+back to an owner signature, or send any session authorization/revocation
+transaction. Actual live acceptance, current scope/expiry and revocation remain
+qualification evidence to obtain; a valid wrapper alone proves none of them.
+
+The journal's structural envelope check must also accept type-3 length 480
+before issuing Pending. It remains a structural/economic check, not a signer
+role oracle: exact cryptography and committed role are checked by the typed
+venue edge before any socket is opened. The old 65/317 lengths remain accepted
+for their existing types. No length other than 65/317/480 is added, and no new
+request body or private signature is persisted.
+
+The [official session-key contract](https://docs.polymarket.com/trading/session-keys.md)
+and the unmodified SDK implementations agree on the outer encoding:
+`abi.encode(bytes32(sessionEOA), bytes32(0), bytes(innerERC7739))` followed by
+the 32-byte repeated `6492` marker. The signer ID is a left-padded address; the
+dynamic offset is 96 and the inner signature is the existing 317-byte wrapper.
+The full canonical signature is 480 bytes, including three zero pad bytes.
+Both maker and order.signer remain the deposit wallet and signatureType remains
+3. L2 authentication and the outer signer ID use the session EOA. Sources:
+[TypeScript wallet.ts](https://github.com/Polymarket/ts-sdk/blob/1ba55c0dc2be61194680817618e85280a36c096b/packages/client/src/wallet.ts#L88),
+[Python wallet.py](https://github.com/Polymarket/py-sdk/blob/aca3b8fc7bc9a486d8dbc9ca9faaafacca4ed5ef/src/polymarket/_internal/wallet.py#L192).
+
+Add fixed-size no_std signing and strict verification in pm-sign. Verification
+recovers the expected EOA from the nested signature, then compares every byte
+of a reconstructed canonical envelope; alternate offsets, nonzero reserved
+word/padding, wrong signer IDs, trailing bytes and nested session wrappers fail.
+No allocator, unsafe code, crypto replacement or release dependency is needed.
+
+Public identity gains an explicit `wallet_signer: "session_key"` option.
+Omission preserves owner behavior and byte serialization for existing accounts;
+the default owner value is not serialized. A session identity requires type 3
+and new authenticated account format 5. Formats 1–4 cannot silently acquire
+session semantics. The old binary already refuses format 5. No automatic
+in-place journal migration is introduced. Format 5 uses the same redacted
+PrivatePrepared encoding, committed send permits, selected authenticated replies
+and receipt accounting as format 4. The configured role is passed to the venue's
+pre-send verifier; neither signature length nor peer data chooses the mode.
+Changing an identity input after initialization cannot change the committed role.
+
+Authorization contexts also bind the role, omitting the owner default in v1
+records. Session checks use binding policy version 2 and the 480-byte envelope
+around the same non-executable challenge. Owner policy version 1 and all golden
+bytes remain unchanged. A v1 binding cannot qualify a session account, and a
+v2 binding cannot qualify an owner account. The fixed RPC call set, block pin,
+timeouts, response limits, Begin-before-key rule and freshness rules are unchanged.
+Scope/expiry are not guessed from the envelope's reserved zero word. ERC-1271
+checks are facts about the pinned block, not guarantees about a later real order.
+
+Validation will use the installed, pinned official Python SDK's own wrapper
+function with public fixture keys/signatures; no copied wrapping implementation
+serves as the sole oracle. Cover both CTF exchanges, BUY/SELL, integer bounds,
+zero-amount challenges, malformed/downgraded wrappers, cross-role/account
+replay, redaction and crash recovery. Independent Python release peers must
+verify actual outbound session signatures and complete the order/receipt/funds
+flow. Compatibility is checked against all existing owner fixtures. This change
+does not enable production POST, create credentials, grant permissions or claim
+that a synthetic session key is authorized by a real wallet.
+
+### Session signing implementation and validation (2026-11-28)
+
+Implemented the fixed-size session wrapper/verifier, explicit public signer role,
+format-5 Opening, role-bound typed send edge and authorization-v2 policy. Owner
+defaults are omitted from serialization and existing golden files are unchanged.
+The first end-to-end test exposed the journal's old 317-only structural limit;
+the accepted type-3 sizes now include 480 while exact cryptography and mode remain
+the venue verifier's obligation. No new production dependency or unsafe block
+was added. Both new golden files reproduce byte-for-byte with the pinned SDK.
+
+Validation on Darwin arm64, Rust 1.93.0 and Python 3.14.8:
+
+- Workspace tests: 319 passed, zero failures, two opt-in tests ignored
+  (`random_differential_full` and `kill_full_matrix`).
+- Engine fault-injection process suite: 55 passed. Session cases cover four
+  placement interruption boundaries, three authorization interruption boundaries,
+  invalid/legacy initialization, stale permission invalidation and keyless
+  recovery/cancel. Identity-file edits cannot downgrade the persisted role.
+- Release tests for engine, venue, signer and journal with all features:
+  261 passed, zero failures, `kill_full_matrix` ignored.
+- All-feature Clippy, fmt, dependency audit, source/layer checks, production
+  debug/release checks and 340 negative compile probes / 26 controls passed.
+  The release dependency counts remain 15 direct, 92 total / 81 third-party.
+- Rebuilt default release binaries after feature-enabled tests. All five Python
+  smoke modes passed: configured, authenticated, balances, authorizations and
+  session key. The last mode verifies actual outbound order fields, signature
+  and hash against the official SDK and verifies both zero-challenge calldata
+  values. It exercises 7 authenticated order calls with exactly 1 loopback POST,
+  2 trade reads, 8 receipt reads, 30 balance reads and 28 authorization reads.
+  Permission cash follows 3m → 700k → 970k → 0 → 2.97m, with actual final cash
+  7.97m, inventory 5m and fee 30k. After keys/configs are removed and RPC peers
+  stopped, offline replay is identical. Inner/outer signature and credential
+  canaries are absent from the journal, and the default binary ignores injected
+  crash-hook environment variables.
+
+The reproducible smoke result is
+[`session_release_smoke.json`](evidence/signing/session_release_smoke.json).
+Linux, the two opt-in long tests, operator-controlled wallet session grants,
+current scope/expiry and real-order accepted-hash qualification were not verified
+in this slice. Production POST remains unconditionally held. Exchange clock,
+live qualification, heartbeat/kill controls, feed/strategy integration and
+operational soak remain part of the unfinished trading-system goal.

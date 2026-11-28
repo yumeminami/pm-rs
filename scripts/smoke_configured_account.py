@@ -25,13 +25,17 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--authenticated", action="store_true", help="Exercise format 4 L2 POST/GET/DELETE and redacted journal")
 parser.add_argument("--balances", action="store_true", help="Also exercise finalized funds qualification with independent Python RPC peers")
 parser.add_argument("--authorizations", action="store_true", help="Also check the fixed ERC-1271 challenge and finite exchange/adapter allowances")
+parser.add_argument("--session-key", action="store_true", help="Exercise format 5 with an independently signed session-key oracle")
 options = parser.parse_args()
 AUTH, BALANCES = options.authenticated, options.balances
 AUTHORIZATIONS = options.authorizations
+SESSION = options.session_key
 if BALANCES and not AUTH:
     parser.error("--balances requires --authenticated")
 if AUTHORIZATIONS and not BALANCES:
     parser.error("--authorizations requires --balances")
+if SESSION and not AUTHORIZATIONS:
+    parser.error("--session-key requires --authenticated --balances --authorizations")
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / "target/release/pm-engine"
@@ -42,6 +46,11 @@ identity = dict(protocol_version=2, chain_id=137, exchange=vector["exchange"],
                 signature_type=3, maker=vector["fields"]["maker"].lower(),
                 signer=vectors["authorizer"], builder=vector["fields"]["builder"],
                 metadata=vector["fields"]["metadata"])
+session_vectors = json.loads((ROOT / "docs/evidence/signing/session_vectors.json").read_text()) if SESSION else None
+key = session_vectors["private_key"] if SESSION else vectors["private_key"]
+account_version = 5 if SESSION else (4 if AUTH else 3)
+if SESSION:
+    identity.update(wallet_signer="session_key", signer=session_vectors["authorizer"])
 wallet, eoa = identity["maker"], identity["signer"]
 credentials = json.loads((ROOT / "fixtures/discovery_auth.json").read_text())["credentials"]
 credentials["address"] = eoa
@@ -61,7 +70,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         key_dir = work / "signing-credentials"
         key_dir.mkdir(mode=0o700)
         key_file = key_dir / "pm-signing-key"
-        key_file.write_text(vectors["private_key"] + "\n")
+        key_file.write_text(key + "\n")
         key_file.chmod(0o600)
         env = dict(os.environ, CREDENTIALS_DIRECTORY=str(key_dir), PM_ENGINE_PAUSE_AT="after-prepared-commit")
 
@@ -83,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         checking_authorizations, generation = False, 0
         allowances = dict(exchange=5000000, adapter=3000000)
         permission_budgets = {}
-        challenge_vectors = json.loads((ROOT / "docs/evidence/signing/authorization_vectors.json").read_text()) if AUTHORIZATIONS else None
+        challenge_vectors = session_vectors if SESSION else (json.loads((ROOT / "docs/evidence/signing/authorization_vectors.json").read_text()) if AUTHORIZATIONS else None)
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -112,6 +121,14 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 if self.command == "POST":
                     order_body = json.loads(body)["order"]
                     assert type(order_body["salt"]) is int, "CLOB salt must be a JSON number"
+                    if SESSION:
+                        oracle = next(v for v in session_vectors["rows"] if v["name"] == "release_smoke")
+                        expected_order = dict(oracle["fields"], signature=oracle["signature"])
+                        expected_order.update(salt=int(expected_order["salt"]), side="BUY",
+                                              maker=expected_order["maker"].lower(), signer=expected_order["signer"].lower())
+                        # Whole actual wire body, not just our own Rust verifier.
+                        assert order_body == expected_order
+                        signatures.append(oracle["inner_signature"])
                     signatures.append(order_body["signature"])
                 connection = HTTPConnection(address, timeout=3)
                 try:
@@ -172,16 +189,18 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                                 assert method == "eth_getCode" and params[0] == wallet
                                 result = "0x6000"
                             elif call_id == 3:
-                                oracle = next(v for v in challenge_vectors["rows"] if v["kind"] == 3
+                                oracle = next(v for v in challenge_vectors["rows"] if v["kind"] == ("challenge" if SESSION else 3)
                                     and v["exchange"] == identity["exchange"] and v["block"] == balance_sample["hash"]
                                     and v["generation"] == generation)
                                 signature = bytes.fromhex(oracle["signature"][2:])
-                                assert len(signature) == 317
-                                calldata = "0x1626ba7e" + oracle["digest"][2:] + format(64, "064x") + format(len(signature), "064x")
+                                assert len(signature) == (480 if SESSION else 317)
+                                calldata = "0x1626ba7e" + oracle["order_digest" if SESSION else "digest"][2:] + format(64, "064x") + format(len(signature), "064x")
                                 calldata += signature.hex() + "00" * ((-len(signature)) % 32)
                                 assert method == "eth_call"
                                 assert params[0] == {"from": identity["exchange"], "to": wallet, "data": calldata}
                                 signatures.append(oracle["signature"])
+                                if SESSION:
+                                    signatures.append(oracle["inner_signature"])
                                 result = "0x1626ba7e" + "00" * 28
                             else:
                                 assert method == "eth_call" and call_id in (4, 5, 6, 7)
@@ -241,7 +260,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         account_file = work / "identity.json"
         account_file.write_text(json.dumps(identity))
         opened = run("init-clob", "10000000", "1234", str(account_file), str(work / "clob.json")) if AUTH else run("init-account", "10000000", "1234", str(account_file))
-        assert opened["account"] == identity and opened["accounting_version"] == (4 if AUTH else 3)
+        assert opened["account"] == identity and opened["accounting_version"] == account_version
         if BALANCES:
             env["PM_ENGINE_PAUSE_AT"] = "after-balance-commit"
             first = run("reconcile-balances", str(work / "balances.json"))
@@ -269,6 +288,8 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         run("recover-clob" if AUTH else "recover")
         progress = run("cancel-clob" if AUTH else "cancel", "1")
         order_hash = progress["orders"][0]["hash"]
+        if SESSION:
+            assert order_hash == next(v["order_digest"] for v in session_vectors["rows"] if v["name"] == "release_smoke")
         reading = json.loads((ROOT / "fixtures/ctf_v2_receipts.json").read_text())["buy"]["readings"][0]
         receipt = json.loads(reading["receipt"])
         for log in receipt["result"]["logs"]:
@@ -300,7 +321,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 permission_budgets["after_balance_block_changed"] = booked["available_cash_micros"]
                 # Recovery/cancel above ran with no key. Restore only this
                 # public fixture key for the second read-only challenge.
-                key_file.write_text(vectors["private_key"] + "\n")
+                key_file.write_text(key + "\n")
                 key_file.chmod(0o600)
                 checking_authorizations, generation = True, 2
                 allowances["exchange"] = 2970000
@@ -323,12 +344,14 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         assert run("info") == booked
         segment = (work / "journal/seg-00000000000000000001.pmj").read_bytes()
         canaries = [credentials[f] for f in ("api_key", "api_secret", "passphrase")]
-        canaries += [vectors["private_key"][2:], str(key_dir)] + signatures
+        canaries += [key[2:], str(key_dir)] + signatures
+        canaries += [value.removeprefix("0x") for value in signatures]
         assert all(value.encode() not in segment and value.encode().hex().encode() not in segment for value in canaries)
+        assert all(bytes.fromhex(value.removeprefix("0x")) not in segment for value in signatures)
         posts = sum(line.startswith("ATTEMPT\tPOST\t/order\t") for line in (work / "venue-log").read_text().splitlines())
         assert posts == 1
         assert not AUTH or (order_calls.count("POST") == 1 and order_calls.count("DELETE") == 1 and order_calls.count("GET") >= 1)
-        result = dict(accounting_version=4 if AUTH else 3, signature_type=3, exchange="neg-risk", default_release=True,
+        result = dict(accounting_version=account_version, signature_type=3, exchange="neg-risk", default_release=True,
             python_hmac_verified=True, authenticated_order_calls=len(order_calls), auth_reads=counts["auth"], rpc_reads=counts["rpc"], cash_micros=7970000,
             inventory_micros=5000000, fees_micros=30000, posts=posts, offline_replay_identical=True,
             balance_reads=counts["balances"], balance_gate_exercised=BALANCES,
@@ -337,6 +360,9 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
             signing_key_removed_before_recovery=True, credential_canaries_absent=True, fault_hook_ignored=True)
         if AUTHORIZATIONS:
             result["permission_cash_budgets_micros"] = permission_budgets
+        if SESSION:
+            result.update(wallet_signer="session_key", official_sdk_session_order_verified=True,
+                          official_sdk_session_challenges_verified=True)
         print(json.dumps(result))
     finally:
         for server, worker in servers:

@@ -166,16 +166,33 @@ pub struct AuthorizationRpc {
 }
 impl AuthorizationRpc {
     pub fn new(providers: &[String; 2]) -> Result<Self> {
+        Self::for_wallet_signer(providers, crate::WalletSigner::Owner)
+    }
+    pub fn for_wallet_signer(
+        providers: &[String; 2],
+        wallet_signer: crate::WalletSigner,
+    ) -> Result<Self> {
         let balances = BalanceRpc::new(providers)?.binding().clone();
-        let config = serde_json::to_vec(&serde_json::json!({
+        let mut policy = serde_json::json!({
             "version":1,"balances":balances,"chain":137,"cash":PUSD_TOKEN,"shares":CTF_TOKEN,
             "negative_risk_adapter":NEG_RISK_ADAPTER,"challenge":"zero-amount-owner-v1",
             "calls":["chainId","getCode","isValidSignature","allowance","isApprovedForAll"],
             "connect_seconds":2,"call_seconds":3,"round_seconds":8,"value_limit":VALUE_LIMIT,"code_limit":CODE_LIMIT,
             "pin":"EIP1898-canonical-qualified-balance-block"
-        })).map_err(Error::Json)?;
+        });
+        if !wallet_signer.is_owner() {
+            let object = policy
+                .as_object_mut()
+                .ok_or(Error::Field("authorization policy"))?;
+            object.insert("version".into(), serde_json::json!(2));
+            object.insert(
+                "challenge".into(),
+                serde_json::json!("zero-amount-session-v2"),
+            );
+        }
+        let config = serde_json::to_vec(&policy).map_err(Error::Json)?;
         let binding = AuthorizationBinding {
-            version: 1,
+            version: wallet_signer.authorization_version(),
             balances,
             config_sha256: pm_codec::sha256(&config),
         };
@@ -235,6 +252,15 @@ impl AuthorizationRpc {
             interrupted: None,
         };
         let attempt = (|| -> Result<_> {
+            require(
+                challenge
+                    .receipt
+                    .context
+                    .wallet_signer
+                    .authorization_version()
+                    == self.binding.version,
+                "authorization signer policy differs",
+            )?;
             let tls = http::tls()?;
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

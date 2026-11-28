@@ -202,12 +202,20 @@ fn receipt_raw_bytes_are_bound_to_the_generated_execution_during_replay() {
 }
 
 fn private_prepared() -> (Directory, Engine, Reply) {
+    private_prepared_with_role(pm_venue::WalletSigner::Owner)
+}
+fn private_prepared_with_role(role: pm_venue::WalletSigner) -> (Directory, Engine, Reply) {
     let dir = Directory(std::env::temp_dir().join(format!(
         "pm-private-replay-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     )));
-    let identity = crate::identity::Identity::legacy().unwrap();
+    let mut identity = crate::identity::Identity::legacy().unwrap();
+    if !role.is_owner() {
+        identity.wallet_signer = role;
+        identity.signature_type = 3;
+        identity.maker = [0xab; 20];
+    }
     let binding = pm_venue::ClobBinding {
         origin: "http://127.0.0.1:9".into(),
         owner_sha256: pm_codec::sha256(b"test-owner"),
@@ -215,7 +223,7 @@ fn private_prepared() -> (Directory, Engine, Reply) {
     let mut engine = Engine::initialize(
         &dir.0,
         Opening {
-            version: 4,
+            version: if role.is_owner() { 4 } else { 5 },
             cash: 10_000_000,
             token: "1234".into(),
             tick: "0.01".into(),
@@ -321,66 +329,80 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
         credentials,
     )
     .unwrap();
-    for mutation in 0..8 {
-        let (_dir, mut engine, _) = private_prepared();
-        let mut input = engine.account.orders[&1].input.clone();
-        input.id = 2;
-        input.salt = 2;
-        let reservation = engine.account.reserve(&input).unwrap();
-        let (body, hash, mut sig) =
-            wire::build_for_owner(&input, &identity, &wire::signer().unwrap(), "test-owner")
-                .unwrap();
-        let mut value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        let mut expected = pm_venue::ExpectedSignedOrder {
-            order: wire::order(&input, &identity).unwrap(),
-            domain: identity.domain(),
-            authorizer: identity.signer,
-        };
-        match mutation {
-            0 => value["owner"] = json!("other-owner"),
-            1 => expected.authorizer = [8; 20],
-            2 => expected.order.timestamp = [9; 32],
-            3 => expected.domain.chain_id = 1,
-            7 => value["order"]["salt"] = json!(input.salt.to_string()),
-            4 => {
-                let signature = vec![1u8; 65];
-                sig = pm_codec::sha256(&signature);
-                value["order"]["signature"] = json!(format!("0x{}", hex::encode(signature)));
+    for role in [
+        pm_venue::WalletSigner::Owner,
+        pm_venue::WalletSigner::SessionKey,
+    ] {
+        for mutation in 0..9 {
+            let (_dir, mut engine, _) = private_prepared_with_role(role);
+            let identity = engine.account.identity;
+            let mut input = engine.account.orders[&1].input.clone();
+            input.id = 2;
+            input.salt = 2;
+            let reservation = engine.account.reserve(&input).unwrap();
+            let (body, hash, mut sig) =
+                wire::build_for_owner(&input, &identity, &wire::signer().unwrap(), "test-owner")
+                    .unwrap();
+            let mut value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let mut expected = pm_venue::ExpectedSignedOrder {
+                wallet_signer: role,
+                order: wire::order(&input, &identity).unwrap(),
+                domain: identity.domain(),
+                authorizer: identity.signer,
+            };
+            match mutation {
+                0 => value["owner"] = json!("other-owner"),
+                1 => expected.authorizer = [8; 20],
+                2 => expected.order.timestamp = [9; 32],
+                3 => expected.domain.chain_id = 1,
+                8 => {
+                    expected.wallet_signer = if role.is_owner() {
+                        pm_venue::WalletSigner::SessionKey
+                    } else {
+                        pm_venue::WalletSigner::Owner
+                    }
+                }
+                7 => value["order"]["salt"] = json!(input.salt.to_string()),
+                4 => {
+                    let signature = vec![1u8; role.signature_len(identity.signature_type).unwrap()];
+                    sig = pm_codec::sha256(&signature);
+                    value["order"]["signature"] = json!(format!("0x{}", hex::encode(signature)));
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        let bytes = serde_json::to_vec(&value).unwrap();
-        let prepared = pm_journal::PrivatePrepared::from_intent(
-            input.intent().unwrap(),
-            &reservation,
-            bytes,
-            hash,
-            sig,
-        )
-        .unwrap();
-        let mut receipt = prepared.receipt().clone();
-        if mutation == 6 {
-            let payload=format!("private=1\trequest_sha256={}\trequest_len={}\texpiration={}\torder_type=Gtd\tintent_id=2\torder_hash={}\tsig_sha256={}","01".repeat(32),receipt.request_len(),input.expiration,hex::encode(hash),hex::encode(sig));
-            receipt = pm_journal::decode_prepared_receipt(payload.as_bytes()).unwrap();
-        }
-        let pending = engine
-            .writer
-            .append_private_prepared(0, 0, prepared, &reservation)
+            let bytes = serde_json::to_vec(&value).unwrap();
+            let prepared = pm_journal::PrivatePrepared::from_intent(
+                input.intent().unwrap(),
+                &reservation,
+                bytes,
+                hash,
+                sig,
+            )
             .unwrap();
-        let seq = if mutation == 5 { 99 } else { pending.seq() };
-        let mut out = engine.writer.outbox::<PlaceOrder>();
-        out.queue(pending).unwrap();
-        let proof = commit(&mut engine.writer).unwrap();
-        let permit = out.release(&proof).unwrap().pop().unwrap();
-        assert!(
-            client
-                .post(permit, seq, &receipt, &expected, 1700000000)
-                .is_err(),
-            "accepted mutation {mutation}"
-        );
-        assert_eq!(
-            listener.accept().unwrap_err().kind(),
-            std::io::ErrorKind::WouldBlock
-        );
+            let mut receipt = prepared.receipt().clone();
+            if mutation == 6 {
+                let payload=format!("private=1\trequest_sha256={}\trequest_len={}\texpiration={}\torder_type=Gtd\tintent_id=2\torder_hash={}\tsig_sha256={}","01".repeat(32),receipt.request_len(),input.expiration,hex::encode(hash),hex::encode(sig));
+                receipt = pm_journal::decode_prepared_receipt(payload.as_bytes()).unwrap();
+            }
+            let pending = engine
+                .writer
+                .append_private_prepared(0, 0, prepared, &reservation)
+                .unwrap();
+            let seq = if mutation == 5 { 99 } else { pending.seq() };
+            let mut out = engine.writer.outbox::<PlaceOrder>();
+            out.queue(pending).unwrap();
+            let proof = commit(&mut engine.writer).unwrap();
+            let permit = out.release(&proof).unwrap().pop().unwrap();
+            assert!(
+                client
+                    .post(permit, seq, &receipt, &expected, 1700000000)
+                    .is_err(),
+                "accepted mutation {mutation}"
+            );
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+        }
     }
 }

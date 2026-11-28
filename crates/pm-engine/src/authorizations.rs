@@ -109,6 +109,7 @@ impl Account {
             maker: self.identity.maker,
             signer: self.identity.signer,
             signature_type: self.identity.signature_type,
+            wallet_signer: self.identity.wallet_signer,
             token: InstrumentId::from_decimal_str(&self.opening.token)?.bytes(),
             block: self.qualified_block()?,
             generation,
@@ -116,12 +117,16 @@ impl Account {
     }
     fn next_authorizations(&self, event: &Event) -> Result<Tracking> {
         require(
-            self.opening.version == 4,
+            self.opening.version >= 4,
             "authorization requires authenticated account",
         )?;
         if let Event::Bind { at, binding } = event {
             require(self.authorizations.is_none(), "authorization already bound")?;
             binding.validate()?;
+            require(
+                binding.version == self.identity.wallet_signer.authorization_version(),
+                "authorization signer policy differs",
+            )?;
             require(
                 self.balances
                     .as_ref()

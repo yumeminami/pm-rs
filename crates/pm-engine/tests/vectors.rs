@@ -3,6 +3,8 @@
 use base64::Engine;
 use pm_sign::{Domain, EoaSigner, Order};
 use serde_json::Value;
+#[path = "common/session_vectors.rs"]
+mod session;
 
 fn hex_array<const N: usize>(s: &str) -> [u8; N] {
     hex::decode(s.strip_prefix("0x").unwrap_or(s))

@@ -3,7 +3,10 @@ use super::*;
 use crate::authorizations::Event as Auth;
 
 fn ready() -> (Directory, Engine) {
-    let (dir, mut engine, _) = private_prepared();
+    ready_with_role(pm_venue::WalletSigner::Owner)
+}
+fn ready_with_role(role: pm_venue::WalletSigner) -> (Directory, Engine) {
+    let (dir, mut engine, _) = private_prepared_with_role(role);
     balance_replay::bind(&mut engine, 1000);
     engine
         .record_balances(balance_replay::round(&engine, 1000, 100))
@@ -11,10 +14,10 @@ fn ready() -> (Directory, Engine) {
     engine
         .record_balances(balance_replay::round(&engine, 1001, 101))
         .unwrap();
-    let rpc = pm_venue::AuthorizationRpc::new(&[
-        "http://127.0.0.1:1".into(),
-        "http://127.0.0.1:2".into(),
-    ])
+    let rpc = pm_venue::AuthorizationRpc::for_wallet_signer(
+        &["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()],
+        role,
+    )
     .unwrap();
     engine
         .record_authorizations(Auth::Bind {
@@ -40,6 +43,20 @@ fn round(
     let binding = &engine.account.authorizations.as_ref().unwrap().binding;
     let mut observations = Vec::new();
     for provider in binding.balances.providers {
+        if context.signature_type == 3 {
+            for (id, selected) in [
+                (
+                    2,
+                    json!({"value":"Code","length":2,"sha256":([2;32].to_vec())}),
+                ),
+                (
+                    3,
+                    json!({"value":"Word","word":hex::decode(format!("1626ba7e{}","00".repeat(28))).unwrap()}),
+                ),
+            ] {
+                observations.push(json!({"provider":provider,"id":id,"proof":{"length":100,"sha256":([1;32].to_vec())},"selected":selected}));
+            }
+        }
         for (id, selected) in [
             (1, json!({"value":"Chain","chain_id":137})),
             (
@@ -57,7 +74,10 @@ fn round(
     let challenge = pm_venue::ChallengeReceipt {
         context,
         digest: context.digest().unwrap(),
-        signature_len: 65,
+        signature_len: context
+            .wallet_signer
+            .signature_len(context.signature_type)
+            .unwrap(),
         signature_sha256: [1; 32],
     };
     Auth::Round {
@@ -79,6 +99,51 @@ fn complete(engine: &mut Engine, at: u64, allowance: u64) {
     engine
         .record_authorizations(round(engine, context, at, allowance))
         .unwrap();
+}
+#[test]
+fn session_mode_binds_account_format_policy_and_replayed_authorizations() {
+    let (dir, mut engine) = ready_with_role(pm_venue::WalletSigner::SessionKey);
+    let opening = engine.account.opening.clone();
+    for version in 1..=4 {
+        let mut bad = opening.clone();
+        bad.version = version;
+        if version < 4 {
+            bad.clob = None;
+        }
+        assert!(crate::model::Account::new(bad).is_err());
+    }
+    let mut bad = opening.clone();
+    bad.identity.as_mut().unwrap().wallet_signer = pm_venue::WalletSigner::Owner;
+    assert!(crate::model::Account::new(bad).is_err());
+    assert_eq!(
+        engine
+            .account
+            .authorizations
+            .as_ref()
+            .unwrap()
+            .binding
+            .version,
+        2
+    );
+    let context = begin(&mut engine, 1002);
+    for field in ["wallet_signer", "signature_len"] {
+        let mut bad = serde_json::to_value(round(&engine, context, 1002, 5_000_000)).unwrap();
+        if field == "wallet_signer" {
+            bad["evidence"]["challenge"]["context"]["wallet_signer"] = json!("owner");
+        } else {
+            bad["evidence"]["challenge"]["signature_len"] = json!(317);
+        }
+        assert!(engine
+            .record_authorizations(serde_json::from_value(bad).unwrap())
+            .is_err());
+    }
+    engine
+        .record_authorizations(round(&engine, context, 1002, 5_000_000))
+        .unwrap();
+    assert_eq!(engine.account.spendable().unwrap(), (2_800_000, 0));
+    let expected = state(&engine);
+    drop(engine);
+    assert_eq!(state(&Engine::load(&dir.0).unwrap()), expected);
 }
 #[test]
 fn finite_allowance_accounts_for_existing_orders_and_expiry_is_durable() {
@@ -200,35 +265,63 @@ fn pending_execution_debits_consume_allowance_and_credits_cannot_replenish_it() 
 }
 
 #[test]
-fn authorization_v1_golden_records_replay_without_keys_clock_or_rpc() {
-    let (dir, mut engine, _) = private_prepared();
-    let balances: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/balances_v1.json")).unwrap();
-    for value in balances["records"].as_array().unwrap() {
-        let record: BalanceRecord = serde_json::from_value(value.clone()).unwrap();
-        engine.account.apply_balances(&record).unwrap();
-        append(&mut engine.writer, 13, &record).unwrap();
-        commit(&mut engine.writer).unwrap();
+fn authorization_golden_records_replay_without_keys_clock_or_rpc() {
+    for (role, source) in [
+        (
+            pm_venue::WalletSigner::Owner,
+            include_str!("../../../fixtures/authorizations_v1.json"),
+        ),
+        (
+            pm_venue::WalletSigner::SessionKey,
+            include_str!("../../../fixtures/authorizations_session_v2.json"),
+        ),
+    ] {
+        let (dir, mut engine, _) = private_prepared_with_role(role);
+        let auth: serde_json::Value = serde_json::from_str(source).unwrap();
+        if !role.is_owner() {
+            assert_eq!(
+                serde_json::to_value(&engine.account.opening).unwrap(),
+                auth["opening"]
+            );
+        }
+        let balances: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/balances_v1.json")).unwrap();
+        let records = if role.is_owner() {
+            &balances["records"]
+        } else {
+            &auth["balances"]
+        };
+        for value in records.as_array().unwrap() {
+            let record: BalanceRecord = serde_json::from_value(value.clone()).unwrap();
+            engine.account.apply_balances(&record).unwrap();
+            append(&mut engine.writer, 13, &record).unwrap();
+            commit(&mut engine.writer).unwrap();
+        }
+        if !role.is_owner() {
+            let mut bad = auth["records"][0]["record"]["authorization"].clone();
+            bad["binding"]["version"] = json!(1);
+            assert!(engine
+                .record_authorizations(serde_json::from_value(bad).unwrap())
+                .is_err());
+        }
+        for value in auth["records"].as_array().unwrap() {
+            let record: crate::authorizations::Record =
+                serde_json::from_value(value["record"].clone()).unwrap();
+            engine.account.apply_authorizations(&record).unwrap();
+            append(&mut engine.writer, 13, &record).unwrap();
+            commit(&mut engine.writer).unwrap();
+            let expected = value["expected_cash_micros"].as_i64();
+            assert_eq!(
+                engine
+                    .account
+                    .authorization_budget()
+                    .unwrap()
+                    .map(|b| b.cash),
+                expected
+            );
+        }
+        let expected = state(&engine);
+        drop(engine);
+        assert_eq!(state(&Engine::load(&dir.0).unwrap()), expected);
     }
-    let auth: serde_json::Value =
-        serde_json::from_str(include_str!("../../../fixtures/authorizations_v1.json")).unwrap();
-    for value in auth["records"].as_array().unwrap() {
-        let record: crate::authorizations::Record =
-            serde_json::from_value(value["record"].clone()).unwrap();
-        engine.account.apply_authorizations(&record).unwrap();
-        append(&mut engine.writer, 13, &record).unwrap();
-        commit(&mut engine.writer).unwrap();
-        let expected = value["expected_cash_micros"].as_i64();
-        assert_eq!(
-            engine
-                .account
-                .authorization_budget()
-                .unwrap()
-                .map(|b| b.cash),
-            expected
-        );
-    }
-    let expected = state(&engine);
-    drop(engine);
-    assert_eq!(state(&Engine::load(&dir.0).unwrap()), expected);
 }

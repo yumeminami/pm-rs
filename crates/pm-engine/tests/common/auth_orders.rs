@@ -137,13 +137,24 @@ impl Drop for Proxy {
     }
 }
 pub(super) fn setup(kind: u8) -> (Scenario, Proxy, PathBuf) {
+    setup_role(kind, pm_venue::WalletSigner::Owner)
+}
+pub(super) fn setup_role(kind: u8, role: pm_venue::WalletSigner) -> (Scenario, Proxy, PathBuf) {
     let mut s = Scenario::with_version(&[], 10_000_000, 4);
-    let identity = identity_tests::identity(kind, pm_venue::CTF_EXCHANGE);
+    let mut identity = identity_tests::identity(kind, pm_venue::CTF_EXCHANGE);
+    let key = if role.is_owner() { [2; 32] } else { [3; 32] };
+    if !role.is_owner() {
+        identity["wallet_signer"] = json!("session_key");
+        identity["signer"] = json!(format!(
+            "0x{}",
+            hex::encode(pm_sign::EoaSigner::new(&key).unwrap().address().unwrap())
+        ));
+    }
     let proxy = Proxy::new(s.addr.clone(), identity["signer"].as_str().unwrap().into());
     let directory = s.dir.join("key-directory");
     fs::create_dir(&directory).unwrap();
     s.credential_directory = Some(directory);
-    identity_tests::write_key(&s, hex::encode([2; 32]).as_bytes());
+    identity_tests::write_key(&s, hex::encode(key).as_bytes());
     let identity_path = s.dir.join("identity.json");
     fs::write(&identity_path, identity.to_string()).unwrap();
     let mut credentials = clob::fixture()["credentials"].clone();
@@ -170,15 +181,20 @@ pub(super) fn setup(kind: u8) -> (Scenario, Proxy, PathBuf) {
             config.to_str().unwrap(),
         ],
     );
-    assert_eq!(opened["accounting_version"], 4);
+    assert_eq!(
+        opened["accounting_version"],
+        if role.is_owner() { 4 } else { 5 }
+    );
+    assert_eq!(opened["account"], identity);
     (s, proxy, config)
 }
-fn secrets_absent(s: &Scenario, proxy: &Proxy) {
+pub(super) fn secrets_absent(s: &Scenario, proxy: &Proxy) {
     let bytes = identity_tests::segment(s);
     let mut canaries = vec![
         OWNER.to_owned(),
         PASSPHRASE.into(),
         hex::encode([2; 32]),
+        hex::encode([3; 32]),
         clob::fixture()["credentials"]["api_secret"]
             .as_str()
             .unwrap()
@@ -187,7 +203,12 @@ fn secrets_absent(s: &Scenario, proxy: &Proxy) {
     for (method, body) in proxy.calls.lock().unwrap().iter() {
         if method == "POST" {
             let value: Value = serde_json::from_slice(body).unwrap();
-            canaries.push(value["order"]["signature"].as_str().unwrap().into());
+            let signature = value["order"]["signature"].as_str().unwrap();
+            canaries.push(signature.into());
+            if signature.len() == 962 {
+                // The inner ERC-7739 signature is sensitive independently of the envelope.
+                canaries.push(signature.get(258..892).unwrap().into());
+            }
         }
     }
     for canary in canaries {
@@ -201,8 +222,12 @@ fn secrets_absent(s: &Scenario, proxy: &Proxy) {
 }
 #[test]
 fn authenticated_order_roundtrip_redacts_secrets_and_replays_offline() {
-    for kind in [0, 3] {
-        let (s, proxy, config) = setup(kind);
+    for (kind, role) in [
+        (0, pm_venue::WalletSigner::Owner),
+        (3, pm_venue::WalletSigner::Owner),
+        (3, pm_venue::WalletSigner::SessionKey),
+    ] {
+        let (s, proxy, config) = setup_role(kind, role);
         let config = config.to_str().unwrap();
         let state = s.run("place-clob", &[config, s.input(1, "BUY").to_str().unwrap()]);
         held(&state, "Ack", 10_000_000, 0, 2_200_000);

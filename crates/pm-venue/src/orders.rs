@@ -129,6 +129,7 @@ pub struct ExpectedSignedOrder {
     pub order: pm_sign::Order,
     pub domain: pm_sign::Domain,
     pub authorizer: [u8; 20],
+    pub wallet_signer: crate::WalletSigner,
 }
 pub struct ClobClient {
     endpoint: http::Endpoint,
