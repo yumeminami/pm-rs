@@ -23,11 +23,14 @@ parser.add_argument("--mode", choices=("eoa", "owner", "session"), default="sess
 parser.add_argument("--buy-kind", choices=("GTD", "FAK", "FOK"), default="GTD")
 parser.add_argument("--post-only", action="store_true", help="Verify maker-only GTD BUY and SELL on the authenticated wire")
 parser.add_argument("--binary", type=Path)
+parser.add_argument("--legacy-binary", type=Path, help="Write BUY with this retained binary; continue SELL with --binary and verify both readers")
 parser.add_argument("--crash-at", choices=("after-response-commit",))
 args = parser.parse_args()
 mode, buy_kind = args.mode, args.buy_kind
 root = Path(__file__).resolve().parents[1]
 engine = args.binary.resolve() if args.binary else root / "target/release/pm-engine"
+legacy = args.legacy_binary.resolve() if args.legacy_binary else None
+writer = legacy or engine
 rows = json.loads((root / "docs/evidence/signing/v3_vectors.json").read_text())["rows"]
 orders = [next(r for r in rows if r["mode"] == mode and r["kind"] == "smoke" and r["fields"]["side"] == side) for side in (0, 1)]
 budget = buy_kind != "GTD"
@@ -64,6 +67,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
     env.pop("PM_ENGINE_PAUSE_AT", None)
     counts = dict(time=0, post=0, get=0, delete=0, balances=0, authorizations=0, receipts=0, market=0)
     errors, servers, signatures = [], [], []
+    reader_checks = []
     lock = threading.Lock()
     phase, generation = "balances", 0
     sample = dict(height=99, hash="0x" + "03" * 32, timestamp=int(time.time()) - 10, cash=10_000_000, shares=0)
@@ -76,8 +80,8 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         key_file.write_text(first["private_key"] + "\n")
         key_file.chmod(0o600)
 
-    def run(action, *arguments, failure=False, crash=False):
-        command = [str(engine), action, str(work / "account")]
+    def run(action, *arguments, failure=False, crash=False, binary=None):
+        command = [str(binary or writer), action, str(work / "account")]
         if action in ("place-clob", "recover-clob", "cancel-clob"):
             command.append(str(work / "clob.json"))
         if crash:
@@ -99,6 +103,15 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
             return
         assert process.returncode == 0, (action, process.stderr)
         return json.loads(process.stdout)
+
+    def verify_readers(label):
+        if legacy:
+            segments = sorted((work / "account").glob("*.pmj"))
+            before = [p.read_bytes() for p in segments]
+            old, new = run("info", binary=legacy), run("info", binary=engine)
+            assert old == new, (label, "cross-version execution replay differs")
+            assert [p.read_bytes() for p in segments] == before
+            reader_checks.append(label)
 
     def receipt(order_id):
         row = orders[order_id - 1]
@@ -273,6 +286,8 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         final_shares = 500_000 if budget else 0
         final_cash = 10_260_000 if budget else 10_460_000
         for order_id, side, cash, shares in [(1, "BUY", 7_770_000 if budget else 7_970_000, 5_000_000 + final_shares), (2, "SELL", final_cash, final_shares)]:
+            if order_id == 2:
+                writer = engine
             key()
             intent = dict(base, id=order_id, salt=order_id, side=side, order_type="GTD", expiration=2000000000)
             if args.post_only:
@@ -286,6 +301,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
                 assert placed["orders"][order_id - 1]["state"] == ("Unknown" if order_id == 1 else "Ack"), placed["orders"]
             key_file.unlink()
             recovered = run("recover-clob")
+            verify_readers(f"{side}_matched_before_receipt")
             if budget and order_id == 1:
                 assert not recovered["alarm"] and recovered["financial_pending"]
                 assert recovered["orders"][0]["held"] == 2_300_000
@@ -294,6 +310,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
             assert (settled["cash_micros"], settled["inventory_micros"]) == (cash, shares)
             assert not settled["alarm"] and not settled["financial_pending"]
             assert run("settle", str(order_id), receipt(order_id)["transactionHash"], str(work / "receipts.json")) == settled
+            verify_readers(f"{side}_final_duplicate_receipt")
             phase = "balances"
             sample.update(height=99 + order_id, hash=receipt(order_id)["blockHash"], timestamp=int(time.time()) - 2, cash=cash, shares=shares)
             refreshed = run("reconcile-balances", str(work / "balances.json"))
@@ -302,6 +319,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
             key()
             checked = run("check-authorizations", str(work / "balances.json"))
             assert checked["authorizations"]["gate"] == "Checked" and checked["available_shares_micros"] == shares
+            verify_readers(f"{side}_qualified_balances")
         assert checked["cash_fees_micros"] == 40_000 and counts["post"] == 2
         key_file.unlink()
         run("cancel-clob", "2")
@@ -317,12 +335,15 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
             server.shutdown(); server.server_close(); worker.join(timeout=3)
         servers.clear()
         assert run("info") == expected
+        verify_readers("offline_without_credentials")
         durable = b"".join(p.read_bytes() for p in (work / "account").rglob("*") if p.is_file())
         for canary in [first["private_key"], credentials["api_key"], credentials["api_secret"], credentials["passphrase"], *signatures]:
             assert canary.encode() not in durable
         assert b"exchange-v3:137:0x" in durable and b"position_manager" in durable
         print(json.dumps(dict(mode=mode, buy_kind=buy_kind, post_only=args.post_only, crash_at=args.crash_at, default_release=args.binary is None,
             binary_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),
+            legacy_binary_sha256=hashlib.sha256(legacy.read_bytes()).hexdigest() if legacy else None,
+            cross_version_reader_checks=reader_checks,
             counts=counts, cash_micros=final_cash, inventory_micros=final_shares, cash_fees_micros=40_000,
             sdk_wire_and_challenges_verified=True, position_manager_rpc_targets_verified=True,
             share_target_fak_fok_buys_rejected_without_key=True, explicit_budget_verified=budget, duplicate_receipts_idempotent=True,

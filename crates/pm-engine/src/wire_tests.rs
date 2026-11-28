@@ -115,7 +115,7 @@ fn missing_fractional_fill_rounds_risk_up_without_inventing_collateral() {
     assert!(!observation.alarm);
     account.observe(&observation).unwrap();
     assert_eq!(
-        account.executions.ledger().cash().unwrap().micros(),
+        account.execution_ledger().unwrap().cash().unwrap().micros(),
         10_000_000
     );
     assert_eq!(account.available().unwrap(), (9_999_999, 0));

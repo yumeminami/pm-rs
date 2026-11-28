@@ -36,6 +36,10 @@ and 4096 fills. [Effective BTC/ETH parameters](docs/PAIRED_PARAMETERS.md) can be
 changed in the same paused account, with revisions bound to recorded decisions.
 Long-duration operation,
 execution calibration and live qualification remain incomplete.
+Authenticated execution, manual paper and paired paper now use the same
+multi-instrument execution ledger. Canonical settlement transitions drive
+confirmation, reversal and duplicate handling; their order and risk owners
+still need unification. [Design and compatibility checks](docs/SHARED_EXECUTION_LEDGER.md).
 [Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md) or the
 [fixed-market streaming experiment](docs/PAIRED_STREAM_RUNBOOK.md), then the
 [multi-window paper experiment](docs/PAIRED_CYCLE_RUNBOOK.md).

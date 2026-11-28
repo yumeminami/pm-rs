@@ -22,9 +22,11 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=Path, default=Path("target/release/pm-engine"))
+parser.add_argument("--legacy-binary", type=Path, help="Verify execution-bearing journals with the retained paper executable")
 parser.add_argument("--crash", action="store_true")
 args = parser.parse_args()
 engine = args.binary.resolve()
+legacy = args.legacy_binary.resolve() if args.legacy_binary else None
 ctl = engine.with_name("pm-ctl")
 condition = "0x" + "03" * 32
 errors, peers, processes = [], [], []
@@ -248,12 +250,16 @@ def scenario(root, server, model, crash=False):
     offline = invoke(engine, "paper-info", journal)
     assert offline == final
     assert invoke(engine, "paper-info", journal) == offline
+    if legacy:
+        assert invoke(legacy, "paper-info", journal) == offline
     session = 2
     process, lines, peer = start()
     assert info()["runtime"]["paused"] and info()["balances"] == offline["balances"]
     invoke(ctl, "resume", sock, 1, "stale", "stale", ok=False)
     command("shutdown", "restart verified")
     assert process.wait(6) == 0
+    if legacy:
+        assert invoke(legacy, "paper-info", journal) == invoke(engine, "paper-info", journal)
     return dict(model=model, maker_shares=maker_shares, expected_cash=100_000_000-expected_cost,
                 expected_shares=expected_shares, decimal_oracle=True, offline_identical=True,
                 gap_canceled=True, restart_paused=True, provisional_credit_rejected=True)
@@ -277,6 +283,8 @@ with tempfile.TemporaryDirectory(prefix="pm-paper-") as temporary:
         assert "foreign paper record" in invoke(engine, "paper-info", root / "live", ok=False)
         assert not errors, errors
         print(json.dumps(dict(engine_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(), results=results,
+                              legacy_binary_sha256=hashlib.sha256(legacy.read_bytes()).hexdigest() if legacy else None,
+                              cross_version_replay_verified=legacy is not None,
                               credential_rejected=True, foreign_journal_rejected=True, public_connections=len(peers))))
     finally:
         stop.set()

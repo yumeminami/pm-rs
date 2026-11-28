@@ -151,7 +151,7 @@ impl State {
                     fee_unit(self.params_for_market(market)?.fee_rate_ppt, f.price.pips())?,
                 )?
             };
-            let row = Row {
+            let mut row = Row {
                 id: add(self.execution_count()?, 1)?,
                 order: f.id.get(),
                 market,
@@ -174,13 +174,14 @@ impl State {
             )?;
             o.spent = plus(o.spent, plus(f.cash, fee)?)?;
             require(o.spent <= o.cash_cap, "paired fill reserve")?;
-            self.ledger.observe(
+            let change = self.ledger.observe_change(
                 self.market(market)?.token(leg)?,
                 row.key()?,
                 row.execution()?,
                 Settlement::Provisional,
                 Evidence::Direct,
             )?;
+            row.status = Finality::from_change(change)?;
             if !f.maker {
                 self.venue_mut(market, leg)?.taken = true;
             }

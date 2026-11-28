@@ -14,10 +14,10 @@ use pm_types::{Micros, Qty, Side, TypesError};
 mod settlement;
 mod trades;
 pub use settlement::{
-    Effect, Evidence, Execution, PortfolioArchive, PortfolioBook, PortfolioError, PortfolioTrade,
-    Redemption, Settlement, SettlementError, SettlementLedger, Trade,
+    Effect, Evidence, Execution, ExecutionChange, PortfolioArchive, PortfolioBook, PortfolioError,
+    PortfolioTrade, Redemption, Settlement, SettlementError, SettlementLedger, Trade,
 };
-pub use trades::{ExecutionBook, ExecutionKey};
+pub use trades::ExecutionKey;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Ledger {

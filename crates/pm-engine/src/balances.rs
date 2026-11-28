@@ -125,6 +125,7 @@ impl Account {
             shares: 0,
         };
         for (key, trade) in self.executions.trades() {
+            let trade = trade.trade();
             if trade.state() != Some(Settlement::Final) {
                 continue;
             }
@@ -284,7 +285,7 @@ impl Account {
         Ok(tracking.state.available(Amounts { cash, shares }, debts))
     }
     pub fn balance_debts(&self, height: u64) -> Result<Amounts> {
-        let ledger = self.executions.ledger();
+        let ledger = self.execution_ledger()?;
         let (held_cash, held_shares) = self.available_after(0, 0, None)?;
         let mut debts = Amounts {
             cash: ledger
@@ -301,6 +302,7 @@ impl Account {
                 .ok_or(TypesError::Overflow)?,
         };
         for (key, trade) in self.executions.trades() {
+            let trade = trade.trade();
             if trade.state() != Some(Settlement::Final) {
                 continue;
             }

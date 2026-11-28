@@ -49,7 +49,7 @@ pub struct State {
     pub matcher: Matcher,
     pub orders: BTreeMap<u64, Order>,
     pub executions: Vec<super::accounting::ExecutionRow>,
-    pub ledger: pm_ledger::ExecutionBook,
+    pub ledger: pm_ledger::PortfolioBook,
     pub runtime: Option<runtime::State>,
     pub now: u64,
     pub generation: u64,
@@ -66,9 +66,13 @@ impl State {
             book,
             depth: DepthBook::default(),
             matcher: Matcher::new(config.model.matcher()),
-            ledger: pm_ledger::ExecutionBook::new(
+            ledger: pm_ledger::PortfolioBook::new(
                 pm_types::Micros::new(config.cash_micros),
-                pm_types::Micros::new(config.shares_micros),
+                &[(
+                    pm_types::InstrumentId::from_decimal_str(&config.token)?,
+                    pm_types::Micros::new(config.shares_micros),
+                )],
+                1,
                 4096,
             )?,
             orders: BTreeMap::new(),

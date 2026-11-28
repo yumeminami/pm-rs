@@ -1,0 +1,37 @@
+{
+  "credential_rejected": true,
+  "cross_version_replay_verified": true,
+  "engine_sha256": "350ddf14d248c1b849f6112ddbb896deb5238a0ae3efbe75203d7a9fba06c73b",
+  "foreign_journal_rejected": true,
+  "legacy_binary_sha256": "ac8f4adfd5e66fcd4f874d72ed0efe772615da431be3f5431992cbaa4a2cfec4",
+  "public_connections": 6,
+  "results": [
+    {
+      "decimal_oracle": true,
+      "expected_cash": 86748000,
+      "expected_shares": 28285714,
+      "gap_canceled": true,
+      "maker_shares": 2,
+      "model": "conservative",
+      "offline_identical": true,
+      "provisional_credit_rejected": true,
+      "restart_paused": true
+    },
+    {
+      "decimal_oracle": true,
+      "expected_cash": 86344000,
+      "expected_shares": 29285714,
+      "gap_canceled": true,
+      "maker_shares": 3,
+      "model": "optimistic",
+      "offline_identical": true,
+      "provisional_credit_rejected": true,
+      "restart_paused": true
+    },
+    {
+      "committed_fill_sigkill": true,
+      "duplicate_execution": false,
+      "model": "optimistic"
+    }
+  ]
+}

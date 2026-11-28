@@ -1,7 +1,7 @@
 //! Account folds use checked integer units. Format 2 separates matched progress
 //! from execution money; missing executions retain risk, even on terminal orders.
 use crate::{require, Error, Result};
-use pm_ledger::{ExecutionBook, Ledger};
+use pm_ledger::{Ledger, PortfolioBook, SettlementLedger};
 use pm_oms::{OrderEvent, OrderState};
 use pm_risk::{Hold, Reservation, RiskDecision};
 use pm_types::*;
@@ -274,7 +274,7 @@ pub struct Account {
     pub identity: crate::identity::Identity,
     pub opening: Opening,
     pub ledger: Ledger,
-    pub executions: ExecutionBook,
+    pub executions: PortfolioBook,
     pub orders: BTreeMap<u64, Order>,
     pub alarm: bool,
     pub balances: Option<crate::balances::Tracking>,
@@ -287,7 +287,7 @@ impl Account {
             matches!(opening.version, 1..=5),
             "unsupported engine version",
         )?;
-        InstrumentId::from_decimal_str(&opening.token)?;
+        let instrument = InstrumentId::from_decimal_str(&opening.token)?;
         Price::from_decimal_str(&opening.tick)?;
         require(
             (opening.version >= 3) == opening.identity.is_some()
@@ -317,7 +317,12 @@ impl Account {
             clock: None,
             identity,
             ledger: Ledger::new(Micros::new(opening.cash))?,
-            executions: ExecutionBook::new(Micros::new(opening.cash), Micros::new(0), 4096)?,
+            executions: PortfolioBook::new(
+                Micros::new(opening.cash),
+                &[(instrument, Micros::new(0))],
+                1,
+                4096,
+            )?,
             opening,
             orders: BTreeMap::new(),
             alarm: false,
@@ -325,6 +330,11 @@ impl Account {
             authorizations: None,
             receipt_anchors: BTreeMap::new(),
         })
+    }
+    pub fn execution_ledger(&self) -> Result<SettlementLedger> {
+        Ok(self
+            .executions
+            .ledger(InstrumentId::from_decimal_str(&self.opening.token)?)?)
     }
     pub fn available(&self) -> Result<(i64, i64)> {
         let (cash, shares) = if self.opening.version == 1 {
@@ -334,8 +344,8 @@ impl Account {
             )
         } else {
             (
-                self.executions.ledger().available_cash()?.micros(),
-                self.executions.ledger().available_shares()?.micros(),
+                self.execution_ledger()?.available_cash()?.micros(),
+                self.execution_ledger()?.available_shares()?.micros(),
             )
         };
         let (cash, shares) = self.available_after(cash, shares, None)?;
@@ -559,14 +569,14 @@ impl Account {
             )
         } else {
             (
-                self.executions.ledger().cash()?.micros(),
-                self.executions.ledger().inventory()?.micros(),
+                self.execution_ledger()?.cash()?.micros(),
+                self.execution_ledger()?.inventory()?.micros(),
             )
         };
         let mut summary = serde_json::json!({ "mode": match self.opening.version {4 | 5 => "authenticated",3 => "configured-loopback",_ => "loopback"}, "account":self.identity.summary(), "accounting_version":self.opening.version,"cash_micros": ledger_cash,
             "inventory_micros": inventory, "available_cash_micros": cash,
             "available_shares_micros": shares, "placement_hold": placement_hold,"financial_pending":self.financial_pending(),
-            "cash_fees_micros":self.executions.ledger().cash_fees().micros(),"share_fees_micros":self.executions.ledger().share_fees().micros(),
+            "cash_fees_micros":self.execution_ledger()?.cash_fees().micros(),"share_fees_micros":self.execution_ledger()?.share_fees().micros(),
             "alarm": alarm, "orders": orders });
         if let Some(runtime) = &self.runtime {
             let fields = summary

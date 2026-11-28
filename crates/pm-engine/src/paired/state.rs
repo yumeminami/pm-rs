@@ -167,6 +167,16 @@ pub enum Finality {
     Final,
     Reversed,
 }
+impl Finality {
+    pub fn from_change(change: pm_ledger::ExecutionChange) -> Result<Self> {
+        match change.state() {
+            Some(Settlement::Provisional) => Ok(Self::Provisional),
+            Some(Settlement::Final) => Ok(Self::Final),
+            Some(Settlement::Reversed) => Ok(Self::Reversed),
+            None => Err(Error::Invalid("missing paired execution state")),
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Row {
@@ -651,7 +661,7 @@ impl State {
                 } else {
                     Settlement::Final
                 };
-                self.ledger.observe(
+                let change = self.ledger.observe_change(
                     self.market(row.market)?.token(row.leg)?,
                     row.key()?,
                     row.execution()?,
@@ -662,12 +672,8 @@ impl State {
                     .iter_mut()
                     .find(|r| r.id == *execution)
                     .ok_or(Error::Invalid("paired missing execution"))?
-                    .status = if *reversed {
-                    Finality::Reversed
-                } else {
-                    Finality::Final
-                };
-                if *reversed {
+                    .status = Finality::from_change(change)?;
+                if change.reversed() {
                     self.finish(row.order, "execution_reversed")?;
                 }
             }

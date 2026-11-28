@@ -59,6 +59,35 @@ impl PortfolioTrade {
         &self.trade
     }
 }
+/// A checked projection, not a commit token. Observation revalidates against the
+/// current book; callers cannot apply a stale cash/inventory snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExecutionChange {
+    before: Option<Settlement>,
+    row: PortfolioTrade,
+    ledger: SettlementLedger,
+    effect: Effect,
+}
+impl ExecutionChange {
+    pub fn before(self) -> Option<Settlement> {
+        self.before
+    }
+    pub fn state(self) -> Option<Settlement> {
+        self.row.trade.state()
+    }
+    pub fn is_new(self) -> bool {
+        self.before.is_none()
+    }
+    pub fn reversed(self) -> bool {
+        self.state() == Some(Settlement::Reversed) && self.before != Some(Settlement::Reversed)
+    }
+    pub fn ledger(self) -> SettlementLedger {
+        self.ledger
+    }
+    pub fn effect(self) -> Effect {
+        self.effect
+    }
+}
 #[derive(Clone)]
 pub struct PortfolioBook {
     cash: Asset,
@@ -249,7 +278,7 @@ impl PortfolioBook {
         execution: Execution,
         reported: Settlement,
         evidence: Evidence,
-    ) -> Result<(PortfolioTrade, SettlementLedger, Effect)> {
+    ) -> Result<ExecutionChange> {
         let mut row = if let Some(old) = self.trades.get(&key) {
             if old.instrument != instrument {
                 return Err(PortfolioError::ChangedInstrument);
@@ -270,9 +299,15 @@ impl PortfolioBook {
                 trade: Trade::new(execution),
             }
         };
+        let before = row.trade.state();
         let mut ledger = self.ledger(instrument)?;
         let effect = row.trade.observe(&mut ledger, reported, evidence)?;
-        Ok((row, ledger, effect))
+        Ok(ExecutionChange {
+            before,
+            row,
+            ledger,
+            effect,
+        })
     }
     /// Pure preflight; the serial journal owner must persist identical inputs.
     pub fn preview(
@@ -284,7 +319,17 @@ impl PortfolioBook {
         evidence: Evidence,
     ) -> Result<Effect> {
         self.prepare(instrument, key, execution, reported, evidence)
-            .map(|(_, _, effect)| effect)
+            .map(ExecutionChange::effect)
+    }
+    pub fn projected(
+        &self,
+        instrument: InstrumentId,
+        key: ExecutionKey,
+        execution: Execution,
+        reported: Settlement,
+        evidence: Evidence,
+    ) -> Result<ExecutionChange> {
+        self.prepare(instrument, key, execution, reported, evidence)
     }
     pub fn observe(
         &mut self,
@@ -294,10 +339,21 @@ impl PortfolioBook {
         reported: Settlement,
         evidence: Evidence,
     ) -> Result<Effect> {
-        let (row, ledger, effect) = self.prepare(instrument, key, execution, reported, evidence)?;
-        self.cash = ledger.cash;
-        self.inventories.insert(instrument, ledger.shares);
-        self.trades.insert(key, row);
-        Ok(effect)
+        self.observe_change(instrument, key, execution, reported, evidence)
+            .map(ExecutionChange::effect)
+    }
+    pub fn observe_change(
+        &mut self,
+        instrument: InstrumentId,
+        key: ExecutionKey,
+        execution: Execution,
+        reported: Settlement,
+        evidence: Evidence,
+    ) -> Result<ExecutionChange> {
+        let change = self.prepare(instrument, key, execution, reported, evidence)?;
+        self.cash = change.ledger.cash;
+        self.inventories.insert(instrument, change.ledger.shares);
+        self.trades.insert(key, change.row);
+        Ok(change)
     }
 }

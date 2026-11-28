@@ -389,7 +389,13 @@ fn budget_overspend_fees_and_price_breaches_book_money_then_alarm() {
             .unwrap();
         assert!(engine.account.alarm);
         assert_eq!(
-            engine.account.executions.ledger().cash().unwrap().micros(),
+            engine
+                .account
+                .execution_ledger()
+                .unwrap()
+                .cash()
+                .unwrap()
+                .micros(),
             10_000_000 - cash - fee
         );
         assert_eq!(engine.account.orders[&1].executed.gross_cash, Some(cash));

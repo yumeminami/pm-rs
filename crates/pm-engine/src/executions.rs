@@ -91,6 +91,17 @@ pub struct ExecutionDecision {
     #[serde(default)]
     pub receipt: bool,
 }
+// These error strings are already stored in format-2/3/4/5 execution decisions.
+// Adapt the old schema only; all booking now goes through PortfolioBook.
+fn legacy_execution_error(error: pm_ledger::PortfolioError) -> Error {
+    match error {
+        pm_ledger::PortfolioError::Settlement(error) => Error::Settlement(error),
+        pm_ledger::PortfolioError::Capacity => {
+            Error::Settlement(pm_ledger::SettlementError::Capacity)
+        }
+        other => Error::Portfolio(other),
+    }
+}
 fn effect_name(effect: Effect) -> &'static str {
     match effect {
         Effect::Applied => "applied",
@@ -262,21 +273,15 @@ impl Account {
             alarm: false,
             receipt: raw.receipt.is_some(),
         };
-        let prior = self.executions.trade(&key).copied();
-        let projection = self.executions.projected(key, terms, reported, source);
+        let projection =
+            self.executions
+                .projected(order.intent.instrument(), key, terms, reported, source);
         let planned = (|| -> Result<_> {
-            let (ledger, effect) = projection.map_err(Error::Settlement)?;
-            let first = prior.is_none();
-            let target = if source == Evidence::Stream {
-                Settlement::Provisional
-            } else {
-                reported
-            };
-            let reversed = target == Settlement::Reversed
-                && !matches!(
-                    prior.and_then(|p| p.state()),
-                    Some(Settlement::Reversed | Settlement::Final)
-                );
+            let change = projection.map_err(legacy_execution_error)?;
+            let ledger = change.ledger();
+            let effect = change.effect();
+            let first = change.is_new();
+            let reversed = change.reversed();
             let mut counters = order.executed;
             if first {
                 if order.intent.budget().is_some() {
@@ -300,7 +305,7 @@ impl Account {
                     .share_fees
                     .checked_add(decision.input.share_fee_micros)
                     .ok_or(TypesError::Overflow)?;
-                if target != Settlement::Reversed {
+                if change.state() != Some(Settlement::Reversed) {
                     counters.net = counters
                         .net
                         .checked_add(decision.input.quantity_micros)
@@ -377,14 +382,19 @@ impl Account {
             .orders
             .get_mut(&input.id)
             .ok_or(Error::Invalid("unknown execution order"))?;
-        let effect = self.executions.observe(
-            ExecutionKey::new(order.intent.id(), input.trade_id.as_bytes())?,
-            input.terms(order.intent.side())?,
-            input.state()?,
-            input.source()?,
-        )?;
+        let change = self
+            .executions
+            .observe_change(
+                order.intent.instrument(),
+                ExecutionKey::new(order.intent.id(), input.trade_id.as_bytes())?,
+                input.terms(order.intent.side())?,
+                input.state()?,
+                input.source()?,
+            )
+            .map_err(legacy_execution_error)?;
         require(
-            effect_name(effect) == decision.outcome,
+            effect_name(change.effect()) == decision.outcome
+                && change.reversed() == decision.void_order,
             "execution outcome drift",
         )?;
         order.executed = decision.counters;

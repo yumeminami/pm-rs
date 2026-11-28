@@ -2,7 +2,7 @@
 use super::{add, state::State};
 use crate::{require, Error, Result};
 use pm_ledger::{Evidence, Execution, ExecutionKey, Settlement};
-use pm_types::{Intent, IntentId, Micros, Qty, Side};
+use pm_types::{InstrumentId, Intent, IntentId, Micros, Qty, Side};
 use serde::Serialize;
 fn plus(a: i64, b: i64) -> Result<i64> {
     a.checked_add(b)
@@ -53,6 +53,11 @@ impl ExecutionRow {
     }
 }
 impl State {
+    pub fn execution_ledger(&self) -> Result<pm_ledger::SettlementLedger> {
+        Ok(self
+            .ledger
+            .ledger(InstrumentId::from_decimal_str(&self.config.token)?)?)
+    }
     pub fn cash_cap(&self, intent: &Intent) -> Result<i64> {
         let gross = match pm_risk::requirement(intent)? {
             pm_risk::Hold::Cash(cash) => cash.micros(),
@@ -92,14 +97,15 @@ impl State {
     pub fn funds(&self, intent: &Intent, cap: i64) -> Result<bool> {
         let (cash, shares) = self.holds()?;
         Ok(match intent.side() {
-            Side::Buy => plus(cash, cap)? <= self.ledger.ledger().available_cash()?.micros(),
+            Side::Buy => plus(cash, cap)? <= self.execution_ledger()?.available_cash()?.micros(),
             Side::Sell => {
                 plus(shares, intent.signed_shares().micros())?
-                    <= self.ledger.ledger().available_shares()?.micros()
+                    <= self.execution_ledger()?.available_shares()?.micros()
             }
         })
     }
     pub fn book_fills(&mut self, fills: Vec<pm_oms::sim::Fill>) -> Result<()> {
+        let instrument = InstrumentId::from_decimal_str(&self.config.token)?;
         require(
             self.executions
                 .len()
@@ -149,7 +155,7 @@ impl State {
                 .map_err(|_| Error::Invalid("paper draw"))?;
             let draw_bps = u32::try_from(u64::from_le_bytes(word) % 10_000)
                 .map_err(|_| Error::Invalid("paper draw"))?;
-            let row = ExecutionRow {
+            let mut row = ExecutionRow {
                 id,
                 order: fill.id.get(),
                 buy: o.input.side == "BUY",
@@ -169,17 +175,20 @@ impl State {
                 status: "provisional".into(),
             };
             // Direct denotes authority of this explicitly simulated model only.
-            self.ledger.observe(
+            let change = self.ledger.observe_change(
+                instrument,
                 row.key()?,
                 row.execution()?,
                 Settlement::Provisional,
                 Evidence::Direct,
             )?;
+            row.status = settlement_name(change)?.into();
             self.executions.push(row);
         }
         Ok(())
     }
     pub fn settle(&mut self) -> Result<()> {
+        let instrument = InstrumentId::from_decimal_str(&self.config.token)?;
         let mut canceled = Vec::new();
         for row in &mut self.executions {
             if row.status != "provisional" || row.due_ms > self.now {
@@ -215,10 +224,15 @@ impl State {
             } else {
                 Settlement::Final
             };
-            self.ledger
-                .observe(row.key()?, row.execution()?, status, Evidence::Direct)?;
-            row.status = if reversed { "reversed" } else { "final" }.into();
-            if reversed {
+            let change = self.ledger.observe_change(
+                instrument,
+                row.key()?,
+                row.execution()?,
+                status,
+                Evidence::Direct,
+            )?;
+            row.status = settlement_name(change)?.into();
+            if change.reversed() {
                 canceled.push(row.order);
             }
         }
@@ -228,7 +242,7 @@ impl State {
         Ok(())
     }
     pub fn balances(&self) -> Result<serde_json::Value> {
-        let l = self.ledger.ledger();
+        let l = self.execution_ledger()?;
         let (cash, shares) = self.holds()?;
         Ok(
             serde_json::json!({"exposure_cash":l.cash()?.micros(),"exposure_shares":l.inventory()?.micros(),
@@ -236,5 +250,13 @@ impl State {
             "available_cash":minus(l.available_cash()?.micros(),cash)?,"available_shares":minus(l.available_shares()?.micros(),shares)?,
             "reserved_cash":cash,"reserved_shares":shares,"cash_fees":l.cash_fees().micros()}),
         )
+    }
+}
+fn settlement_name(change: pm_ledger::ExecutionChange) -> Result<&'static str> {
+    match change.state() {
+        Some(Settlement::Provisional) => Ok("provisional"),
+        Some(Settlement::Final) => Ok("final"),
+        Some(Settlement::Reversed) => Ok("reversed"),
+        None => Err(Error::Invalid("missing paper execution state")),
     }
 }

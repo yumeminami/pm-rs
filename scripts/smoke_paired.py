@@ -18,15 +18,18 @@ import threading
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=Path, default=Path("target/release/pm-engine"))
+parser.add_argument("--legacy-binary", type=Path, help="Write each case prefix with this retained binary and verify continuation with both readers")
 parser.add_argument("--crash", action="store_true")
 parser.add_argument("--output", type=Path)
 args = parser.parse_args()
 engine = args.binary.resolve()
+legacy = args.legacy_binary.resolve() if args.legacy_binary else None
 results = []
+reader_checks = []
 
 
-def invoke(*words, ok=True):
-    p = subprocess.run([str(engine), *map(str, words)], capture_output=True, text=True, timeout=20)
+def invoke(*words, ok=True, binary=None):
+    p = subprocess.run([str(binary or engine), *map(str, words)], capture_output=True, text=True, timeout=20)
     assert (p.returncode == 0) == ok, (words, p.returncode, p.stdout, p.stderr)
     return json.loads(p.stdout) if ok else p
 
@@ -79,8 +82,13 @@ def run_case(root, name, cfg, rows, check):
     home = root/name
     home.mkdir(mode=0o700)
     journal = home/"journal"
-    opening = invoke("paired-init", journal, write(home/"config.json", cfg))
+    opening = invoke("paired-init", journal, write(home/"config.json", cfg), binary=legacy)
     assert opening["paused"] and not opening["live_authority"]
+    if legacy:
+        prefix = write(home/"prefix.json", dict(version=1, events=rows[:-1]))
+        prior = invoke("paired-apply", journal, prefix, binary=legacy)
+        assert invoke("paired-info", journal) == prior
+        reader_checks.append(name + "_old_prefix")
     file = write(home/"events.json", dict(version=1, events=rows))
     view = invoke("paired-apply", journal, file)
     check(view)
@@ -94,6 +102,13 @@ def run_case(root, name, cfg, rows, check):
     expected = dict(view)
     expected.pop("resimulation_verified")
     assert resim == expected
+    if legacy:
+        assert invoke("paired-info", journal, binary=legacy) == view
+        old_resim = invoke("paired-resim", journal, binary=legacy)
+        assert old_resim.pop("resimulation_verified")
+        assert old_resim == expected
+        assert segment.read_bytes() == before
+        reader_checks.append(name + "_new_continuation")
     # A conflicting duplicate, event gap and invalid future input cannot mutate the account.
     wrong = copy.deepcopy(rows[-1])
     wrong["at_ms"] += 1
@@ -171,9 +186,9 @@ with tempfile.TemporaryDirectory(prefix="pm-paired-") as temporary:
     bad_home = root/"bad-opening"
     invoke("paired-init", bad_home, write(root/"bad-config.json", cfg), ok=False)
     assert not bad_home.exists()
-    legacy = root/"legacy"
-    invoke("init", legacy, 10_000_000, "123")
-    assert "foreign paired record" in invoke("paired-info", legacy, ok=False).stderr
+    foreign = root/"legacy"
+    invoke("init", foreign, 10_000_000, "123")
+    assert "foreign paired record" in invoke("paired-info", foreign, ok=False).stderr
 
     if args.crash:
         for point in ("after-paired-commit", "after-paired-fill-commit"):
@@ -207,7 +222,9 @@ with tempfile.TemporaryDirectory(prefix="pm-paired-") as temporary:
                                 state_sha256=recovered["state_sha256"], retry_identical=True))
 
 report = dict(scope="recorded-input-paired-paper", network=False, calibration="uncalibrated",
-              engine_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(), results=results)
+              engine_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(), results=results,
+              legacy_binary_sha256=hashlib.sha256(legacy.read_bytes()).hexdigest() if legacy else None,
+              cross_version_reader_checks=reader_checks)
 if args.output:
     args.output.write_text(json.dumps(report, sort_keys=True, indent=2)+"\n")
 print(json.dumps(report, sort_keys=True))
