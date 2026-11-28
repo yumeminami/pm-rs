@@ -48,3 +48,5 @@ jobs:
         run: bash scripts/ci_strategy.sh
       - name: Shared-account paired strategy (recorded inputs)
         run: bash scripts/ci_paired.sh
+      - name: Paired strategy with authenticated reference input (synthetic local peers)
+        run: bash scripts/ci_paired_stream.sh

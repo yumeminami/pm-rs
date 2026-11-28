@@ -4,6 +4,11 @@ mod config;
 mod decisions;
 mod execution;
 mod owner;
+#[cfg(feature = "paired-stream")]
+mod service;
+#[cfg(test)]
+mod source_tests;
+mod sources;
 mod state;
 #[cfg(test)]
 mod tests;

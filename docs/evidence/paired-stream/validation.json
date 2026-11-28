@@ -1,0 +1,125 @@
+{
+  "base_commit": "8de0a626497a5141616f0f6c02b95c4e4643d11f",
+  "checks": [
+    {
+      "command": "bash scripts/ci_paired_stream.sh",
+      "ignored": 2,
+      "log_sha256": "16b95a0cd939d5d70fd2a183d3141ad510060ab77158d5c4487f5efb41725461",
+      "rust_pass_events": 547,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci.sh",
+      "ignored": 2,
+      "log_sha256": "6076952f8a062da6c749bbf7a24ccb49972db83bf8741f548bc5d14ec2fbb897",
+      "rust_pass_events": 486,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_market_stream.sh",
+      "ignored": 2,
+      "log_sha256": "4e79ffb890d6ef831874a6f8abc38fe44c026c01905ea918b155e94a955eaa5e",
+      "rust_pass_events": 423,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_paper.sh",
+      "ignored": 2,
+      "log_sha256": "fb7faa31e8de18de0b571b7c5fd09a4ef5ee65c9f5aca192e3d69f40810f6dc9",
+      "rust_pass_events": 548,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_strategy.sh",
+      "ignored": 2,
+      "log_sha256": "1c9f8b308b30f81051534c5108a1db1d5548a7e78e600acf5f501da559ee55b2",
+      "rust_pass_events": 424,
+      "status": "passed"
+    },
+    {
+      "command": "bash scripts/ci_paired.sh",
+      "ignored": 2,
+      "log_sha256": "ca73e4564539faecabe08169ee03804d8d820bd4cf616f415f98d99ea683a874",
+      "rust_pass_events": 523,
+      "status": "passed"
+    }
+  ],
+  "compiler": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "date": "2026-11-28",
+  "dependency_graph": {
+    "default": {
+      "direct_external": 16,
+      "external_packages": 86,
+      "total_packages": 100
+    },
+    "new_packages": 0,
+    "paired-stream": {
+      "direct_external": 18,
+      "external_packages": 101,
+      "total_packages": 115
+    },
+    "scope": "workspace normal edges, x86_64-unknown-linux-gnu; graph inspection, not Linux execution"
+  },
+  "environment": {
+    "CARGO_INCREMENTAL": "0"
+  },
+  "environment_events": [
+    "Earlier link attempt ran out of disk space; regenerable incremental artifacts cleared and final gates rerun"
+  ],
+  "limitations": [
+    "Synthetic loopback credentials/peers; real reference entitlement and feed availability unverified",
+    "Fixed markets; discovery/rollover, resolution/redemption and realized PnL incomplete",
+    "Current parameters, actual-fill calibration and resource/latency/soak qualification unverified",
+    "No Linux execution; optional stream dependency budget exception unresolved",
+    "No real orders or wallet transactions; local changes not pushed"
+  ],
+  "new_tests": {
+    "control_view_capacity": 1,
+    "offline_network_feature_absent": true,
+    "paired_sources": 6,
+    "process_profiles": [
+      "debug",
+      "release-with-heartbeat",
+      "committed-fill-SIGKILL"
+    ],
+    "pure_reference": 4,
+    "reference_reader": 2,
+    "retry_after": 1
+  },
+  "normalized_paired_regression": {
+    "all_prior_states_unchanged": true,
+    "crash_prefix_count": 2,
+    "profiles_compared": 3,
+    "scenario_count": 6
+  },
+  "platform": {
+    "machine": "arm64",
+    "release": "27.2.0",
+    "system": "Darwin"
+  },
+  "restored_default_release": {
+    "bytes": 7522504,
+    "sha256": "50207e710af7c49ba4d76ce51c2d7b3b143a120bb99dc03722918263d5ae27a0"
+  },
+  "scope": "fixed-market-paired-stream-paper",
+  "skipped": [
+    "random_differential_full (opt-in 600k-decode random loop)",
+    "kill_full_matrix"
+  ],
+  "source_comparison": {
+    "model_cases": 1047,
+    "model_output_sha256": "b3ca748f12b48464cb731bdf7a511b74c39d5ec5405753f3d509e5045223f338",
+    "policy_cases": 1409,
+    "policy_output_sha256": "05534536c871acc8677d0cd83bf205b893b07cf269b7e825efb1da9c1dc8d566"
+  },
+  "source_patch_scope": "git diff BASE --binary at validation time, excluding docs/evidence/paired-stream",
+  "source_patch_sha256": "77a4e8d650f4f9f5e919fca96928f9950a46633c5d719ce52b889af65a9fb3a1",
+  "stream_fault_debug": {
+    "bytes": 29803272,
+    "sha256": "9aaa7d8437ceeb653300264c53b4784b893beff65da3ad98fd6ade9c9aa173c0"
+  },
+  "stream_release": {
+    "bytes": 9778456,
+    "sha256": "dd8da1a86e1d148dee87a3ab664c91c01b4fa732ca3787211646acdca0171351"
+  }
+}

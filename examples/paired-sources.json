@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "reference": {
+    "version": 1,
+    "endpoint": "wss://ws-live-v2.polymarket.com/ws",
+    "symbols": ["btcusd"]
+  },
+  "credentials_file": "reference-credentials.json",
+  "markets": [
+    {
+      "market": 1,
+      "source": {
+        "version": 1,
+        "endpoint": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+        "condition_id": "0x0303030303030303030303030303030303030303030303030303030303030303"
+      }
+    }
+  ]
+}

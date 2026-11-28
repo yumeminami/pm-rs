@@ -172,7 +172,9 @@ impl State {
     fn propose(&mut self, step: &mut Step, mut spec: Spec, resize: bool) -> Result<()> {
         let m = self.market(spec.market)?;
         if self.orders.len() >= ORDER_LIMIT
-            || !spec.price_pips.is_multiple_of(m.tick_pips)
+            || !spec
+                .price_pips
+                .is_multiple_of(self.venue(spec.market, spec.leg)?.tick_pips)
             || spec.ready_ms >= spec.expires_ms
         {
             step.reason.push_str(":execution_boundary");

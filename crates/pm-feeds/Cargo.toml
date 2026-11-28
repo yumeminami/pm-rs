@@ -8,6 +8,7 @@ publish.workspace = true
 
 [features]
 market-stream = ["dep:tokio-tungstenite", "dep:futures-util"]
+reference-stream = ["market-stream", "dep:zeroize"]
 
 [dependencies]
 pm-types = { path = "../pm-types", version = "0.1.0" }
@@ -24,6 +25,7 @@ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["rin
 webpki-roots = "=1.0.11"
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"], optional = true }
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink", "std"], optional = true }
+zeroize = { version = "=1.9.2", optional = true }
 
 [lints]
 workspace = true

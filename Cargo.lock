@@ -604,6 +604,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]

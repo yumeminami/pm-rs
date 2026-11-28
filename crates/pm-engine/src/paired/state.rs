@@ -27,6 +27,35 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Input {
+    StreamLinks {
+        links: Vec<super::sources::Link>,
+    },
+    StreamStart {
+        uid: u32,
+        bindings: super::sources::Bindings,
+    },
+    StreamLink {
+        source: usize,
+        generation: u64,
+        online: bool,
+        fault: Option<String>,
+    },
+    StreamMarket {
+        source: usize,
+        age_ms: u64,
+        event: pm_feeds::StreamEvent,
+    },
+    StreamReference {
+        generation: u64,
+        sequence: u64,
+        received_ns: u64,
+        age_ms: u64,
+        fact: pm_feeds::ReferenceFact,
+    },
+    Control {
+        uid: u32,
+        request: pm_ctl::Request,
+    },
     Clock,
     Pause,
     Resume,
@@ -72,6 +101,7 @@ pub struct Venue {
     pub depth: DepthBook,
     pub matcher: Matcher,
     pub taken: bool,
+    pub tick_pips: u32,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -156,6 +186,7 @@ impl Row {
 }
 #[derive(Clone)]
 pub struct State {
+    pub sources: Option<super::sources::Sources>,
     pub config: Config,
     pub now: u64,
     pub sequence: u64,
@@ -208,11 +239,13 @@ impl State {
                             Model::Conservative
                         }),
                         taken: false,
+                        tick_pips: m.tick_pips,
                     },
                 );
             }
         }
         Ok(Self {
+            sources: None,
             ledger: PortfolioBook::new(
                 Micros::new(config.cash_micros),
                 &opening,
@@ -250,14 +283,15 @@ impl State {
     }
     pub fn fresh(&self, market: u64) -> bool {
         [Leg::Up, Leg::Down].iter().all(|leg| {
-            self.venue(market, *leg).is_ok_and(|v| {
-                v.matcher.ready()
-                    && v.depth
-                        .timestamp_ms()
-                        .is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
-                    && v.depth.best_bid().is_some()
-                    && v.depth.best_ask().is_some()
-            })
+            self.sources.as_ref().is_none_or(|s| s.ready(market, *leg))
+                && self.venue(market, *leg).is_ok_and(|v| {
+                    v.matcher.ready()
+                        && v.depth
+                            .timestamp_ms()
+                            .is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
+                        && v.depth.best_bid().is_some()
+                        && v.depth.best_ask().is_some()
+                })
         })
     }
     pub fn book(&self, market: u64, leg: Leg) -> Result<s::Book> {
@@ -395,7 +429,7 @@ impl State {
         order.reason = reason.into();
         Ok(())
     }
-    fn gap(&mut self, market: u64) -> Result<()> {
+    pub(super) fn gap(&mut self, market: u64) -> Result<()> {
         self.market(market)?;
         let ids: Vec<_> = self
             .orders
@@ -422,7 +456,29 @@ impl State {
         )?;
         self.now = event.at_ms;
         self.sequence = event.sequence;
+        if matches!(
+            event.input,
+            Input::StreamLinks { .. }
+                | Input::StreamStart { .. }
+                | Input::StreamLink { .. }
+                | Input::StreamMarket { .. }
+                | Input::StreamReference { .. }
+                | Input::Control { .. }
+        ) {
+            self.ingest_source(&event.input)?;
+            return self.advance();
+        }
+        require(
+            self.sources.is_none() || matches!(event.input, Input::Clock | Input::Finality { .. }),
+            "paired normalized input after streaming session",
+        )?;
         match &event.input {
+            Input::StreamLinks { .. }
+            | Input::StreamStart { .. }
+            | Input::StreamLink { .. }
+            | Input::StreamMarket { .. }
+            | Input::StreamReference { .. }
+            | Input::Control { .. } => return Err(Error::Invalid("paired stream input branch")),
             Input::Clock | Input::Trade { .. } => {}
             Input::Pause | Input::Restart => {
                 self.paused = true;

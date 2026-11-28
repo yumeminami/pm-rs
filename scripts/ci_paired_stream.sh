@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Fixed-market continuous experiment; synthetic loopback authentication only.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+reports=$(mktemp -d)
+trap 'rm -rf "$reports"' EXIT
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --features pm-engine/paired-stream,pm-engine/paper --locked
+cargo build -p pm-engine --features paired-paper --locked
+cp target/debug/pm-engine "$reports/pm-offline"
+cargo build -p pm-engine -p pm-ctl --features pm-engine/paired-stream --locked
+python3 scripts/smoke_paired_stream.py --binary target/debug/pm-engine --offline-binary "$reports/pm-offline" --output "$reports/debug.json"
+cargo test --release -p pm-feeds --features reference-stream --locked
+cargo test --release -p pm-engine --lib --features paired-stream --locked
+cargo build --release -p pm-engine -p pm-ctl --features pm-engine/paired-stream --locked
+python3 scripts/smoke_paired_stream.py --binary target/release/pm-engine --offline-binary "$reports/pm-offline" --heartbeat --output "$reports/release.json"
+cargo build -p pm-engine -p pm-ctl --features pm-engine/paired-stream,pm-engine/fault-injection --locked
+python3 scripts/smoke_paired_stream.py --binary target/debug/pm-engine --offline-binary "$reports/pm-offline" --crash --output "$reports/crash.json"
+if [[ -n ${PM_PAIRED_STREAM_EVIDENCE_DIR:-} ]]; then
+    mkdir -p "$PM_PAIRED_STREAM_EVIDENCE_DIR"
+    cp "$reports/"*.json "$PM_PAIRED_STREAM_EVIDENCE_DIR/"
+fi
+echo "ci_paired_stream.sh: ALL CHECKS PASSED (synthetic local peers, uncalibrated)"

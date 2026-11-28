@@ -84,7 +84,8 @@ part at its actual scope; a new account type alone is not a working strategy.
 The `paired-paper` feature now executes the full model → ordered decisions → shared
 reservation → matcher → provisional ledger → explicit finality path on recorded,
 normalized inputs. Its bounded batch owner provides init/apply/info/resim commands.
-This is a reproducible strategy experiment, not a continuously connected service.
+This batch mode is a reproducible strategy experiment. The optional
+[paired-stream service](PAIRED_STREAM_RUNBOOK.md) connects live inputs to the same owner.
 It needs no new dependency. An append-only bounded journal was chosen over a
 second database or two independent single-instrument paper owners.
 
@@ -104,8 +105,8 @@ are 128 fixed markets, 256 instruments, 512 total order identities, 4096 executi
 fails closed and never evicts an execution or outstanding inventory. New markets,
 effective parameter changes and resolution are not yet runtime events.
 
-See [the runnable contract and example](PAIRED_PAPER_RUNBOOK.md). A future streaming
-owner must append `restart`, obtain fresh coverage, then accept an explicit resume.
+See [the runnable contract and example](PAIRED_PAPER_RUNBOOK.md). The streaming
+owner appends a session start, obtains fresh coverage, then accepts an explicit resume.
 Reopening an offline timeline does not advance its clock or invent a restart.
 
 ## Current reference feed migration
@@ -115,10 +116,10 @@ Checked 2026-11-28: official documentation specifies PolyBolt at
 key for Chainlink prices/TWAP, an authentication acknowledgement before subscription,
 and provider confirmation. The wire channels are `price.crypto` and
 `price.crypto.twap`; channel sequences include snapshots and reset on reconnect.
-The eventual adapter must reject provider fallback, gaps and dropped frames,
-preserve exact decimal price text and normalize explicitly. Authentication frames
-must never enter the public-input journal. These are requirements for the next
-adapter, not implemented network capabilities of this batch runtime.
+The optional `paired-stream` adapter rejects provider fallback, gaps and dropped
+frames, preserves exact decimal price text and normalizes explicitly.
+Authentication frames never enter its input journal. These network capabilities
+are separate from the offline batch commands; see the streaming runbook.
 [Protocol](https://docs.polymarket.com/api-reference/live-data/overview),
 [migration](https://docs.polymarket.com/migrate/rtds-to-polybolt).
 

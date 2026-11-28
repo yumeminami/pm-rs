@@ -16,7 +16,10 @@ use pm_types::{Intent, IntentId, OrderType, Price, Qty, Side, UnixSeconds};
 impl State {
     pub fn intent(&self, spec: &Spec) -> Result<Intent> {
         let m = self.market(spec.market)?;
-        pm_types::price_on_market_tick(Price::new(spec.price_pips), Price::new(m.tick_pips))?;
+        pm_types::price_on_market_tick(
+            Price::new(spec.price_pips),
+            Price::new(self.venue(spec.market, spec.leg)?.tick_pips),
+        )?;
         Ok(Intent::new(
             IntentId::new(spec.id)?,
             m.token(spec.leg)?,

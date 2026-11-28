@@ -41,7 +41,7 @@ fn payload<T: Serialize>(value: &T) -> Result<Vec<u8>> {
 fn hash<T: Serialize>(value: &T) -> Result<[u8; 32]> {
     Ok(pm_codec::sha256(&serde_json::to_vec(value)?))
 }
-fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     fs::File::open(path)?
         .take(super::add(limit, 1)?)
@@ -90,11 +90,22 @@ impl State {
                 "asks":v.depth.asks().map(|(p,q)|(p.pips(),q.micros())).collect::<Vec<_>>(),
                 "matcher":hex::encode(super::sim(v.matcher.state_bytes())?)}));
         }
-        hash(
-            &serde_json::json!({"schema":"paired-state-1","config":self.config,"now":self.now,"sequence":self.sequence,
+        let mut value = serde_json::json!({"schema":"paired-state-1","config":self.config,"now":self.now,"sequence":self.sequence,
             "paused":self.paused,"next_id":self.next_id,"references":self.references,"venues":venues,"orders":self.orders,
-            "executions":self.rows,"valuations":self.valuations,"balances":self.balances()?}),
-        )
+            "executions":self.rows,"valuations":self.valuations,"balances":self.balances()?});
+        if let Some(sources) = &self.sources {
+            let ticks: Vec<_> = self
+                .venues
+                .iter()
+                .map(|((market, up), v)| (*market, *up, v.tick_pips))
+                .collect();
+            let object = value
+                .as_object_mut()
+                .ok_or(Error::Invalid("paired state object"))?;
+            object.insert("sources".into(), sources.view()?);
+            object.insert("ticks".into(), serde_json::to_value(ticks)?);
+        }
+        hash(&value)
     }
     pub fn plan(&self, event: Event) -> Result<(Self, Record)> {
         let mut next = self.clone();
@@ -137,6 +148,18 @@ pub struct Owner {
     latest: Option<Decisions>,
 }
 impl Owner {
+    #[cfg(feature = "paired-stream")]
+    pub(super) fn check_stop(&self) -> Result<()> {
+        Ok(self.stop.check()?)
+    }
+    #[cfg(feature = "paired-stream")]
+    pub(super) fn input(&mut self, at_ms: u64, input: super::state::Input) -> Result<()> {
+        self.apply(Event {
+            sequence: super::add(self.state.sequence, 1)?,
+            at_ms,
+            input,
+        })
+    }
     pub fn init(dir: &Path, config: Config) -> Result<Self> {
         let state = State::new(config)?;
         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
@@ -231,21 +254,61 @@ impl Owner {
         self.bytes = total;
         Ok(())
     }
-    fn view(&self, resim: bool) -> Result<String> {
-        Ok(serde_json::to_string(
-            &serde_json::json!({"mode":"paired-paper","strategy_driven":true,
-            "input":"recorded-normalized","calibration":"uncalibrated","finality":"explicit-simulated-evidence",
+    pub(super) fn info(&self, resim: bool) -> Result<serde_json::Value> {
+        Ok(
+            serde_json::json!({"mode":"paired-paper","strategy_driven":true,
+            "input":if self.state.sources.is_some() {"recorded-stream"} else {"recorded-normalized"},"calibration":"uncalibrated","finality":"explicit-simulated-evidence",
             "live_authority":false,"resimulation_verified":resim,"policy":self.state.config.policy,
             "parameter_ref":self.state.config.parameter_ref,"config_sha256":hex::encode(hash(&self.state.config)?),
             "state_sha256":hex::encode(self.state.digest()?),"clock_ms":self.state.now,"sequence":self.state.sequence,
             "paused":self.state.paused,"balances":self.state.balances()?,"orders":self.state.orders,
-            "executions":self.state.rows,"valuations":self.state.valuations,"latest_decisions":self.latest}),
-        )?)
+            "executions":self.state.rows,"valuations":self.state.valuations,"latest_decisions":self.latest,
+            "sources":self.state.sources.as_ref().map(|s|s.view()).transpose()?}),
+        )
+    }
+    #[cfg(feature = "paired-stream")]
+    pub(super) fn control_info(&self) -> Result<serde_json::Value> {
+        // A journal can hold thousands of records/control IDs. Keep socket
+        // replies bounded; offline paired-info/resim retain the complete history.
+        let mut value = self.info(false)?;
+        let v = value
+            .as_object_mut()
+            .ok_or(Error::Invalid("paired info object"))?;
+        let recent_orders: BTreeMap<_, _> = self.state.orders.iter().rev().take(64).collect();
+        let recent_rows = self
+            .state
+            .rows
+            .get(self.state.rows.len().saturating_sub(64)..)
+            .ok_or(Error::Invalid("paired info rows"))?;
+        v.insert("orders".into(), serde_json::to_value(recent_orders)?);
+        v.insert("executions".into(), serde_json::to_value(recent_rows)?);
+        v.remove("latest_decisions");
+        v.insert("record_window".into(),serde_json::json!({"limit":64,"order_count":self.state.orders.len(),"execution_count":self.state.rows.len()}));
+        if let Some(s) = v
+            .get_mut("sources")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            s.remove("requests");
+            s.insert(
+                "control_request_count".into(),
+                serde_json::json!(self.state.sources.as_ref().map_or(0, |s| s.requests.len())),
+            );
+        }
+        require(
+            serde_json::to_vec(&value)?.len() <= pm_ctl::RESPONSE_LIMIT.saturating_sub(1024),
+            "paired control view bound",
+        )?;
+        Ok(value)
+    }
+    fn view(&self, resim: bool) -> Result<String> {
+        Ok(serde_json::to_string(&self.info(resim)?)?)
     }
 }
 pub fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
     let resim = command == "paired-resim";
     let owner=match (command,args) {
+        #[cfg(feature="paired-stream")]
+        ("paired-serve",[sources,socket])=>return super::service::serve(Owner::load(dir,false)?,Path::new(sources),Path::new(socket)),
         ("paired-init",[file])=>Owner::init(dir,serde_json::from_slice(&read(Path::new(file),1_048_576)?)?)?,
         ("paired-info"|"paired-resim",[])=>Owner::load(dir,resim)?,
         ("paired-apply",[file])=>{
@@ -258,4 +321,112 @@ pub fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
         _=>return Err(Error::Invalid("paired-init DIR CONFIG.json | paired-apply DIR EVENTS.json | paired-info DIR | paired-resim DIR")),
     };
     owner.view(resim)
+}
+
+#[cfg(all(test, feature = "paired-stream"))]
+mod control_view_tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects
+    )]
+    use super::*;
+    use crate::paired::{
+        sources::{Bindings, PairedBinding},
+        state::{Finality, Input, Kind, Order, Phase, Spec},
+    };
+    #[test]
+    fn maximum_history_and_control_ids_still_fit_the_socket_response_budget() {
+        let root = std::env::temp_dir().join(format!(
+            "pm-paired-view-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let config: Config =
+            serde_json::from_str(include_str!("../../../../fixtures/paired/config.json")).unwrap();
+        let bindings = Bindings {
+            version: 1,
+            reference_provider: [8; 32],
+            symbols: vec![pm_feeds::ReferenceSymbol::Btc],
+            books: [Leg::Up, Leg::Down]
+                .into_iter()
+                .map(|leg| PairedBinding {
+                    market: 1,
+                    leg,
+                    book: pm_feeds::BookBinding {
+                        version: 2,
+                        provider: [7; 32],
+                        condition: [3; 32],
+                        instrument: config.markets[0].token(leg).unwrap().bytes(),
+                    },
+                })
+                .collect(),
+        };
+        let mut owner = Owner::init(&root.join("journal"), config).unwrap();
+        owner
+            .input(1_000_000, Input::StreamStart { uid: 42, bindings })
+            .unwrap();
+        // A rendering-capacity fixture, not execution or ledger evidence.
+        for id in 1..=512 {
+            owner.state.orders.insert(
+                id,
+                Order {
+                    spec: Spec {
+                        id,
+                        market: 1,
+                        leg: Leg::Up,
+                        kind: Kind::Maker,
+                        price_pips: 4000,
+                        qty_micros: 10_000_000,
+                        ready_ms: 1_000_250,
+                        expires_ms: 1_300_000,
+                    },
+                    phase: Phase::Finished,
+                    remaining: 0,
+                    cancel_at: None,
+                    cash_cap: 4_008_192,
+                    spent: 4_000_000,
+                    reason: "source_or_operator_fence".into(),
+                },
+            );
+        }
+        for id in 1..=4096 {
+            owner.state.rows.push(Row {
+                id,
+                order: 1,
+                market: 1,
+                leg: Leg::Up,
+                price_pips: 4000,
+                shares: 10_000_000,
+                cash: 4_000_000,
+                fee: 0,
+                maker: true,
+                at_ms: 1_000_250,
+                status: Finality::Reversed,
+            });
+            owner
+                .state
+                .sources
+                .as_mut()
+                .unwrap()
+                .requests
+                .insert(format!("{}-{id:04}", "a".repeat(123)));
+        }
+        assert!(
+            serde_json::to_vec(&owner.info(false).unwrap())
+                .unwrap()
+                .len()
+                > pm_ctl::RESPONSE_LIMIT
+        );
+        let compact = owner.control_info().unwrap();
+        assert!(serde_json::to_vec(&compact).unwrap().len() < 64 * 1024);
+        assert_eq!(compact["record_window"]["execution_count"], 4096);
+        assert_eq!(compact["sources"]["control_request_count"], 4096);
+        drop(owner);
+        fs::remove_dir_all(root).unwrap();
+    }
 }

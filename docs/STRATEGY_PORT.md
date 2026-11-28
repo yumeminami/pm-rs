@@ -160,6 +160,7 @@ it satisfies a venue's placement grid.
 Each stage needs source-backed decision vectors, failure/boundary cases and an
 executable comparison path. Coverage is reported per stage, not as a completed
 strategy system. Paired recorded-input execution, durable recovery and policy
-resimulation are implemented; the streaming service, raw reference feed boundary,
-window/parameter management, standalone package, calibration and live gates remain
+resimulation are implemented. The [paired-stream service](PAIRED_STREAM_RUNBOOK.md)
+adds authenticated reference facts, both public books and durable control sessions.
+Window/parameter management, standalone package, calibration and live gates remain
 required. See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md).

@@ -2,19 +2,30 @@
 //! This edge owns external schemas; core rules receive typed, explicit facts.
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "market-stream")]
 mod book;
-#[cfg(feature = "market-stream")]
 mod book_parse;
 mod http;
 mod market;
 mod parse;
 mod reader;
+mod reference;
+#[cfg(feature = "reference-stream")]
+mod reference_stream;
+pub use reference::{
+    reference_micros, ReferenceChannel, ReferenceFact, ReferenceFault, ReferenceFrame,
+    ReferenceParser, ReferencePoint, ReferenceSymbol, ReferenceTracker, AUTH_RID, PING_RID,
+    REFERENCE_FRAME_LIMIT, REFERENCE_POINT_LIMIT,
+};
+#[cfg(feature = "reference-stream")]
+pub use reference_stream::{
+    ReferenceConfig, ReferenceCredentials, ReferenceDelivery, ReferenceStatus, ReferenceStream,
+};
 #[cfg(feature = "market-stream")]
 mod stream;
 #[cfg(feature = "market-stream")]
 mod stream_proxy;
 #[cfg(feature = "market-stream")]
+mod ws;
 pub use book::{BookBinding, BookSummary, BookTracker, MarketFact, StreamEvent, FRAME_LIMIT};
 pub use market::{MarketBinding, MarketData, MarketFault, MarketObservation, Route, BODY_LIMIT};
 pub use parse::parse_market;

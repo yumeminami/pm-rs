@@ -22,8 +22,12 @@ An offline `strategy` feature now compares fixed-point fair value, shared portfo
 room, maker quoting and WVM taker proposals against a pinned local Python source
 snapshot. The `paired-paper` feature now drives those decisions through one shared
 account on recorded normalized inputs, including matching, explicit finality,
-durable recovery and policy resimulation. Its real-time feed service and calibration
-remain incomplete. [Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md).
+durable recovery and policy resimulation. The `paired-stream` feature connects
+authenticated Chainlink reference prices and both public books to the same owner,
+with durable sessions, pause/resume and offline recovery. Market rollover,
+execution calibration and live qualification remain incomplete.
+[Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md) or the
+[fixed-market streaming experiment](docs/PAIRED_STREAM_RUNBOOK.md).
 [Source, reproduction and remaining work](docs/STRATEGY_PORT.md).
 It is not ready for live funds.
 

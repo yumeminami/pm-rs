@@ -1,6 +1,7 @@
 //! Bounded public reader; the service owner alone journals and folds its messages.
 //! Mutex guards status and nonblocking reset admission, never network or disk I/O.
 use crate::stream_proxy::Proxy;
+use crate::ws::Connection;
 use crate::{require, BookBinding, Error, Result, StreamEvent, FRAME_LIMIT};
 use futures_util::{SinkExt, StreamExt};
 use pm_types::InstrumentId;
@@ -14,14 +15,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tokio_rustls::{
-    rustls::{self, pki_types::ServerName, ClientConfig, RootCertStore},
-    TlsConnector,
-};
-use tokio_tungstenite::{
-    tungstenite::{protocol::WebSocketConfig, Message},
-    WebSocketStream,
-};
+use tokio_tungstenite::tungstenite::Message;
 
 const QUEUE: usize = 64;
 const WAIT: Duration = Duration::from_millis(100);
@@ -127,59 +121,28 @@ pub struct MarketStream {
     status: Arc<Mutex<ConnectionStatus>>,
     join: Option<JoinHandle<()>>,
 }
-trait Socket: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
-impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Socket for T {}
-type Connection = WebSocketStream<Box<dyn Socket>>;
 async fn connect(
     endpoint: &Endpoint,
     proxy: Option<&Proxy>,
     subscription: &str,
 ) -> std::result::Result<Connection, &'static str> {
-    let socket: Box<dyn Socket> = if let Some(proxy) = proxy {
-        let authority = if endpoint.host.contains(':') {
-            format!("[{}]:{}", endpoint.host, endpoint.port)
-        } else {
-            format!("{}:{}", endpoint.host, endpoint.port)
-        };
-        Box::new(proxy.connect(&authority).await?)
-    } else {
-        let socket = tokio::net::TcpStream::connect((endpoint.host.as_str(), endpoint.port))
-            .await
-            .map_err(|_| "stream-connect")?;
-        socket.set_nodelay(true).map_err(|_| "stream-socket")?;
-        Box::new(socket)
-    };
-    let socket: Box<dyn Socket> = if endpoint.tls {
-        let config =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .map_err(|_| "stream-tls-config")?
-                .with_root_certificates(RootCertStore {
-                    roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-                })
-                .with_no_client_auth();
-        let tls = TlsConnector::from(Arc::new(config));
-        let name = ServerName::try_from(endpoint.host.clone()).map_err(|_| "stream-tls-name")?;
-        Box::new(tls.connect(name, socket).await.map_err(|_| "stream-tls")?)
-    } else {
-        socket
-    };
-    let config = WebSocketConfig::default()
-        .read_buffer_size(8192)
-        .write_buffer_size(0)
-        .max_write_buffer_size(FRAME_LIMIT.saturating_add(1024))
-        .max_message_size(Some(FRAME_LIMIT))
-        .max_frame_size(Some(FRAME_LIMIT));
-    let (mut connection, _) =
-        tokio_tungstenite::client_async_with_config(&endpoint.url, socket, Some(config))
-            .await
-            .map_err(|_| "stream-handshake")?;
+    let mut connection = crate::ws::dial(
+        &endpoint.url,
+        &endpoint.host,
+        endpoint.port,
+        endpoint.tls,
+        proxy,
+        FRAME_LIMIT,
+    )
+    .await
+    .map_err(|error| error.code)?;
     connection
         .send(Message::Text(subscription.to_owned().into()))
         .await
         .map_err(|_| "stream-subscribe")?;
     Ok(connection)
 }
+
 fn update(
     status: &Mutex<ConnectionStatus>,
     generation: u64,

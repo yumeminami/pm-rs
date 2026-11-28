@@ -47,7 +47,7 @@ pub enum MarketFact {
         size: Option<pm_types::Qty>,
     },
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum StreamEvent {
     Connected {

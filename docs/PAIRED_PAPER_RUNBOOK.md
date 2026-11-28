@@ -114,8 +114,9 @@ whole-file retry and SIGKILL after durable decision/fill commit. Limits and desi
 tradeoffs are in [the runtime design](PAIRED_STRATEGY_RUNTIME.md); exact results are
 in [the local validation record](evidence/paired/README.md).
 
-Still required for the complete trading system: authenticated reference ingestion,
-paired market-stream service and raw provenance, current effective parameters,
+The [paired-stream service](PAIRED_STREAM_RUNBOOK.md) now adds authenticated
+reference ingestion, both public books and durable input provenance to this owner.
+Still required for the complete trading system: current effective parameters,
 market discovery/rollover, outcome resolution/redemption, actual-fill calibration,
 standalone strategy/replay artifacts, performance/soak qualification and the live
 gates. This runtime is an executable integration step, not industrial qualification.
