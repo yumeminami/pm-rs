@@ -103,14 +103,22 @@ pub(crate) fn verify(
         expected.domain.chain_id == 137 && expected.domain.version == positions.domain_version(),
         "outbound exchange domain",
     )?;
-    positions.check_order_kind(
+    positions.check_amount(
         if o.side == 0 {
             pm_types::Side::Buy
         } else {
             pm_types::Side::Sell
         },
         receipt.order_type(),
+        expected.buy_budget.is_some(),
     )?;
+    if let Some(b) = expected.buy_budget {
+        require(
+            o.maker_amount == word(&b.cash().micros().to_string())?
+                && o.taker_amount == word(&b.minimum_shares().micros().to_string())?,
+            "outbound budget amounts",
+        )?;
+    }
     let hash =
         pm_sign::order_digest(&expected.domain, &o).map_err(|_| Error::Field("order digest"))?;
     let signature = hex::decode(

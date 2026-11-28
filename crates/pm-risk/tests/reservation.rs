@@ -94,7 +94,7 @@ fn sell_holds_and_returns_shares() {
     let RiskDecision::Reserved(mut r) = reserve(&order) else {
         panic!("expected reservation")
     };
-    assert_eq!(r.held(), Hold::Shares(Some(order.size())));
+    assert_eq!(r.held(), Hold::Shares(Some(order.signed_shares())));
     assert_eq!(r.apply(cash(1)), Err(TypesError::OutOfRange));
     r.apply(Hold::Shares(Some(Qty::new(2_000_000).unwrap())))
         .unwrap();
@@ -135,7 +135,7 @@ fn booked_buy_fills_spend_the_same_collateral_from_the_reservation() {
             );
         }
         assert_eq!(ledger.cash(), Micros::new(closing_cash));
-        assert_eq!(ledger.inventory(), Some(order.size()));
+        assert_eq!(ledger.inventory(), Some(order.signed_shares()));
     }
 }
 
@@ -145,7 +145,7 @@ fn fully_spent_sell_releases_no_shares_on_match() {
     let RiskDecision::Reserved(mut r) = reserve(&order) else {
         panic!("expected reservation")
     };
-    r.apply(Hold::Shares(Some(order.size()))).unwrap();
+    r.apply(Hold::Shares(Some(order.signed_shares()))).unwrap();
     assert_eq!(r.held(), Hold::Shares(None));
     assert_eq!(r.release(ReleaseReason::Matched), Ok(Hold::Shares(None)));
 }

@@ -279,6 +279,15 @@ impl Account {
                 );
             let mut counters = order.executed;
             if first {
+                if order.intent.budget().is_some() {
+                    counters.gross_cash = Some(
+                        counters
+                            .gross_cash
+                            .unwrap_or(0)
+                            .checked_add(decision.input.collateral_micros)
+                            .ok_or(TypesError::Overflow)?,
+                    );
+                }
                 counters.gross = counters
                     .gross
                     .checked_add(decision.input.quantity_micros)
@@ -316,16 +325,25 @@ impl Account {
                 ledger.available_shares()?.micros(),
                 Some((order.input.id, counters, reconcile)),
             )?;
-            let limit = bounded_notional(
-                order.intent.price(),
-                decision.input.quantity_micros,
-                order.intent.side() == Side::Buy,
-            )?;
+            let limit = if let Some(b) = order.intent.budget() {
+                b.cash_limit(pm_types::Qty::new(decision.input.quantity_micros)?)?
+                    .micros()
+            } else {
+                bounded_notional(
+                    order.intent.price(),
+                    decision.input.quantity_micros,
+                    order.intent.side() == Side::Buy,
+                )?
+            };
             let worse_price = match order.intent.side() {
                 Side::Buy => decision.input.collateral_micros > limit,
                 Side::Sell => decision.input.collateral_micros < limit,
             };
-            let alarm = counters.gross > order.intent.size().micros()
+            let overfill = match order.intent.budget() {
+                Some(b) => counters.gross_cash.unwrap_or(0) > b.cash().micros(),
+                None => counters.gross > order.intent.signed_shares().micros(),
+            };
+            let alarm = overfill
                 || counters.cash_fees > order.input.cash_fee_cap
                 || counters.share_fees > order.input.share_fee_cap
                 || cash < 0

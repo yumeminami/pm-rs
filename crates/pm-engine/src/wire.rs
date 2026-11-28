@@ -22,10 +22,8 @@ pub fn signer() -> Result<pm_sign::EoaSigner> {
 }
 pub(crate) fn order(input: &Input, identity: &crate::identity::Identity) -> Result<pm_sign::Order> {
     let intent = input.intent()?;
-    identity
-        .positions()?
-        .check_order_kind(intent.side(), intent.order_type())?;
-    let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
+    identity.positions()?.check_intent(intent)?;
+    let (maker, taker) = pm_oms::intent_amounts(intent)?;
     Ok(pm_sign::Order {
         salt: pm_sign::word(&input.salt.to_be_bytes())?,
         maker: identity.maker,
@@ -48,7 +46,7 @@ fn envelope(
     numeric_salt: bool,
 ) -> Result<Vec<u8>> {
     let intent = input.intent()?;
-    let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
+    let (maker, taker) = pm_oms::intent_amounts(intent)?;
     // Official V2 serializers require a JSON number here. Keep the old mock
     // representation byte-for-byte for replay of formats 1–3.
     let salt = if numeric_salt {
@@ -223,7 +221,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
         InstrumentId::from_decimal_str(&observed.asset_id)? == order.intent.instrument()
             && observed.side == order.input.side
             && Price::from_decimal_str(&observed.price)? == order.intent.price()
-            && Qty::from_decimal_str(&observed.original_size)? == order.intent.size()
+            && Qty::from_decimal_str(&observed.original_size)? == order.intent.signed_shares()
             && observed.expiration.parse::<u64>().ok() == Some(order.input.expiration)
             && observed.order_type == order.input.order_type,
         "order economics mismatch",
@@ -232,7 +230,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
     require(
         (amount >= order.matched
             || (order.version >= 2 && order.executed.reversed > 0 && amount == order.executed.net))
-            && amount <= order.intent.size().micros(),
+            && (order.intent.budget().is_some() || amount <= order.intent.signed_shares().micros()),
         "cumulative fill mismatch",
     )?;
     require(
@@ -242,11 +240,20 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
     if order.version >= 2 && order.reconcile_needed && observed.status == "LIVE" {
         require(
             amount >= order.matched.max(order.executed.gross)
-                && (!order.terminal() || amount == order.intent.size().micros()),
+                && (!order.terminal()
+                    || (order.intent.budget().is_none()
+                        && amount == order.intent.signed_shares().micros())),
             "resting quantity increased after reversal",
         )?;
     }
-    let event = if amount == order.intent.size().micros() {
+    let event = if order.intent.budget().is_some() {
+        match observed.status.as_str() {
+            "MATCHED" => OrderEvent::Full(Qty::new(amount)?),
+            "CANCELED" => OrderEvent::Canceled(Qty::new(amount).ok()),
+            _ if amount > 0 => OrderEvent::Partial(Qty::new(amount)?),
+            _ => OrderEvent::Adopted,
+        }
+    } else if amount == order.intent.signed_shares().micros() {
         OrderEvent::Full(Qty::new(amount)?)
     } else if observed.status == "CANCELED" {
         OrderEvent::Canceled(Qty::new(amount).ok())

@@ -83,11 +83,27 @@ pub fn check_market(
     market: MarketMeta,
     bounds: Bounds,
 ) -> Result<(), MarketRejection> {
+    let mut policy_size = intent.signed_shares();
+    if let Some(budget) = intent.budget() {
+        if budget.tick() != market.tick {
+            return Err(MarketRejection::Tick);
+        }
+        // Market minimum is validated in whole 0.01 shares. Flooring only this
+        // policy comparison preserves that threshold without rounding wire shares.
+        policy_size = Qty::new(
+            policy_size
+                .micros()
+                .checked_div(10_000)
+                .and_then(|n| n.checked_mul(10_000))
+                .ok_or(MarketRejection::Size)?,
+        )
+        .map_err(|_| MarketRejection::Size)?;
+    }
     check_market_terms(
         market,
         intent.instrument(),
         intent.price(),
-        intent.size(),
+        policy_size,
         intent.order_type(),
         intent.expiration(),
         bounds,

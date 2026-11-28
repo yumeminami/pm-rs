@@ -310,11 +310,7 @@ impl Account {
                             .ok_or(Error::Invalid("market clock unavailable"))?;
                         match input.intent() {
                             Ok(intent)
-                                if self
-                                    .identity
-                                    .positions()?
-                                    .check_order_kind(intent.side(), intent.order_type())
-                                    .is_err() =>
+                                if self.identity.positions()?.check_intent(intent).is_err() =>
                             {
                                 Some("CollateralBudgetUnsupported".into())
                             }

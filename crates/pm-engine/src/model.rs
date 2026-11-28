@@ -15,7 +15,10 @@ pub struct Input {
     pub token: String,
     pub side: String,
     pub price: String,
+    #[serde(default)]
     pub size: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buy_budget: Option<BuyBudgetInput>,
     pub order_type: String,
     pub expiration: u64,
     pub salt: u64,
@@ -25,30 +28,61 @@ pub struct Input {
     #[serde(default)]
     pub share_fee_cap: i64,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BuyBudgetInput {
+    pub version: u8,
+    pub cash: String,
+    pub tick: String,
+}
 impl Input {
     pub fn intent(&self) -> Result<Intent> {
         require(
             self.cash_fee_cap >= 0 && self.share_fee_cap >= 0,
             "negative fee cap",
         )?;
-        Ok(Intent::new(
-            IntentId::new(self.id)?,
-            InstrumentId::from_decimal_str(&self.token)?,
-            match self.side.as_str() {
-                "BUY" => Side::Buy,
-                "SELL" => Side::Sell,
-                _ => return Err(Error::Invalid("side")),
-            },
-            Price::from_decimal_str(&self.price)?,
-            Qty::from_decimal_str(&self.size)?,
-            match self.order_type.as_str() {
-                "GTD" => OrderType::Gtd,
-                "FAK" => OrderType::Fak,
-                "FOK" => OrderType::Fok,
-                _ => return Err(Error::Invalid("order type")),
-            },
-            UnixSeconds::new(self.expiration),
-        )?)
+        let id = IntentId::new(self.id)?;
+        let token = InstrumentId::from_decimal_str(&self.token)?;
+        let side = match self.side.as_str() {
+            "BUY" => Side::Buy,
+            "SELL" => Side::Sell,
+            _ => return Err(Error::Invalid("side")),
+        };
+        let price = Price::from_decimal_str(&self.price)?;
+        let kind = match self.order_type.as_str() {
+            "GTD" => OrderType::Gtd,
+            "FAK" => OrderType::Fak,
+            "FOK" => OrderType::Fok,
+            _ => return Err(Error::Invalid("order type")),
+        };
+        match &self.buy_budget {
+            Some(b) => {
+                require(b.version == 1, "unsupported buy budget version")?;
+                require(
+                    self.size.is_empty() && side == Side::Buy && self.expiration == 0,
+                    "budget requires BUY, no size, and zero expiration",
+                )?;
+                Ok(Intent::buy_budget(
+                    id,
+                    token,
+                    BuyBudget::new(
+                        Micros::from_decimal_str(&b.cash)?,
+                        price,
+                        Price::from_decimal_str(&b.tick)?,
+                    )?,
+                    kind,
+                )?)
+            }
+            None => Ok(Intent::new(
+                id,
+                token,
+                side,
+                price,
+                Qty::from_decimal_str(&self.size)?,
+                kind,
+                UnixSeconds::new(self.expiration),
+            )?),
+        }
     }
 }
 
@@ -85,6 +119,8 @@ pub struct ExecutionStats {
     pub cash_fees: i64,
     pub share_fees: i64,
     pub reversed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gross_cash: Option<i64>,
 }
 
 pub struct Order {
@@ -128,7 +164,10 @@ impl Order {
         if self.version == 1 {
             return Ok(self.held());
         }
-        let size = self.intent.size().micros();
+        if let Some(budget) = self.intent.budget() {
+            return self.budget_hold(budget, executed, reconcile_needed);
+        }
+        let size = self.intent.signed_shares().micros();
         let matched = self.matched.max(self.discovery.quantity);
         let consumed = executed.gross.max(matched);
         let remaining = if self.terminal() {
@@ -176,6 +215,34 @@ impl Order {
                 Some(Qty::new(amount)?)
             }),
         })
+    }
+    fn budget_hold(
+        &self,
+        budget: BuyBudget,
+        executed: ExecutionStats,
+        reconcile: bool,
+    ) -> Result<Hold> {
+        let missing = self.matched.max(self.discovery.quantity) > executed.gross;
+        if self.terminal() && !missing && !reconcile && !self.discovery.pending() {
+            return Ok(Hold::Cash(Micros::new(0)));
+        }
+        let cash = if reconcile {
+            budget.cash().micros()
+        } else {
+            budget
+                .cash()
+                .micros()
+                .saturating_sub(executed.gross_cash.unwrap_or(0))
+                .max(0)
+        };
+        let fee = self
+            .input
+            .cash_fee_cap
+            .saturating_sub(executed.cash_fees)
+            .max(0);
+        Ok(Hold::Cash(Micros::new(
+            cash.checked_add(fee).ok_or(TypesError::Overflow)?,
+        )))
     }
 }
 
@@ -298,9 +365,7 @@ impl Account {
     }
     pub fn reserve(&self, input: &Input) -> Result<Reservation> {
         let intent = input.intent()?;
-        self.identity
-            .positions()?
-            .check_order_kind(intent.side(), intent.order_type())?;
+        self.identity.positions()?.check_intent(intent)?;
         self.market_order_allowed(input)?;
         require(!self.orders.contains_key(&input.id), "duplicate intent")?;
         require(
@@ -312,6 +377,10 @@ impl Account {
             None => Price::from_decimal_str(&self.opening.tick)?,
         };
         price_on_market_tick(intent.price(), tick)?;
+        require(
+            intent.budget().is_none_or(|b| b.tick() == tick),
+            "budget tick mismatch",
+        )?;
         require(
             intent.instrument() == InstrumentId::from_decimal_str(&self.opening.token)?,
             "different instrument",
@@ -382,7 +451,8 @@ impl Account {
             .ok_or(Error::Invalid("unknown intent"))?;
         require(
             observation.matched >= order.matched
-                && observation.matched <= order.intent.size().micros(),
+                && (order.intent.budget().is_some()
+                    || observation.matched <= order.intent.signed_shares().micros()),
             "bad cumulative fill",
         )?;
         let delta = observation
@@ -446,12 +516,21 @@ impl Account {
                 .orders
                 .values()
                 .any(|order| order.state == OrderState::UnknownHeld);
-        let orders: Vec<_> = self.orders.values().map(|o| Ok(serde_json::json!({
+        let orders: Vec<_> = self.orders.values().map(|o| {
+            let mut value = serde_json::json!({
             "id": o.input.id, "hash": format!("0x{}", hex::encode(o.hash)), "state": format!("{:?}", o.state),
             "matched_micros": o.matched, "executed_micros":o.executed.gross,"net_filled_micros":o.executed.net,"needs_reconcile":o.reconcile_needed,
             "discovered_trades":o.discovery.trades.len(),"discovery_pending":o.discovery.pending(),"discovery_cursor":o.discovery.cursor,"discovery_error":o.discovery.error,
             "held": match o.risk_hold()? { Hold::Cash(n) => n.micros(), Hold::Shares(n) => n.map_or(0, Qty::micros) }
-        }))).collect::<Result<_>>()?;
+            });
+            if let Some(b) = o.intent.budget() {
+                let fields = value.as_object_mut().ok_or(Error::Invalid("order summary object"))?;
+                fields.insert("buy_budget_micros".into(), serde_json::json!(b.cash().micros()));
+                fields.insert("signed_minimum_share_micros".into(), serde_json::json!(b.minimum_shares().micros()));
+                fields.insert("executed_cash_micros".into(), serde_json::json!(o.executed.gross_cash.unwrap_or(0)));
+            }
+            Ok(value)
+        }).collect::<Result<_>>()?;
         let (ledger_cash, inventory) = if self.opening.version == 1 {
             (
                 self.ledger.cash().micros(),

@@ -48,9 +48,23 @@ impl PositionLedger {
         }
     }
     pub fn check_order_kind(self, side: Side, kind: OrderType) -> Result<()> {
+        self.check_amount(side, kind, false)
+    }
+    pub fn check_intent(self, intent: pm_types::Intent) -> Result<()> {
+        self.check_amount(
+            intent.side(),
+            intent.order_type(),
+            intent.budget().is_some(),
+        )
+    }
+    pub(crate) fn check_amount(self, side: Side, kind: OrderType, budget: bool) -> Result<()> {
         require(
-            self.is_ctf() || side != Side::Buy || kind == OrderType::Gtd,
-            "ExchangeV3 FAK/FOK BUY requires collateral-budget accounting",
+            budget == (!self.is_ctf() && side == Side::Buy && kind != OrderType::Gtd),
+            if budget {
+                "collateral-budget/order protocol mismatch"
+            } else {
+                "ExchangeV3 FAK/FOK BUY requires collateral-budget accounting"
+            },
         )
     }
 }

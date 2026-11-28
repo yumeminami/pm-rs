@@ -1151,9 +1151,22 @@ binding versions still select owner/session policy (1/2), and their nested balan
 binding and policy digest commit the position ledger and selected contracts.
 V3 receipt execution IDs use `exchange-v3:137:0x<transaction>`; legacy CTF IDs
 retain `ctf-v2:137:0x<transaction>`. Neither prefix can supply another account's
-settlement. Market decisions can record `CollateralBudgetUnsupported` for V3
-FAK/FOK BUY. See [the V3 design](docs/EXCHANGE_V3.md) for admission limits and
+settlement. Market decisions retain `CollateralBudgetUnsupported` for V3
+FAK/FOK BUY without an explicit budget. See [the V3 design](docs/EXCHANGE_V3.md) for admission limits and
 [independent evidence](docs/evidence/v3/README.md) for compatibility checks.
+
+Budget schema 1 adds `buy_budget: {version: 1, cash: decimal-string, tick:
+decimal-string}` to an Input, mutually exclusive with nonempty `size`. Unknown
+budget versions are invalid. Cash excludes the existing fee cap. Only authenticated
+ExchangeV3 BUY FAK/FOK accounts can prepare it. Old Input readers reject the new
+field; old share inputs serialize identically. Account formats 4/5 are unchanged.
+The derived Intent contains both cash and the SDK-rounded signed minimum shares.
+Budget execution decisions add `counters.gross_cash` in microcollateral, incremented
+once per execution identity, never inferred from `matched` shares. The field is
+absent for legacy orders, preserving old decision bytes. Replay recomputes it
+from committed execution evidence; altering or omitting it fails comparison.
+Budget `matched`/`gross`/`net` remain microshares and may exceed the signed minimum.
+See [budget design and verification](docs/BUY_BUDGET.md).
 
 R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and

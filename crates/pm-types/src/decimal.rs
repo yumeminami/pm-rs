@@ -2,7 +2,7 @@
 //! Parsing checks scale and range. Formatting stages digits on the stack so a
 //! short destination stays intact. Binary floating point would lose precision.
 
-use crate::{InstrumentId, Price, Qty, TypesError};
+use crate::{InstrumentId, Micros, Price, Qty, TypesError};
 use TypesError::{BufferTooSmall, Format, Overflow, Precision};
 
 fn digit(byte: u8) -> Result<u8, TypesError> {
@@ -92,6 +92,13 @@ impl Qty {
     /// Twenty bytes accommodate every size.
     pub fn write_decimal(self, buf: &mut [u8]) -> Result<&str, TypesError> {
         write_fixed(self.micros().unsigned_abs(), 6, buf)
+    }
+}
+impl Micros {
+    pub fn from_decimal_str(input: &str) -> Result<Self, TypesError> {
+        Ok(Self::new(
+            i64::try_from(parse_fixed(input, 6)?).map_err(|_| Overflow)?,
+        ))
     }
 }
 impl InstrumentId {

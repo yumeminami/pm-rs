@@ -19,8 +19,7 @@ impl MarketOrder {
         pm_oms::check_market(intent, self.metadata, bounds)
             .map_err(|_| Error::Field("venue market LocalPolicy"))?;
         let (maker, taker) =
-            pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())
-                .map_err(|_| Error::Field("venue market amounts"))?;
+            pm_oms::intent_amounts(intent).map_err(|_| Error::Field("venue market amounts"))?;
         let maker = pm_sign::word(&maker.micros().to_be_bytes())
             .map_err(|_| Error::Field("venue market maker amount"))?;
         let taker = pm_sign::word(&taker.micros().to_be_bytes())
@@ -34,6 +33,10 @@ impl MarketOrder {
                 && maker == expected.order.maker_amount
                 && taker == expected.order.taker_amount,
             "venue market/order binding",
+        )?;
+        require(
+            intent.budget() == expected.buy_budget,
+            "venue market/budget binding",
         )
     }
 }

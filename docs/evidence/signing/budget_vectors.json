@@ -1,0 +1,459 @@
+{
+  "client": "polymarket-client==0.20.1",
+  "provenance": "Offline official SDK; external metadata stub; no live acceptance evidence",
+  "sources": {
+    "polymarket._internal.actions.orders.market": "1e373ee5207426201cff4687c7dbaf4b2094483c4fda094da4c20065b0cd9fe0",
+    "polymarket._internal.actions.orders.context": "fed516e6ac4552f6b14e093ddc8e8bda0e16812c1afb967a5317d9a63f5514da",
+    "polymarket._internal.actions.orders.math": "ebd9982f09abce3d5ac99fc66a3b5f7108caa2a24e0dce6df17d0b7bd232aaa7",
+    "polymarket._internal.actions.orders.typed_data": "bc54d550dacee91f7b86481305a7b4ce23998f8b2ca1f635a097c0b317f88ba2",
+    "polymarket._internal.wallet": "a18ee84f3614970e654325b9f5394b21df1188ecb7849c00f00d946501436f26"
+  },
+  "rounding": [
+    {
+      "cash": "0.01",
+      "price": "0.7",
+      "tick": "0.1",
+      "accepted": false
+    },
+    {
+      "cash": "0.02",
+      "price": "0.7",
+      "tick": "0.1",
+      "accepted": false
+    },
+    {
+      "cash": "1",
+      "price": "0.7",
+      "tick": "0.1",
+      "accepted": false
+    },
+    {
+      "cash": "2.20",
+      "price": "0.7",
+      "tick": "0.1",
+      "accepted": false
+    },
+    {
+      "cash": "12345.67",
+      "price": "0.7",
+      "tick": "0.1",
+      "accepted": true,
+      "maker": 12345670000,
+      "taker": 17636671000
+    },
+    {
+      "cash": "1000000000.34",
+      "price": "0.7",
+      "tick": "0.1",
+      "accepted": true,
+      "maker": 1000000000340000,
+      "taker": 1428571429057000
+    },
+    {
+      "cash": "0.01",
+      "price": "0.43",
+      "tick": "0.01",
+      "accepted": false
+    },
+    {
+      "cash": "0.02",
+      "price": "0.43",
+      "tick": "0.01",
+      "accepted": false
+    },
+    {
+      "cash": "1",
+      "price": "0.43",
+      "tick": "0.01",
+      "accepted": true,
+      "maker": 1000000,
+      "taker": 2325500
+    },
+    {
+      "cash": "2.20",
+      "price": "0.43",
+      "tick": "0.01",
+      "accepted": true,
+      "maker": 2200000,
+      "taker": 5116200
+    },
+    {
+      "cash": "12345.67",
+      "price": "0.43",
+      "tick": "0.01",
+      "accepted": true,
+      "maker": 12345670000,
+      "taker": 28710860400
+    },
+    {
+      "cash": "1000000000.34",
+      "price": "0.43",
+      "tick": "0.01",
+      "accepted": true,
+      "maker": 1000000000340000,
+      "taker": 2325581396139500
+    },
+    {
+      "cash": "0.01",
+      "price": "0.127",
+      "tick": "0.001",
+      "accepted": true,
+      "maker": 10000,
+      "taker": 78740
+    },
+    {
+      "cash": "0.02",
+      "price": "0.127",
+      "tick": "0.001",
+      "accepted": true,
+      "maker": 20000,
+      "taker": 157480
+    },
+    {
+      "cash": "1",
+      "price": "0.127",
+      "tick": "0.001",
+      "accepted": true,
+      "maker": 1000000,
+      "taker": 7874010
+    },
+    {
+      "cash": "2.20",
+      "price": "0.127",
+      "tick": "0.001",
+      "accepted": true,
+      "maker": 2200000,
+      "taker": 17322830
+    },
+    {
+      "cash": "12345.67",
+      "price": "0.127",
+      "tick": "0.001",
+      "accepted": true,
+      "maker": 12345670000,
+      "taker": 97210000000
+    },
+    {
+      "cash": "1000000000.34",
+      "price": "0.127",
+      "tick": "0.001",
+      "accepted": true,
+      "maker": 1000000000340000,
+      "taker": 7874015750708660
+    },
+    {
+      "cash": "0.01",
+      "price": "0.0123",
+      "tick": "0.0001",
+      "accepted": true,
+      "maker": 10000,
+      "taker": 813008
+    },
+    {
+      "cash": "0.02",
+      "price": "0.0123",
+      "tick": "0.0001",
+      "accepted": true,
+      "maker": 20000,
+      "taker": 1626016
+    },
+    {
+      "cash": "1",
+      "price": "0.0123",
+      "tick": "0.0001",
+      "accepted": true,
+      "maker": 1000000,
+      "taker": 81300813
+    },
+    {
+      "cash": "2.20",
+      "price": "0.0123",
+      "tick": "0.0001",
+      "accepted": true,
+      "maker": 2200000,
+      "taker": 178861788
+    },
+    {
+      "cash": "12345.67",
+      "price": "0.0123",
+      "tick": "0.0001",
+      "accepted": true,
+      "maker": 12345670000,
+      "taker": 1003713008130
+    },
+    {
+      "cash": "1000000000.34",
+      "price": "0.0123",
+      "tick": "0.0001",
+      "accepted": true,
+      "maker": 1000000000340000,
+      "taker": 81300813035772357
+    }
+  ],
+  "orders": [
+    {
+      "mode": "eoa",
+      "kind": "FAK",
+      "private_key": "0x0202020202020202020202020202020202020202020202020202020202020202",
+      "authorizer": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+      "exchange": "0xe3333700ca9d93003f00f0f71f8515005f6c00aa",
+      "fields": {
+        "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+        "expiration": "0",
+        "maker": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+        "makerAmount": "2200000",
+        "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "salt": "1",
+        "side": 0,
+        "signatureType": 0,
+        "signer": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+        "takerAmount": "5116200",
+        "timestamp": "1700000000000",
+        "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+      },
+      "envelope": {
+        "deferExec": false,
+        "order": {
+          "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+          "expiration": "0",
+          "maker": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+          "makerAmount": "2200000",
+          "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "salt": 1,
+          "side": "BUY",
+          "signature": "0x5a5017eccc67e59bb227160dad7e8728497a6e3230e4e8f2611412fa9de675987f8def39455c817c11df4f5c9e8b8b234a48e4c9da983b3c74ade6791809b1f31c",
+          "signatureType": 0,
+          "signer": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+          "takerAmount": "5116200",
+          "timestamp": "1700000000000",
+          "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+        },
+        "orderType": "FAK",
+        "owner": "discovery-public-test-owner"
+      },
+      "order_digest": "0xd89f3a4568fe8b0ab2635961353f3654bff2cf994211decab1d54ea1d97baef1",
+      "signature": "0x5a5017eccc67e59bb227160dad7e8728497a6e3230e4e8f2611412fa9de675987f8def39455c817c11df4f5c9e8b8b234a48e4c9da983b3c74ade6791809b1f31c",
+      "inner_signature": "0x5a5017eccc67e59bb227160dad7e8728497a6e3230e4e8f2611412fa9de675987f8def39455c817c11df4f5c9e8b8b234a48e4c9da983b3c74ade6791809b1f31c"
+    },
+    {
+      "mode": "eoa",
+      "kind": "FOK",
+      "private_key": "0x0202020202020202020202020202020202020202020202020202020202020202",
+      "authorizer": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+      "exchange": "0xe3333700ca9d93003f00f0f71f8515005f6c00aa",
+      "fields": {
+        "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+        "expiration": "0",
+        "maker": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+        "makerAmount": "2200000",
+        "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "salt": "1",
+        "side": 0,
+        "signatureType": 0,
+        "signer": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+        "takerAmount": "5116200",
+        "timestamp": "1700000000000",
+        "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+      },
+      "envelope": {
+        "deferExec": false,
+        "order": {
+          "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+          "expiration": "0",
+          "maker": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+          "makerAmount": "2200000",
+          "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "salt": 1,
+          "side": "BUY",
+          "signature": "0x5a5017eccc67e59bb227160dad7e8728497a6e3230e4e8f2611412fa9de675987f8def39455c817c11df4f5c9e8b8b234a48e4c9da983b3c74ade6791809b1f31c",
+          "signatureType": 0,
+          "signer": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+          "takerAmount": "5116200",
+          "timestamp": "1700000000000",
+          "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+        },
+        "orderType": "FOK",
+        "owner": "discovery-public-test-owner"
+      },
+      "order_digest": "0xd89f3a4568fe8b0ab2635961353f3654bff2cf994211decab1d54ea1d97baef1",
+      "signature": "0x5a5017eccc67e59bb227160dad7e8728497a6e3230e4e8f2611412fa9de675987f8def39455c817c11df4f5c9e8b8b234a48e4c9da983b3c74ade6791809b1f31c",
+      "inner_signature": "0x5a5017eccc67e59bb227160dad7e8728497a6e3230e4e8f2611412fa9de675987f8def39455c817c11df4f5c9e8b8b234a48e4c9da983b3c74ade6791809b1f31c"
+    },
+    {
+      "mode": "owner",
+      "kind": "FAK",
+      "private_key": "0x0202020202020202020202020202020202020202020202020202020202020202",
+      "authorizer": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+      "exchange": "0xe3333700ca9d93003f00f0f71f8515005f6c00aa",
+      "fields": {
+        "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+        "expiration": "0",
+        "maker": "0xabababababababababababababababababababab",
+        "makerAmount": "2200000",
+        "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "salt": "1",
+        "side": 0,
+        "signatureType": 3,
+        "signer": "0xabababababababababababababababababababab",
+        "takerAmount": "5116200",
+        "timestamp": "1700000000000",
+        "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+      },
+      "envelope": {
+        "deferExec": false,
+        "order": {
+          "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+          "expiration": "0",
+          "maker": "0xabababababababababababababababababababab",
+          "makerAmount": "2200000",
+          "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "salt": 1,
+          "side": "BUY",
+          "signature": "0x441400aec305788d22ba63a6f445d703ac226e648f5c5f458382e604afbfca93556b3ce582a360eba5f08c46d28ded2dea9a15ff205c41d81edcf987f76e58a41b466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba",
+          "signatureType": 3,
+          "signer": "0xabababababababababababababababababababab",
+          "takerAmount": "5116200",
+          "timestamp": "1700000000000",
+          "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+        },
+        "orderType": "FAK",
+        "owner": "discovery-public-test-owner"
+      },
+      "order_digest": "0x5d5b272d973c1402e298c2c073d9ff7753b68d85bbfeb23b1447c3f3dd7eb100",
+      "signature": "0x441400aec305788d22ba63a6f445d703ac226e648f5c5f458382e604afbfca93556b3ce582a360eba5f08c46d28ded2dea9a15ff205c41d81edcf987f76e58a41b466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba",
+      "inner_signature": "0x441400aec305788d22ba63a6f445d703ac226e648f5c5f458382e604afbfca93556b3ce582a360eba5f08c46d28ded2dea9a15ff205c41d81edcf987f76e58a41b466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba"
+    },
+    {
+      "mode": "owner",
+      "kind": "FOK",
+      "private_key": "0x0202020202020202020202020202020202020202020202020202020202020202",
+      "authorizer": "0x5050a4f4b3f9338c3472dcc01a87c76a144b3c9c",
+      "exchange": "0xe3333700ca9d93003f00f0f71f8515005f6c00aa",
+      "fields": {
+        "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+        "expiration": "0",
+        "maker": "0xabababababababababababababababababababab",
+        "makerAmount": "2200000",
+        "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "salt": "1",
+        "side": 0,
+        "signatureType": 3,
+        "signer": "0xabababababababababababababababababababab",
+        "takerAmount": "5116200",
+        "timestamp": "1700000000000",
+        "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+      },
+      "envelope": {
+        "deferExec": false,
+        "order": {
+          "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+          "expiration": "0",
+          "maker": "0xabababababababababababababababababababab",
+          "makerAmount": "2200000",
+          "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "salt": 1,
+          "side": "BUY",
+          "signature": "0x441400aec305788d22ba63a6f445d703ac226e648f5c5f458382e604afbfca93556b3ce582a360eba5f08c46d28ded2dea9a15ff205c41d81edcf987f76e58a41b466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba",
+          "signatureType": 3,
+          "signer": "0xabababababababababababababababababababab",
+          "takerAmount": "5116200",
+          "timestamp": "1700000000000",
+          "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+        },
+        "orderType": "FOK",
+        "owner": "discovery-public-test-owner"
+      },
+      "order_digest": "0x5d5b272d973c1402e298c2c073d9ff7753b68d85bbfeb23b1447c3f3dd7eb100",
+      "signature": "0x441400aec305788d22ba63a6f445d703ac226e648f5c5f458382e604afbfca93556b3ce582a360eba5f08c46d28ded2dea9a15ff205c41d81edcf987f76e58a41b466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba",
+      "inner_signature": "0x441400aec305788d22ba63a6f445d703ac226e648f5c5f458382e604afbfca93556b3ce582a360eba5f08c46d28ded2dea9a15ff205c41d81edcf987f76e58a41b466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba"
+    },
+    {
+      "mode": "session",
+      "kind": "FAK",
+      "private_key": "0x0303030303030303030303030303030303030303030303030303030303030303",
+      "authorizer": "0x3325a78425f17a7e487eb5666b2bfd93abb06c70",
+      "exchange": "0xe3333700ca9d93003f00f0f71f8515005f6c00aa",
+      "fields": {
+        "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+        "expiration": "0",
+        "maker": "0xabababababababababababababababababababab",
+        "makerAmount": "2200000",
+        "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "salt": "1",
+        "side": 0,
+        "signatureType": 3,
+        "signer": "0xabababababababababababababababababababab",
+        "takerAmount": "5116200",
+        "timestamp": "1700000000000",
+        "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+      },
+      "envelope": {
+        "deferExec": false,
+        "order": {
+          "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+          "expiration": "0",
+          "maker": "0xabababababababababababababababababababab",
+          "makerAmount": "2200000",
+          "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "salt": 1,
+          "side": "BUY",
+          "signature": "0x0000000000000000000000003325a78425f17a7e487eb5666b2bfd93abb06c7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000013d4db63167366667d85cb6b8458a3e77d3c332975ad8dae3fc1931c62d44b2929b3b81449c8857de184f60c4e09fa610191756b5d10dd0cad6c1695f7bd2949f3c1c466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba0000006492649264926492649264926492649264926492649264926492649264926492",
+          "signatureType": 3,
+          "signer": "0xabababababababababababababababababababab",
+          "takerAmount": "5116200",
+          "timestamp": "1700000000000",
+          "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+        },
+        "orderType": "FAK",
+        "owner": "discovery-public-test-owner"
+      },
+      "order_digest": "0x5d5b272d973c1402e298c2c073d9ff7753b68d85bbfeb23b1447c3f3dd7eb100",
+      "signature": "0x0000000000000000000000003325a78425f17a7e487eb5666b2bfd93abb06c7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000013d4db63167366667d85cb6b8458a3e77d3c332975ad8dae3fc1931c62d44b2929b3b81449c8857de184f60c4e09fa610191756b5d10dd0cad6c1695f7bd2949f3c1c466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba0000006492649264926492649264926492649264926492649264926492649264926492",
+      "inner_signature": "0x4db63167366667d85cb6b8458a3e77d3c332975ad8dae3fc1931c62d44b2929b3b81449c8857de184f60c4e09fa610191756b5d10dd0cad6c1695f7bd2949f3c1c466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba"
+    },
+    {
+      "mode": "session",
+      "kind": "FOK",
+      "private_key": "0x0303030303030303030303030303030303030303030303030303030303030303",
+      "authorizer": "0x3325a78425f17a7e487eb5666b2bfd93abb06c70",
+      "exchange": "0xe3333700ca9d93003f00f0f71f8515005f6c00aa",
+      "fields": {
+        "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+        "expiration": "0",
+        "maker": "0xabababababababababababababababababababab",
+        "makerAmount": "2200000",
+        "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "salt": "1",
+        "side": 0,
+        "signatureType": 3,
+        "signer": "0xabababababababababababababababababababab",
+        "takerAmount": "5116200",
+        "timestamp": "1700000000000",
+        "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+      },
+      "envelope": {
+        "deferExec": false,
+        "order": {
+          "builder": "0xbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+          "expiration": "0",
+          "maker": "0xabababababababababababababababababababab",
+          "makerAmount": "2200000",
+          "metadata": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "salt": 1,
+          "side": "BUY",
+          "signature": "0x0000000000000000000000003325a78425f17a7e487eb5666b2bfd93abb06c7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000013d4db63167366667d85cb6b8458a3e77d3c332975ad8dae3fc1931c62d44b2929b3b81449c8857de184f60c4e09fa610191756b5d10dd0cad6c1695f7bd2949f3c1c466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba0000006492649264926492649264926492649264926492649264926492649264926492",
+          "signatureType": 3,
+          "signer": "0xabababababababababababababababababababab",
+          "takerAmount": "5116200",
+          "timestamp": "1700000000000",
+          "tokenId": "483658073380911891008354985578278634084779236756921550288614049073602756608"
+        },
+        "orderType": "FOK",
+        "owner": "discovery-public-test-owner"
+      },
+      "order_digest": "0x5d5b272d973c1402e298c2c073d9ff7753b68d85bbfeb23b1447c3f3dd7eb100",
+      "signature": "0x0000000000000000000000003325a78425f17a7e487eb5666b2bfd93abb06c7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000013d4db63167366667d85cb6b8458a3e77d3c332975ad8dae3fc1931c62d44b2929b3b81449c8857de184f60c4e09fa610191756b5d10dd0cad6c1695f7bd2949f3c1c466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba0000006492649264926492649264926492649264926492649264926492649264926492",
+      "inner_signature": "0x4db63167366667d85cb6b8458a3e77d3c332975ad8dae3fc1931c62d44b2929b3b81449c8857de184f60c4e09fa610191756b5d10dd0cad6c1695f7bd2949f3c1c466c63910185bbd55e8679264200c4e0abdcbb0c6264eb3d41d13326022e095b07994d55e0d5191a8ba85491ef1e07405ba45243e64a04333852524cd1c2f04b4f726465722875696e743235362073616c742c61646472657373206d616b65722c61646472657373207369676e65722c75696e7432353620746f6b656e49642c75696e74323536206d616b6572416d6f756e742c75696e743235362074616b6572416d6f756e742c75696e743820736964652c75696e7438207369676e6174757265547970652c75696e743235362074696d657374616d702c62797465733332206d657461646174612c62797465733332206275696c6465722900ba"
+    }
+  ]
+}

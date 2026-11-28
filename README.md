@@ -313,12 +313,21 @@ owner and session signing. Existing accounts keep their CTF identity and ledger;
 there is no automatic conversion or rebinding. Account `protocol_version` names
 the exchange signing version, distinct from Gamma's market version.
 
-The V3 path supports GTD BUY and GTD/FAK/FOK SELL. V3 FAK/FOK BUY is rejected
-before loading a signing key: those orders target collateral, while this engine's
-progress and reservation model currently targets shares. Order `size` continues
-to mean shares. Fees are reserved separately and booked from actual receipt
-amounts. Live placement remains disabled, and CLOB balance-cache refresh and
-live acceptance have not been qualified. See the
+The V3 path supports GTD BUY, GTD/FAK/FOK SELL, and explicitly budgeted FAK/FOK
+BUY. For the latter, replace `"size":"5"` with
+`"buy_budget":{"version":1,"cash":"2.20","tick":"0.01"}`, set `expiration` to zero and
+choose `order_type` FAK or FOK. Cash is positive whole cents of pUSD, excluding
+the separate `cash_fee_cap` in micros. Tick must match the account/market rules.
+`size` always means shares; mixing it with a budget is rejected. CTF orders keep
+their old semantics and do not accept the new budget field.
+
+Budget reservations consume actual gross cash; matched progress remains shares.
+Price improvement may exceed the signed minimum shares without triggering an
+overfill alarm. Terminal orders retain remaining cash until missing executions
+are reconciled. `info` reports `buy_budget_micros`, `signed_minimum_share_micros`
+and `executed_cash_micros` for these orders. See the
+[budget contract and validation](docs/BUY_BUDGET.md). Live placement remains
+disabled; live acceptance and CLOB balance-cache refresh are unqualified. See the
 [V3 design and scope](docs/EXCHANGE_V3.md) and
 [independent V3 evidence](docs/evidence/v3/README.md).
 
@@ -331,7 +340,7 @@ authority. See [market evidence](docs/evidence/markets/README.md) and run
 
 Current live blockers: credential rotation/revocation, operator-controlled wallet
 and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and
-verification of authenticated discovery and balances, V3 collateral-budget buys,
+verification of authenticated discovery, balances and V3 budget order responses,
 CLOB balance-cache refresh, heartbeat/kill controls, continuous feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual

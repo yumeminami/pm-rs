@@ -1,5 +1,9 @@
 # ExchangeV3 / PositionManager evidence
 
+This records the initial V3 slice at `e5795a0`. Subsequent explicit FAK/FOK BUY
+budget support and its separate validation are recorded in
+[budget evidence](../budget/README.md); the historical results below are retained.
+
 This slice qualifies an explicit **local protocol path**, not a live trading
 account. No real keys, credentials, approvals or orders were used. The engine's
 production placement gate remains closed. Design and admission limits are in

@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
-use pm_types::{notional, Micros, Price, Qty, Side, TypesError};
+use pm_types::{notional, Intent, Micros, Price, Qty, Side, TypesError};
 mod market;
 pub use market::{
     check_market, check_market_terms, check_market_window, send_lead_ns, MarketRejection,
@@ -85,6 +85,13 @@ pub fn apply(
         _ => return Err(TypesError::InvalidTransition),
     };
     Ok(Some(next))
+}
+
+pub fn intent_amounts(intent: Intent) -> Result<(Micros, Micros), TypesError> {
+    match intent.budget() {
+        Some(b) => Ok((b.cash(), Micros::new(b.minimum_shares().micros()))),
+        None => maker_taker_amounts(intent.side(), intent.price(), intent.signed_shares()),
+    }
 }
 
 pub fn maker_taker_amounts(

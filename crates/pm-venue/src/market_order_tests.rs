@@ -30,6 +30,7 @@ fn fixture() -> (MarketOrder, PreparedReceipt, ExpectedSignedOrder) {
     };
     let receipt=pm_journal::decode_prepared_receipt(format!("private=1\trequest_sha256={}\trequest_len=2\texpiration=1260\torder_type=Gtd\tintent_id=1\torder_hash={}\tsig_sha256={}","11".repeat(32),"22".repeat(32),"33".repeat(32)).as_bytes()).unwrap();
     let expected = ExpectedSignedOrder {
+        buy_budget: None,
         order: pm_sign::Order {
             salt: [1; 32],
             maker: [2; 20],
@@ -101,7 +102,7 @@ fn another_signed_order_cannot_borrow_a_valid_market_policy() {
         policy.intent.instrument(),
         Side::Buy,
         policy.intent.price(),
-        policy.intent.size(),
+        policy.intent.signed_shares(),
         OrderType::Gtd,
         UnixSeconds::new(1260),
     )

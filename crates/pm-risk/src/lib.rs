@@ -61,8 +61,11 @@ pub enum ReleaseError {
 
 pub fn reserve(intent: &Intent) -> RiskDecision {
     let held = match intent.side() {
-        Side::Buy => notional(intent.price(), intent.size()).map(Hold::Cash),
-        Side::Sell => Ok(Hold::Shares(Some(intent.size()))),
+        Side::Buy => match intent.budget() {
+            Some(b) => Ok(Hold::Cash(b.cash())),
+            None => notional(intent.price(), intent.signed_shares()).map(Hold::Cash),
+        },
+        Side::Sell => Ok(Hold::Shares(Some(intent.signed_shares()))),
     };
     match held {
         Ok(held) => RiskDecision::Reserved(Reservation {

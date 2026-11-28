@@ -1,0 +1,121 @@
+{
+  "validated_at_utc": "2026-11-28T10:25:56.605026+00:00",
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "rustc": "1.93.0",
+  "base_commit": "e5795a0",
+  "ci_script": "passed",
+  "workspace_tests": {
+    "passed": 369,
+    "failed": 0,
+    "ignored": 2
+  },
+  "process_tests": {
+    "passed": 63,
+    "failed": 0,
+    "ignored": 0
+  },
+  "release_tests": {
+    "passed": 198,
+    "failed": 0,
+    "ignored": 1
+  },
+  "release_test_scope": "pm-types, pm-risk, pm-oms, pm-journal, pm-engine, pm-venue: --lib --tests, default features",
+  "all_feature_clippy": "passed",
+  "dependency_audit": "passed",
+  "new_dependencies": 0,
+  "dependency_counts": {
+    "direct": 16,
+    "total_including_workspace": 99,
+    "external": 86,
+    "scope": "whole workspace Linux normal-edge graph; not Linux execution"
+  },
+  "layer_probes": {
+    "rejected": 340,
+    "controls": 26
+  },
+  "layer_selftest": {
+    "rejected": 43,
+    "controls": 3
+  },
+  "sdk_vectors": {
+    "rounding_cases": 24,
+    "rounding_accepted": 18,
+    "rounding_rejected": 6,
+    "signed_orders": 6,
+    "reproduced_byte_identically": true,
+    "sha256": "2ec7f1b4badc58ad70a675485401f5accd9b3927d9728f7635899273cdc4bea2",
+    "bytes": 25231
+  },
+  "default_release_smokes": 9,
+  "budget_release_smokes": 6,
+  "legacy_v3_gtd_release_smokes": 3,
+  "actual_sigkill_budget_smokes": 2,
+  "default_binary": {
+    "sha256": "b72724bacb0e3ab3a01f49c3f10a17cec51c840c35768234fe2c28f5f220af18",
+    "bytes": 7000472
+  },
+  "fault_binary": {
+    "sha256": "e4219009f16d6ead4385a7a175cee40ad88003a1dfad9ac2be4c3f9c9021132c",
+    "bytes": 20320712
+  },
+  "source_files": {
+    "crates/pm-types/src/budget.rs": {
+      "sha256": "78672ee2bdca1a7daef5bda340c712184a2cbf1032cb4c8c97f8ab49e4d8d517",
+      "bytes": 2838
+    },
+    "crates/pm-types/src/lib.rs": {
+      "sha256": "87d874a9e907fdc6a9df782e6ee5f78d609f736eea17e8a12d26db2b021690e2",
+      "bytes": 6117
+    },
+    "crates/pm-engine/src/model.rs": {
+      "sha256": "6766b7e3bcc1a73ffb6daf374503d0ad31194e4eb9a8cf96a493de275add2f9d",
+      "bytes": 24544
+    },
+    "crates/pm-engine/src/wire.rs": {
+      "sha256": "303da0724f53d720f04e1dd68f93aa96698f3201771bc1a62a9a4f3b3a713329",
+      "bytes": 11403
+    },
+    "crates/pm-engine/src/executions.rs": {
+      "sha256": "3d88d76546ea5b55d04c286afaa66853d8e86b60427c1bb43a5b71daf7fc2075",
+      "bytes": 15907
+    },
+    "crates/pm-engine/src/budget_tests.rs": {
+      "sha256": "086f8cca41d0a1c5e6180583a2dd8b2a282beeb0b0c7774ea3619c1a2fd1bcaa",
+      "bytes": 16617
+    },
+    "crates/pm-oms/src/market.rs": {
+      "sha256": "423ca0a40d11f8a462c625b0f1036ef90abc9bb0caac2414f158f791dbecc3bc",
+      "bytes": 3375
+    },
+    "crates/pm-journal/src/records.rs": {
+      "sha256": "a00a5ffcf96082cb1fb003f66f44c7e9d195accdd98834ca412f896cdd938bbb",
+      "bytes": 11888
+    },
+    "crates/pm-venue/src/order_wire.rs": {
+      "sha256": "553bc0e2dae13f96fa285e14a3859ea7213f7092514490c389bcb90adadb2158",
+      "bytes": 8986
+    },
+    "crates/pm-venue/src/protocol.rs": {
+      "sha256": "bdc629f32979c3419635e4ed9d50dc93e213a5cccb420d82c2f8102eb66b71ff",
+      "bytes": 2343
+    },
+    "scripts/smoke_v3.py": {
+      "sha256": "3fc926458e8161282a736f17f29c1b9fcc7fb3d3b6286ca1867638b7a28cf900",
+      "bytes": 19500
+    }
+  },
+  "limits": [
+    "No live orders, approvals, wallet permissions, accepted-order hashes or actual V3 budget GET response capture",
+    "Production placement remains held",
+    "No CLOB balance-cache refresh or live V3 discovery/fill verification",
+    "No Linux execution or long soak",
+    "Opt-in long tests not run",
+    "Previous direct-network failure unresolved",
+    "Continuous feeds, strategy orchestration, heartbeat/kill controls and recorder remain incomplete"
+  ],
+  "missing_release_roots": [
+    "pm-ctl",
+    "pm-kill",
+    "pm-recorder"
+  ]
+}

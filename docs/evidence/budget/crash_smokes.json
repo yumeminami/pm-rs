@@ -1,0 +1,62 @@
+[
+  {
+    "mode": "session",
+    "buy_kind": "FAK",
+    "crash_at": "after-response-commit",
+    "default_release": false,
+    "binary_sha256": "e4219009f16d6ead4385a7a175cee40ad88003a1dfad9ac2be4c3f9c9021132c",
+    "counts": {
+      "time": 9,
+      "post": 2,
+      "get": 2,
+      "delete": 0,
+      "balances": 40,
+      "authorizations": 30,
+      "receipts": 32,
+      "market": 1
+    },
+    "cash_micros": 10260000,
+    "inventory_micros": 500000,
+    "cash_fees_micros": 40000,
+    "sdk_wire_and_challenges_verified": true,
+    "position_manager_rpc_targets_verified": true,
+    "share_target_fak_fok_buys_rejected_without_key": true,
+    "explicit_budget_verified": true,
+    "duplicate_receipts_idempotent": true,
+    "delayed_order_recovered_without_key": true,
+    "closed_market_held": true,
+    "offline_replay_identical": true,
+    "credential_canaries_absent": true,
+    "live_orders": 0
+  },
+  {
+    "mode": "session",
+    "buy_kind": "FOK",
+    "crash_at": "after-response-commit",
+    "default_release": false,
+    "binary_sha256": "e4219009f16d6ead4385a7a175cee40ad88003a1dfad9ac2be4c3f9c9021132c",
+    "counts": {
+      "time": 9,
+      "post": 2,
+      "get": 2,
+      "delete": 0,
+      "balances": 40,
+      "authorizations": 30,
+      "receipts": 32,
+      "market": 1
+    },
+    "cash_micros": 10260000,
+    "inventory_micros": 500000,
+    "cash_fees_micros": 40000,
+    "sdk_wire_and_challenges_verified": true,
+    "position_manager_rpc_targets_verified": true,
+    "share_target_fak_fok_buys_rejected_without_key": true,
+    "explicit_budget_verified": true,
+    "duplicate_receipts_idempotent": true,
+    "delayed_order_recovered_without_key": true,
+    "closed_market_held": true,
+    "offline_replay_identical": true,
+    "credential_canaries_absent": true,
+    "live_orders": 0
+  }
+]

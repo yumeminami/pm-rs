@@ -121,7 +121,7 @@ fn intent_new_rejects_zero_and_bad_expiration() {
     assert_eq!(intent.instrument(), instrument);
     assert_eq!(intent.side(), Side::Buy);
     assert_eq!(intent.price(), price);
-    assert_eq!(intent.size(), size);
+    assert_eq!(intent.signed_shares(), size);
     assert_eq!(intent.order_type(), OrderType::Gtd);
     assert_eq!(intent.expiration().seconds(), 1);
 }

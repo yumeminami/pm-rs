@@ -11,6 +11,8 @@ use std::{
 mod authorization_replay;
 #[path = "balance_replay_tests.rs"]
 mod balance_replay;
+#[path = "budget_tests.rs"]
+mod budget;
 #[path = "clock_replay_tests.rs"]
 mod clock_replay;
 #[path = "market_replay_tests.rs"]
@@ -362,6 +364,7 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
                     .unwrap();
             let mut value: serde_json::Value = serde_json::from_slice(&body).unwrap();
             let mut expected = pm_venue::ExpectedSignedOrder {
+                buy_budget: None,
                 wallet_signer: role,
                 order: wire::order(&input, &identity).unwrap(),
                 domain: identity.domain(),

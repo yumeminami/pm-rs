@@ -618,6 +618,7 @@ impl Engine {
             }
             Transport::Authenticated(client) => {
                 let expected = pm_venue::ExpectedSignedOrder {
+                    buy_budget: input.intent()?.budget(),
                     order: wire::order(&input, &self.account.identity)?,
                     domain: self.account.identity.domain(),
                     authorizer: self.account.identity.signer,

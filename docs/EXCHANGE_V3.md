@@ -1,5 +1,10 @@
 # ExchangeV3 and PositionManager (design before implementation, 2026-11-28)
 
+Historical scope below describes the initial V3 slice. The subsequent
+[explicit budget implementation](BUY_BUDGET.md) admits schema-1 collateral-budget
+FAK/FOK BUY; share-target FAK/FOK BUY remains rejected. Live qualification
+restrictions still apply.
+
 ## Contract and scope
 
 Gamma protocol `v2` positions settle through ExchangeV3, EIP-712 domain version

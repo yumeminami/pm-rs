@@ -10,7 +10,9 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
+mod budget;
 mod decimal;
+pub use budget::BuyBudget;
 mod market;
 pub use market::MarketMeta;
 
@@ -154,9 +156,14 @@ pub struct Intent {
     instrument: InstrumentId,
     side: Side,
     price: Price,
-    size: Qty,
+    amount: OrderAmount,
     order_type: OrderType,
     expiration: UnixSeconds,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum OrderAmount {
+    Shares(Qty),
+    BuyBudget(BuyBudget),
 }
 macro_rules! getter {
     ($field:ident, $ty:ty) => {
@@ -185,16 +192,48 @@ impl Intent {
             instrument,
             side,
             price,
-            size,
+            amount: OrderAmount::Shares(size),
             order_type,
             expiration,
         })
+    }
+    pub fn buy_budget(
+        id: IntentId,
+        instrument: InstrumentId,
+        budget: BuyBudget,
+        order_type: OrderType,
+    ) -> Result<Self, TypesError> {
+        if order_type == OrderType::Gtd {
+            return Err(TypesError::BadExpiration);
+        }
+        Ok(Self {
+            id,
+            instrument,
+            side: Side::Buy,
+            price: budget.price(),
+            amount: OrderAmount::BuyBudget(budget),
+            order_type,
+            expiration: UnixSeconds::new(0),
+        })
+    }
+    /// Share target for Shares; minimum received shares for BuyBudget.
+    pub fn signed_shares(self) -> Qty {
+        match self.amount {
+            OrderAmount::Shares(q) => q,
+            OrderAmount::BuyBudget(b) => b.minimum_shares(),
+        }
+    }
+    pub fn budget(self) -> Option<BuyBudget> {
+        match self.amount {
+            OrderAmount::Shares(_) => None,
+            OrderAmount::BuyBudget(b) => Some(b),
+        }
     }
     getter!(id, IntentId);
     getter!(instrument, InstrumentId);
     getter!(side, Side);
     getter!(price, Price);
-    getter!(size, Qty);
+    getter!(amount, OrderAmount);
     getter!(order_type, OrderType);
     getter!(expiration, UnixSeconds);
 }

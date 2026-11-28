@@ -145,10 +145,12 @@ impl Prepared {
     pub(crate) fn check_envelope(&self, reservation: &Reservation) -> Result<()> {
         let intent = reservation.reserved_intent();
         let hold = match intent.side() {
-            Side::Buy => Hold::Cash(
-                notional(intent.price(), intent.size()).map_err(|_| JournalError::Reservation)?,
-            ),
-            Side::Sell => Hold::Shares(Some(intent.size())),
+            Side::Buy => Hold::Cash(match intent.budget() {
+                Some(b) => b.cash(),
+                None => notional(intent.price(), intent.signed_shares())
+                    .map_err(|_| JournalError::Reservation)?,
+            }),
+            Side::Sell => Hold::Shares(Some(intent.signed_shares())),
         };
         if reservation.intent() != self.intent_id || reservation.held() != hold {
             return Err(JournalError::Reservation);
@@ -156,8 +158,7 @@ impl Prepared {
         if self.order_type != intent.order_type() || self.expiration != intent.expiration() {
             return Err(MalformedRequest);
         }
-        let amounts = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())
-            .map_err(|_| MalformedRequest)?;
+        let amounts = pm_oms::intent_amounts(intent).map_err(|_| MalformedRequest)?;
         crate::envelope::check(
             &self.signed_order,
             self.order_type,

@@ -20,11 +20,19 @@ from socketserver import TCPServer
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--mode", choices=("eoa", "owner", "session"), default="session")
-mode = parser.parse_args().mode
+parser.add_argument("--buy-kind", choices=("GTD", "FAK", "FOK"), default="GTD")
+parser.add_argument("--binary", type=Path)
+parser.add_argument("--crash-at", choices=("after-response-commit",))
+args = parser.parse_args()
+mode, buy_kind = args.mode, args.buy_kind
 root = Path(__file__).resolve().parents[1]
-engine = root / "target/release/pm-engine"
+engine = args.binary.resolve() if args.binary else root / "target/release/pm-engine"
 rows = json.loads((root / "docs/evidence/signing/v3_vectors.json").read_text())["rows"]
 orders = [next(r for r in rows if r["mode"] == mode and r["kind"] == "smoke" and r["fields"]["side"] == side) for side in (0, 1)]
+budget = buy_kind != "GTD"
+if budget:
+    budgets = json.loads((root / "docs/evidence/signing/budget_vectors.json").read_text())["orders"]
+    orders[0] = next(r for r in budgets if r["mode"] == mode and r["kind"] == buy_kind)
 first = orders[0]
 fields = first["fields"]
 token, maker = fields["tokenId"], fields["maker"]
@@ -50,7 +58,8 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
     key_dir.mkdir(mode=0o700)
     key_file = key_dir / "pm-signing-key"
     api_file = work / "api.json"
-    env = dict(os.environ, CREDENTIALS_DIRECTORY=str(key_dir), PM_ENGINE_PAUSE_AT="after-prepared-commit")
+    env = dict(os.environ, CREDENTIALS_DIRECTORY=str(key_dir))
+    env.pop("PM_ENGINE_PAUSE_AT", None)
     counts = dict(time=0, post=0, get=0, delete=0, balances=0, authorizations=0, receipts=0, market=0)
     errors, servers, signatures = [], [], []
     lock = threading.Lock()
@@ -65,11 +74,23 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         key_file.write_text(first["private_key"] + "\n")
         key_file.chmod(0o600)
 
-    def run(action, *args, failure=False):
+    def run(action, *arguments, failure=False, crash=False):
         command = [str(engine), action, str(work / "account")]
         if action in ("place-clob", "recover-clob", "cancel-clob"):
             command.append(str(work / "clob.json"))
-        process = subprocess.run(command + list(args), text=True, capture_output=True, env=env, timeout=12)
+        if crash:
+            process = subprocess.Popen(command + list(arguments), text=True, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, env=dict(env, PM_ENGINE_PAUSE_AT=args.crash_at))
+            try:
+                output, error = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                output, error = process.communicate(timeout=3)
+                assert "CHECKPOINT " + args.crash_at in output, (output, error)
+                assert process.returncode == -9 and not errors
+                return
+            raise AssertionError(("fault hook did not stop", process.returncode, output, error))
+        process = subprocess.run(command + list(arguments), text=True, capture_output=True, env=env, timeout=12)
         assert not errors, errors
         if failure:
             assert process.returncode and "collateral-budget accounting" in process.stderr, process.stderr
@@ -81,7 +102,9 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         row = orders[order_id - 1]
         side = row["fields"]["side"]
         tx, block = "0x" + f"{0x32 + order_id:02x}" * 32, "0x" + f"{3 + order_id:02x}" * 32
-        allocations = [(1_000_000, 2_500_000, 20_000), (1_000_000, 2_500_000, 10_000)] if side == 0 else [(1_250_000, 2_500_000, 5_000)] * 2
+        buy_shares = 2_750_000 if budget else 2_500_000
+        buy_cash = 1_100_000 if budget else 1_000_000
+        allocations = [(buy_cash, buy_shares, 20_000), (buy_cash, buy_shares, 10_000)] if side == 0 else [(1_250_000, 2_500_000, 5_000)] * 2
         logs = []
         for index, (cash, shares, fee) in enumerate(allocations):
             making, taking = (cash, shares) if side == 0 else (shares, cash)
@@ -148,9 +171,12 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
                 elif self.command == "GET":
                     row = next(r for r in orders if self.path == "/data/order/" + r["order_digest"])
                     assert int(row["fields"]["salt"]) in received
+                    is_budget = budget and row["fields"]["side"] == 0
                     self.send(dict(id=row["order_digest"], status="MATCHED", asset_id=token,
-                        side=row["envelope"]["order"]["side"], price="0.44", original_size="5", size_matched="5",
-                        expiration="2000000000", owner=credentials["api_key"], maker_address=maker, order_type="GTD"))
+                        side=row["envelope"]["order"]["side"], price="0.43" if is_budget else "0.44",
+                        original_size="5.1162" if is_budget else "5", size_matched="5.5" if is_budget else "5",
+                        expiration="0" if is_budget else "2000000000", owner=credentials["api_key"], maker_address=maker,
+                        order_type=buy_kind if is_budget else "GTD"))
                 else:
                     raise AssertionError("terminal cancel must not send DELETE")
                 return
@@ -242,13 +268,23 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
             (work / "input.json").write_text(json.dumps(dict(base, id=1, salt=1, side="BUY", order_type=kind, expiration=0)))
             run("place-clob", str(work / "input.json"), failure=True)
         assert counts["post"] == 0 and run("info")["orders"] == []
-        for order_id, side, cash, shares in [(1, "BUY", 7_970_000, 5_000_000), (2, "SELL", 10_460_000, 0)]:
+        final_shares = 500_000 if budget else 0
+        final_cash = 10_260_000 if budget else 10_460_000
+        for order_id, side, cash, shares in [(1, "BUY", 7_770_000 if budget else 7_970_000, 5_000_000 + final_shares), (2, "SELL", final_cash, final_shares)]:
             key()
-            (work / "input.json").write_text(json.dumps(dict(base, id=order_id, salt=order_id, side=side, order_type="GTD", expiration=2000000000)))
-            placed = run("place-clob", str(work / "input.json"))
-            assert placed["orders"][order_id - 1]["state"] == ("Unknown" if order_id == 1 else "Ack"), placed["orders"]
+            intent = dict(base, id=order_id, salt=order_id, side=side, order_type="GTD", expiration=2000000000)
+            if budget and order_id == 1:
+                del intent["size"]
+                intent.update(price="0.43", order_type=buy_kind, expiration=0, buy_budget=dict(version=1, cash="2.20", tick="0.01"))
+            (work / "input.json").write_text(json.dumps(intent))
+            placed = run("place-clob", str(work / "input.json"), crash=bool(args.crash_at and order_id == 1))
+            if placed is not None:
+                assert placed["orders"][order_id - 1]["state"] == ("Unknown" if order_id == 1 else "Ack"), placed["orders"]
             key_file.unlink()
-            run("recover-clob")
+            recovered = run("recover-clob")
+            if budget and order_id == 1:
+                assert not recovered["alarm"] and recovered["financial_pending"]
+                assert recovered["orders"][0]["held"] == 2_300_000
             (work / "receipts.json").write_text(json.dumps(dict(providers=[u + f"/receipts/{order_id}" for u in origins[1:]])))
             settled = run("settle", str(order_id), receipt(order_id)["transactionHash"], str(work / "receipts.json"))
             assert (settled["cash_micros"], settled["inventory_micros"]) == (cash, shares)
@@ -281,10 +317,11 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         for canary in [first["private_key"], credentials["api_key"], credentials["api_secret"], credentials["passphrase"], *signatures]:
             assert canary.encode() not in durable
         assert b"exchange-v3:137:0x" in durable and b"position_manager" in durable
-        print(json.dumps(dict(mode=mode, default_release=True, binary_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),
-            counts=counts, cash_micros=10_460_000, inventory_micros=0, cash_fees_micros=40_000,
+        print(json.dumps(dict(mode=mode, buy_kind=buy_kind, crash_at=args.crash_at, default_release=args.binary is None,
+            binary_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),
+            counts=counts, cash_micros=final_cash, inventory_micros=final_shares, cash_fees_micros=40_000,
             sdk_wire_and_challenges_verified=True, position_manager_rpc_targets_verified=True,
-            collateral_budget_buys_rejected_without_key=True, duplicate_receipts_idempotent=True,
+            share_target_fak_fok_buys_rejected_without_key=True, explicit_budget_verified=budget, duplicate_receipts_idempotent=True,
             delayed_order_recovered_without_key=True, closed_market_held=True,
             offline_replay_identical=True, credential_canaries_absent=True, live_orders=0)))
     finally:
