@@ -7,7 +7,16 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic)]
 
+extern crate alloc;
+
 use pm_types::{Micros, Qty, Side, TypesError};
+
+mod settlement;
+mod trades;
+pub use settlement::{
+    Effect, Evidence, Execution, Settlement, SettlementError, SettlementLedger, Trade,
+};
+pub use trades::{ExecutionBook, ExecutionKey};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Ledger {

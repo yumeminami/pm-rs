@@ -40,6 +40,12 @@ fill amounts and fees, settlement reversals, heartbeat/kill controls, feeds and
 strategy orchestration, and operational soak tests. The mock uses public test
 keys and is not evidence of live exchange compatibility.
 
+The settlement ledger and `pm-venue` trade-page parser are now implemented as
+separate components. They distinguish provisional exposure from spendable
+assets, retain exact execution IDs, and select an order's own maker allocation.
+They are not yet wired into the executable's money path; the loopback model
+above still uses format-1 accounting. Missing charged fees remain unresolved.
+
 Implementation contracts and limits: [ENGINE_SLICE.md](docs/ENGINE_SLICE.md).
 
 - Authoritative plan: [docs/RUST_REBUILD_PLAN.md](docs/RUST_REBUILD_PLAN.md) (v6.1).

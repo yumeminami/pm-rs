@@ -1,0 +1,236 @@
+//! CLOB REST trade rows: resolve a maker allocation before interpreting its side.
+//! New APIs prefix trade statuses; both explicit spelling sets are recognized.
+//! Missing fees remain missing. Never turn a fee-rate hint into an asset debit.
+use crate::{require, Error, Result};
+use pm_ledger::Settlement;
+use pm_types::{InstrumentId, Price, Qty, Side, UnixSeconds};
+use serde::Deserialize;
+
+const MAX_BODY: usize = 1_048_576;
+const MAX_ROWS: usize = 1000;
+
+pub struct ExpectedOrder<'a> {
+    pub hash: [u8; 32],
+    pub owner: &'a str,
+    pub wallet: [u8; 20],
+    pub instrument: InstrumentId,
+    pub side: Side,
+}
+
+/// Gross fill evidence only. Actual collateral transfers and charged fees must
+/// be resolved separately before constructing a pm_ledger::Execution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrossFill {
+    pub trade_id: String,
+    pub order_hash: [u8; 32],
+    pub instrument: InstrumentId,
+    pub side: Side,
+    pub price: Price,
+    pub quantity: Qty,
+    pub settlement: Settlement,
+    pub match_time: UnixSeconds,
+    pub fee_rate_hint: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct TradePage {
+    pub fills: Vec<GrossFill>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    limit: usize,
+    count: usize,
+    next_cursor: String,
+    data: Vec<Row>,
+}
+#[derive(Deserialize)]
+struct Row {
+    id: String,
+    taker_order_id: String,
+    asset_id: String,
+    side: String,
+    size: String,
+    price: String,
+    status: String,
+    match_time: String,
+    owner: String,
+    maker_address: String,
+    trader_side: String,
+    fee_rate_bps: Option<String>,
+    #[serde(default)]
+    maker_orders: Vec<Maker>,
+}
+#[derive(Deserialize)]
+struct Maker {
+    order_id: String,
+    owner: String,
+    maker_address: String,
+    asset_id: String,
+    side: String,
+    matched_amount: String,
+    price: String,
+    fee_rate_bps: Option<String>,
+}
+
+fn bytes<const N: usize>(text: &str) -> Result<[u8; N]> {
+    hex::decode(text.strip_prefix("0x").ok_or(Error::Field("hex prefix"))?)
+        .map_err(|_| Error::Field("hex bytes"))?
+        .try_into()
+        .map_err(|_| Error::Field("hex length"))
+}
+fn stage(text: &str) -> Result<Settlement> {
+    match text {
+        "MATCHED"
+        | "MINED"
+        | "RETRYING"
+        | "MATCHED_NOT_BROADCASTED"
+        | "TRADE_STATUS_MATCHED"
+        | "TRADE_STATUS_MINED"
+        | "TRADE_STATUS_RETRYING"
+        | "TRADE_STATUS_MATCHED_NOT_BROADCASTED" => Ok(Settlement::Provisional),
+        "CONFIRMED" | "TRADE_STATUS_CONFIRMED" => Ok(Settlement::Final),
+        "FAILED" | "TRADE_STATUS_FAILED" => Ok(Settlement::Reversed),
+        _ => Err(Error::Field("trade status")),
+    }
+}
+fn ascii_id(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 128
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+fn numeric(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 32 && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+struct Allocation<'a> {
+    owner: &'a str,
+    wallet: &'a str,
+    instrument: &'a str,
+    side: &'a str,
+    quantity: &'a str,
+    price: &'a str,
+    fee_rate: Option<&'a str>,
+}
+fn normalize(row: &Row, a: Allocation<'_>, expected: &ExpectedOrder<'_>) -> Result<GrossFill> {
+    require(
+        a.owner == expected.owner && bytes::<20>(a.wallet)? == expected.wallet,
+        "trade ownership",
+    )?;
+    let instrument =
+        InstrumentId::from_decimal_str(a.instrument).map_err(|_| Error::Field("instrument"))?;
+    let side = match a.side {
+        "BUY" => Side::Buy,
+        "SELL" => Side::Sell,
+        _ => return Err(Error::Field("side")),
+    };
+    require(
+        instrument == expected.instrument && side == expected.side,
+        "trade economics",
+    )?;
+    require(ascii_id(&row.id), "trade id")?;
+    require(numeric(&row.match_time), "match time")?;
+    if let Some(fee) = a.fee_rate {
+        require(numeric(fee), "fee rate hint")?;
+    }
+    Ok(GrossFill {
+        trade_id: row.id.clone(),
+        order_hash: expected.hash,
+        instrument,
+        side,
+        price: Price::from_decimal_str(a.price).map_err(|_| Error::Field("price"))?,
+        quantity: Qty::from_decimal_str(a.quantity).map_err(|_| Error::Field("quantity"))?,
+        settlement: stage(&row.status)?,
+        match_time: UnixSeconds::new(
+            row.match_time
+                .parse()
+                .map_err(|_| Error::Field("match time"))?,
+        ),
+        fee_rate_hint: a.fee_rate.map(str::to_owned),
+    })
+}
+fn selected(row: &Row, expected: &ExpectedOrder<'_>) -> Result<Option<GrossFill>> {
+    require(row.maker_orders.len() <= MAX_ROWS, "maker allocation bound")?;
+    match row.trader_side.as_str() {
+        "TAKER" => {
+            if bytes::<32>(&row.taker_order_id)? != expected.hash {
+                return Ok(None);
+            }
+            normalize(
+                row,
+                Allocation {
+                    owner: &row.owner,
+                    wallet: &row.maker_address,
+                    instrument: &row.asset_id,
+                    side: &row.side,
+                    quantity: &row.size,
+                    price: &row.price,
+                    fee_rate: row.fee_rate_bps.as_deref(),
+                },
+                expected,
+            )
+            .map(Some)
+        }
+        "MAKER" => {
+            let mut result = None;
+            for maker in &row.maker_orders {
+                if bytes::<32>(&maker.order_id)? != expected.hash {
+                    continue;
+                }
+                require(result.is_none(), "duplicate maker allocation")?;
+                result = Some(normalize(
+                    row,
+                    Allocation {
+                        owner: &maker.owner,
+                        wallet: &maker.maker_address,
+                        instrument: &maker.asset_id,
+                        side: &maker.side,
+                        quantity: &maker.matched_amount,
+                        price: &maker.price,
+                        fee_rate: maker.fee_rate_bps.as_deref(),
+                    },
+                    expected,
+                )?);
+            }
+            Ok(result)
+        }
+        _ => Err(Error::Field("trader side")),
+    }
+}
+
+pub fn parse_trades(body: &[u8], expected: &ExpectedOrder<'_>) -> Result<TradePage> {
+    require(body.len() <= MAX_BODY, "body bound")?;
+    let page: Page = serde_json::from_slice(body).map_err(Error::Json)?;
+    require(
+        page.limit > 0
+            && page.limit <= MAX_ROWS
+            && page.data.len() <= page.limit
+            && page.count == page.data.len(),
+        "page count",
+    )?;
+    require(
+        !page.next_cursor.is_empty()
+            && page.next_cursor.len() <= 256
+            && page.next_cursor.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_')
+            }),
+        "cursor",
+    )?;
+    let mut fills: Vec<GrossFill> = Vec::new();
+    for row in &page.data {
+        if let Some(fill) = selected(row, expected)? {
+            require(
+                !fills.iter().any(|seen| seen.trade_id == fill.trade_id),
+                "duplicate trade in page",
+            )?;
+            fills.push(fill);
+        }
+    }
+    Ok(TradePage {
+        fills,
+        next_cursor: (page.next_cursor != "LTE=").then_some(page.next_cursor),
+    })
+}

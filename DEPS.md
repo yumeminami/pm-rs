@@ -28,11 +28,17 @@ requires a patched Tokio line. No advisory is suppressed. Signer byte vectors,
 process crash tests and cargo-deny gate these upgrades.
 
 `scripts/dep_count.sh` on this integration reports 11 direct third-party
-dependencies, 80 packages in the workspace normal-edge graph including 71
+dependencies, 81 packages in the workspace normal-edge graph including 71
 third-party packages; aws-lc-rs is absent. The full release-root measurement
 remains incomplete because pm-ctl, pm-kill and pm-recorder do not exist yet.
 This graph is a superset for the currently implemented binaries, not evidence
 that the complete trading system fits a budget it has not yet exercised.
+
+The execution-accounting component adds pm-venue, reusing the existing serde,
+serde_json and hex pins for bounded trade-page parsing. It adds no third-party
+package. The new settlement ledger uses alloc's BTreeMap with an explicit row
+capacity and remains no_std. HTTP transport and engine integration of these
+execution records are still pending.
 
 ## What R2 counts
 

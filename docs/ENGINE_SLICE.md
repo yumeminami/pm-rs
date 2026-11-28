@@ -47,7 +47,8 @@ The implementation is intentionally larger than the old 400-line PR budget:
 the reviewable unit here is the complete order lifecycle. Existing modules are
 retained; no general framework, new storage format or scheduler is introduced.
 
-Validation of this integration used Rust 1.93.0 on Darwin 27.2.0 arm64.
+Validation of the first executable integration (e0fd642) used Rust 1.93.0
+on Darwin 27.2.0 arm64.
 `scripts/ci.sh` passed: 251 test cases including doctests and 10 engine process
 crash scenarios, zero failures, two existing opt-in long tests skipped
 (`random_differential_full` and `kill_full_matrix`). Layer probes rejected all
@@ -62,3 +63,56 @@ venue recorded one POST. Setting the crash-hook environment variable did not
 pause the normal release binary. Linux-only tests were not exercised on this
 host; the documented rd001 name did not resolve. These checks establish this
 loopback slice, not live compatibility, throughput or operational readiness.
+
+## Execution accounting transition
+
+The next account format separates order progress from execution money. A fill
+has immutable actual collateral, gross shares and explicit fees in each asset;
+neither the order limit nor a missing fee field supplies those amounts. The
+edge must obtain authoritative amounts before marking a fill financially
+complete. Fee rates alone are insufficient evidence of a charged fee. The
+[current trade schema](https://docs.polymarket.com/api-reference/trade/get-trades.md)
+does not include an actual debit/credit breakdown, and the
+[fee documentation](https://docs.polymarket.com/trading/fees.md) describes a
+schedule rather than per-fill settlement evidence. Unknown fees remain an
+explicit reconciliation gap, never an implicit zero.
+
+The pure ledger will fold explicit execution terms and generic Provisional,
+Final and Reversed states. Provisional incoming money and shares count toward
+exposure but cannot fund new orders; provisional outgoing amounts immediately
+reduce spendable balances. Only a direct authoritative observation can finalize
+or reverse a fill. A stream-only failure or confirmation requires a direct
+lookup. A repeated update is a no-op, and conflicting direct terminal states
+are errors. Fees reverse with the original execution. All arithmetic and both
+trade/ledger state changes succeed together or leave both unchanged.
+
+The account's execution index lives in a bounded BTreeMap in pm-ledger. Its
+key retains the entire order-local execution identifier (up to 128 graphic
+ASCII bytes). Capacity is supplied at construction; exhaustion refuses a new
+row without changing money. Existing rows remain updateable at capacity. Final
+and reversed rows remain as deduplication tombstones. Changed economics under
+the same key are an error, including after terminal settlement. This pure
+component allocates only within that row bound and performs no external I/O.
+
+The engine owns the full (order, trade-id) map and journals raw evidence and
+derived decisions before applying them. A terminal order must still accept
+late execution and settlement evidence. Order lookup controls the resting
+remainder; reversed execution quantities must not silently become resting
+orders. Existing format-1 journals retain their documented loopback economics;
+they must not be silently reinterpreted under the new accounting rules.
+
+The first pm-venue trade boundary parses bounded REST pages without network I/O.
+It selects the exact known order and validates that order's owner, wallet,
+instrument and side. Maker fills use the matching maker allocation, never the
+top-level taker's aggregate size or side. It accepts only enumerated legacy and
+current status spellings. Pagination completeness is explicit; one page is not
+absence evidence. The result is gross fill evidence, not a spendable ledger
+entry. The caller must still resolve actual settlement amounts and fees. This
+keeps the documented fee rate hint from silently becoming an actual fee debit.
+
+These components pass 16 new tests (11 ledger and 5 venue). The whole workspace
+passes 267 tests with the same two opt-in long tests skipped. Release component
+tests, all-feature Clippy, core purity, dependency layering, debug/release
+production lint checks, format and dependency audit pass. No new external
+dependency is introduced. Engine money-path integration and authentic execution
+fee evidence are not complete; the current executable remains format 1.
