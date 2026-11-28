@@ -111,8 +111,8 @@ impl State {
             Op::Place { .. } => return Err(Error::Invalid("paired operation")),
         };
         let o = self
-            .orders
-            .get_mut(&id)
+            .execution
+            .order_mut(&id)
             .ok_or(Error::Invalid("paired decision order"))?;
         require(
             o.active() && o.spec.market == market && o.spec.leg == leg,
@@ -171,7 +171,7 @@ impl State {
     }
     fn propose(&mut self, step: &mut Step, mut spec: Spec, resize: bool) -> Result<()> {
         let m = self.market(spec.market)?;
-        if self.orders.len() >= ORDER_LIMIT
+        if self.execution.orders().len() >= ORDER_LIMIT
             || !spec
                 .price_pips
                 .is_multiple_of(self.venue(spec.market, spec.leg)?.tick_pips)
@@ -296,7 +296,8 @@ impl State {
                         .active_id(m.id, leg, Kind::WaitingTake)
                         .map(|id| -> Result<s::PendingTake> {
                             let o = self
-                                .orders
+                                .execution
+                                .orders()
                                 .get(&id)
                                 .ok_or(Error::Invalid("paired pending identity"))?;
                             Ok(s::PendingTake {

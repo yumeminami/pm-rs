@@ -24,18 +24,19 @@ pub struct Retention {
 
 impl State {
     pub(super) fn retirement(&self) -> Option<Retirement> {
-        if self.orders.len() < COMPACT_AT {
+        if self.execution.orders().len() < COMPACT_AT {
             return None;
         }
         // Recent diagnostics must not prevent a quote when the resident map is
         // full. At that boundary, reclaim every eligible terminal object.
-        let keep = if self.orders.len() >= ORDER_LIMIT {
+        let keep = if self.execution.orders().len() >= ORDER_LIMIT {
             0
         } else {
             RECENT_TERMINAL
         };
         let cut = self
-            .orders
+            .execution
+            .orders()
             .values()
             .rev()
             .filter(|o| !o.active())
@@ -43,9 +44,10 @@ impl State {
             .spec
             .id;
         let waiting = self
-            .orders
+            .execution
+            .orders()
             .values()
-            .find(|o| o.core.waiting())
+            .find(|o| o.core().waiting())
             .map_or(self.next_id, |o| o.spec.id);
         let through = cut
             .max(self.retention.as_ref().map_or(0, |r| r.through))
@@ -60,9 +62,10 @@ impl State {
 
     pub(super) fn retirement_through(&self, cut: u64) -> Option<Retirement> {
         let waiting = self
-            .orders
+            .execution
+            .orders()
             .values()
-            .filter(|o| o.core.waiting())
+            .filter(|o| o.core().waiting())
             .map(|o| o.spec.id)
             .min()
             .unwrap_or(self.next_id);
@@ -78,7 +81,8 @@ impl State {
     }
 
     fn terminal_through(&self, through: u64) -> Vec<u64> {
-        self.orders
+        self.execution
+            .orders()
             .range(..=through)
             .filter(|(_, o)| !o.active())
             .map(|(id, _)| *id)
@@ -94,9 +98,10 @@ impl State {
                 && r.orders.len() <= ORDER_LIMIT
                 && self.terminal_through(r.through) == r.orders
                 && self
-                    .orders
+                    .execution
+                    .orders()
                     .range(..=r.through)
-                    .all(|(_, o)| !o.core.waiting()),
+                    .all(|(_, o)| !o.core().waiting()),
             "paired retirement identity/boundary",
         )?;
         let archived_orders = add(
@@ -108,7 +113,8 @@ impl State {
         for venue in self.venues.values() {
             for order in venue.matcher.orders() {
                 let owner = self
-                    .orders
+                    .execution
+                    .orders()
                     .get(&order.intent.id().get())
                     .ok_or(Error::Invalid("paired matcher order ownership"))?;
                 require(
@@ -120,8 +126,7 @@ impl State {
         for venue in self.venues.values_mut() {
             sim(venue.matcher.retire_terminal_through(r.through))?;
         }
-        self.orders
-            .retain(|id, order| *id > r.through || order.active());
+        self.execution.retire(r.through, &r.orders)?;
         self.retention = Some(Retention {
             through: r.through,
             archived_orders,
@@ -132,7 +137,7 @@ impl State {
     pub(super) fn retired(&self, id: u64) -> bool {
         id > 0
             && id < self.next_id
-            && !self.orders.contains_key(&id)
+            && !self.execution.orders().contains_key(&id)
             && self.retention.as_ref().is_some_and(|r| id <= r.through)
     }
 }

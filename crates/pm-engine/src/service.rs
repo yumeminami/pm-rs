@@ -67,7 +67,11 @@ impl Engine {
         )?;
         if action == Action::CancelAllFinished {
             require(
-                self.account.orders.values().all(|o| o.terminal()),
+                self.account
+                    .execution
+                    .orders()
+                    .values()
+                    .all(|o| o.terminal()),
                 "cancel-all still has active orders",
             )?;
         }
@@ -94,7 +98,8 @@ impl Engine {
         self.lookup(route, id)?;
         let order = self
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown cancel order"))?;
         if !order.terminal()
@@ -107,15 +112,16 @@ impl Engine {
     fn poll_one(&mut self, route: Transport<'_>, last: &mut u64, uid: u32) -> Result<()> {
         let cancel_all = self.account.runtime.as_ref().is_some_and(|r| r.cancel_all);
         let eligible = |o: &&crate::model::Order| {
-            !o.terminal() || (!cancel_all && o.core.risk().needs_reconcile())
+            !o.terminal() || (!cancel_all && o.core().risk().needs_reconcile())
         };
         let next = self
             .account
-            .orders
+            .execution
+            .orders()
             .range((std::ops::Bound::Excluded(*last), std::ops::Bound::Unbounded))
             .map(|(_, o)| o)
             .find(eligible)
-            .or_else(|| self.account.orders.values().find(eligible))
+            .or_else(|| self.account.execution.orders().values().find(eligible))
             .map(|o| o.input.id);
         if let Some(id) = next {
             *last = id;
@@ -125,7 +131,14 @@ impl Engine {
                 self.lookup(route, id)?;
             }
         }
-        if cancel_all && self.account.orders.values().all(|o| o.terminal()) {
+        if cancel_all
+            && self
+                .account
+                .execution
+                .orders()
+                .values()
+                .all(|o| o.terminal())
+        {
             self.runtime_control(
                 Action::CancelAllFinished,
                 uid,
@@ -201,7 +214,7 @@ impl Engine {
                 "operator requested cancel-all",
             )?,
             Command::Cancel { id } => {
-                if !self.account.orders.contains_key(id) {
+                if !self.account.execution.orders().contains_key(id) {
                     return error("unknown-order");
                 }
                 self.cancel_known(route, *id)?;
@@ -213,7 +226,7 @@ impl Engine {
                 if !maintenance_fresh {
                     return error("maintenance-scan-stale");
                 }
-                if self.account.orders.len() >= ORDER_LIMIT {
+                if self.account.execution.orders().len() >= ORDER_LIMIT {
                     return error("order-limit");
                 }
                 if route.placement_gate().is_err() {
@@ -223,7 +236,7 @@ impl Engine {
                     Ok(i) => i,
                     Err(_) => return error("invalid-order"),
                 };
-                if self.account.orders.contains_key(&input.id) {
+                if self.account.execution.orders().contains_key(&input.id) {
                     return error("duplicate-intent");
                 }
                 if self.placement_hold
@@ -231,7 +244,8 @@ impl Engine {
                     || self.account.financial_pending()
                     || self
                         .account
-                        .orders
+                        .execution
+                        .orders()
                         .values()
                         .any(|o| o.state() == pm_oms::OrderState::UnknownHeld)
                 {
@@ -253,7 +267,8 @@ impl Engine {
 
 pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
     require(
-        engine.account.opening.version >= 2 && engine.account.orders.len() <= ORDER_LIMIT,
+        engine.account.opening.version >= 2
+            && engine.account.execution.orders().len() <= ORDER_LIMIT,
         "runtime requires format 2-5 and at most 512 orders",
     )?;
     let config: Config = serde_json::from_slice(&read_input(path)?)?;

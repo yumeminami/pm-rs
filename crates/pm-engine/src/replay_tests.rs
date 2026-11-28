@@ -98,6 +98,28 @@ fn replay_refuses_missing_identity_and_identity_injection_into_legacy_versions()
 }
 
 #[test]
+fn malformed_receipt_metadata_cannot_commit_execution_money() {
+    let (_dir, mut engine, hash) = prepared(2);
+    let core = *engine.account.execution.orders()[&1].core();
+    let available = engine.account.available().unwrap();
+    let prefix = engine.account.identity.receipt_prefix();
+    for transaction in [
+        "unprefixed".to_string(),
+        format!("{prefix}zz"),
+        format!("{prefix}00"),
+    ] {
+        let mut decision = engine.account.plan_execution(1, &raw(hash)).unwrap();
+        decision.receipt = true;
+        decision.input.trade_id = transaction;
+        assert!(engine.account.apply_execution(&decision).is_err());
+        assert_eq!(engine.account.execution.book().trades().count(), 0);
+        assert_eq!(*engine.account.execution.orders()[&1].core(), core);
+        assert_eq!(engine.account.available().unwrap(), available);
+        assert_eq!(engine.account.execution.orders()[&1].receipt_source, None);
+    }
+}
+
+#[test]
 fn replay_rejects_forged_missing_or_duplicate_execution_decisions() {
     for fault in ["counters", "effect", "unbound", "duplicate", "digest"] {
         let (dir, mut engine, hash) = prepared(2);
@@ -150,7 +172,11 @@ fn old_serialized_fields_and_limit_price_facts_replay_without_migration() {
         .unwrap(),
     };
     let seq = append(&mut engine.writer, 4, &reply).unwrap();
-    let observation = wire::classify(seq, &reply, engine.account.orders.get(&1).unwrap());
+    let observation = wire::classify(
+        seq,
+        &reply,
+        engine.account.execution.orders().get(&1).unwrap(),
+    );
     assert_eq!(observation.state, "Canceled");
     let mut value = serde_json::to_value(observation).unwrap();
     value.as_object_mut().unwrap().remove("definitive");
@@ -163,7 +189,7 @@ fn old_serialized_fields_and_limit_price_facts_replay_without_migration() {
         recovered.account.available().unwrap(),
         (8_900_000, 2_500_000)
     );
-    assert!(recovered.account.executions.is_empty());
+    assert!(recovered.account.execution.book().is_empty());
     assert!(!recovered.account.financial_pending());
 }
 
@@ -276,7 +302,12 @@ fn private_prepared_with_protocol(
     commit(&mut engine.writer).unwrap();
     engine.account.prepared(input, hash).unwrap();
     let request = pm_venue::RequestBinding::prepared(seq, &receipt);
-    engine.account.orders.get_mut(&1).unwrap().prepared_request = Some(request.clone());
+    engine
+        .account
+        .execution
+        .order_mut(&1)
+        .unwrap()
+        .prepared_request = Some(request.clone());
     let body = serde_json::to_vec(
         &json!({"success":true,"orderID":format!("0x{}",hex::encode(hash)),"status":"LIVE"}),
     )
@@ -326,7 +357,10 @@ fn authenticated_replay_rejects_unbound_responses_and_completes_bound_evidence()
     commit(&mut engine.writer).unwrap();
     drop(engine);
     let replay = Engine::load(&dir.0).unwrap();
-    assert_eq!(replay.account.orders[&1].state(), pm_oms::OrderState::Ack);
+    assert_eq!(
+        replay.account.execution.orders()[&1].state(),
+        pm_oms::OrderState::Ack
+    );
     let before = replay.account.summary(false).unwrap();
     drop(replay);
     assert_eq!(
@@ -362,7 +396,7 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
             let stop_directory = pm_journal::StopDirectory::new(&stop_root).unwrap();
             let stop = stop_directory.fence().unwrap();
             let identity = engine.account.identity;
-            let mut input = engine.account.orders[&1].input.clone();
+            let mut input = engine.account.execution.orders()[&1].input.clone();
             input.id = 2;
             input.salt = 2;
             if mutation >= 11 {

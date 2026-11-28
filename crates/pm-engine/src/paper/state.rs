@@ -9,7 +9,6 @@ use pm_feeds::{BookTracker, MarketFact, StreamEvent};
 use pm_oms::sim::Matcher;
 use pm_types::{DepthBook, IntentId, OrderType};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,24 +25,26 @@ pub enum Input {
     Clock,
     Control { uid: u32, request: pm_ctl::Request },
 }
+pub type Order = crate::account::Record<OrderData>;
+
 #[derive(Clone)]
-pub struct Order {
+pub struct OrderData {
     pub input: OrderInput,
     pub receive_order: u64,
     pub arrival: u64,
     pub cancel_at: Option<u64>,
     pub reason: Option<String>,
-    pub core: pm_oms::Order,
     pub maker_basis: i64,
     pub taker_basis: i64,
 }
+impl crate::account::Context for OrderData {}
 impl Order {
     pub fn phase(&self) -> &'static str {
-        if self.core.state() == pm_oms::OrderState::Rejected {
+        if self.core().state() == pm_oms::OrderState::Rejected {
             "rejected"
-        } else if self.core.terminal() {
+        } else if self.core().terminal() {
             "finished"
-        } else if self.core.waiting() {
+        } else if self.core().waiting() {
             "pending"
         } else {
             "active"
@@ -56,7 +57,7 @@ impl Serialize for Order {
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let totals = self.core.risk().totals();
+        let totals = self.core().risk().totals();
         let gross = self
             .maker_basis
             .checked_add(self.taker_basis)
@@ -70,7 +71,7 @@ impl Serialize for Order {
         row.serialize_field("reason", &self.reason)?;
         row.serialize_field(
             "cash_cap",
-            &self.core.risk().ceiling().map_or(0, |n| n.micros()),
+            &self.core().risk().ceiling().map_or(0, |n| n.micros()),
         )?;
         row.serialize_field("gross_cash", &gross)?;
         row.serialize_field("shares", &totals.gross)?;
@@ -86,9 +87,8 @@ pub struct State {
     pub book: BookTracker,
     pub depth: DepthBook,
     pub matcher: Matcher,
-    pub orders: BTreeMap<u64, Order>,
     pub executions: Vec<super::accounting::ExecutionRow>,
-    pub ledger: pm_ledger::PortfolioBook,
+    pub execution: crate::account::ExecutionAccount<OrderData>,
     pub runtime: Option<runtime::State>,
     pub now: u64,
     pub generation: u64,
@@ -105,7 +105,7 @@ impl State {
             book,
             depth: DepthBook::default(),
             matcher: Matcher::new(config.model.matcher()),
-            ledger: pm_ledger::PortfolioBook::new(
+            execution: crate::account::ExecutionAccount::new(
                 pm_types::Micros::new(config.cash_micros),
                 &[(
                     pm_types::InstrumentId::from_decimal_str(&config.token)?,
@@ -113,8 +113,8 @@ impl State {
                 )],
                 1,
                 4096,
+                Some(pm_oms::sim::ORDER_LIMIT),
             )?,
-            orders: BTreeMap::new(),
             executions: Vec::new(),
             runtime: None,
             now: 0,
@@ -145,18 +145,18 @@ impl State {
             sim(self.matcher.cancel(IntentId::new(id)?))?;
         }
         let o = self
-            .orders
-            .get_mut(&id)
+            .execution
+            .order_mut(&id)
             .ok_or(Error::Invalid("paper unknown order"))?;
-        if o.core.active() {
+        if o.core().active() {
             o.reason = Some(reason.into());
             o.cancel_at = None;
         }
-        o.core.cancel_confirmed()?;
+        o.cancel_confirmed()?;
         Ok(())
     }
     fn cancel_quotes(&mut self, reason: &str) -> Result<()> {
-        let ids: Vec<_> = self.orders.keys().copied().collect();
+        let ids: Vec<_> = self.execution.orders().keys().copied().collect();
         for id in ids {
             self.cancel_now(id, reason)?;
         }
@@ -201,10 +201,10 @@ impl State {
     fn cancel_later(&mut self, id: u64) -> Result<()> {
         let at = add(self.now, self.config.cancel_latency_ms)?;
         let o = self
-            .orders
-            .get_mut(&id)
+            .execution
+            .order_mut(&id)
             .ok_or(Error::Invalid("paper unknown order"))?;
-        if o.core.active() {
+        if o.core().active() {
             let at = at.max(o.arrival);
             o.cancel_at = Some(o.cancel_at.map_or(at, |old| old.min(at)));
         }
@@ -240,7 +240,7 @@ impl State {
                     &r.request_id,
                     "paper cancel all",
                 )?;
-                let ids: Vec<_> = self.orders.keys().copied().collect();
+                let ids: Vec<_> = self.execution.orders().keys().copied().collect();
                 for id in ids {
                     self.cancel_later(id)?;
                 }
@@ -270,11 +270,11 @@ impl State {
     fn place(&mut self, input: OrderInput) -> Result<()> {
         let intent = input.intent(&self.config, self.tick)?;
         require(
-            !self.orders.contains_key(&input.id),
+            !self.execution.orders().contains_key(&input.id),
             "paper duplicate order id",
         )?;
         require(
-            self.orders.len() < pm_oms::sim::ORDER_LIMIT,
+            self.execution.orders().len() < pm_oms::sim::ORDER_LIMIT,
             "paper order limit",
         )?;
         let expiry = intent
@@ -296,30 +296,33 @@ impl State {
         } else {
             None
         };
-        let receive_order =
-            u64::try_from(self.orders.len()).map_err(|_| Error::Invalid("paper order sequence"))?;
+        let receive_order = u64::try_from(self.execution.orders().len())
+            .map_err(|_| Error::Invalid("paper order sequence"))?;
         let risk = if intent.side() == pm_types::Side::Buy {
             pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(cap))?
         } else {
             pm_risk::OrderRisk::new(intent, pm_types::Micros::new(0), pm_types::Micros::new(0))?
         };
-        let mut core = pm_oms::Order::prepared(risk)?;
-        if reason.is_some() {
-            core.observe_state(pm_oms::OrderState::Rejected, 0, true)?;
-        }
-        self.orders.insert(
-            input.id,
-            Order {
+        let id = input.id;
+        let rejected = reason.is_some();
+        self.execution.insert(Order::new(
+            risk,
+            OrderData {
                 input,
                 receive_order,
                 arrival: add(self.now, self.config.submit_latency_ms)?,
                 cancel_at: None,
                 reason: reason.map(str::to_owned),
-                core,
                 maker_basis: 0,
                 taker_basis: 0,
             },
-        );
+        )?)?;
+        if rejected {
+            self.execution
+                .order_mut(&id)
+                .ok_or(Error::Invalid("paper rejection owner"))?
+                .observe_state(pm_oms::OrderState::Rejected, 0, true)?;
+        }
         Ok(())
     }
     fn advance(&mut self) -> Result<()> {
@@ -329,8 +332,8 @@ impl State {
         // Equal-time arrivals preserve journal receive order, not caller IDs.
         // Event kinds tie-break as expiry, place, cancel.
         let mut jobs = Vec::new();
-        for (&id, o) in &self.orders {
-            if !o.core.active() {
+        for (&id, o) in self.execution.orders() {
+            if !o.core().active() {
                 continue;
             }
             let expiry = if o.input.expiration == 0 {
@@ -345,7 +348,7 @@ impl State {
             if expiry <= self.now {
                 jobs.push((expiry, 0, o.receive_order, id));
             }
-            if o.core.waiting() && o.arrival <= self.now {
+            if o.core().waiting() && o.arrival <= self.now {
                 jobs.push((o.arrival, 1, o.receive_order, id));
             }
             if let Some(t) = o.cancel_at {
@@ -356,8 +359,12 @@ impl State {
         }
         jobs.sort();
         for (_, kind, _, id) in jobs {
-            let o = self.orders.get(&id).ok_or(Error::Invalid("paper job"))?;
-            if !o.core.active() {
+            let o = self
+                .execution
+                .orders()
+                .get(&id)
+                .ok_or(Error::Invalid("paper job"))?;
+            if !o.core().active() {
                 continue;
             }
             if kind != 1 {
@@ -377,27 +384,25 @@ impl State {
             let submission = o.input.submission(&self.config, self.tick)?;
             match self.matcher.submit_order_at(submission, self.now) {
                 Ok(fills) => {
-                    self.orders
-                        .get_mut(&id)
+                    self.execution
+                        .order_mut(&id)
                         .ok_or(Error::Invalid("paper arrival"))?
-                        .core
                         .observe_state(pm_oms::OrderState::Live, 0, false)?;
                     self.book_fills(fills)?;
                 }
                 Err(e) => {
                     let o = self
-                        .orders
-                        .get_mut(&id)
+                        .execution
+                        .order_mut(&id)
                         .ok_or(Error::Invalid("paper reject"))?;
-                    o.core
-                        .observe_state(pm_oms::OrderState::Rejected, 0, true)?;
+                    o.observe_state(pm_oms::OrderState::Rejected, 0, true)?;
                     o.reason = Some(format!("{e:?}"));
                 }
             }
         }
         self.sync_orders()?;
         if self.runtime.as_ref().is_some_and(|s| s.cancel_all)
-            && !self.orders.values().any(|o| o.core.active())
+            && !self.execution.orders().values().any(|o| o.core().active())
         {
             self.control_state(
                 runtime::Action::CancelAllFinished,
@@ -410,15 +415,15 @@ impl State {
     }
     pub fn sync_orders(&mut self) -> Result<()> {
         for o in self
-            .orders
-            .values_mut()
-            .filter(|o| o.core.active() && !o.core.waiting())
+            .execution
+            .orders_mut()
+            .filter(|o| o.core().active() && !o.core().waiting())
         {
             let m = self
                 .matcher
                 .order(IntentId::new(o.input.id)?)
                 .ok_or(Error::Invalid("paper missing matcher order"))?;
-            o.core.observe_state(m.state, m.matched_shares, false)?;
+            o.observe_state(m.state, m.matched_shares, false)?;
             if !m.active() {
                 o.cancel_at = None;
             }

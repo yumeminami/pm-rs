@@ -213,12 +213,12 @@ fn effective_revision_survives_rollover_archive_and_owner_reconstruction() {
         },
     );
     let parameters = owner.state.parameter_view().unwrap();
-    let cash = owner.state.ledger.cash().unwrap();
+    let cash = owner.state.execution.book().cash().unwrap();
     for id in 2..=65 {
         empty_window(&mut owner, id);
     }
     assert_eq!(owner.state.parameter_view().unwrap(), parameters);
-    assert_eq!(owner.state.ledger.cash().unwrap(), cash);
+    assert_eq!(owner.state.execution.book().cash().unwrap(), cash);
     assert_eq!(owner.state.history.as_ref().unwrap().markets, 2);
     assert_eq!(
         owner
@@ -235,7 +235,7 @@ fn effective_revision_survives_rollover_archive_and_owner_reconstruction() {
         let recovered = Owner::load(&home.0, resim).unwrap();
         assert_eq!(recovered.state.parameter_view().unwrap(), parameters);
         assert_eq!(recovered.state.digest().unwrap(), digest);
-        assert_eq!(recovered.state.ledger.cash().unwrap(), cash);
+        assert_eq!(recovered.state.execution.book().cash().unwrap(), cash);
     }
 }
 
@@ -331,20 +331,32 @@ fn archive_record_and_context_cannot_omit_or_replace_derived_evidence() {
     blocked.rows[0].status = super::state::Finality::Provisional;
     assert_eq!(blocked.archive_candidate(), Some(2));
     blocked.rows[0].status = super::state::Finality::Final;
-    let spec = blocked
-        .orders
+    let old = blocked
+        .execution
+        .orders()
         .values()
         .find(|o| o.spec.market == 1)
-        .unwrap()
-        .spec
-        .clone();
+        .unwrap();
+    let ceiling = old.core().risk().ceiling().unwrap();
+    let mut spec = old.spec.clone();
+    spec.id = blocked.next_id;
     let intent = blocked.intent(&spec).unwrap();
-    let order = blocked.orders.get_mut(&spec.id).unwrap();
-    let ceiling = order.core.risk().ceiling().unwrap();
-    // Adversarial archive fixture: a resident order is still awaiting delivery.
-    order.core =
-        pm_oms::Order::prepared(pm_risk::OrderRisk::cash_ceiling(intent, ceiling).unwrap())
-            .unwrap();
+    // Adversarial archive fixture: a new resident order still awaits delivery.
+    // Admission uses the normal owner; no existing execution counters are reset.
+    blocked
+        .execution
+        .insert(
+            super::state::Order::new(
+                pm_risk::OrderRisk::cash_ceiling(intent, ceiling).unwrap(),
+                super::state::OrderData {
+                    spec,
+                    cancel_at: None,
+                    reason: String::new(),
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
     assert_ne!(blocked.archive_candidate(), Some(1));
     for m in blocked.cycle.as_mut().unwrap().markets.values_mut() {
         m.payout = None;
@@ -411,7 +423,10 @@ fn owner_stops_on_missing_history_or_corrupt_capsule_and_rebuilds_from_journal()
         let mut recovered = Owner::load(&home.0, true).unwrap();
         assert_eq!(recovered.state.digest().unwrap(), digest);
         recovered.apply(event).unwrap();
-        assert_eq!(recovered.state.ledger.cash().unwrap().micros(), 106_000_000);
+        assert_eq!(
+            recovered.state.execution.book().cash().unwrap().micros(),
+            106_000_000
+        );
         // Valid disappearance is an outcome conflict; a transient HTTP error
         // remains only an observation fault and cannot rewrite the payout.
         let at = recovered.state.now;
@@ -433,7 +448,10 @@ fn owner_stops_on_missing_history_or_corrupt_capsule_and_rebuilds_from_journal()
             ),
         );
         assert!(recovered.state.cycle.as_ref().unwrap().halted);
-        assert_eq!(recovered.state.ledger.cash().unwrap().micros(), 106_000_000);
+        assert_eq!(
+            recovered.state.execution.book().cash().unwrap().micros(),
+            106_000_000
+        );
     }
 }
 #[test]
@@ -443,7 +461,10 @@ fn more_than_128_markets_keep_one_account_and_all_historical_guards() {
     for id in 1..=140 {
         window(&mut owner, id);
     }
-    assert_eq!(owner.state.ledger.cash().unwrap().micros(), 934_000_000);
+    assert_eq!(
+        owner.state.execution.book().cash().unwrap().micros(),
+        934_000_000
+    );
     assert_eq!(owner.state.realized().unwrap(), 834_000_000);
     assert_eq!(owner.state.execution_count().unwrap(), 140);
     assert_eq!(owner.state.config.markets.len(), 63);
@@ -555,7 +576,10 @@ fn more_than_128_markets_keep_one_account_and_all_historical_guards() {
         .unwrap()
         .fault
         .is_none());
-    assert_eq!(owner.state.ledger.cash().unwrap().micros(), 934_000_000);
+    assert_eq!(
+        owner.state.execution.book().cash().unwrap().micros(),
+        934_000_000
+    );
     apply(&mut owner, at, without_type(resolve(1, [0, 1_000_000], at)));
     assert!(owner.state.cycle.as_ref().unwrap().halted && owner.state.paused);
     assert_eq!(owner.state.realized().unwrap(), 834_000_000);
@@ -564,7 +588,10 @@ fn more_than_128_markets_keep_one_account_and_all_historical_guards() {
     for resim in [false, true] {
         let mut owner = Owner::load(&home.0, resim).unwrap();
         assert_eq!(owner.state.digest().unwrap(), digest);
-        assert_eq!(owner.state.ledger.cash().unwrap().micros(), 934_000_000);
+        assert_eq!(
+            owner.state.execution.book().cash().unwrap().micros(),
+            934_000_000
+        );
         assert_eq!(
             owner
                 .archive_lookup(Key::Execution(2))

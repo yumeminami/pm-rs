@@ -92,8 +92,11 @@ pub struct ExecutionDecision {
     pub receipt: bool,
 }
 // These error strings are already stored in format-2/3/4/5 execution decisions.
-// Adapt the old schema only; all booking now goes through PortfolioBook.
-fn legacy_execution_error(error: pm_ledger::PortfolioError) -> Error {
+// Adapt the old schema only; all booking now goes through the shared account.
+fn legacy_execution_error(error: Error) -> Error {
+    let Error::Portfolio(error) = error else {
+        return error;
+    };
     match error {
         pm_ledger::PortfolioError::Settlement(error) => Error::Settlement(error),
         pm_ledger::PortfolioError::Capacity => {
@@ -122,7 +125,8 @@ impl Account {
             "receipt requires execution accounting",
         )?;
         let order = self
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown receipt order"))?;
         require(
@@ -162,7 +166,8 @@ impl Account {
     ) -> Result<ExecutionInput> {
         let checked = self.checked_receipt(id, evidence)?;
         let order = self
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown receipt order"))?;
         Ok(ExecutionInput {
@@ -225,7 +230,8 @@ impl Account {
         )?;
         let input = raw.input()?;
         let order = self
-            .orders
+            .execution
+            .orders()
             .get(&input.id)
             .ok_or(Error::Invalid("unknown execution order"))?;
         require(
@@ -268,28 +274,30 @@ impl Account {
             outcome: "rejected".into(),
             fault: None,
             counters: order.executed(),
-            reconcile_needed: order.core.risk().needs_reconcile(),
+            reconcile_needed: order.core().risk().needs_reconcile(),
             void_order: false,
             alarm: false,
             receipt: raw.receipt.is_some(),
         };
-        let projection =
-            self.executions
-                .projected(order.intent.instrument(), key, terms, reported, source);
+        let projection = self.execution.projected(crate::account::ExecutionFact {
+            instrument: order.intent.instrument(),
+            key,
+            execution: terms,
+            state: reported,
+            evidence: source,
+        });
         let planned = (|| -> Result<_> {
-            let change = projection.map_err(legacy_execution_error)?;
-            let ledger = change.ledger();
+            let projection = projection.map_err(legacy_execution_error)?;
+            let change = projection.change();
             let effect = change.effect();
-            let core = order.core.projected(change)?;
+            let core = projection
+                .order()
+                .ok_or(Error::Invalid("missing execution owner"))?;
             let risk = core.risk();
             let counters = ExecutionStats::from(risk.totals());
             let reversed = change.reversed();
             let reconcile = risk.needs_reconcile();
-            let (cash, shares) = self.available_after(
-                ledger.available_cash()?.micros(),
-                ledger.available_shares()?.micros(),
-                Some((order.input.id, *risk)),
-            )?;
+            let (cash, shares) = self.execution.available_after(&projection)?;
             let limit = if let Some(b) = order.intent.budget() {
                 b.cash_limit(pm_types::Qty::new(decision.input.quantity_micros)?)?
                     .micros()
@@ -339,32 +347,19 @@ impl Account {
         }
         let input = &decision.input;
         let order = self
-            .orders
-            .get_mut(&input.id)
+            .execution
+            .orders()
+            .get(&input.id)
             .ok_or(Error::Invalid("unknown execution order"))?;
-        let key = ExecutionKey::new(order.intent.id(), input.trade_id.as_bytes())?;
-        let terms = input.terms(order.intent.side())?;
-        let reported = input.state()?;
-        let source = input.source()?;
-        let change = self
-            .executions
-            .projected(order.intent.instrument(), key, terms, reported, source)
-            .map_err(legacy_execution_error)?;
-        let core = order.core.projected(change)?;
-        let risk = core.risk();
-        require(
-            effect_name(change.effect()) == decision.outcome
-                && change.reversed() == decision.void_order
-                && ExecutionStats::from(risk.totals()) == decision.counters
-                && risk.needs_reconcile() == decision.reconcile_needed,
-            "execution outcome drift",
-        )?;
-        self.executions
-            .observe_change(order.intent.instrument(), key, terms, reported, source)
-            .map_err(legacy_execution_error)?;
-        order.core = core;
-        order.receipt_source = Some(decision.receipt);
-        if decision.receipt {
+        let fact = crate::account::ExecutionFact {
+            instrument: order.intent.instrument(),
+            key: ExecutionKey::new(order.intent.id(), input.trade_id.as_bytes())?,
+            execution: input.terms(order.intent.side())?,
+            state: input.state()?,
+            evidence: input.source()?,
+        };
+        // Receipt decoding and discovery arithmetic must succeed before money changes.
+        let receipt = if decision.receipt {
             let transaction = input
                 .trade_id
                 .strip_prefix(self.identity.receipt_prefix())
@@ -373,10 +368,6 @@ impl Account {
                 .map_err(|_| Error::Invalid("receipt transaction"))?
                 .try_into()
                 .map_err(|_| Error::Invalid("receipt transaction"))?;
-            order
-                .discovery
-                .receipts
-                .insert(transaction, input.quantity_micros);
             let discovered = order
                 .discovery
                 .trades
@@ -386,13 +377,40 @@ impl Account {
                     sum.checked_add(t.quantity_micros)
                         .ok_or(Error::Invalid("receipt discovery overflow"))
                 })?;
-            if discovered > input.quantity_micros
+            let alarm = discovered > input.quantity_micros
                 || order.discovery.trades.values().any(|t| {
                     t.transaction == Some(transaction) && t.stage == pm_venue::TradeStage::Failed
-                })
-            {
-                self.alarm = true;
-            }
+                });
+            Some((transaction, alarm))
+        } else {
+            None
+        };
+        self.execution
+            .execute(fact, |projection| {
+                let change = projection.change();
+                let core = projection
+                    .order()
+                    .ok_or(Error::Invalid("missing execution owner"))?;
+                require(
+                    effect_name(change.effect()) == decision.outcome
+                        && change.reversed() == decision.void_order
+                        && ExecutionStats::from(core.risk().totals()) == decision.counters
+                        && core.risk().needs_reconcile() == decision.reconcile_needed,
+                    "execution outcome drift",
+                )
+            })
+            .map_err(legacy_execution_error)?;
+        let order = self
+            .execution
+            .order_mut(&input.id)
+            .ok_or(Error::Invalid("unknown execution order"))?;
+        order.receipt_source = Some(decision.receipt);
+        if let Some((transaction, alarm)) = receipt {
+            order
+                .discovery
+                .receipts
+                .insert(transaction, input.quantity_micros);
+            self.alarm |= alarm;
         }
         self.alarm |= decision.alarm;
         Ok(())

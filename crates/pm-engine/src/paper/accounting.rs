@@ -55,7 +55,8 @@ impl ExecutionRow {
 impl State {
     pub fn execution_ledger(&self) -> Result<pm_ledger::SettlementLedger> {
         Ok(self
-            .ledger
+            .execution
+            .book()
             .ledger(InstrumentId::from_decimal_str(&self.config.token)?)?)
     }
     pub fn cash_cap(&self, intent: &Intent) -> Result<i64> {
@@ -78,15 +79,8 @@ impl State {
         )
     }
     pub fn holds(&self) -> Result<(i64, i64)> {
-        let mut cash = 0;
-        let mut shares = 0;
-        for o in self.orders.values() {
-            match o.core.risk().hold(pm_risk::Discovery::default())? {
-                pm_risk::Hold::Cash(n) => cash = plus(cash, n.micros())?,
-                pm_risk::Hold::Shares(n) => shares = plus(shares, n.map_or(0, Qty::micros))?,
-            }
-        }
-        Ok((cash, shares))
+        self.execution
+            .reservations(InstrumentId::from_decimal_str(&self.config.token)?)
     }
     pub fn funds(&self, intent: &Intent, cap: i64) -> Result<bool> {
         let (cash, shares) = self.holds()?;
@@ -109,8 +103,8 @@ impl State {
         )?;
         for fill in fills {
             let o = self
-                .orders
-                .get_mut(&fill.id.get())
+                .execution
+                .order_mut(&fill.id.get())
                 .ok_or(Error::Invalid("paper fill order"))?;
             let basis = if fill.maker {
                 &mut o.maker_basis
@@ -162,23 +156,21 @@ impl State {
                 status: "provisional".into(),
             };
             // Direct denotes authority of this explicitly simulated model only.
-            let change = self.ledger.projected(
-                instrument,
-                row.key()?,
-                row.execution()?,
-                Settlement::Provisional,
-                Evidence::Direct,
+            let change = self.execution.execute(
+                crate::account::ExecutionFact {
+                    instrument,
+                    key: row.key()?,
+                    execution: row.execution()?,
+                    state: Settlement::Provisional,
+                    evidence: Evidence::Direct,
+                },
+                |projection| {
+                    let core = projection
+                        .order()
+                        .ok_or(Error::Invalid("paper fill order"))?;
+                    require(core.risk().within_ceiling()?, "paper reserve exhausted")
+                },
             )?;
-            let core = o.core.projected(change)?;
-            require(core.risk().within_ceiling()?, "paper reserve exhausted")?;
-            self.ledger.observe_change(
-                instrument,
-                row.key()?,
-                row.execution()?,
-                Settlement::Provisional,
-                Evidence::Direct,
-            )?;
-            o.core = core;
             row.status = settlement_name(change)?.into();
             self.executions.push(row);
         }
@@ -221,18 +213,13 @@ impl State {
             } else {
                 Settlement::Final
             };
-            let change = self.ledger.observe_change(
+            let change = self.execution.observe(crate::account::ExecutionFact {
                 instrument,
-                row.key()?,
-                row.execution()?,
-                status,
-                Evidence::Direct,
-            )?;
-            self.orders
-                .get_mut(&row.order)
-                .ok_or(Error::Invalid("paper settlement order"))?
-                .core
-                .observe_execution(change)?;
+                key: row.key()?,
+                execution: row.execution()?,
+                state: status,
+                evidence: Evidence::Direct,
+            })?;
             row.status = settlement_name(change)?.into();
             if change.reversed() {
                 canceled.push(row.order);

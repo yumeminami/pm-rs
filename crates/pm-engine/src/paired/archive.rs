@@ -158,7 +158,8 @@ impl State {
             .and_then(|c| c.markets.get(&id))
             .is_some_and(|m| m.payout.is_some())
             && self
-                .orders
+                .execution
+                .orders()
                 .values()
                 .all(|o| o.spec.market != id || !o.active())
             && self
@@ -176,16 +177,18 @@ impl State {
             return None;
         }
         let waiting = self
-            .orders
+            .execution
+            .orders()
             .values()
-            .filter(|o| o.core.waiting())
+            .filter(|o| o.core().waiting())
             .map(|o| o.spec.id)
             .min()
             .unwrap_or(self.next_id);
         self.cycle.as_ref()?.markets.keys().copied().find(|id| {
             self.archive_eligible(*id)
                 && self
-                    .orders
+                    .execution
+                    .orders()
                     .values()
                     .filter(|o| o.spec.market == *id)
                     .all(|o| o.spec.id < waiting)
@@ -194,7 +197,8 @@ impl State {
     pub(super) fn retirement_for_archive(&self, market: Option<u64>) -> Option<Retirement> {
         let ordinary = self.retirement();
         let needed = market.and_then(|id| {
-            self.orders
+            self.execution
+                .orders()
                 .values()
                 .filter(|o| o.spec.market == id)
                 .map(|o| o.spec.id)
@@ -210,7 +214,12 @@ impl State {
     }
     pub(super) fn capsule(&self, id: u64) -> Result<Capsule> {
         require(
-            self.archive_eligible(id) && self.orders.values().all(|o| o.spec.market != id),
+            self.archive_eligible(id)
+                && self
+                    .execution
+                    .orders()
+                    .values()
+                    .all(|o| o.spec.market != id),
             "paired archive eligibility",
         )?;
         let cycle = self
@@ -241,7 +250,7 @@ impl State {
     pub(super) fn archive(&mut self, c: &Capsule) -> Result<()> {
         require(self.capsule(c.market.id)? == *c, "paired archive contents")?;
         let ids = [c.market.token(Leg::Up)?, c.market.token(Leg::Down)?];
-        let retired = self.ledger.retire_redeemed(&ids)?;
+        let retired = self.execution.retire_redeemed(&ids)?;
         require(
             retired.trades.len() == c.executions.len() && retired.inventories.len() == 2,
             "paired archive ledger evidence count",

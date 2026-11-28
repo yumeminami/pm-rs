@@ -89,12 +89,16 @@ fn setup(row: &Value) -> (Directory, Engine) {
         .seq();
     commit(&mut engine.writer).unwrap();
     engine.account.prepared(input, hash).unwrap();
-    engine.account.orders.get_mut(&1).unwrap().prepared_request =
-        Some(pm_venue::RequestBinding::prepared(seq, &receipt));
+    engine
+        .account
+        .execution
+        .order_mut(&1)
+        .unwrap()
+        .prepared_request = Some(pm_venue::RequestBinding::prepared(seq, &receipt));
     (dir, engine)
 }
 fn reply(engine: &Engine, status: &str, matched: &str) -> Reply {
-    let o = &engine.account.orders[&1];
+    let o = &engine.account.execution.orders()[&1];
     let b = engine.account.opening.clob.as_ref().unwrap();
     let body = serde_json::to_vec(&json!({"id":format!("0x{}",hex::encode(o.hash)),"status":status,
         "owner":o.owner_ref,"maker_address":format!("0x{}",hex::encode(o.identity.maker)),"asset_id":o.input.token,
@@ -120,7 +124,7 @@ fn reply(engine: &Engine, status: &str, matched: &str) -> Reply {
     }
 }
 fn execution(engine: &Engine, cash: i64, shares: i64, fee: i64, status: &str) -> RawExecution {
-    let o = &engine.account.orders[&1];
+    let o = &engine.account.execution.orders()[&1];
     RawExecution::new(
         serde_json::to_vec(
             &json!({"id":1,"order_hash":format!("0x{}",hex::encode(o.hash)),
@@ -308,7 +312,7 @@ fn budget_improved_fills_survive_each_durable_prefix_and_never_repost() {
         drop(engine);
         engine = Engine::load(&dir.0).unwrap();
         assert_eq!(
-            engine.account.orders[&1].state(),
+            engine.account.execution.orders()[&1].state(),
             pm_oms::OrderState::Matched
         );
         assert!(!engine.account.alarm);
@@ -323,7 +327,7 @@ fn budget_improved_fills_survive_each_durable_prefix_and_never_repost() {
         assert_eq!(engine.account.available().unwrap(), (7_970_000, 5_500_000));
         assert!(!engine.account.alarm && !engine.account.financial_pending());
         assert_eq!(
-            engine.account.orders[&1].executed().gross_cash,
+            engine.account.execution.orders()[&1].executed().gross_cash,
             Some(2_000_000)
         );
         let before = engine.account.summary(false).unwrap();
@@ -348,7 +352,7 @@ fn budget_live_minimum_is_not_full_and_terminal_missing_receipts_keep_cash() {
         .record_reply(reply(&engine, "LIVE", "5.1162"))
         .unwrap();
     assert_eq!(
-        engine.account.orders[&1].state(),
+        engine.account.execution.orders()[&1].state(),
         pm_oms::OrderState::PartiallyFilled
     );
     assert_eq!(engine.account.available().unwrap(), (7_700_000, 0));
@@ -360,10 +364,16 @@ fn budget_live_minimum_is_not_full_and_terminal_missing_receipts_keep_cash() {
         .record_reply(reply(&engine, "CANCELED", "5.5"))
         .unwrap();
     assert_eq!(engine.account.available().unwrap(), (7_970_000, 5_500_000));
-    let order = engine.account.orders.get_mut(&1).unwrap();
+    let order = engine.account.execution.order_mut(&1).unwrap();
     order.discovery.cursor = Some("MA==".into());
     assert_eq!(engine.account.available().unwrap(), (7_700_000, 5_500_000));
-    engine.account.orders.get_mut(&1).unwrap().discovery.cursor = None;
+    engine
+        .account
+        .execution
+        .order_mut(&1)
+        .unwrap()
+        .discovery
+        .cursor = None;
     assert_eq!(engine.account.available().unwrap(), (7_970_000, 5_500_000));
     for matched in ["0", "2.5"] {
         let (_d, mut e) = setup(&vectors()["orders"][1]);
@@ -401,7 +411,10 @@ fn budget_overspend_fees_and_price_breaches_book_money_then_alarm() {
                 .micros(),
             10_000_000 - cash - fee
         );
-        assert_eq!(engine.account.orders[&1].executed().gross_cash, Some(cash));
+        assert_eq!(
+            engine.account.execution.orders()[&1].executed().gross_cash,
+            Some(cash)
+        );
     }
 }
 
@@ -422,7 +435,7 @@ fn budget_reversal_restores_hold_until_definitive_cancellation() {
     let stale = wire::classify(
         99,
         &reply(&engine, "LIVE", "5.5"),
-        &engine.account.orders[&1],
+        &engine.account.execution.orders()[&1],
     );
     assert!(stale.alarm && !stale.definitive);
     engine

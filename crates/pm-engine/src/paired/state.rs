@@ -6,7 +6,7 @@ use super::{
     minus, plus, sim,
 };
 use crate::{require, Error, Result};
-use pm_ledger::{Evidence, Execution, ExecutionKey, PortfolioBook, Settlement};
+use pm_ledger::{Evidence, Execution, ExecutionKey, Settlement};
 use pm_oms::{
     sim::{Matcher, Model},
     strategy as s,
@@ -145,23 +145,22 @@ pub struct Spec {
     pub ready_ms: u64,
     pub expires_ms: u64,
 }
+pub type Order = crate::account::Record<OrderData>;
+
 #[derive(Clone)]
-pub struct Order {
+pub struct OrderData {
     pub spec: Spec,
     pub cancel_at: Option<u64>,
-    pub core: pm_oms::Order,
     pub reason: String,
 }
+impl crate::account::Context for OrderData {}
 impl Order {
-    pub fn active(&self) -> bool {
-        self.core.active()
-    }
     pub fn phase(&self) -> Phase {
-        if self.core.state() == pm_oms::OrderState::Rejected {
+        if self.core().state() == pm_oms::OrderState::Rejected {
             Phase::Rejected
-        } else if self.core.terminal() {
+        } else if self.core().terminal() {
             Phase::Finished
-        } else if self.core.waiting() {
+        } else if self.core().waiting() {
             Phase::Waiting
         } else {
             Phase::Live
@@ -170,11 +169,11 @@ impl Order {
     pub fn remaining(&self) -> i64 {
         self.spec
             .qty_micros
-            .saturating_sub(self.core.risk().totals().gross)
+            .saturating_sub(self.core().risk().totals().gross)
             .max(0)
     }
     pub fn held(&self) -> Result<i64> {
-        match self.core.risk().hold(pm_risk::Discovery::default())? {
+        match self.core().risk().hold(pm_risk::Discovery::default())? {
             pm_risk::Hold::Cash(n) => Ok(n.micros()),
             _ => Err(Error::Invalid("paired cash order")),
         }
@@ -187,7 +186,7 @@ impl Serialize for Order {
     ) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
         let spent = self
-            .core
+            .core()
             .risk()
             .spent()
             .map_err(|_| serde::ser::Error::custom("paired spent overflow"))?
@@ -199,7 +198,7 @@ impl Serialize for Order {
         row.serialize_field("cancel_at", &self.cancel_at)?;
         row.serialize_field(
             "cash_cap",
-            &self.core.risk().ceiling().map_or(0, |n| n.micros()),
+            &self.core().risk().ceiling().map_or(0, |n| n.micros()),
         )?;
         row.serialize_field("spent", &spent)?;
         row.serialize_field("reason", &self.reason)?;
@@ -267,10 +266,9 @@ pub struct State {
     pub paused: bool,
     pub next_id: u64,
     pub retention: Option<super::retention::Retention>,
-    pub ledger: PortfolioBook,
+    pub execution: crate::account::ExecutionAccount<OrderData>,
     pub references: BTreeMap<Symbol, Reference>,
     pub venues: BTreeMap<(u64, bool), Venue>,
-    pub orders: BTreeMap<u64, Order>,
     pub rows: Vec<Row>,
     pub valuations: Vec<super::decisions::Valuation>,
 }
@@ -323,11 +321,12 @@ impl State {
             history: None,
             cycle: None,
             sources: None,
-            ledger: PortfolioBook::new(
+            execution: crate::account::ExecutionAccount::new(
                 Micros::new(config.cash_micros),
                 &opening,
                 256,
                 EXECUTION_LIMIT,
+                Some(ORDER_LIMIT),
             )?,
             config,
             parameters: None,
@@ -338,7 +337,6 @@ impl State {
             retention: None,
             references,
             venues,
-            orders: BTreeMap::new(),
             rows: Vec::new(),
             valuations: Vec::new(),
         })
@@ -406,17 +404,10 @@ impl State {
         )
     }
     pub fn holds(&self) -> Result<i64> {
-        self.orders
-            .values()
-            .filter(|o| o.active())
-            .try_fold(0, |sum, o| {
-                let left = o.held()?;
-                require(left >= 0, "paired exhausted reserve")?;
-                plus(sum, left)
-            })
+        self.execution.held_cash()
     }
     pub fn free_cash(&self) -> Result<i64> {
-        minus(self.ledger.available_cash()?.micros(), self.holds()?)
+        self.execution.free_cash()
     }
     /// Executable cash and cost budgets include rounding cushions on every hold.
     /// Source policy room alone does not account for per-fill integer rounding.
@@ -431,7 +422,8 @@ impl State {
             .iter()
             .try_fold(0, |sum, p| plus(sum, p.cost_micros))?;
         let local_holds = self
-            .orders
+            .execution
+            .orders()
             .values()
             .filter(|o| o.active() && o.spec.market == market)
             .try_fold(0, |sum, o| plus(sum, o.held()?))?;
@@ -458,9 +450,15 @@ impl State {
                     .try_fold(0, |total, r| plus(total, plus(r.cash, r.fee)?))?;
                 Ok(s::Position {
                     market: m.id,
-                    up_micros: self.ledger.ledger(m.token(Leg::Up)?)?.inventory()?.micros(),
+                    up_micros: self
+                        .execution
+                        .book()
+                        .ledger(m.token(Leg::Up)?)?
+                        .inventory()?
+                        .micros(),
                     down_micros: self
-                        .ledger
+                        .execution
+                        .book()
                         .ledger(m.token(Leg::Down)?)?
                         .inventory()?
                         .micros(),
@@ -474,7 +472,8 @@ impl State {
             .collect()
     }
     pub fn reservations(&self) -> Result<Vec<s::Reservation>> {
-        self.orders
+        self.execution
+            .orders()
             .values()
             .filter(|o| o.active())
             .map(|o| {
@@ -490,7 +489,8 @@ impl State {
             .collect()
     }
     pub fn active_id(&self, market: u64, leg: Leg, kind: Kind) -> Option<u64> {
-        self.orders
+        self.execution
+            .orders()
             .values()
             .find(|o| {
                 o.spec.market == market
@@ -506,15 +506,15 @@ impl State {
             return Ok(());
         }
         let order = self
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("paired missing order"))?
             .clone();
         if !order.active() {
-            self.orders
-                .get_mut(&id)
+            self.execution
+                .order_mut(&id)
                 .ok_or(Error::Invalid("paired missing order"))?
-                .core
                 .cancel_confirmed()?;
             return Ok(());
         }
@@ -524,17 +524,18 @@ impl State {
             sim(venue.matcher.cancel(intent_id))?;
         }
         let order = self
-            .orders
-            .get_mut(&id)
+            .execution
+            .order_mut(&id)
             .ok_or(Error::Invalid("paired missing order"))?;
-        order.core.cancel_confirmed()?;
+        order.cancel_confirmed()?;
         order.reason = reason.into();
         Ok(())
     }
     pub(super) fn gap(&mut self, market: u64) -> Result<()> {
         self.market(market)?;
         let ids: Vec<_> = self
-            .orders
+            .execution
+            .orders()
             .values()
             .filter(|o| o.spec.market == market && o.active())
             .map(|o| o.spec.id)
@@ -605,7 +606,7 @@ impl State {
             Input::Clock | Input::Trade { .. } => {}
             Input::Pause | Input::Restart => {
                 self.paused = true;
-                for id in self.orders.keys().copied().collect::<Vec<_>>() {
+                for id in self.execution.orders().keys().copied().collect::<Vec<_>>() {
                     self.finish(id, "paused")?;
                 }
                 if event.input == Input::Restart {
@@ -712,18 +713,16 @@ impl State {
                 } else {
                     Settlement::Final
                 };
-                let change = self.ledger.observe_change(
-                    self.market(row.market)?.token(row.leg)?,
-                    row.key()?,
-                    row.execution()?,
-                    state,
-                    Evidence::Direct,
-                )?;
-                if let Some(order) = self.orders.get_mut(&row.order) {
-                    order.core.observe_execution(change)?;
-                } else {
+                if !self.execution.orders().contains_key(&row.order) {
                     require(self.retired(row.order), "paired settlement order")?;
                 }
+                let change = self.execution.observe(crate::account::ExecutionFact {
+                    instrument: self.market(row.market)?.token(row.leg)?,
+                    key: row.key()?,
+                    execution: row.execution()?,
+                    state,
+                    evidence: Evidence::Direct,
+                })?;
                 self.rows
                     .iter_mut()
                     .find(|r| r.id == *execution)

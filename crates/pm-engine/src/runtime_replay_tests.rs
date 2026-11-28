@@ -12,7 +12,7 @@ fn service_restart_is_paused_and_one_shot_cannot_bypass_durable_management() {
         .runtime_control(Action::Resume, 10, "resume", "approval-1")
         .unwrap();
     assert!(!engine.account.runtime.as_ref().unwrap().paused);
-    let mut input = engine.account.orders[&1].input.clone();
+    let mut input = engine.account.execution.orders()[&1].input.clone();
     input.id = 2;
     let before = fs::read(engine.directory.join(SEGMENT)).unwrap();
     assert!(engine

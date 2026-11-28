@@ -42,10 +42,14 @@ confirmation, reversal and duplicate handling. They also use one per-order
 risk owner for execution progress, fee allowances, missing fills and remaining
 reservations. The same managed OMS order now applies lifecycle observations,
 reversals and risk changes in all three paths; paper phases are output projections.
-The automatic live account owner and the full evidence-gated revival/quarantine
-rules still need integration. [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
+One execution account now owns the private order map and ledger in all three
+paths. It validates execution changes before committing money and order progress
+together, and sums cash reservations globally and share reservations per instrument.
+The shared automatic service/dispatch loop and the full evidence-gated
+revival/quarantine rules still need integration. [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
 [shared order risk](docs/SHARED_ORDER_RISK.md) and
-[shared order lifecycle](docs/SHARED_ORDER_LIFECYCLE.md).
+[shared order lifecycle](docs/SHARED_ORDER_LIFECYCLE.md), and
+[shared account transactions](docs/SHARED_EXECUTION_ACCOUNT.md).
 [Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md) or the
 [fixed-market streaming experiment](docs/PAIRED_STREAM_RUNBOOK.md), then the
 [multi-window paper experiment](docs/PAIRED_CYCLE_RUNBOOK.md).

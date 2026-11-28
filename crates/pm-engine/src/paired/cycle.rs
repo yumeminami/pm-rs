@@ -253,7 +253,7 @@ impl State {
             config.markets.push(m.clone());
             config.check()?;
             for leg in [Leg::Up, Leg::Down] {
-                self.ledger.register(m.token(leg)?)?;
+                self.execution.register(m.token(leg)?)?;
                 self.venues.insert(
                     key(id, leg),
                     Venue {
@@ -501,7 +501,8 @@ impl State {
             if !c.ready(m.id, self.now) || !m.quoting(self.now) {
                 // Do not clear fresh future-window books; just end paper quotes.
                 let ids: Vec<_> = self
-                    .orders
+                    .execution
+                    .orders()
                     .values()
                     .filter(|o| o.active() && o.spec.market == m.id)
                     .map(|o| o.spec.id)
@@ -536,19 +537,19 @@ impl State {
                 if row.status == Finality::Reversed {
                     continue;
                 }
-                self.ledger.observe(
-                    m.token(row.leg)?,
-                    row.key()?,
-                    row.execution()?,
-                    Settlement::Final,
-                    Evidence::Direct,
-                )?;
+                self.execution.observe(crate::account::ExecutionFact {
+                    instrument: m.token(row.leg)?,
+                    key: row.key()?,
+                    execution: row.execution()?,
+                    state: Settlement::Final,
+                    evidence: Evidence::Direct,
+                })?;
                 row.status = Finality::Final;
                 cost = plus(cost, plus(row.cash, row.fee)?)?;
             }
             let up_index = usize::from(tracked.metadata.selected);
             let down_index = if up_index == 0 { 1 } else { 0 };
-            let up = self.ledger.redeem(
+            let up = self.execution.redeem(
                 m.token(Leg::Up)?,
                 Micros::new(
                     *resolution
@@ -557,7 +558,7 @@ impl State {
                         .ok_or(Error::Invalid("paired payout index"))?,
                 ),
             )?;
-            let down = self.ledger.redeem(
+            let down = self.execution.redeem(
                 m.token(Leg::Down)?,
                 Micros::new(
                     *resolution

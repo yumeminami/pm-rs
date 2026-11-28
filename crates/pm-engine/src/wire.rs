@@ -173,7 +173,7 @@ fn matched(text: &str) -> Result<i64> {
     }
 }
 fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
-    if order.terminal() && (order.version == 1 || !order.core.risk().needs_reconcile()) {
+    if order.terminal() && (order.version == 1 || !order.core().risk().needs_reconcile()) {
         return Ok(None);
     }
     if reply.method == "DELETE" {
@@ -239,7 +239,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
         matches!(observed.status.as_str(), "LIVE" | "MATCHED" | "CANCELED"),
         "invalid status",
     )?;
-    if order.version >= 2 && order.core.risk().needs_reconcile() && observed.status == "LIVE" {
+    if order.version >= 2 && order.core().risk().needs_reconcile() && observed.status == "LIVE" {
         require(
             amount >= order.matched().max(order.executed().gross)
                 && (!order.terminal()

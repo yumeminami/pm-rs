@@ -145,7 +145,7 @@ fn two_windows_use_one_cash_account_and_payout_survives_replay_without_double_cr
     );
     apply(&mut s, &mut rows, 1_200_252, Input::Pause);
     assert_eq!(s.rows[0].status, Finality::Provisional);
-    assert_eq!(s.ledger.cash().unwrap().micros(), 6_000_000);
+    assert_eq!(s.execution.book().cash().unwrap().micros(), 6_000_000);
     apply(&mut s, &mut rows, 1_500_000, Input::Clock);
     assert_eq!(s.positions().unwrap()[0].cost_micros, 4_000_000); // Expiry frees no capital.
     assert_eq!(s.positions().unwrap()[0].up_micros, 10_000_000);
@@ -155,9 +155,9 @@ fn two_windows_use_one_cash_account_and_payout_survives_replay_without_double_cr
         1_500_000,
         resolved(1, 1_500_000, [1_000_000, 0]),
     );
-    assert_eq!(s.ledger.cash().unwrap().micros(), 6_000_000); // Explicit model delay.
+    assert_eq!(s.execution.book().cash().unwrap().micros(), 6_000_000); // Explicit model delay.
     apply(&mut s, &mut rows, 1_501_000, Input::Clock);
-    assert_eq!(s.ledger.settled_cash().micros(), 16_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 16_000_000);
     assert_eq!(s.cycle.as_ref().unwrap().realized().unwrap(), 6_000_000);
     assert_eq!(s.positions().unwrap()[0].cost_micros, 0);
     // Seed at the next market start with its fresh history, then execute at 1501s.
@@ -195,7 +195,7 @@ fn two_windows_use_one_cash_account_and_payout_survives_replay_without_double_cr
         1_801_000,
         resolved(2, 1_801_000, [1_000_000, 0]),
     );
-    assert_eq!(s.ledger.settled_cash().micros(), 12_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 12_000_000);
     assert_eq!(s.cycle.as_ref().unwrap().realized().unwrap(), 2_000_000);
     assert!(s
         .positions()
@@ -208,7 +208,7 @@ fn two_windows_use_one_cash_account_and_payout_survives_replay_without_double_cr
         1_801_001,
         resolved(2, 1_801_001, [1_000_000, 0]),
     );
-    assert_eq!(s.ledger.settled_cash().micros(), 12_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 12_000_000);
     for resim in [false, true] {
         let mut recovered = State::new(config()).unwrap();
         for row in &rows {
@@ -223,7 +223,7 @@ fn two_windows_use_one_cash_account_and_payout_survives_replay_without_double_cr
         resolved(2, 1_801_002, [0, 1_000_000]),
     );
     assert!(s.paused && s.cycle.as_ref().unwrap().halted);
-    assert_eq!(s.ledger.settled_cash().micros(), 12_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 12_000_000);
 }
 #[test]
 fn policy_upgrade_preserves_rejected_history_and_only_changes_subsequent_resolution_reads() {
@@ -253,7 +253,7 @@ fn policy_upgrade_preserves_rejected_history_and_only_changes_subsequent_resolut
     let response = without_type(resolved(1, 1_501_000, [1_000_000, 0]));
     apply(&mut s, &mut records, 1_501_000, response.clone());
     assert!(s.cycle.as_ref().unwrap().markets[&1].resolution.is_none());
-    assert_eq!(s.ledger.cash().unwrap().micros(), 6_000_000);
+    assert_eq!(s.execution.book().cash().unwrap().micros(), 6_000_000);
     let rejected_digest = s.digest().unwrap();
     let rejected_records = records.len();
     let mut upgraded = policy();
@@ -289,7 +289,7 @@ fn policy_upgrade_preserves_rejected_history_and_only_changes_subsequent_resolut
         serde_json::to_value(s.cycle.as_ref().unwrap()).unwrap(),
         expected_cycle
     );
-    assert_eq!(s.ledger.cash().unwrap().micros(), 6_000_000); // Upgrade is not a retry.
+    assert_eq!(s.execution.book().cash().unwrap().micros(), 6_000_000); // Upgrade is not a retry.
     assert!(s
         .plan(Event {
             sequence: s.sequence + 1,
@@ -298,7 +298,7 @@ fn policy_upgrade_preserves_rejected_history_and_only_changes_subsequent_resolut
         })
         .is_err());
     apply(&mut s, &mut records, 1_501_000, response.clone());
-    assert_eq!(s.ledger.settled_cash().micros(), 16_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 16_000_000);
     apply(
         &mut s,
         &mut records,
@@ -306,7 +306,7 @@ fn policy_upgrade_preserves_rejected_history_and_only_changes_subsequent_resolut
         Input::CycleStart { policy: upgraded },
     );
     apply(&mut s, &mut records, 1_501_000, response);
-    assert_eq!(s.ledger.settled_cash().micros(), 16_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 16_000_000);
     for resim in [false, true] {
         let mut replay = State::new(config()).unwrap();
         for (i, record) in records.iter().enumerate() {
@@ -329,7 +329,7 @@ fn bad_discovery_is_atomic_and_stale_metadata_fences_both_legs() {
         Input::CycleStart { policy: policy() },
     );
     seed(&mut s, &mut rows, 1, 1_200_000);
-    assert!(s.orders.values().any(|o| o.active()));
+    assert!(s.execution.orders().values().any(|o| o.active()));
     let mut bad = discovery(2, 1_200_251);
     if let Input::CycleReply { reply, .. } = &mut bad {
         let mut value = metadata(2);
@@ -338,9 +338,9 @@ fn bad_discovery_is_atomic_and_stale_metadata_fences_both_legs() {
     }
     apply(&mut s, &mut rows, 1_200_251, bad);
     assert_eq!(s.config.markets.len(), 1);
-    assert_eq!(s.ledger.instruments().count(), 2);
+    assert_eq!(s.execution.book().instruments().count(), 2);
     apply(&mut s, &mut rows, 1_230_001, Input::Clock);
-    assert!(s.orders.values().all(|o| !o.active()));
+    assert!(s.execution.orders().values().all(|o| !o.active()));
     assert!(s.cycle_books().unwrap().is_empty());
     let mut stale = discovery(2, 1_200_000);
     if let Input::CycleReply { age_ms, .. } = &mut stale {
@@ -436,7 +436,7 @@ fn declared_outcome_order_maps_payout_to_the_correct_leg() {
             .cash_micros,
         10_000_000
     );
-    assert_eq!(s.ledger.settled_cash().micros(), 16_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 16_000_000);
 }
 #[test]
 fn subscription_selection_and_validation_share_the_same_boundary_instant() {

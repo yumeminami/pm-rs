@@ -5,7 +5,8 @@ use super::{
     config::Leg,
     plus, sim,
     state::{
-        cost, fee_unit, key, Finality, Kind, Order, Row, Spec, State, EXECUTION_LIMIT, ORDER_LIMIT,
+        cost, fee_unit, key, Finality, Kind, Order, OrderData, Row, Spec, State, EXECUTION_LIMIT,
+        ORDER_LIMIT,
     },
 };
 use crate::{require, Error, Result};
@@ -44,7 +45,7 @@ impl State {
     }
     pub fn place(&mut self, spec: Spec) -> Result<()> {
         require(
-            spec.id == self.next_id && self.orders.len() < ORDER_LIMIT,
+            spec.id == self.next_id && self.execution.orders().len() < ORDER_LIMIT,
             "paired order identity/capacity",
         )?;
         let m = self.market(spec.market)?;
@@ -75,21 +76,18 @@ impl State {
             "paired unfunded order",
         )?;
         let id = spec.id;
-        self.orders.insert(
-            id,
-            Order {
+        self.execution.insert(Order::new(
+            pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(cash_cap))?,
+            OrderData {
                 spec,
                 cancel_at: None,
-                core: pm_oms::Order::prepared(pm_risk::OrderRisk::cash_ceiling(
-                    intent,
-                    pm_types::Micros::new(cash_cap),
-                )?)?,
                 reason: "reserved".into(),
             },
-        );
+        )?)?;
         self.next_id = add(self.next_id, 1)?;
         if self
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .is_some_and(|o| o.spec.kind == Kind::Fok)
         {
@@ -99,7 +97,8 @@ impl State {
     }
     pub(super) fn arrive(&mut self, id: u64) -> Result<()> {
         let spec = self
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("paired missing arrival"))?
             .spec
@@ -117,20 +116,18 @@ impl State {
             Ok(fills) => fills,
             Err(pm_oms::sim::Error::PostOnly) => {
                 let o = self
-                    .orders
-                    .get_mut(&id)
+                    .execution
+                    .order_mut(&id)
                     .ok_or(Error::Invalid("paired missing arrival"))?;
-                o.core
-                    .observe_state(pm_oms::OrderState::Rejected, 0, true)?;
+                o.observe_state(pm_oms::OrderState::Rejected, 0, true)?;
                 o.reason = "post_only_cross".into();
                 return Ok(());
             }
             other => sim(other)?,
         };
-        self.orders
-            .get_mut(&id)
+        self.execution
+            .order_mut(&id)
             .ok_or(Error::Invalid("paired missing arrival"))?
-            .core
             .observe_state(pm_oms::OrderState::Live, 0, false)?;
         self.fills(spec.market, spec.leg, fills)?;
         self.sync()
@@ -167,30 +164,28 @@ impl State {
                 status: Finality::Provisional,
             };
             let o = self
-                .orders
-                .get_mut(&f.id.get())
+                .execution
+                .order_mut(&f.id.get())
                 .ok_or(Error::Invalid("paired fill identity"))?;
             require(
                 o.spec.market == market && o.spec.leg == leg,
                 "paired fill instrument",
             )?;
-            let change = self.ledger.projected(
-                instrument,
-                row.key()?,
-                row.execution()?,
-                Settlement::Provisional,
-                Evidence::Direct,
+            let change = self.execution.execute(
+                crate::account::ExecutionFact {
+                    instrument,
+                    key: row.key()?,
+                    execution: row.execution()?,
+                    state: Settlement::Provisional,
+                    evidence: Evidence::Direct,
+                },
+                |projection| {
+                    let core = projection
+                        .order()
+                        .ok_or(Error::Invalid("paired fill identity"))?;
+                    require(core.risk().within_ceiling()?, "paired fill reserve")
+                },
             )?;
-            let core = o.core.projected(change)?;
-            require(core.risk().within_ceiling()?, "paired fill reserve")?;
-            self.ledger.observe_change(
-                instrument,
-                row.key()?,
-                row.execution()?,
-                Settlement::Provisional,
-                Evidence::Direct,
-            )?;
-            o.core = core;
             row.status = Finality::from_change(change)?;
             if !f.maker {
                 self.venue_mut(market, leg)?.taken = true;
@@ -203,13 +198,13 @@ impl State {
         Ok(())
     }
     pub(super) fn sync(&mut self) -> Result<()> {
-        for o in self.orders.values_mut().filter(|o| o.active()) {
+        for o in self.execution.orders_mut().filter(|o| o.active()) {
             let v = self
                 .venues
                 .get(&key(o.spec.market, o.spec.leg))
                 .ok_or(Error::Invalid("paired sync instrument"))?;
             if let Some(m) = v.matcher.order(IntentId::new(o.spec.id)?) {
-                o.core.observe_state(m.state, m.matched_shares, false)?;
+                o.observe_state(m.state, m.matched_shares, false)?;
                 o.reason = format!("{:?}", m.state);
             }
         }
@@ -218,7 +213,8 @@ impl State {
     pub(super) fn advance(&mut self) -> Result<()> {
         self.cycle_advance()?;
         let ending: Vec<_> = self
-            .orders
+            .execution
+            .orders()
             .values()
             .filter(|o| {
                 o.active()
@@ -231,10 +227,11 @@ impl State {
             self.finish(id, "expired_or_canceled")?;
         }
         let ready: Vec<_> = self
-            .orders
+            .execution
+            .orders()
             .values()
             .filter(|o| {
-                o.core.waiting() && o.spec.kind == Kind::Maker && o.spec.ready_ms <= self.now
+                o.core().waiting() && o.spec.kind == Kind::Maker && o.spec.ready_ms <= self.now
             })
             .map(|o| o.spec.id)
             .collect();

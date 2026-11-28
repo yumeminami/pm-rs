@@ -45,7 +45,7 @@ fn classify_body(account: &Account, body: &Value) -> Observation {
             body: serde_json::to_vec(body).unwrap(),
             error: None,
         },
-        account.orders.get(&1).unwrap(),
+        account.execution.orders().get(&1).unwrap(),
     )
 }
 
@@ -84,12 +84,14 @@ fn identity_economics_and_status_mismatches_hold_risk() {
 #[test]
 fn terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity() {
     let (mut account, mut body) = fixture(2);
-    let order = account.orders.get_mut(&1).unwrap();
-    order
-        .core
-        .observe_state(order.state(), 2_500_000, false)
-        .unwrap();
-    let key = pm_ledger::ExecutionKey::new(order.intent.id(), b"reversed-fixture").unwrap();
+    let intent = {
+        let order = account.execution.order_mut(&1).unwrap();
+        order
+            .observe_state(order.state(), 2_500_000, false)
+            .unwrap();
+        order.intent
+    };
+    let key = pm_ledger::ExecutionKey::new(intent.id(), b"reversed-fixture").unwrap();
     let terms = pm_ledger::Execution::new(
         pm_types::Side::Buy,
         pm_types::Micros::new(1_100_000),
@@ -102,19 +104,21 @@ fn terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity() {
         pm_ledger::Settlement::Provisional,
         pm_ledger::Settlement::Reversed,
     ] {
-        let change = account
-            .executions
-            .observe_change(
-                order.intent.instrument(),
+        account
+            .execution
+            .observe(crate::account::ExecutionFact {
+                instrument: intent.instrument(),
                 key,
-                terms,
+                execution: terms,
                 state,
-                pm_ledger::Evidence::Direct,
-            )
+                evidence: pm_ledger::Evidence::Direct,
+            })
             .unwrap();
-        order.core.observe_execution(change).unwrap();
     }
-    order
+    account
+        .execution
+        .order_mut(&1)
+        .unwrap()
         .transition(pm_oms::OrderEvent::Canceled(
             pm_types::Qty::new(2_500_000).ok(),
         ))

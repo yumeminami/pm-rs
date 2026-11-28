@@ -85,7 +85,7 @@ impl State {
         let mut inventories = Vec::new();
         for m in &self.config.markets {
             for leg in [Leg::Up, Leg::Down] {
-                let l = self.ledger.ledger(m.token(leg)?)?;
+                let l = self.execution.book().ledger(m.token(leg)?)?;
                 inventories.push(
                     serde_json::json!({"market":m.id,"leg":leg,"exposure":l.inventory()?.micros(),
                 "available":l.available_shares()?.micros(),"settled":l.settled_shares().micros()}),
@@ -93,9 +93,9 @@ impl State {
             }
         }
         Ok(
-            serde_json::json!({"exposure_cash":self.ledger.cash()?.micros(),"available_cash":self.free_cash()?,
-            "settled_cash":self.ledger.settled_cash().micros(),"reserved_cash":self.holds()?,
-            "cash_fees":self.ledger.cash_fees().micros(),"inventories":inventories}),
+            serde_json::json!({"exposure_cash":self.execution.book().cash()?.micros(),"available_cash":self.free_cash()?,
+            "settled_cash":self.execution.book().settled_cash().micros(),"reserved_cash":self.holds()?,
+            "cash_fees":self.execution.book().cash_fees().micros(),"inventories":inventories}),
         )
     }
     pub fn digest(&self) -> Result<[u8; 32]> {
@@ -107,7 +107,7 @@ impl State {
                 "matcher":hex::encode(super::sim(v.matcher.state_bytes())?)}));
         }
         let mut value = serde_json::json!({"schema":"paired-state-1","config":self.config,"now":self.now,"sequence":self.sequence,
-            "paused":self.paused,"next_id":self.next_id,"references":self.references,"venues":venues,"orders":self.orders,
+            "paused":self.paused,"next_id":self.next_id,"references":self.references,"venues":venues,"orders":self.execution.orders(),
             "executions":self.rows,"valuations":self.valuations,"balances":self.balances()?});
         if let Some(parameters) = &self.parameters {
             value
@@ -448,8 +448,8 @@ impl Owner {
             "live_authority":false,"resimulation_verified":resim,"policy":self.state.config.policy,
             "parameter_ref":self.state.parameter_ref(),"config_sha256":hex::encode(hash(&self.state.config)?),
             "state_sha256":hex::encode(self.state.digest()?),"clock_ms":self.state.now,"sequence":self.state.sequence,
-            "paused":self.state.paused,"balances":self.state.balances()?,"orders":self.state.orders,
-            "order_retention":{"resident_limit":super::state::ORDER_LIMIT,"resident_orders":self.state.orders.len(),"allocated_orders":self.state.next_id.saturating_sub(1),
+            "paused":self.state.paused,"balances":self.state.balances()?,"orders":self.state.execution.orders(),
+            "order_retention":{"resident_limit":super::state::ORDER_LIMIT,"resident_orders":self.state.execution.orders().len(),"allocated_orders":self.state.next_id.saturating_sub(1),
                 "archived_orders":self.state.retention.as_ref().map_or(0, |r|r.archived_orders),
                 "through":self.state.retention.as_ref().map_or(0, |r|r.through)},
             "executions":self.state.rows,"valuations":self.state.valuations,"latest_decisions":self.latest,
@@ -498,7 +498,14 @@ impl Owner {
         let v = value
             .as_object_mut()
             .ok_or(Error::Invalid("paired info object"))?;
-        let recent_orders: BTreeMap<_, _> = self.state.orders.iter().rev().take(64).collect();
+        let recent_orders: BTreeMap<_, _> = self
+            .state
+            .execution
+            .orders()
+            .iter()
+            .rev()
+            .take(64)
+            .collect();
         let recent_rows = self
             .state
             .rows
@@ -507,7 +514,7 @@ impl Owner {
         v.insert("orders".into(), serde_json::to_value(recent_orders)?);
         v.insert("executions".into(), serde_json::to_value(recent_rows)?);
         v.remove("latest_decisions");
-        v.insert("record_window".into(),serde_json::json!({"limit":64,"order_count":self.state.orders.len(),"execution_count":self.state.execution_count()?}));
+        v.insert("record_window".into(),serde_json::json!({"limit":64,"order_count":self.state.execution.orders().len(),"execution_count":self.state.execution_count()?}));
         if let Some(s) = v
             .get_mut("sources")
             .and_then(serde_json::Value::as_object_mut)
@@ -582,7 +589,7 @@ mod control_view_tests {
     use super::*;
     use crate::paired::{
         sources::{Bindings, PairedBinding},
-        state::{Finality, Input, Kind, Order, Spec},
+        state::{Finality, Input, Kind, Order, OrderData, Spec},
     };
     #[test]
     fn maximum_history_and_control_ids_still_fit_the_socket_response_budget() {
@@ -634,14 +641,21 @@ mod control_view_tests {
             let intent = owner.state.intent(&spec).unwrap();
             let risk =
                 pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(4_008_192)).unwrap();
-            let mut core = pm_oms::Order::prepared(risk).unwrap();
-            let mut proof = pm_ledger::PortfolioBook::new(
-                pm_types::Micros::new(4_000_000),
-                &[(intent.instrument(), pm_types::Micros::new(0))],
-                1,
-                1,
-            )
-            .unwrap();
+            owner
+                .state
+                .execution
+                .insert(
+                    Order::new(
+                        risk,
+                        OrderData {
+                            spec,
+                            cancel_at: None,
+                            reason: "source_or_operator_fence".into(),
+                        },
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
             let terms = pm_ledger::Execution::new(
                 pm_types::Side::Buy,
                 pm_types::Micros::new(4_000_000),
@@ -650,26 +664,24 @@ mod control_view_tests {
                 pm_types::Micros::new(0),
             )
             .unwrap();
-            let change = proof
-                .observe_change(
-                    intent.instrument(),
-                    pm_ledger::ExecutionKey::new(intent.id(), b"render-fixture").unwrap(),
-                    terms,
-                    pm_ledger::Settlement::Final,
-                    pm_ledger::Evidence::Direct,
-                )
+            owner
+                .state
+                .execution
+                .observe(crate::account::ExecutionFact {
+                    instrument: intent.instrument(),
+                    key: pm_ledger::ExecutionKey::new(intent.id(), b"render-fixture").unwrap(),
+                    execution: terms,
+                    state: pm_ledger::Settlement::Final,
+                    evidence: pm_ledger::Evidence::Direct,
+                })
                 .unwrap();
-            core.observe_execution(change).unwrap();
-            core.cancel_confirmed().unwrap();
-            owner.state.orders.insert(
-                id,
-                Order {
-                    spec,
-                    cancel_at: None,
-                    core,
-                    reason: "source_or_operator_fence".into(),
-                },
-            );
+            owner
+                .state
+                .execution
+                .order_mut(&id)
+                .unwrap()
+                .cancel_confirmed()
+                .unwrap();
         }
         for id in 1..=4096 {
             owner.state.rows.push(Row {

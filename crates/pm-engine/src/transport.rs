@@ -74,7 +74,8 @@ pub fn reply(id: u64, exchange: Exchange) -> Reply {
 }
 pub fn validate_reply(account: &Account, reply: &Reply) -> Result<()> {
     let order = account
-        .orders
+        .execution
+        .orders()
         .get(&reply.id)
         .ok_or(Error::Invalid("reply without order"))?;
     match (&account.opening.clob, &reply.auth) {

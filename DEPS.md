@@ -1,5 +1,14 @@
 # Release dependencies
 
+## Shared execution account
+
+The existing engine paths now use one account container for the private ledger
+and managed orders. Adapter metadata uses three concrete generic instantiations;
+there is no new external dependency, feature, task or thread. Financial commits
+revalidate a fixed-size projection before updating either owner. Reservation sums
+use checked wide arithmetic, and existing resident/history limits remain in force.
+See [ownership and compatibility design](docs/SHARED_EXECUTION_ACCOUNT.md).
+
 ## Shared order lifecycle
 
 `pm-oms` now depends on the existing pure `pm-risk` and `pm-ledger` crates so one

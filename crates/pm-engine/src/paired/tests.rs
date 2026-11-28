@@ -117,7 +117,7 @@ fn maker_submission_rejects_crossing_arrival_without_spending_shared_cash() {
     let mut taker = spec.clone();
     taker.kind = Kind::Fok;
     assert!(!s.submission(&taker).unwrap().post_only());
-    let cash = s.ledger.available_cash().unwrap();
+    let cash = s.execution.book().available_cash().unwrap();
     s.place(spec).unwrap();
     let mut moved = pm_types::DepthBook::default();
     moved
@@ -140,10 +140,10 @@ fn maker_submission_rejects_crossing_arrival_without_spending_shared_cash() {
         .unwrap();
     s.now = 1_000_250;
     s.arrive(1).unwrap();
-    assert_eq!(s.orders[&1].phase(), Phase::Rejected);
-    assert_eq!(s.orders[&1].reason, "post_only_cross");
+    assert_eq!(s.execution.orders()[&1].phase(), Phase::Rejected);
+    assert_eq!(s.execution.orders()[&1].reason, "post_only_cross");
     assert!(s.rows.is_empty());
-    assert_eq!(s.ledger.available_cash().unwrap(), cash);
+    assert_eq!(s.execution.book().available_cash().unwrap(), cash);
 }
 
 #[test]
@@ -163,15 +163,23 @@ fn paired_cash_is_reserved_in_source_order_and_queue_ids_survive_refresh() {
             (true, Leg::Down)
         ]
     );
-    assert_eq!(s.orders.len(), 2);
+    assert_eq!(s.execution.orders().len(), 2);
     assert_eq!(s.holds().unwrap(), 8_016_384);
-    assert_eq!(s.orders[&1].spec.leg, Leg::Up);
-    assert_eq!(s.orders[&2].spec.leg, Leg::Down);
+    assert_eq!(s.execution.orders()[&1].spec.leg, Leg::Up);
+    assert_eq!(s.execution.orders()[&2].spec.leg, Leg::Down);
     apply(&mut s, 1_000_249, Input::Clock);
-    assert!(s.orders.values().all(|o| o.phase() == Phase::Waiting));
+    assert!(s
+        .execution
+        .orders()
+        .values()
+        .all(|o| o.phase() == Phase::Waiting));
     apply(&mut s, 1_000_250, Input::Clock);
-    assert_eq!(s.orders.len(), 2);
-    assert!(s.orders.values().all(|o| o.phase() == Phase::Live));
+    assert_eq!(s.execution.orders().len(), 2);
+    assert!(s
+        .execution
+        .orders()
+        .values()
+        .all(|o| o.phase() == Phase::Live));
     assert_eq!(
         s.venue(1, Leg::Up)
             .unwrap()
@@ -193,8 +201,8 @@ fn every_market_shares_cash_and_down_cannot_reuse_up_reservation() {
     c.markets.push(second);
     let mut s = seeded(c, 100_000_000_000, 4000, 6000);
     let r = apply(&mut s, 1_000_000, Input::Resume);
-    assert_eq!(s.orders.len(), 1);
-    assert_eq!(s.orders[&1].spec.leg, Leg::Up);
+    assert_eq!(s.execution.orders().len(), 1);
+    assert_eq!(s.execution.orders()[&1].spec.leg, Leg::Up);
     assert_eq!(s.free_cash().unwrap(), 1808);
     assert!(r
         .decisions
@@ -224,10 +232,13 @@ fn fills_use_shared_ledger_provisional_inventory_and_explicit_finality() {
     assert_eq!(s.rows[0].shares, 4_000_000);
     assert_eq!(s.rows[0].cash, 1_600_000);
     let token = s.market(1).unwrap().token(Leg::Up).unwrap();
-    let l = s.ledger.ledger(token).unwrap();
+    let l = s.execution.book().ledger(token).unwrap();
     assert_eq!(l.inventory().unwrap(), Micros::new(4_000_000));
     assert_eq!(l.available_shares().unwrap(), Micros::new(0));
-    assert_eq!(s.ledger.available_cash().unwrap(), Micros::new(8_400_000));
+    assert_eq!(
+        s.execution.book().available_cash().unwrap(),
+        Micros::new(8_400_000)
+    );
     apply(&mut s, 1_000_252, Input::Pause);
     apply(
         &mut s,
@@ -238,7 +249,12 @@ fn fills_use_shared_ledger_provisional_inventory_and_explicit_finality() {
         },
     );
     assert_eq!(
-        s.ledger.ledger(token).unwrap().available_shares().unwrap(),
+        s.execution
+            .book()
+            .ledger(token)
+            .unwrap()
+            .available_shares()
+            .unwrap(),
         Micros::new(4_000_000)
     );
     let cash = s.free_cash().unwrap();
@@ -270,7 +286,7 @@ fn taker_waits_once_then_uses_matcher_and_curve_fee() {
     c.params.shrink_ppt = 0;
     let mut s = seeded(c, 90_000_000_000, 4000, 4500);
     apply(&mut s, 1_000_000, Input::Resume);
-    assert_eq!(s.orders.len(), 2);
+    assert_eq!(s.execution.orders().len(), 2);
     assert!(s.rows.is_empty());
     apply(&mut s, 1_000_249, Input::Clock);
     assert!(s.rows.is_empty());
@@ -296,7 +312,7 @@ fn taker_waits_once_then_uses_matcher_and_curve_fee() {
     );
     assert_eq!(s.free_cash().unwrap(), 10_000_000);
     assert_eq!(s.positions().unwrap()[0].cost_micros, 0);
-    assert_eq!(s.ledger.cash_fees(), Micros::new(0));
+    assert_eq!(s.execution.book().cash_fees(), Micros::new(0));
 }
 #[test]
 fn taker_failure_does_not_mark_taken_or_invent_fill() {
@@ -331,13 +347,13 @@ fn cancel_hold_remains_until_deadline_and_old_prints_cannot_fill_new_orders() {
     // Lower midpoint makes the previous .40 bid ineligible; both replacement
     // and retiring orders still compete for account funds.
     apply(&mut s, 1_000_252, book(1, Leg::Up, 1_000_252, 3000, 4000));
-    assert_eq!(s.orders[&1].cancel_at, Some(1_000_502));
-    assert!(s.orders[&1].active());
+    assert_eq!(s.execution.orders()[&1].cancel_at, Some(1_000_502));
+    assert!(s.execution.orders()[&1].active());
     assert!(s.holds().unwrap() >= 4_008_192);
     apply(&mut s, 1_000_501, Input::Clock);
-    assert!(s.orders[&1].active());
+    assert!(s.execution.orders()[&1].active());
     apply(&mut s, 1_000_502, Input::Clock);
-    assert!(!s.orders[&1].active());
+    assert!(!s.execution.orders()[&1].active());
 }
 #[test]
 fn gap_and_restart_fence_pending_orders_and_require_paired_coverage() {
@@ -402,7 +418,7 @@ fn recovery_applies_recorded_operations_while_resimulation_detects_policy_drift(
     alternate.after = historical.digest().unwrap();
     let mut recovered = original.clone();
     recovered.replay(&alternate, false).unwrap();
-    assert_eq!(recovered.orders.len(), 1);
+    assert_eq!(recovered.execution.orders().len(), 1);
     let mut resim = original.clone();
     assert!(resim.replay(&alternate, true).is_err());
     assert!(matches!(
@@ -487,8 +503,8 @@ fn fragmented_fill_rounding_is_reserved_inside_market_and_total_cost_caps() {
         }
         let mut s = seeded(c, 100_000_000_000, 4000, 6000);
         apply(&mut s, 1_000_000, Input::Resume);
-        assert_eq!(s.orders.len(), 1);
-        assert_eq!(s.orders[&1].spec.qty_micros, 9_970_000);
+        assert_eq!(s.execution.orders().len(), 1);
+        assert_eq!(s.execution.orders()[&1].spec.qty_micros, 9_970_000);
         assert_eq!(s.holds().unwrap(), 3_996_192);
         apply(&mut s, 1_000_250, Input::Clock);
         for qty in [1, 1, 1, 9_969_997] {

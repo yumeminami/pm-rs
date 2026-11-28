@@ -184,7 +184,7 @@ fn ready() -> (State, Vec<Record>) {
         ),
     ));
     assert!(s.fresh(1));
-    assert_eq!(s.orders.len(), 2);
+    assert_eq!(s.execution.orders().len(), 2);
     assert_eq!(s.holds().unwrap(), 8_016_384);
     (s, records)
 }
@@ -196,7 +196,7 @@ fn stream_sources_drive_shared_account_and_recover_without_network_or_policy() {
     assert_eq!(s.rows.len(), 1);
     assert_eq!(s.rows[0].cash, 4_000_000);
     assert_eq!(s.rows[0].shares, 10_000_000);
-    assert_eq!(s.ledger.cash().unwrap().micros(), 6_000_000);
+    assert_eq!(s.execution.book().cash().unwrap().micros(), 6_000_000);
     for resim in [false, true] {
         let mut recovered = State::new(config()).unwrap();
         for r in &records {
@@ -221,7 +221,7 @@ fn one_leg_gap_retains_other_book_and_old_queue_cannot_restore_readiness() {
     );
     assert!(!s.fresh(1));
     assert!(s.venue(1, Leg::Up).unwrap().depth.timestamp_ms().is_some());
-    assert!(s.orders.values().all(|o| !o.active()));
+    assert!(s.execution.orders().values().all(|o| !o.active()));
     apply(&mut s, 1_000_250, old);
     assert!(!s.fresh(1));
     apply(
@@ -270,7 +270,7 @@ fn complete_frame_validation_fences_before_due_arrivals_or_earlier_trade() {
         let input = frame(&s, 1, 1_000_250, json!([trade(1_000_250), tail]));
         apply(&mut s, 1_000_250, input);
         assert!(s.rows.is_empty());
-        assert!(s.orders.values().all(|o| !o.active()));
+        assert!(s.execution.orders().values().all(|o| !o.active()));
         assert!(!s.fresh(1));
     }
 }
@@ -303,7 +303,7 @@ fn bad_reference_projection_age_or_sequence_cancels_before_arrival() {
         apply(&mut s, 1_000_250, input);
         assert!(!s.fresh(1));
         assert!(s.rows.is_empty());
-        assert!(s.orders.values().all(|o| !o.active()));
+        assert!(s.execution.orders().values().all(|o| !o.active()));
     }
 }
 #[test]
@@ -315,7 +315,7 @@ fn tick_changes_cancel_quotes_require_snapshot_and_keep_new_grid_on_recovery() {
     let record = apply(&mut s, 1_000_250, input);
     assert!(!s.fresh(1));
     assert_eq!(s.venue(1, Leg::Up).unwrap().tick_pips, 1000);
-    assert!(s.orders.values().all(|o| !o.active()));
+    assert!(s.execution.orders().values().all(|o| !o.active()));
     let mut recovered = old;
     recovered.replay(&record, false).unwrap();
     assert_eq!(recovered.digest().unwrap(), s.digest().unwrap());
@@ -376,5 +376,9 @@ fn controls_are_bound_to_owner_session_and_stream_restart_pauses() {
     assert!(s.paused);
     assert!(!s.fresh(1));
     assert_eq!(s.sources.as_ref().unwrap().runtime.session, 2);
-    assert!(s.orders.values().all(|o| o.phase() == Phase::Finished));
+    assert!(s
+        .execution
+        .orders()
+        .values()
+        .all(|o| o.phase() == Phase::Finished));
 }

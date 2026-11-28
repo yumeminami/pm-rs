@@ -122,8 +122,8 @@ fn maker_instruction_survives_latency_and_refuses_marketable_arrival() {
         frame(&mut s, 10_020, moved);
         apply(&mut s, 10_050, Input::Clock);
         if post_only {
-            assert_eq!(s.orders[&1].phase(), "rejected");
-            assert_eq!(s.orders[&1].reason.as_deref(), Some("PostOnly"));
+            assert_eq!(s.execution.orders()[&1].phase(), "rejected");
+            assert_eq!(s.execution.orders()[&1].reason.as_deref(), Some("PostOnly"));
             assert!(s.executions.is_empty());
             assert_eq!(s.balances().unwrap()["reserved_cash"], 0);
         } else {
@@ -165,16 +165,22 @@ fn provisional_incoming_inventory_cannot_fund_sell_and_cumulative_fees_do_not_re
     frame(&mut s, 10_100, trade(10_100, "0.5"));
     frame(&mut s, 10_200, trade(10_200, "0.5"));
     assert_eq!(s.executions.len(), 2);
-    assert_eq!(s.orders[&1].core.risk().totals().cash_fees, 4000);
+    assert_eq!(
+        s.execution.orders()[&1].core().risk().totals().cash_fees,
+        4000
+    );
     let b = s.balances().unwrap();
     assert_eq!(b["exposure_cash"], 99_596_000);
     assert_eq!(b["available_shares"], 0);
     ctl(&mut s, 10_300, order(2, "SELL", "0.6", "1"));
-    assert_eq!(s.orders[&2].reason.as_deref(), Some("insufficient-funds"));
+    assert_eq!(
+        s.execution.orders()[&2].reason.as_deref(),
+        Some("insufficient-funds")
+    );
     apply(&mut s, 11_200, Input::Clock);
     assert_eq!(s.balances().unwrap()["available_shares"], 1_000_000);
     ctl(&mut s, 11_200, order(3, "SELL", "0.6", "1"));
-    assert_eq!(s.orders[&3].phase(), "active");
+    assert_eq!(s.execution.orders()[&3].phase(), "active");
 }
 #[test]
 fn latency_cancel_race_gap_and_restart_release_only_unmatched_reservations() {
@@ -187,7 +193,7 @@ fn latency_cancel_race_gap_and_restart_release_only_unmatched_reservations() {
     assert_eq!(s.executions.len(), 1);
     frame(&mut s, 10_110, trade(10_110, "2"));
     assert_eq!(s.executions.len(), 1);
-    assert_eq!(s.orders[&1].phase(), "finished");
+    assert_eq!(s.execution.orders()[&1].phase(), "finished");
     ctl(&mut s, 10_120, order(2, "BUY", "0.4", "1"));
     apply(
         &mut s,
@@ -197,7 +203,7 @@ fn latency_cancel_race_gap_and_restart_release_only_unmatched_reservations() {
             online: false,
         },
     );
-    assert_eq!(s.orders[&2].phase(), "finished");
+    assert_eq!(s.execution.orders()[&2].phase(), "finished");
     assert_eq!(s.balances().unwrap()["reserved_cash"], 0);
     apply(&mut s, 10_130, Input::Start { uid: 1 });
     assert!(s.runtime.as_ref().unwrap().paused);
@@ -275,7 +281,7 @@ fn an_invalid_batch_cannot_execute_a_due_taker_using_the_previous_book() {
         json!([snapshot(10_100),{"event_type":"unknown"}]),
     );
     assert!(s.executions.is_empty());
-    assert_eq!(s.orders[&1].phase(), "finished");
+    assert_eq!(s.execution.orders()[&1].phase(), "finished");
     assert!(!s.fresh());
 }
 #[test]
@@ -299,5 +305,5 @@ fn equal_arrival_times_preserve_receive_order_instead_of_sorting_caller_ids() {
     frame(&mut s, 10_060, trade(10_060, "1"));
     assert_eq!(s.executions.len(), 1);
     assert_eq!(s.executions[0].order, 10);
-    assert_eq!(s.orders[&1].core.risk().totals().gross, 0);
+    assert_eq!(s.execution.orders()[&1].core().risk().totals().gross, 0);
 }

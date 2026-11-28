@@ -107,8 +107,8 @@ fn commit(writer: &mut Writer) -> Result<pm_journal::Committed> {
 fn apply_control(account: &mut Account, command: &Control) -> Result<()> {
     require(!command.reason.trim().is_empty(), "missing control reason")?;
     let order = account
-        .orders
-        .get_mut(&command.id)
+        .execution
+        .order_mut(&command.id)
         .ok_or(Error::Invalid("unknown intent"))?;
     match command.action.as_str() {
         "bound" => order.transition(pm_oms::OrderEvent::BoundExhausted)?,
@@ -200,8 +200,8 @@ impl Engine {
                             "private Prepared differs from intent",
                         )?;
                         a.prepared(input, hash)?;
-                        a.orders
-                            .get_mut(&id)
+                        a.execution
+                            .order_mut(&id)
                             .ok_or(Error::Invalid("prepared order"))?
                             .prepared_request = Some(pm_venue::RequestBinding::prepared(
                             frame.header.seq,
@@ -265,7 +265,8 @@ impl Engine {
                         .remove(&observed.response_seq)
                         .ok_or(Error::Invalid("duplicate or unbound observation"))?;
                     let order = a
-                        .orders
+                        .execution
+                        .orders()
                         .get(&reply.id)
                         .ok_or(Error::Invalid("unknown intent"))?;
                     require(
@@ -292,8 +293,8 @@ impl Engine {
                         )?;
                     }
                     let order = a
-                        .orders
-                        .values_mut()
+                        .execution
+                        .orders_mut()
                         .find(|o| &o.hash == hash)
                         .ok_or(Error::Invalid("cancel without order"))?;
                     order.cancel_request = cancel
@@ -307,7 +308,7 @@ impl Engine {
                         if record.after.action == crate::runtime_control::Action::CancelAllFinished
                         {
                             require(
-                                a.orders.values().all(|o| o.terminal()),
+                                a.execution.orders().values().all(|o| o.terminal()),
                                 "cancel-all finished with active orders",
                             )?;
                         }
@@ -346,7 +347,8 @@ impl Engine {
         }
         let unfinished: Vec<_> = engine
             .account
-            .orders
+            .execution
+            .orders()
             .values()
             .filter(|o| o.state() == pm_oms::OrderState::CancelInFlight)
             .map(|o| o.input.id)
@@ -364,7 +366,8 @@ impl Engine {
     fn record_observation(&mut self, seq: u64, reply: &Reply) -> Result<()> {
         let order = self
             .account
-            .orders
+            .execution
+            .orders()
             .get(&reply.id)
             .ok_or(Error::Invalid("unknown intent"))?;
         let observed = wire::classify(seq, reply, order);
@@ -420,7 +423,8 @@ impl Engine {
         )?;
         let order = self
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown receipt order"))?;
         require(
@@ -477,7 +481,8 @@ impl Engine {
         self.refresh_clock(false)?;
         let order = self
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown discovery order"))?;
         require(
@@ -495,7 +500,8 @@ impl Engine {
         self.record_discovery(DiscoveryRecord::Start { id })?;
         let mut cursor = self
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .and_then(|o| o.discovery.cursor.clone())
             .ok_or(Error::Invalid("discovery start cursor"))?;
@@ -523,7 +529,8 @@ impl Engine {
             checkpoint("after-discovery-page-commit")?;
             if self
                 .account
-                .orders
+                .execution
+                .orders()
                 .get(&id)
                 .is_some_and(|o| o.discovery.error.is_some())
             {
@@ -536,7 +543,8 @@ impl Engine {
         }
         let order = self
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("discovery order"))?;
         if order.discovery.cursor.is_some() {
@@ -595,7 +603,8 @@ impl Engine {
                 && !self.account.financial_pending()
                 && !self
                     .account
-                    .orders
+                    .execution
+                    .orders()
                     .values()
                     .any(|o| o.state() == pm_oms::OrderState::UnknownHeld),
             "placements held",
@@ -648,8 +657,8 @@ impl Engine {
         let committed = commit(&mut self.writer)?;
         self.account.prepared(input.clone(), hash)?;
         self.account
-            .orders
-            .get_mut(&input.id)
+            .execution
+            .order_mut(&input.id)
             .ok_or(Error::Invalid("prepared order"))?
             .prepared_request = receipt
             .as_ref()
@@ -721,21 +730,22 @@ impl Engine {
         transport.validate(&self.account.opening)?;
         let order = self
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown intent"))?;
-        if order.terminal() && !order.core.risk().needs_reconcile() {
+        if order.terminal() && !order.core().risk().needs_reconcile() {
             return Ok(());
         }
         self.record_reply(transport.get(id, order.hash, self.authentication_timestamp()?)?)
     }
     fn recover(&mut self, transport: Transport<'_>) -> Result<()> {
         transport.validate(&self.account.opening)?;
-        let ids: Vec<_> = self.account.orders.keys().copied().collect();
+        let ids: Vec<_> = self.account.execution.orders().keys().copied().collect();
         for id in ids {
             for _ in 0..4 {
                 self.lookup(transport, id)?;
-                if self.account.orders.get(&id).is_some_and(|o| {
+                if self.account.execution.orders().get(&id).is_some_and(|o| {
                     !matches!(
                         o.state(),
                         pm_oms::OrderState::Unknown
@@ -748,7 +758,8 @@ impl Engine {
             }
             if self
                 .account
-                .orders
+                .execution
+                .orders()
                 .get(&id)
                 .is_some_and(|o| o.state() == pm_oms::OrderState::Unknown)
             {
@@ -765,7 +776,8 @@ impl Engine {
         transport.validate(&self.account.opening)?;
         let order = self
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown intent"))?;
         if order.terminal() {
@@ -787,8 +799,8 @@ impl Engine {
         let committed = commit(&mut self.writer)?;
         let order = self
             .account
-            .orders
-            .get_mut(&id)
+            .execution
+            .order_mut(&id)
             .ok_or(Error::Invalid("unknown intent"))?;
         order.cancel_request = Some(request.clone());
         order.transition(pm_oms::OrderEvent::CancelCommitted)?;
@@ -1010,7 +1022,8 @@ pub fn run(args: Vec<String>) -> Result<String> {
             let id = id.parse().map_err(|_| Error::Invalid("id"))?;
             let order = engine
                 .account
-                .orders
+                .execution
+                .orders()
                 .get(&id)
                 .ok_or(Error::Invalid("unknown intent"))?;
             require(!reason.trim().is_empty(), "missing release reason")?;

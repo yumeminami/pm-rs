@@ -1,0 +1,41 @@
+{
+  "binary_sha256": "fdd6d55d54af858a60aa27be4dce46886845fd3e420ebeccd3ca6743f4d4d5fd",
+  "buy_kind": "FAK",
+  "cash_fees_micros": 40000,
+  "cash_micros": 10260000,
+  "closed_market_held": true,
+  "counts": {
+    "authorizations": 30,
+    "balances": 40,
+    "delete": 0,
+    "get": 2,
+    "market": 1,
+    "post": 2,
+    "receipts": 32,
+    "time": 9
+  },
+  "crash_at": null,
+  "credential_canaries_absent": true,
+  "cross_version_reader_checks": [
+    "BUY_matched_before_receipt",
+    "BUY_final_duplicate_receipt",
+    "BUY_qualified_balances",
+    "SELL_matched_before_receipt",
+    "SELL_final_duplicate_receipt",
+    "SELL_qualified_balances",
+    "offline_without_credentials"
+  ],
+  "default_release": false,
+  "delayed_order_recovered_without_key": true,
+  "duplicate_receipts_idempotent": true,
+  "explicit_budget_verified": true,
+  "inventory_micros": 500000,
+  "legacy_binary_sha256": "fea8ec0c66c537ed7b47535cd297d65b869af9666a7f912371867da42a1d24fe",
+  "live_orders": 0,
+  "mode": "session",
+  "offline_replay_identical": true,
+  "position_manager_rpc_targets_verified": true,
+  "post_only": false,
+  "sdk_wire_and_challenges_verified": true,
+  "share_target_fak_fok_buys_rejected_without_key": true
+}

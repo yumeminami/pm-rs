@@ -158,7 +158,7 @@ impl State {
         document.check()?;
         require(self.paused, "paired parameters require pause")?;
         require(
-            self.orders.values().all(|o| !o.active()),
+            self.execution.orders().values().all(|o| !o.active()),
             "paired parameters require drained orders",
         )?;
         let current = self.effective_parameters();

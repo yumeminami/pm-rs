@@ -287,7 +287,7 @@ fn replay_rejects_rewritten_gate_context_and_unknown_fields() {
 fn pending_execution_debits_consume_allowance_and_credits_cannot_replenish_it() {
     let (_dir, mut engine) = ready();
     complete(&mut engine, 1002, 5_000_000);
-    let hash = engine.account.orders[&1].hash;
+    let hash = engine.account.execution.orders()[&1].hash;
     let mut value: serde_json::Value = serde_json::from_slice(&raw(hash).body).unwrap();
     value["status"] = json!("provisional");
     engine

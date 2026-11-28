@@ -152,7 +152,7 @@ fn provisional_income_is_not_funds_and_unanchored_final_execution_holds_immediat
     bind(&mut engine, 1_000);
     engine.record_balances(round(&engine, 1_000, 100)).unwrap();
     engine.record_balances(round(&engine, 1_001, 101)).unwrap();
-    let hash = engine.account.orders[&1].hash;
+    let hash = engine.account.execution.orders()[&1].hash;
     let mut value: serde_json::Value = serde_json::from_slice(&raw(hash).body).unwrap();
     value["status"] = json!("provisional");
     engine

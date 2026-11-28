@@ -4,6 +4,7 @@
 //! Replay never sends requests; all account state is derived from the journal.
 #![forbid(unsafe_code)]
 
+mod account;
 mod authorizations;
 mod balances;
 #[cfg(feature = "market-stream")]

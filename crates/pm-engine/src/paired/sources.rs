@@ -176,7 +176,8 @@ impl Sources {
 impl State {
     fn cancel_quotes(&mut self, market: Option<u64>) -> Result<()> {
         let ids: Vec<_> = self
-            .orders
+            .execution
+            .orders()
             .values()
             .filter(|o| o.active() && market.is_none_or(|m| o.spec.market == m))
             .map(|o| o.spec.id)

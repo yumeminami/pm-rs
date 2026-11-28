@@ -54,7 +54,7 @@ impl State {
             "depth":[serde_json::to_value(self.depth.bids().map(|(p,q)|(p.pips(),q.micros())).collect::<Vec<_>>())?,
                 serde_json::to_value(self.depth.asks().map(|(p,q)|(p.pips(),q.micros())).collect::<Vec<_>>())?],
             "depth_time":self.depth.timestamp_ms(),"matcher":super::sim(self.matcher.state_bytes())?,
-            "orders":self.orders,"executions":self.executions,"balances":self.balances()?}),
+            "orders":self.execution.orders(),"executions":self.executions,"balances":self.balances()?}),
         )?;
         Ok(pm_codec::sha256(&bytes))
     }
@@ -64,7 +64,7 @@ impl State {
         Ok(
             serde_json::json!({"mode":"paper","model":self.config.model,"calibration":"uncalibrated","strategy_driven":false,
             "clock_ms":self.now,"runtime":self.runtime,"feed_ready":self.fresh(),"book":self.book.summary()?,"coverage_gaps":self.gaps,
-            "state_sha256":hex::encode(self.digest()?),"orders":self.orders,"matching":matches,"balances":self.balances()?,
+            "state_sha256":hex::encode(self.digest()?),"orders":self.execution.orders(),"matching":matches,"balances":self.balances()?,
             "resolution":self.resolution,"execution_count":self.executions.len(),
             "recent_executions":self.executions.iter().rev().take(64).collect::<Vec<_>>()}),
         )

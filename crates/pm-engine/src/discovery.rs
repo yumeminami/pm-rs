@@ -136,8 +136,8 @@ impl Account {
             "discovery requires execution accounting",
         )?;
         let order = self
-            .orders
-            .get_mut(&id)
+            .execution
+            .order_mut(&id)
             .ok_or(Error::Invalid("unknown discovery order"))?;
         require(
             order.receipt_source != Some(false),

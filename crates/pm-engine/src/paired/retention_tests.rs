@@ -48,7 +48,7 @@ fn archived_taker_keeps_fees_and_consumed_opportunity_on_both_finality_paths() {
     })
     .unwrap();
     assert_eq!((s.rows[0].cash, s.rows[0].fee), (4_500_000, 158_400));
-    while s.orders.len() < 256 {
+    while s.execution.orders().len() < 256 {
         terminal(&mut s);
     }
     apply(&mut s, 1_000_000, Input::Pause);
@@ -62,15 +62,16 @@ fn archived_taker_keeps_fees_and_consumed_opportunity_on_both_finality_paths() {
         apply(&mut settled, 1_000_001, input.clone());
         apply(&mut settled, 1_000_002, input);
         let cash = if reversed { 10_000_000 } else { 5_341_600 };
-        assert_eq!(settled.ledger.settled_cash().micros(), cash);
-        assert_eq!(settled.ledger.cash().unwrap().micros(), cash);
+        assert_eq!(settled.execution.book().settled_cash().micros(), cash);
+        assert_eq!(settled.execution.book().cash().unwrap().micros(), cash);
         assert_eq!(
-            settled.ledger.cash_fees().micros(),
+            settled.execution.book().cash_fees().micros(),
             if reversed { 0 } else { 158_400 }
         );
         assert_eq!(
             settled
-                .ledger
+                .execution
+                .book()
                 .ledger(settled.market(1).unwrap().token(Leg::Up).unwrap())
                 .unwrap()
                 .available_shares()
@@ -106,17 +107,17 @@ fn archived_fill_finality_reversal_and_replay_preserve_account_identity() {
     );
     // Build terminal history without changing the original execution or cash.
     s.paused = false;
-    while s.orders.len() < 256 {
+    while s.execution.orders().len() < 256 {
         terminal(&mut s);
     }
     let before = s.clone();
     let r = apply(&mut s, 1_000_250, Input::Pause);
     assert_eq!(r.paired_event, 2);
     assert_eq!(r.retirement.as_ref().unwrap().orders.len(), 192);
-    assert!(!s.orders.contains_key(&1));
+    assert!(!s.execution.orders().contains_key(&1));
     assert_eq!(s.rows, before.rows);
-    assert_eq!(s.ledger.cash().unwrap().micros(), 6_000_000);
-    assert_eq!(s.ledger.settled_cash().micros(), 10_000_000);
+    assert_eq!(s.execution.book().cash().unwrap().micros(), 6_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 10_000_000);
     for resim in [false, true] {
         let mut recovered = before.clone();
         recovered.replay(&r, resim).unwrap();
@@ -131,7 +132,10 @@ fn archived_fill_finality_reversal_and_replay_preserve_account_identity() {
             reversed: false,
         },
     );
-    assert_eq!(finalized.ledger.settled_cash().micros(), 6_000_000);
+    assert_eq!(
+        finalized.execution.book().settled_cash().micros(),
+        6_000_000
+    );
     let invalid_finality = Event {
         sequence: finalized.sequence + 1,
         at_ms: 1_000_252,
@@ -157,10 +161,11 @@ fn archived_fill_finality_reversal_and_replay_preserve_account_identity() {
             reversed: true,
         },
     );
-    assert_eq!(s.ledger.cash().unwrap().micros(), 10_000_000);
-    assert_eq!(s.ledger.settled_cash().micros(), 10_000_000);
+    assert_eq!(s.execution.book().cash().unwrap().micros(), 10_000_000);
+    assert_eq!(s.execution.book().settled_cash().micros(), 10_000_000);
     assert_eq!(
-        s.ledger
+        s.execution
+            .book()
             .ledger(s.market(1).unwrap().token(Leg::Up).unwrap())
             .unwrap()
             .inventory()
@@ -202,28 +207,28 @@ fn waiting_orders_pin_cutoff_but_live_orders_can_survive_below_it() {
     let r = s.retirement().unwrap();
     assert_eq!(r.through, waiting - 1);
     s.retire(&r).unwrap();
-    assert_eq!(s.orders[&live].phase(), Phase::Live);
-    assert_eq!(s.orders[&waiting].phase(), Phase::Waiting);
+    assert_eq!(s.execution.orders()[&live].phase(), Phase::Live);
+    assert_eq!(s.execution.orders()[&waiting].phase(), Phase::Waiting);
     assert_eq!(s.holds().unwrap(), 816_384);
     assert_eq!(s.next_id, 301);
     s.now += 250;
     s.arrive(waiting).unwrap();
-    assert_eq!(s.orders[&waiting].phase(), Phase::Live);
+    assert_eq!(s.execution.orders()[&waiting].phase(), Phase::Live);
     s.finish(live, "old_live_cancel").unwrap();
-    while s.orders.len() < 256 {
+    while s.execution.orders().len() < 256 {
         terminal(&mut s);
     }
     let r = s.retirement().unwrap();
     s.retire(&r).unwrap();
     assert!(s.retired(live));
-    assert_eq!(s.orders[&waiting].phase(), Phase::Live);
+    assert_eq!(s.execution.orders()[&waiting].phase(), Phase::Live);
 }
 
 #[test]
 fn version_one_replay_does_not_invent_retirement_at_the_new_threshold() {
     let mut s = seeded(config(), 100_000_000_000, 4000, 6000);
     s.paused = false;
-    while s.orders.len() < 512 {
+    while s.execution.orders().len() < 512 {
         terminal(&mut s);
     }
     let before = s.clone();
@@ -252,11 +257,11 @@ fn version_one_replay_does_not_invent_retirement_at_the_new_threshold() {
         recovered
             .replay(&serde_json::from_slice(&old_bytes).unwrap(), resim)
             .unwrap();
-        assert_eq!(recovered.orders.len(), 512);
+        assert_eq!(recovered.execution.orders().len(), 512);
         assert!(recovered.retention.is_none());
         let at = recovered.now;
         apply(&mut recovered, at, Input::Clock);
-        assert_eq!(recovered.orders.len(), 0);
+        assert_eq!(recovered.execution.orders().len(), 0);
         assert_eq!(recovered.next_id, 513);
     }
 }
@@ -282,7 +287,7 @@ fn full_resident_map_reclaims_recent_terminals_before_refusing_new_orders() {
     assert_eq!(r.through, 64);
     assert_eq!(r.orders.len(), 64);
     s.retire(&r).unwrap();
-    assert_eq!(s.orders.len(), 448);
+    assert_eq!(s.execution.orders().len(), 448);
     assert_eq!(s.holds().unwrap(), holds);
     assert_eq!(reserve(&mut s), 513);
 }

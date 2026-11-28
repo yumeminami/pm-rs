@@ -76,7 +76,8 @@ impl Maintenance {
             engine.account.opening.version >= 4
                 && engine
                     .account
-                    .orders
+                    .execution
+                    .orders()
                     .values()
                     .all(|o| o.receipt_source != Some(false)),
             "maintenance requires authenticated receipt accounting",
@@ -146,7 +147,7 @@ impl Maintenance {
         })
     }
     pub(super) fn fresh(&self, account: &Account) -> bool {
-        account.orders.keys().all(|id| {
+        account.execution.orders().keys().all(|id| {
             self.scans
                 .get(id)
                 .and_then(|s| s.completed)
@@ -164,7 +165,7 @@ impl Maintenance {
         })
     }
     fn page_job(&mut self, engine: &mut Engine, now: Instant) -> Result<Option<Job>> {
-        for id in engine.account.orders.keys() {
+        for id in engine.account.execution.orders().keys() {
             self.scans.entry(*id).or_insert(Scan {
                 due: now,
                 completed: None,
@@ -185,7 +186,8 @@ impl Maintenance {
         self.last_page = id;
         let start = engine
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .is_some_and(|o| !o.discovery.started || o.discovery.cursor.is_none());
         if start {
@@ -193,7 +195,8 @@ impl Maintenance {
         }
         let order = engine
             .account
-            .orders
+            .execution
+            .orders()
             .get(&id)
             .ok_or(Error::Invalid("maintenance discovery order"))?;
         let cursor = order
@@ -231,12 +234,17 @@ impl Maintenance {
             return None;
         }
         let candidates = || {
-            engine.account.orders.iter().flat_map(|(id, o)| {
-                o.discovery
-                    .transactions()
-                    .into_iter()
-                    .map(move |tx| (*id, tx))
-            })
+            engine
+                .account
+                .execution
+                .orders()
+                .iter()
+                .flat_map(|(id, o)| {
+                    o.discovery
+                        .transactions()
+                        .into_iter()
+                        .map(move |tx| (*id, tx))
+                })
         };
         let pair = candidates()
             .find(|p| *p > self.last_receipt)
@@ -325,7 +333,8 @@ impl Maintenance {
                         checkpoint("after-discovery-page-commit")?;
                         engine
                             .account
-                            .orders
+                            .execution
+                            .orders()
                             .get(&id)
                             .is_some_and(|o| o.discovery.error.is_none())
                     }
@@ -336,7 +345,8 @@ impl Maintenance {
                 };
                 let end = engine
                     .account
-                    .orders
+                    .execution
+                    .orders()
                     .get(&id)
                     .is_some_and(|o| o.discovery.cursor.is_none());
                 let scan = self

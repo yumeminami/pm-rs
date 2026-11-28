@@ -221,7 +221,7 @@ fn two_asset_fees_and_holds_are_distinct_and_old_fees_survive_update_and_finalit
             if reversed { 20_000_000 } else { 13_113_875 }
         );
         assert_eq!(
-            s.ledger.cash_fees().micros(),
+            s.execution.book().cash_fees().micros(),
             if reversed { 0 } else { 136_125 }
         );
         assert_eq!(s.rows[0].fee, 123_750);
@@ -257,21 +257,25 @@ fn quote_size_changes_only_after_pause_and_resume_and_lower_limits_keep_inventor
     apply(&mut s, 1_000_253, input);
     assert_eq!(s.free_cash().unwrap(), 8_400_000);
     assert_eq!(s.rows, rows);
-    assert!(s.paused && s.orders.values().all(|o| !o.active()));
+    assert!(s.paused && s.execution.orders().values().all(|o| !o.active()));
     apply(&mut s, 1_000_254, Input::Resume);
     assert!(s
-        .orders
+        .execution
+        .orders()
         .values()
         .filter(|o| o.active())
         .all(|o| o.spec.qty_micros == 3_000_000));
-    assert_eq!(s.orders.values().filter(|o| o.active()).count(), 2);
+    assert_eq!(
+        s.execution.orders().values().filter(|o| o.active()).count(),
+        2
+    );
     apply(&mut s, 1_000_255, Input::Pause);
     d.total_cost_micros = 1_000_000;
     let input = change(&s, d);
     apply(&mut s, 1_000_256, input);
     assert_eq!(s.positions().unwrap()[0].cost_micros, 1_600_000);
     apply(&mut s, 1_000_257, Input::Resume);
-    assert!(s.orders.values().all(|o| !o.active()));
+    assert!(s.execution.orders().values().all(|o| !o.active()));
     assert_eq!(s.rows, rows);
     assert_eq!(s.free_cash().unwrap(), 8_400_000);
 }

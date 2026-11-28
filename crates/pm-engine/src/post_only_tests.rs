@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn post_only_changes_request_but_not_eip712_economics_or_signature() {
     let (dir, engine, _) = private_prepared();
-    let mut input = engine.account.orders[&1].input.clone();
+    let mut input = engine.account.execution.orders()[&1].input.clone();
     let identity = engine.account.identity;
     let signer = wire::signer().unwrap();
     let ordinary = wire::build_for_owner(&input, &identity, &signer, "test-owner").unwrap();
@@ -30,7 +30,7 @@ fn post_only_changes_request_but_not_eip712_economics_or_signature() {
     drop(engine);
     drop(dir);
     let (_dir, engine, _) = prepared(2);
-    let mut input = engine.account.orders[&1].input.clone();
+    let mut input = engine.account.execution.orders()[&1].input.clone();
     input.id = 2;
     input.post_only = true;
     assert!(matches!(
@@ -48,7 +48,7 @@ fn replay_binds_maker_instruction_even_though_signed_order_hash_is_unchanged() {
         for recorded in [false, true] {
             for committed in [false, true] {
                 let (dir, mut engine, _) = private_prepared_with_role(role);
-                let mut input = engine.account.orders[&1].input.clone();
+                let mut input = engine.account.execution.orders()[&1].input.clone();
                 input.id = 2;
                 input.salt = 2;
                 input.post_only = committed;
@@ -84,7 +84,7 @@ fn replay_binds_maker_instruction_even_though_signed_order_hash_is_unchanged() {
                     ));
                 } else {
                     let mut replay = Engine::load(&dir.0).unwrap();
-                    let order = &replay.account.orders[&2];
+                    let order = &replay.account.execution.orders()[&2];
                     assert_eq!(order.input.post_only, committed);
                     assert_eq!(order.state(), pm_oms::OrderState::Unknown);
                     assert_eq!(replay.account.spendable().unwrap().0, 5_600_000);

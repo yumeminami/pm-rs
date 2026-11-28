@@ -1,8 +1,8 @@
 //! Account folds use checked integer units. Format 2 separates matched progress
 //! from execution money; missing executions retain risk, even on terminal orders.
 use crate::{require, Error, Result};
-use pm_ledger::{Ledger, PortfolioBook, SettlementLedger};
-use pm_oms::{OrderEvent, OrderState};
+use pm_ledger::{Ledger, SettlementLedger};
+use pm_oms::OrderState;
 use pm_risk::{Hold, Reservation, RiskDecision};
 use pm_types::*;
 use serde::{Deserialize, Serialize};
@@ -130,7 +130,9 @@ pub struct ExecutionStats {
     pub gross_cash: Option<i64>,
 }
 
-pub struct Order {
+pub type Order = crate::account::Record<OrderData>;
+
+pub struct OrderData {
     pub owner_ref: String,
     pub prepared_request: Option<pm_venue::RequestBinding>,
     pub cancel_request: Option<pm_venue::RequestBinding>,
@@ -138,7 +140,6 @@ pub struct Order {
     pub input: Input,
     pub intent: Intent,
     pub hash: [u8; 32],
-    pub core: pm_oms::Order,
     pub reservation: Option<Reservation>,
     pub version: u8,
     pub receipt_source: Option<bool>,
@@ -156,45 +157,28 @@ impl From<pm_risk::ExecutionTotals> for ExecutionStats {
         }
     }
 }
-impl Order {
-    pub fn terminal(&self) -> bool {
-        self.core.terminal()
-    }
-    pub fn state(&self) -> OrderState {
-        self.core.state()
-    }
-    pub fn matched(&self) -> i64 {
-        self.core.risk().matched()
-    }
-    pub fn executed(&self) -> ExecutionStats {
-        self.core.risk().totals().into()
-    }
-    pub fn transition(&mut self, event: OrderEvent) -> Result<()> {
-        self.core.transition(event)?;
-        Ok(())
-    }
-    pub fn held(&self) -> Hold {
-        self.reservation
-            .as_ref()
-            .map_or(Hold::Cash(Micros::new(0)), Reservation::held)
-    }
-    fn hold_discovery(&self) -> pm_risk::Discovery {
+impl crate::account::Context for OrderData {
+    fn discovery(&self) -> pm_risk::Discovery {
         pm_risk::Discovery {
             quantity: self.discovery.quantity,
             cursor: self.discovery.cursor.is_some(),
-            // Quantity holds need only quantity/cursor. Avoid rebuilding the
-            // receipt map on that path; collateral budgets need the full check.
             pending: self.intent.budget().is_some() && self.discovery.pending(),
         }
     }
-    pub fn risk_hold(&self) -> Result<Hold> {
-        self.risk_hold_with(self.core.risk())
+    fn legacy_hold(&self) -> Option<Hold> {
+        (self.version == 1).then(|| {
+            self.reservation
+                .as_ref()
+                .map_or(Hold::Cash(Micros::new(0)), Reservation::held)
+        })
     }
-    pub fn risk_hold_with(&self, risk: &pm_risk::OrderRisk) -> Result<Hold> {
-        if self.version == 1 {
-            return Ok(self.held());
-        }
-        Ok(risk.hold(self.hold_discovery())?)
+}
+impl Order {
+    pub fn executed(&self) -> ExecutionStats {
+        self.core().risk().totals().into()
+    }
+    pub fn risk_hold(&self) -> Result<Hold> {
+        self.hold()
     }
 }
 
@@ -219,8 +203,7 @@ pub struct Account {
     pub identity: crate::identity::Identity,
     pub opening: Opening,
     pub ledger: Ledger,
-    pub executions: PortfolioBook,
-    pub orders: BTreeMap<u64, Order>,
+    pub execution: crate::account::ExecutionAccount<OrderData>,
     pub alarm: bool,
     pub balances: Option<crate::balances::Tracking>,
     pub authorizations: Option<crate::authorizations::Tracking>,
@@ -262,14 +245,14 @@ impl Account {
             clock: None,
             identity,
             ledger: Ledger::new(Micros::new(opening.cash))?,
-            executions: PortfolioBook::new(
+            execution: crate::account::ExecutionAccount::new(
                 Micros::new(opening.cash),
                 &[(instrument, Micros::new(0))],
                 1,
                 4096,
+                None,
             )?,
             opening,
-            orders: BTreeMap::new(),
             alarm: false,
             balances: None,
             authorizations: None,
@@ -278,56 +261,24 @@ impl Account {
     }
     pub fn execution_ledger(&self) -> Result<SettlementLedger> {
         Ok(self
-            .executions
+            .execution
+            .book()
             .ledger(InstrumentId::from_decimal_str(&self.opening.token)?)?)
     }
     pub fn available(&self) -> Result<(i64, i64)> {
-        let (cash, shares) = if self.opening.version == 1 {
-            (
+        let instrument = InstrumentId::from_decimal_str(&self.opening.token)?;
+        let available = if self.opening.version == 1 {
+            let value = self.execution.available_from(
+                instrument,
                 self.ledger.cash().micros(),
                 self.ledger.inventory().map_or(0, Qty::micros),
-            )
+            )?;
+            require(value.0 >= 0 && value.1 >= 0, "negative available balance")?;
+            value
         } else {
-            (
-                self.execution_ledger()?.available_cash()?.micros(),
-                self.execution_ledger()?.available_shares()?.micros(),
-            )
+            self.execution.available(instrument)?
         };
-        let (cash, shares) = self.available_after(cash, shares, None)?;
-        if self.opening.version == 1 {
-            require(cash >= 0 && shares >= 0, "negative available balance")?;
-        }
-        Ok((cash, shares))
-    }
-    pub fn available_after(
-        &self,
-        cash: i64,
-        shares: i64,
-        changed: Option<(u64, pm_risk::OrderRisk)>,
-    ) -> Result<(i64, i64)> {
-        let (mut cash, mut shares) = (i128::from(cash), i128::from(shares));
-        for order in self.orders.values() {
-            let hold = match changed {
-                Some((id, risk)) if id == order.input.id => order.risk_hold_with(&risk)?,
-                _ => order.risk_hold()?,
-            };
-            match hold {
-                Hold::Cash(n) => {
-                    cash = cash
-                        .checked_sub(i128::from(n.micros()))
-                        .ok_or(TypesError::Overflow)?
-                }
-                Hold::Shares(n) => {
-                    shares = shares
-                        .checked_sub(i128::from(n.map_or(0, Qty::micros)))
-                        .ok_or(TypesError::Overflow)?
-                }
-            }
-        }
-        Ok((
-            i64::try_from(cash).map_err(|_| TypesError::Overflow)?,
-            i64::try_from(shares).map_err(|_| TypesError::Overflow)?,
-        ))
+        Ok(available)
     }
     pub fn reserve(&self, input: &Input) -> Result<Reservation> {
         let intent = input.intent()?;
@@ -337,7 +288,10 @@ impl Account {
         )?;
         self.identity.positions()?.check_intent(intent)?;
         self.market_order_allowed(input)?;
-        require(!self.orders.contains_key(&input.id), "duplicate intent")?;
+        require(
+            !self.execution.orders().contains_key(&input.id),
+            "duplicate intent",
+        )?;
         require(
             self.opening.version >= 2 || (input.cash_fee_cap == 0 && input.share_fee_cap == 0),
             "legacy account does not support fee caps",
@@ -383,9 +337,14 @@ impl Account {
         let reservation = self.reserve(&input)?;
         self.unique_hash(&hash)?;
         let intent = input.intent()?;
-        self.orders.insert(
-            input.id,
-            Order {
+        let risk = pm_risk::OrderRisk::new(
+            intent,
+            Micros::new(input.cash_fee_cap),
+            Micros::new(input.share_fee_cap),
+        )?;
+        self.execution.insert(Order::new(
+            risk,
+            OrderData {
                 owner_ref: self.opening.clob.as_ref().map_or_else(
                     || crate::wire::OWNER.into(),
                     |b| hex::encode(b.owner_sha256),
@@ -393,11 +352,6 @@ impl Account {
                 prepared_request: None,
                 cancel_request: None,
                 identity: self.identity,
-                core: pm_oms::Order::prepared(pm_risk::OrderRisk::new(
-                    intent,
-                    Micros::new(input.cash_fee_cap),
-                    Micros::new(input.share_fee_cap),
-                )?)?,
                 input,
                 intent,
                 hash,
@@ -406,19 +360,22 @@ impl Account {
                 receipt_source: None,
                 discovery: crate::discovery::DiscoveryState::default(),
             },
-        );
+        )?)?;
         Ok(())
     }
     pub fn unique_hash(&self, hash: &[u8; 32]) -> Result<()> {
         require(
-            self.orders.values().all(|order| &order.hash != hash),
+            self.execution
+                .orders()
+                .values()
+                .all(|order| &order.hash != hash),
             "order hash already belongs to an intent",
         )
     }
     pub fn observe(&mut self, observation: &Observation) -> Result<()> {
         let order = self
-            .orders
-            .get_mut(&observation.id)
+            .execution
+            .order_mut(&observation.id)
             .ok_or(Error::Invalid("unknown intent"))?;
         require(
             observation.matched >= order.matched()
@@ -460,7 +417,7 @@ impl Account {
                 _ => return Err(Error::Invalid("observation state")),
             }
         };
-        order.core.observe_state(
+        order.observe_state(
             state,
             observation.matched,
             observation.definitive && !observation.alarm,
@@ -483,13 +440,14 @@ impl Account {
             || shares < 0
             || placement_hold
             || self
-                .orders
+                .execution
+                .orders()
                 .values()
                 .any(|order| order.state() == OrderState::UnknownHeld);
-        let orders: Vec<_> = self.orders.values().map(|o| {
+        let orders: Vec<_> = self.execution.orders().values().map(|o| {
             let mut value = serde_json::json!({
             "id": o.input.id, "hash": format!("0x{}", hex::encode(o.hash)), "state": format!("{:?}", o.state()),
-            "matched_micros": o.matched(), "executed_micros":o.executed().gross,"net_filled_micros":o.executed().net,"needs_reconcile":o.core.risk().needs_reconcile(),
+            "matched_micros": o.matched(), "executed_micros":o.executed().gross,"net_filled_micros":o.executed().net,"needs_reconcile":o.core().risk().needs_reconcile(),
             "discovered_trades":o.discovery.trades.len(),"discovery_pending":o.discovery.pending(),"discovery_cursor":o.discovery.cursor,"discovery_error":o.discovery.error,
             "held": match o.risk_hold()? { Hold::Cash(n) => n.micros(), Hold::Shares(n) => n.map_or(0, Qty::micros) }
             });
@@ -623,8 +581,8 @@ impl Account {
     }
     pub fn financial_pending(&self) -> bool {
         self.opening.version >= 2
-            && self.orders.values().any(|o| {
-                o.core.risk().pending(pm_risk::Discovery::default()) || o.discovery.pending()
+            && self.execution.orders().values().any(|o| {
+                o.core().risk().pending(pm_risk::Discovery::default()) || o.discovery.pending()
             })
     }
 }

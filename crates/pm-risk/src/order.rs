@@ -73,6 +73,9 @@ impl OrderRisk {
     pub fn totals(&self) -> ExecutionTotals {
         self.totals
     }
+    pub fn intent(&self) -> Intent {
+        self.intent
+    }
     pub fn matched(&self) -> i64 {
         self.matched
     }
