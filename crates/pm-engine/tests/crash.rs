@@ -23,6 +23,8 @@ const ENGINE: &str = env!("CARGO_BIN_EXE_pm-engine");
 mod clob;
 #[path = "common/discovery_tests.rs"]
 mod discovery_tests;
+#[path = "common/identity_tests.rs"]
+mod identity_tests;
 #[path = "common/rpc.rs"]
 mod receipt_rpc;
 
@@ -38,6 +40,7 @@ struct Scenario {
     journal: PathBuf,
     venue: Process,
     addr: String,
+    credential_directory: Option<PathBuf>,
 }
 impl Drop for Scenario {
     fn drop(&mut self) {
@@ -93,7 +96,7 @@ impl Scenario {
             );
             writer.append(515, 0, 0, opening.as_bytes()).unwrap();
             writer.commit().unwrap();
-        } else {
+        } else if version == 2 {
             let output = Command::new(ENGINE)
                 .arg("init")
                 .arg(&journal)
@@ -108,6 +111,7 @@ impl Scenario {
             journal,
             venue,
             addr,
+            credential_directory: None,
         }
     }
     fn input(&self, id: u64, side: &str) -> PathBuf {
@@ -154,6 +158,10 @@ impl Scenario {
     }
     fn command(&self, action: &str, extra: &[&str]) -> Command {
         let mut c = Command::new(ENGINE);
+        c.env_remove("CREDENTIALS_DIRECTORY");
+        if let Some(directory) = &self.credential_directory {
+            c.env("CREDENTIALS_DIRECTORY", directory);
+        }
         c.arg(action).arg(&self.journal);
         if matches!(action, "place" | "recover" | "cancel") {
             c.arg(&self.addr);
@@ -206,6 +214,52 @@ fn held(value: &Value, state: &str, cash: i64, inventory: i64, hold: i64) {
     assert_eq!(value["cash_micros"], cash);
     assert_eq!(value["inventory_micros"], inventory);
     assert_eq!(value["orders"][0]["held"], hold);
+}
+
+#[test]
+fn independent_peers_wait_for_delayed_fragmented_requests() {
+    use std::{
+        io::{Read, Write},
+        net::TcpStream,
+    };
+    fn exchange(endpoint: &str, request: &[u8]) -> String {
+        let addr = endpoint
+            .strip_prefix("http://")
+            .unwrap()
+            .split('/')
+            .next()
+            .unwrap();
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        // Accept before any byte is available, then split the request. BSD
+        // sockets inherit listener nonblocking mode unless explicitly reset.
+        thread::sleep(Duration::from_millis(50));
+        let (head, tail) = request.split_at(request.len() / 2);
+        stream.write_all(head).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        stream.write_all(tail).unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    }
+    let server = clob::Clob::new(vec![(200, "clob-fragments".into())]);
+    let reply = exchange(
+        &server.endpoint,
+        b"GET /data/trades HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+    );
+    assert!(reply.ends_with("clob-fragments"));
+    assert_eq!(server.calls().len(), 1);
+    assert!(server.calls()[0].ends_with("\r\n\r\n"));
+    let rpc = receipt_rpc::Rpc::new(json!({"chain":"rpc-fragments"}));
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}"#;
+    let reply=exchange(&rpc.endpoint,format!("POST /rpc HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes());
+    assert!(reply.ends_with("rpc-fragments"));
+    assert_eq!(rpc.calls().len(), 1);
 }
 
 #[test]

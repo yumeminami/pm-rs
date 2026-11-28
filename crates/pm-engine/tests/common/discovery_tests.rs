@@ -18,7 +18,7 @@ fn setup() -> (Scenario, Value, String) {
     );
     (s, progress, wallet)
 }
-fn configs(
+pub(super) fn configs(
     s: &Scenario,
     wallet: &str,
     clob: &clob::Clob,

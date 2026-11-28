@@ -106,7 +106,10 @@ impl Account {
         id: u64,
         evidence: &pm_venue::ReceiptEvidence,
     ) -> Result<ExecutionInput> {
-        require(self.opening.version == 2, "receipt requires format 2")?;
+        require(
+            self.opening.version >= 2,
+            "receipt requires execution accounting",
+        )?;
         let order = self
             .orders
             .get(&id)
@@ -115,20 +118,16 @@ impl Account {
             order.receipt_source != Some(false),
             "cannot mix receipt and normalized executions",
         )?;
-        let exchange = hex::decode(pm_venue::CTF_EXCHANGE.trim_start_matches("0x"))
-            .map_err(|_| Error::Invalid("exchange"))?
-            .try_into()
-            .map_err(|_| Error::Invalid("exchange"))?;
         let checked = pm_venue::verify_receipt(
             evidence,
             &pm_venue::ExpectedReceipt {
                 order_hash: order.hash,
-                wallet: crate::wire::signer()?.address()?,
-                exchange,
+                wallet: self.identity.maker,
+                exchange: self.identity.exchange,
                 instrument: order.intent.instrument(),
                 side: order.intent.side(),
-                builder: [0; 32],
-                metadata: [0; 32],
+                builder: self.identity.builder,
+                metadata: self.identity.metadata,
             },
         )?;
         Ok(ExecutionInput {
@@ -151,8 +150,8 @@ impl Account {
     }
     pub fn plan_execution(&self, seq: u64, raw: &RawExecution) -> Result<ExecutionDecision> {
         require(
-            self.opening.version == 2,
-            "execution evidence requires format 2",
+            self.opening.version >= 2,
+            "execution evidence requires execution accounting",
         )?;
         let input = raw.input()?;
         let order = self

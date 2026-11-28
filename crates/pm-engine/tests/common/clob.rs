@@ -34,6 +34,9 @@ impl Clob {
                     thread::sleep(Duration::from_millis(5));
                     continue;
                 };
+                // BSD accept inherits the listener's nonblocking flag. This
+                // fixture uses blocking reads with explicit socket deadlines.
+                stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();

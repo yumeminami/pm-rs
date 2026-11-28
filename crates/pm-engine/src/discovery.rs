@@ -131,7 +131,10 @@ impl Account {
             | DiscoveryRecord::Page { id, .. }
             | DiscoveryRecord::Fault { id, .. } => *id,
         };
-        require(self.opening.version == 2, "discovery requires format 2")?;
+        require(
+            self.opening.version >= 2,
+            "discovery requires execution accounting",
+        )?;
         let order = self
             .orders
             .get_mut(&id)
@@ -153,7 +156,7 @@ impl Account {
                 require(
                     order.discovery.started
                         && page.order_hash == order.hash
-                        && page.wallet == crate::wire::signer()?.address()?
+                        && page.wallet == self.identity.maker
                         && page.instrument == order.intent.instrument().bytes()
                         && page.buy == (order.intent.side() == pm_types::Side::Buy)
                         && order.discovery.cursor.as_ref() == Some(&page.cursor),

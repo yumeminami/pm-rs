@@ -9,7 +9,8 @@
 //! name `Polymarket CTF Exchange`, version `2`, and defaults to Polygon (137),
 //! exchange `0xE111180000d2663C0091e4f400237545B87B996B` (use --chain-id 80002 for Amoy).
 //! The digest is keccak256(0x19 || 0x01 || domainSeparator || structHash).
-//! Use Ethereum Keccak256. Only the HTTP layer restricts signatureType to EOA.
+//! Use Ethereum Keccak256. The HTTP layer admits signature types 0 and 3; the
+//! mock hashes order fields independently but does not validate signatures.
 
 use crate::Result;
 

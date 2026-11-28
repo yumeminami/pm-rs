@@ -16,8 +16,9 @@ hex codec. Core crates gain no new dependencies.
 pm-sign uses k256 0.14.0 (ecdsa, no defaults), sha3 0.10.8, hmac 0.12.1 and the
 existing sha2 0.10.9, all without default features. It is no_std and has no I/O.
 RustCrypto owns curve operations, RFC6979 and low-S signing; Python fixtures
-check eight V2 digests, seven EOA signatures and both HMAC messages. POLY_1271's
-order digest is covered but its wrapped signature is not implemented. base64
+check the original eight V2 digests and complete signatures, plus eight expanded
+POLY_1271 vectors covering both exchanges, sides, nonzero metadata and uint256
+boundaries. Both order and nested digests and every wrapper byte are covered. base64
 0.22.1 was initially dev-only for the HMAC oracle. Authenticated trade discovery
 uses the same pinned base64 crate at the venue edge for API secrets and HMAC
 headers, reusing pm-sign's primitive rather than writing another encoder.
@@ -44,9 +45,27 @@ package. The new settlement ledger uses alloc's BTreeMap with an explicit row
 capacity and remains no_std. Format-2 engine integration now consumes normalized
 executions, verified CTF V2 receipts and bounded authenticated CLOB discovery.
 The discovery reader reuses pm-sign and promotes the existing base64 0.22.1 pin
-to a normal venue dependency. The measured workspace graph is now 14 direct
+to a normal venue dependency. At that milestone the workspace graph had 14 direct
 third-party dependencies, 91 total normal-edge packages (81 third-party), with
 aws-lc-rs absent. Live account/order integration remains pending.
+
+Configured signing promotes the already locked zeroize 1.9.2 (MIT/Apache-2.0)
+to a direct pm-engine dependency. Its Zeroizing wrapper clears file input and
+decoded key buffers; k256's ecdsa 0.17.0 SigningKey Drop clears its scalar.
+The pure signing layer gains no dependency. This replaces an optimizable manual
+fill(0), without claiming locked memory, elimination of compiler copies or crash
+dump protection. API credentials remain separate from the signing-key loader.
+No package is added to the locked normal-edge graph by this promotion. The
+current measured graph has 15 direct third-party dependencies and 91 total
+normal-edge packages (81 third-party); aws-lc-rs remains absent.
+
+The independent signing comparison now runs the unmodified official SDK 0.9.1
+against 16 public vectors. Its separate evidence-tool lockfile contains 464
+package entries, including optional/platform entries, rather than the earlier
+planning estimate of about 243 crates. This is an offline test tool under
+docs/evidence/signing/sdk-oracle, with its own workspace; neither the SDK nor
+alloy enters the root workspace graph or release lockfile. Its dependencies are
+not covered by the root release cargo-deny result and it uses public keys only.
 
 ## What R2 counts
 

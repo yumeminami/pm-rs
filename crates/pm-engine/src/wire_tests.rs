@@ -20,6 +20,7 @@ fn fixture(version: u8) -> (Account, Value) {
     };
     let (_, hash, _) = build(&input).unwrap();
     let mut account = Account::new(Opening {
+        identity: None,
         version,
         cash: 10_000_000,
         token: "1234".into(),

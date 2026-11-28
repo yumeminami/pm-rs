@@ -118,7 +118,7 @@ fn durable_order_lifecycle_and_request_log() -> TestResult {
     s.request(
         "POST",
         "/order",
-        &post.replace("\"signatureType\":0", "\"signatureType\":3"),
+        &post.replace("\"signatureType\":0", "\"signatureType\":4"),
         key,
         400,
     )?;

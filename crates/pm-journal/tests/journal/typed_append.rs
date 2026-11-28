@@ -610,6 +610,35 @@ fn prepared_fields_must_match_signed_bytes() {
     }
 }
 
+#[test]
+fn envelope_pairs_scheme_with_whole_signature_length_and_digest() {
+    let i = intent(1, OrderType::Fok, 0);
+    let reservation = reservation(i);
+    let original = String::from_utf8(signed(OrderType::Fok, 0)).unwrap();
+    for scheme in [0, 1, 2, 3, 4] {
+        for length in [0, 64, 65, 66, 316, 317, 318] {
+            // This layer checks framing and economics; signature cryptography
+            // is exercised against Python in pm-engine/tests/vectors.rs.
+            let signature = vec![0xab; length];
+            let body = original
+                .replace(
+                    r#""signatureType":0"#,
+                    &format!(r#""signatureType":{scheme}"#),
+                )
+                .replace(SIG, &hex(&signature))
+                .into_bytes();
+            let expected = (scheme == 0 && length == 65) || (scheme == 3 && length == 317);
+            assert_eq!(
+                Prepared::from_intent(i, &reservation, body.clone(), [1; 32], sha256(&signature))
+                    .is_ok(),
+                expected,
+                "scheme={scheme} length={length}"
+            );
+            assert!(Prepared::from_intent(i, &reservation, body, [1; 32], [0; 32]).is_err());
+        }
+    }
+}
+
 fn refuses(w: &mut Writer, i: Intent, body: &str, hash: [u8; 32]) {
     let r = reservation(i);
     assert_eq!(

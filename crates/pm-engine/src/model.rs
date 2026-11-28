@@ -59,6 +59,8 @@ pub struct Opening {
     pub cash: i64,
     pub token: String,
     pub tick: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<crate::identity::Identity>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -84,6 +86,7 @@ pub struct ExecutionStats {
 }
 
 pub struct Order {
+    pub identity: crate::identity::Identity,
     pub input: Input,
     pub intent: Intent,
     pub hash: [u8; 32],
@@ -184,6 +187,7 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 }
 
 pub struct Account {
+    pub identity: crate::identity::Identity,
     pub opening: Opening,
     pub ledger: Ledger,
     pub executions: ExecutionBook,
@@ -193,12 +197,21 @@ pub struct Account {
 impl Account {
     pub fn new(opening: Opening) -> Result<Self> {
         require(
-            matches!(opening.version, 1 | 2),
+            matches!(opening.version, 1..=3),
             "unsupported engine version",
         )?;
         InstrumentId::from_decimal_str(&opening.token)?;
         Price::from_decimal_str(&opening.tick)?;
+        require(
+            (opening.version == 3) == opening.identity.is_some(),
+            "account identity/version mismatch",
+        )?;
+        let identity = opening
+            .identity
+            .unwrap_or(crate::identity::Identity::legacy()?);
+        identity.validate()?;
         Ok(Self {
+            identity,
             ledger: Ledger::new(Micros::new(opening.cash))?,
             executions: ExecutionBook::new(Micros::new(opening.cash), Micros::new(0), 4096)?,
             opening,
@@ -259,7 +272,7 @@ impl Account {
     pub fn reserve(&self, input: &Input) -> Result<Reservation> {
         require(!self.orders.contains_key(&input.id), "duplicate intent")?;
         require(
-            self.opening.version == 2 || (input.cash_fee_cap == 0 && input.share_fee_cap == 0),
+            self.opening.version >= 2 || (input.cash_fee_cap == 0 && input.share_fee_cap == 0),
             "legacy account does not support fee caps",
         )?;
         let intent = input.intent()?;
@@ -299,6 +312,7 @@ impl Account {
         self.orders.insert(
             input.id,
             Order {
+                identity: self.identity,
                 input,
                 intent,
                 hash,
@@ -352,7 +366,7 @@ impl Account {
             self.ledger = ledger;
             order.matched = observation.matched;
         }
-        if self.opening.version == 2 {
+        if self.opening.version >= 2 {
             order.matched = observation.matched;
         }
         if observation.state != format!("{:?}", order.state) {
@@ -409,7 +423,7 @@ impl Account {
             )
         };
         Ok(serde_json::to_string(
-            &serde_json::json!({ "mode": "loopback", "accounting_version":self.opening.version,"cash_micros": ledger_cash,
+            &serde_json::json!({ "mode": if self.opening.version==3 {"configured-loopback"} else {"loopback"}, "account":self.identity.summary(), "accounting_version":self.opening.version,"cash_micros": ledger_cash,
             "inventory_micros": inventory, "available_cash_micros": cash,
             "available_shares_micros": shares, "placement_hold": placement_hold,"financial_pending":self.financial_pending(),
             "cash_fees_micros":self.executions.ledger().cash_fees().micros(),"share_fees_micros":self.executions.ledger().share_fees().micros(),
@@ -417,7 +431,7 @@ impl Account {
         )?)
     }
     pub fn financial_pending(&self) -> bool {
-        self.opening.version == 2
+        self.opening.version >= 2
             && self.orders.values().any(|o| {
                 o.reconcile_needed || o.matched > o.executed.gross || o.discovery.pending()
             })

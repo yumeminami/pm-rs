@@ -213,7 +213,12 @@ fn post_order(
     let envelope = json::parse(&request.body)?;
     let v = envelope.field("order")?;
     let order = order(v)?;
-    if order.signature_type != 0 || order.maker_amount == [0; 32] || order.taker_amount == [0; 32] {
+    // The independent mock hashes supported fields; signature validity is a
+    // separate oracle. Accept type 3 to exercise DepositWallet orchestration.
+    if !matches!(order.signature_type, 0 | 3)
+        || order.maker_amount == [0; 32]
+        || order.taker_amount == [0; 32]
+    {
         return Err(Error::BadRequest);
     }
     let order_type = envelope.field("orderType")?.string()?.into();

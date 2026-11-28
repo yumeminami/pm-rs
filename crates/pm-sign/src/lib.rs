@@ -10,6 +10,8 @@ use k256::ecdsa::SigningKey;
 use sha3::{Digest, Keccak256};
 
 pub type Word = [u8; 32];
+const ORDER_TYPE: &[u8] = b"Order(uint256 salt,address maker,address signer,uint256 tokenId,uint256 makerAmount,uint256 takerAmount,uint8 side,uint8 signatureType,uint256 timestamp,bytes32 metadata,bytes32 builder)";
+pub const POLY_1271_SIGNATURE_LEN: usize = 65 + 32 + 32 + ORDER_TYPE.len() + 2;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SignError {
@@ -47,10 +49,7 @@ pub fn word(bytes: &[u8]) -> Result<Word, SignError> {
     Ok(result)
 }
 
-pub fn order_digest(domain: &Domain, order: &Order) -> Result<Word, SignError> {
-    if order.side > 1 || order.signature_type > 3 {
-        return Err(SignError::Field);
-    }
+pub fn domain_separator(domain: &Domain) -> Result<Word, SignError> {
     let mut domain_hash = Keccak256::new();
     domain_hash.update(Keccak256::digest(
         b"EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
@@ -59,8 +58,14 @@ pub fn order_digest(domain: &Domain, order: &Order) -> Result<Word, SignError> {
     domain_hash.update(Keccak256::digest(b"2"));
     domain_hash.update(word(&domain.chain_id.to_be_bytes())?);
     domain_hash.update(word(&domain.exchange)?);
+    Ok(domain_hash.finalize().into())
+}
+pub fn order_struct_hash(order: &Order) -> Result<Word, SignError> {
+    if order.side > 1 || order.signature_type > 3 {
+        return Err(SignError::Field);
+    }
     let mut structure = Keccak256::new();
-    structure.update(Keccak256::digest(b"Order(uint256 salt,address maker,address signer,uint256 tokenId,uint256 makerAmount,uint256 takerAmount,uint8 side,uint8 signatureType,uint256 timestamp,bytes32 metadata,bytes32 builder)"));
+    structure.update(Keccak256::digest(ORDER_TYPE));
     for field in [
         order.salt,
         word(&order.maker)?,
@@ -76,12 +81,94 @@ pub fn order_digest(domain: &Domain, order: &Order) -> Result<Word, SignError> {
     ] {
         structure.update(field);
     }
-    Ok(Keccak256::new()
+    Ok(structure.finalize().into())
+}
+fn typed_digest(domain: Word, structure: Word) -> Word {
+    Keccak256::new()
         .chain_update([0x19, 0x01])
-        .chain_update(domain_hash.finalize())
-        .chain_update(structure.finalize())
+        .chain_update(domain)
+        .chain_update(structure)
         .finalize()
-        .into())
+        .into()
+}
+pub fn order_digest(domain: &Domain, order: &Order) -> Result<Word, SignError> {
+    Ok(typed_digest(
+        domain_separator(domain)?,
+        order_struct_hash(order)?,
+    ))
+}
+
+/// DepositWallet's nested EIP-712 digest differs from the exchange order hash.
+/// The wallet is both maker and order signer; its authorizing EOA is separate.
+/// See ENGINE_SLICE, Persisted account identity and signing.
+pub fn poly1271_digest(domain: &Domain, order: &Order) -> Result<Word, SignError> {
+    if order.signature_type != 3 || order.maker != order.signer || order.maker == [0; 20] {
+        return Err(SignError::Field);
+    }
+    let type_hash = Keccak256::new()
+        .chain_update(b"TypedDataSign(Order contents,string name,string version,uint256 chainId,address verifyingContract,bytes32 salt)")
+        .chain_update(ORDER_TYPE).finalize();
+    let mut structure = Keccak256::new().chain_update(type_hash);
+    for value in [
+        order_struct_hash(order)?,
+        Keccak256::digest(b"DepositWallet").into(),
+        Keccak256::digest(b"1").into(),
+        word(&domain.chain_id.to_be_bytes())?,
+        word(&order.signer)?,
+        [0; 32],
+    ] {
+        structure.update(value);
+    }
+    Ok(typed_digest(
+        domain_separator(domain)?,
+        structure.finalize().into(),
+    ))
+}
+fn wrap_poly1271(
+    domain: &Domain,
+    order: &Order,
+    inner: &[u8; 65],
+) -> Result<[u8; POLY_1271_SIGNATURE_LEN], SignError> {
+    let mut result = [0; POLY_1271_SIGNATURE_LEN];
+    let mut offset = 0usize;
+    let length = u16::try_from(ORDER_TYPE.len())
+        .map_err(|_| SignError::Field)?
+        .to_be_bytes();
+    for part in [
+        inner.as_slice(),
+        &domain_separator(domain)?,
+        &order_struct_hash(order)?,
+        ORDER_TYPE,
+        &length,
+    ] {
+        let end = offset.checked_add(part.len()).ok_or(SignError::Field)?;
+        result
+            .get_mut(offset..end)
+            .ok_or(SignError::Field)?
+            .copy_from_slice(part);
+        offset = end;
+    }
+    Ok(result)
+}
+pub fn verify_poly1271(
+    domain: &Domain,
+    order: &Order,
+    signature: &[u8],
+    authorizer: &[u8; 20],
+) -> Result<(), SignError> {
+    if signature.len() != POLY_1271_SIGNATURE_LEN {
+        return Err(SignError::Signature);
+    }
+    let inner = signature
+        .get(..65)
+        .ok_or(SignError::Signature)?
+        .try_into()
+        .map_err(|_| SignError::Signature)?;
+    verify_eoa(&poly1271_digest(domain, order)?, inner, authorizer)?;
+    if signature != wrap_poly1271(domain, order, inner)? {
+        return Err(SignError::Signature);
+    }
+    Ok(())
 }
 
 pub struct EoaSigner(SigningKey);
@@ -111,6 +198,13 @@ pub fn verify_eoa(digest: &Word, bytes: &[u8; 65], address: &[u8; 20]) -> Result
 }
 
 impl EoaSigner {
+    pub fn sign_poly1271(
+        &self,
+        domain: &Domain,
+        order: &Order,
+    ) -> Result<[u8; POLY_1271_SIGNATURE_LEN], SignError> {
+        wrap_poly1271(domain, order, &self.sign(&poly1271_digest(domain, order)?)?)
+    }
     pub fn new(key: &[u8; 32]) -> Result<Self, SignError> {
         SigningKey::from_slice(key)
             .map(Self)

@@ -24,6 +24,7 @@ fn prepared(version: u8) -> (Directory, Engine, [u8; 32]) {
     let mut engine = Engine::initialize(
         &dir.0,
         Opening {
+            identity: None,
             version,
             cash: 10_000_000,
             token: "1234".into(),
@@ -59,6 +60,28 @@ fn raw(hash: [u8; 32]) -> RawExecution {
         .unwrap(),
     )
     .unwrap()
+}
+
+#[test]
+fn replay_refuses_missing_identity_and_identity_injection_into_legacy_versions() {
+    for version in [1, 2, 3] {
+        let dir = Directory(std::env::temp_dir().join(format!(
+            "pm-engine-identity-replay-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )));
+        fs::create_dir(&dir.0).unwrap();
+        let (mut writer, _) = Writer::open_live(&dir.0, 1, LiveBound::Fresh).unwrap();
+        let mut opening = json!({"version":version,"cash":10000000,"token":"1234","tick":"0.01"});
+        if version < 3 {
+            opening["identity"] =
+                serde_json::to_value(crate::identity::Identity::legacy().unwrap()).unwrap();
+        }
+        append(&mut writer, 515, &opening).unwrap();
+        commit(&mut writer).unwrap();
+        drop(writer);
+        assert!(Engine::load(&dir.0).is_err());
+    }
 }
 
 #[test]

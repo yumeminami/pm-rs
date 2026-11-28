@@ -29,7 +29,7 @@ target/debug/pm-engine info /tmp/pm-engine-journal
 ```
 
 Amounts are micro-units: `10000000` is 10 collateral units. This single-instrument
-model uses a 0.01 tick. New accounts use format 2: order queries update matched
+model uses a 0.01 tick. `init` creates format 2: order queries update matched
 quantity, while execution evidence supplies actual money and fees. A canceled
 or fully matched order retains its unaccounted fill hold until that evidence is
 recorded. Existing format-1 journals keep their original limit-price fold.
@@ -39,6 +39,28 @@ response classification if needed. Initialization refuses existing state.
 `recover` never re-signs or re-POSTs an order. Four inconclusive queries can leave
 an order in `UnknownHeld`, with its funds reserved. An explicit
 `release DIR ID REASON` records an operator decision; it does not cancel at the venue.
+
+`init-account DIR CASH_MICROS TOKEN IDENTITY.json` creates format 3 with the same
+execution accounting and a committed public account identity. The JSON contains
+`protocol_version` (2), `chain_id` (137), `exchange` (the V2 normal or neg-risk
+exchange), `signature_type` (0 or 3), `maker` (funder wallet) and `signer` (EOA).
+Addresses use `0x` plus 40 hex digits. Optional `builder` and `metadata` use
+`0x` plus 64 hex digits and default to zero. Type 0 requires maker = signer.
+Type 3 uses the wallet for both order addresses and the EOA for the nested
+POLY_1271 signature and L2 authentication. The account's identity cannot change
+after initialization; changing the JSON file does not alter replay.
+
+For configured accounts, only `place` reads
+`CREDENTIALS_DIRECTORY/pm-signing-key`, following systemd's LoadCredential
+convention. The operator-owned directory must contain a regular, non-symlink
+file without group/other permissions; contents are 64 hex digits with an optional
+`0x` prefix and trailing newline. Do not put a key in the identity JSON or CLI
+arguments. A short-lived signer thread loads it, checks the derived EOA and
+clears its input buffers. Recovery, cancellation and accounting require no
+signing key. Existing format-1/2 journals retain their public fixture identity.
+The process tests use public synthetic keys only. Configured accounts still
+send orders solely to the loopback mock; wallet contract authorization and
+live acceptance have not been established.
 
 `execution DIR FILE.json` imports one **trusted offline** normalized observation:
 
@@ -95,7 +117,8 @@ then acquires and books their receipts. `CLOB.json` contains
 `{"endpoint":"https://clob.polymarket.com/","credentials_file":"/private/path/credentials.json"}`.
 The credential file contains `api_key`, URL-safe-base64 `api_secret`, `passphrase`
 and the signer `address`; on Unix it must have no group/other permissions.
-The engine still requires its public test signer. The standalone
+The signer address must match the journal's EOA; trade and receipt ownership
+must match its maker wallet. The standalone
 `cargo run -p pm-venue --example trades -- CREDENTIALS_FILE ORDER_HASH MAKER_WALLET TOKEN BUY MA==`
 reader accepts an explicitly configured account and prints one sanitized page.
 Neither command creates credentials or sends orders.
@@ -110,13 +133,13 @@ are journaled without response bodies or credentials; `info` replays offline.
 Direct `settle` failures still return errors without a fault record. Continuous
 scheduling/backoff, WebSocket joins and resolution of failed trades are pending.
 
-Current live blockers: authenticated venue order transport and credentials,
-live account/signing configuration and verification of authenticated discovery,
-balance reconciliation, POLY_1271 signing, heartbeat/kill controls, feeds,
+Current live blockers: authenticated venue order transport and credential
+lifecycle, on-chain wallet authorization, live signing/hash acceptance and
+verification of authenticated discovery, balance reconciliation, heartbeat/kill controls, feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
 charged fees by itself. Order submission still accepts only loopback addresses
-and uses a public test key. Receipt retrieval has passed a public mainnet read
+and its mock owner label. Receipt retrieval has passed a public mainnet read
 ([recorded evidence](docs/evidence/receipts/ctf-v2-public-20261128.json)); this does
 not establish authenticated account trading or the live signing/hash gate.
 

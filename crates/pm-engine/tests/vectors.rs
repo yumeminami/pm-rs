@@ -24,8 +24,166 @@ fn fixtures() -> Value {
     .unwrap()
 }
 
+fn order(fields: &Value) -> Order {
+    let decimal = |key| number(fields[key].as_str().unwrap());
+    let bytes = |key| hex_array(fields[key].as_str().unwrap());
+    Order {
+        salt: decimal("salt"),
+        maker: bytes("maker"),
+        signer: bytes("signer"),
+        token_id: decimal("tokenId"),
+        maker_amount: decimal("makerAmount"),
+        taker_amount: decimal("takerAmount"),
+        side: u8::try_from(fields["side"].as_u64().unwrap()).unwrap(),
+        signature_type: u8::try_from(fields["signatureType"].as_u64().unwrap()).unwrap(),
+        timestamp: decimal("timestamp"),
+        metadata: hex_array(fields["metadata"].as_str().unwrap()),
+        builder: hex_array(fields["builder"].as_str().unwrap()),
+    }
+}
+
+fn wallet_fixtures() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../docs/evidence/signing/identity_vectors.json"
+    ))
+    .unwrap()
+}
+
+fn sdk_vector(name: &Value) -> Value {
+    let data: Value = serde_json::from_str(include_str!(
+        "../../../docs/evidence/signing/sdk_vectors.json"
+    ))
+    .unwrap();
+    let rows = data["orders"].as_array().unwrap();
+    assert_eq!(rows.len(), 16);
+    rows.iter()
+        .find(|row| &row["name"] == name)
+        .unwrap()
+        .clone()
+}
+
 #[test]
-fn every_v2_digest_and_eoa_signature_matches_python() {
+fn full_wallet_signatures_and_both_digests_match_python_for_both_exchanges() {
+    let data = wallet_fixtures();
+    let signer = EoaSigner::new(&hex_array(data["private_key"].as_str().unwrap())).unwrap();
+    let address = hex_array(data["authorizer"].as_str().unwrap());
+    assert_eq!(signer.address().unwrap(), address);
+    let rows = data["orders"].as_array().unwrap();
+    assert_eq!(rows.len(), 8);
+    for row in rows {
+        let sdk = sdk_vector(&row["name"]);
+        assert_eq!(sdk["signature"], row["signature"]);
+        assert_eq!(sdk["order_digest"], row["order_digest"]);
+        let order = order(&row["fields"]);
+        let domain = Domain {
+            chain_id: 137,
+            exchange: hex_array(row["exchange"].as_str().unwrap()),
+        };
+        for (actual, field) in [
+            (
+                pm_sign::domain_separator(&domain).unwrap(),
+                "domain_separator",
+            ),
+            (pm_sign::order_struct_hash(&order).unwrap(), "struct_hash"),
+            (
+                pm_sign::order_digest(&domain, &order).unwrap(),
+                "order_digest",
+            ),
+            (
+                pm_sign::poly1271_digest(&domain, &order).unwrap(),
+                "wrapped_digest",
+            ),
+        ] {
+            assert_eq!(
+                actual,
+                hex_array(row[field].as_str().unwrap()),
+                "{} {field}",
+                row["name"]
+            );
+        }
+        let expected =
+            hex::decode(row["signature"].as_str().unwrap().trim_start_matches("0x")).unwrap();
+        let signature = signer.sign_poly1271(&domain, &order).unwrap();
+        assert_eq!(signature.as_slice(), expected, "{}", row["name"]);
+        pm_sign::verify_poly1271(&domain, &order, &signature, &address).unwrap();
+        assert!(pm_sign::verify_poly1271(&domain, &order, &signature, &order.maker).is_err());
+    }
+}
+
+#[test]
+fn wallet_verification_binds_every_wrapper_byte_and_account_field() {
+    let data = wallet_fixtures();
+    let row = &data["orders"][0];
+    let domain = Domain {
+        chain_id: 137,
+        exchange: hex_array(row["exchange"].as_str().unwrap()),
+    };
+    let original = order(&row["fields"]);
+    let address = hex_array(data["authorizer"].as_str().unwrap());
+    let signature =
+        hex::decode(row["signature"].as_str().unwrap().trim_start_matches("0x")).unwrap();
+    for index in 0..signature.len() {
+        let mut corrupt = signature.clone();
+        corrupt[index] ^= 1;
+        assert!(
+            pm_sign::verify_poly1271(&domain, &original, &corrupt, &address).is_err(),
+            "byte {index}"
+        );
+    }
+    for length in [0, 64, 65, signature.len() - 1, signature.len() + 1] {
+        let mut corrupt = signature.clone();
+        corrupt.resize(length, 0);
+        assert!(pm_sign::verify_poly1271(&domain, &original, &corrupt, &address).is_err());
+    }
+    for field in [
+        "salt",
+        "maker",
+        "signer",
+        "tokenId",
+        "makerAmount",
+        "takerAmount",
+        "side",
+        "signatureType",
+        "timestamp",
+        "metadata",
+        "builder",
+    ] {
+        let mut fields = row["fields"].clone();
+        fields[field] = match field {
+            "maker" | "signer" => serde_json::json!(format!("0x{}", "ef".repeat(20))),
+            "metadata" | "builder" => serde_json::json!(format!("0x{}", "ef".repeat(32))),
+            "side" => serde_json::json!(1),
+            "signatureType" => serde_json::json!(0),
+            _ => serde_json::json!("10"),
+        };
+        assert!(
+            pm_sign::verify_poly1271(&domain, &order(&fields), &signature, &address).is_err(),
+            "{field}"
+        );
+    }
+    for other in [
+        Domain {
+            chain_id: 1,
+            exchange: domain.exchange,
+        },
+        Domain {
+            chain_id: 137,
+            exchange: [0xee; 20],
+        },
+    ] {
+        assert!(pm_sign::verify_poly1271(&other, &original, &signature, &address).is_err());
+    }
+    let mut invalid = order(&row["fields"]);
+    invalid.signature_type = 0;
+    assert!(pm_sign::poly1271_digest(&domain, &invalid).is_err());
+    invalid.signature_type = 3;
+    invalid.maker = [0; 20];
+    invalid.signer = [0; 20];
+    assert!(pm_sign::poly1271_digest(&domain, &invalid).is_err());
+}
+
+#[test]
+fn every_original_v2_digest_and_signature_matches_python() {
     let data = fixtures();
     let signer = EoaSigner::new(&hex_array(
         data["throwaway_material"]["private_key"].as_str().unwrap(),
@@ -42,6 +200,9 @@ fn every_v2_digest_and_eoa_signature_matches_python() {
         .iter()
         .filter(|v| v["version"] == 2)
     {
+        let sdk = sdk_vector(&vector["name"]);
+        assert_eq!(sdk["signature"], vector["signature"]);
+        assert_eq!(sdk["order_digest"], vector["digest"]);
         let fields = &vector["fields"];
         let decimal = |key| number(fields[key].as_str().unwrap());
         let bytes = |key| hex_array(fields[key].as_str().unwrap());
@@ -84,9 +245,26 @@ fn every_v2_digest_and_eoa_signature_matches_python() {
                 vector["name"]
             );
             checked.1 += 1;
+        } else if order.signature_type == 3 {
+            let expected = hex::decode(
+                vector["signature"]
+                    .as_str()
+                    .unwrap()
+                    .trim_start_matches("0x"),
+            )
+            .unwrap();
+            let domain = Domain {
+                chain_id: 137,
+                exchange: hex_array(vector["verifying_contract"].as_str().unwrap()),
+            };
+            let signature = signer.sign_poly1271(&domain, &order).unwrap();
+            assert_eq!(signature.as_slice(), expected);
+            pm_sign::verify_poly1271(&domain, &order, &signature, &signer.address().unwrap())
+                .unwrap();
+            checked.1 += 1;
         }
     }
-    assert_eq!(checked, (8, 7));
+    assert_eq!(checked, (8, 8));
 }
 
 #[test]

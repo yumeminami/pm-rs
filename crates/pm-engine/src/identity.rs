@@ -1,0 +1,204 @@
+//! Public account identity is journal-owned. Only the signer thread loads a key.
+//! See ENGINE_SLICE, Persisted account identity and signing.
+use crate::{model::Input, require, Error, Result};
+use serde::{Deserialize, Serialize};
+use std::{fs, io::Read, path::PathBuf};
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Identity {
+    pub protocol_version: u8,
+    pub chain_id: u64,
+    pub exchange: [u8; 20],
+    pub signature_type: u8,
+    pub maker: [u8; 20],
+    pub signer: [u8; 20],
+    pub builder: [u8; 32],
+    pub metadata: [u8; 32],
+}
+fn fixed<const N: usize>(value: &str) -> Result<[u8; N]> {
+    hex::decode(
+        value
+            .strip_prefix("0x")
+            .ok_or(Error::Invalid("identity hex prefix"))?,
+    )
+    .map_err(|_| Error::Invalid("identity hex"))?
+    .try_into()
+    .map_err(|_| Error::Invalid("identity hex width"))
+}
+impl Identity {
+    pub fn legacy() -> Result<Self> {
+        let signer = fixed("0x1a642f0e3c3af545e7acbd38b07251b3990914f1")?;
+        Ok(Self {
+            protocol_version: 2,
+            chain_id: 137,
+            exchange: fixed(pm_venue::CTF_EXCHANGE)?,
+            signature_type: 0,
+            maker: signer,
+            signer,
+            builder: [0; 32],
+            metadata: [0; 32],
+        })
+    }
+    pub fn from_json(bytes: &[u8]) -> Result<Self> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Config {
+            protocol_version: u8,
+            chain_id: u64,
+            exchange: String,
+            signature_type: u8,
+            maker: String,
+            signer: String,
+            #[serde(default)]
+            builder: Option<String>,
+            #[serde(default)]
+            metadata: Option<String>,
+        }
+        let config: Config =
+            serde_json::from_slice(bytes).map_err(|_| Error::Invalid("identity JSON"))?;
+        let result = Self {
+            protocol_version: config.protocol_version,
+            chain_id: config.chain_id,
+            exchange: fixed(&config.exchange)?,
+            signature_type: config.signature_type,
+            maker: fixed(&config.maker)?,
+            signer: fixed(&config.signer)?,
+            builder: config
+                .builder
+                .as_deref()
+                .map(fixed)
+                .transpose()?
+                .unwrap_or([0; 32]),
+            metadata: config
+                .metadata
+                .as_deref()
+                .map(fixed)
+                .transpose()?
+                .unwrap_or([0; 32]),
+        };
+        result.validate()?;
+        Ok(result)
+    }
+    pub fn validate(&self) -> Result<()> {
+        require(
+            self.protocol_version == 2 && self.chain_id == 137,
+            "unsupported account protocol/chain",
+        )?;
+        require(
+            self.exchange == fixed(pm_venue::CTF_EXCHANGE)?
+                || self.exchange == fixed(pm_venue::NEG_RISK_EXCHANGE)?,
+            "unsupported account exchange",
+        )?;
+        require(
+            matches!(self.signature_type, 0 | 3) && self.maker != [0; 20] && self.signer != [0; 20],
+            "account signing identity",
+        )?;
+        require(
+            self.signature_type == 3 || self.maker == self.signer,
+            "EOA maker differs from signer",
+        )
+    }
+    pub fn order_signer(&self) -> [u8; 20] {
+        if self.signature_type == 3 {
+            self.maker
+        } else {
+            self.signer
+        }
+    }
+    pub fn domain(&self) -> pm_sign::Domain {
+        pm_sign::Domain {
+            chain_id: self.chain_id,
+            exchange: self.exchange,
+        }
+    }
+    pub fn summary(&self) -> serde_json::Value {
+        serde_json::json!({"protocol_version":self.protocol_version,"chain_id":self.chain_id,
+            "exchange":format!("0x{}",hex::encode(self.exchange)),"signature_type":self.signature_type,
+            "maker":format!("0x{}",hex::encode(self.maker)),"signer":format!("0x{}",hex::encode(self.signer)),
+            "builder":format!("0x{}",hex::encode(self.builder)),"metadata":format!("0x{}",hex::encode(self.metadata))})
+    }
+}
+
+fn credential_signer() -> Result<pm_sign::EoaSigner> {
+    let directory = std::env::var_os("CREDENTIALS_DIRECTORY")
+        .ok_or(Error::Invalid("missing signing credential directory"))?;
+    let path = PathBuf::from(directory).join("pm-signing-key");
+    // Reject devices, FIFOs and symlinks before open can block. The credential
+    // directory is operator-owned; recheck the opened descriptor as well.
+    require(
+        fs::symlink_metadata(&path)?.is_file(),
+        "signing credential must be a regular file",
+    )?;
+    let file = fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    require(
+        metadata.is_file(),
+        "signing credential must be a regular file",
+    )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        require(
+            metadata.permissions().mode() & 0o077 == 0,
+            "signing credential must be private",
+        )?;
+    }
+    // Fixed capacity prevents reallocating a secret-bearing Vec while reading.
+    let mut bytes = Zeroizing::new([0u8; 69]);
+    let mut used = 0usize;
+    loop {
+        let tail = bytes
+            .get_mut(used..)
+            .ok_or(Error::Invalid("signing credential bound"))?;
+        if tail.is_empty() {
+            return Err(Error::Invalid("signing credential bound"));
+        }
+        let read = (&file).read(tail)?;
+        if read == 0 {
+            break;
+        }
+        used = used
+            .checked_add(read)
+            .ok_or(Error::Invalid("signing credential bound"))?;
+    }
+    let text = std::str::from_utf8(
+        bytes
+            .get(..used)
+            .ok_or(Error::Invalid("signing credential length"))?,
+    )
+    .map_err(|_| Error::Invalid("signing credential encoding"))?
+    .trim_end_matches(['\r', '\n']);
+    let text = text.strip_prefix("0x").unwrap_or(text);
+    require(text.len() == 64, "signing credential length")?;
+    let mut key = Zeroizing::new([0u8; 32]);
+    hex::decode_to_slice(text, key.as_mut())
+        .map_err(|_| Error::Invalid("signing credential encoding"))?;
+    Ok(pm_sign::EoaSigner::new(&key)?)
+}
+
+pub fn prepare(
+    input: Input,
+    identity: Identity,
+    configured: bool,
+) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    // spawn + join forms a single bounded handoff. No secret crosses the join;
+    // the key and zeroizing file buffers are dropped on the signer thread.
+    std::thread::Builder::new()
+        .name("pm-signer".into())
+        .spawn(move || {
+            let signer = if configured {
+                credential_signer()?
+            } else {
+                pm_sign::EoaSigner::new(&[1; 32])?
+            };
+            require(
+                signer.address()? == identity.signer,
+                "signing credential differs from account",
+            )?;
+            crate::wire::build_for(&input, &identity, &signer)
+        })?
+        .join()
+        .map_err(|_| Error::Invalid("signer thread failed"))?
+}

@@ -16,69 +16,78 @@ mod tests;
 
 pub const OWNER: &str = "pm-rs-loopback";
 
+#[cfg(test)]
 pub fn signer() -> Result<pm_sign::EoaSigner> {
-    // Public test material, never a live account or a configurable private key.
     Ok(pm_sign::EoaSigner::new(&[1; 32])?)
 }
-fn digest(input: &Input) -> Result<[u8; 32]> {
+fn order(input: &Input, identity: &crate::identity::Identity) -> Result<pm_sign::Order> {
     let intent = input.intent()?;
-    let signer = signer()?;
-    let account = signer.address()?;
     let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
-    let order = pm_sign::Order {
+    Ok(pm_sign::Order {
         salt: pm_sign::word(&input.salt.to_be_bytes())?,
-        maker: account,
-        signer: account,
+        maker: identity.maker,
+        signer: identity.order_signer(),
         token_id: intent.instrument().bytes(),
         maker_amount: pm_sign::word(&maker.micros().to_be_bytes())?,
         taker_amount: pm_sign::word(&taker.micros().to_be_bytes())?,
         side: u8::from(intent.side() == Side::Sell),
-        signature_type: 0,
+        signature_type: identity.signature_type,
         timestamp: pm_sign::word(&input.timestamp_ms.to_be_bytes())?,
-        metadata: [0; 32],
-        builder: [0; 32],
-    };
-    let exchange = hex::decode("e111180000d2663c0091e4f400237545b87b996b")
-        .map_err(|_| Error::Invalid("exchange"))?
-        .try_into()
-        .map_err(|_| Error::Invalid("exchange"))?;
-    let hash = pm_sign::order_digest(
-        &pm_sign::Domain {
-            chain_id: 137,
-            exchange,
-        },
-        &order,
-    )?;
-    Ok(hash)
+        metadata: identity.metadata,
+        builder: identity.builder,
+    })
 }
-
-fn envelope(input: &Input, signature: &[u8; 65]) -> Result<Vec<u8>> {
+fn envelope(
+    input: &Input,
+    identity: &crate::identity::Identity,
+    signature: &[u8],
+) -> Result<Vec<u8>> {
     let intent = input.intent()?;
-    let account = signer()?.address()?;
     let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
-    let body = serde_json::json!({ "order": {
-        "salt": input.salt.to_string(), "maker": format!("0x{}", hex::encode(account)),
-        "signer": format!("0x{}", hex::encode(account)), "tokenId": input.token,
-        "makerAmount": maker.micros().to_string(), "takerAmount": taker.micros().to_string(),
-        "side": input.side, "signatureType": 0, "timestamp": input.timestamp_ms.to_string(),
-        "metadata": format!("0x{}", hex::encode([0; 32])), "builder": format!("0x{}", hex::encode([0; 32])),
-        "expiration": input.expiration.to_string(), "signature": format!("0x{}", hex::encode(signature)) },
-        "owner": OWNER, "orderType": input.order_type, "postOnly": false, "deferExec": false });
+    let body = serde_json::json!({"order":{
+        "salt":input.salt.to_string(),"maker":format!("0x{}",hex::encode(identity.maker)),
+        "signer":format!("0x{}",hex::encode(identity.order_signer())),"tokenId":input.token,
+        "makerAmount":maker.micros().to_string(),"takerAmount":taker.micros().to_string(),
+        "side":input.side,"signatureType":identity.signature_type,"timestamp":input.timestamp_ms.to_string(),
+        "metadata":format!("0x{}",hex::encode(identity.metadata)),"builder":format!("0x{}",hex::encode(identity.builder)),
+        "expiration":input.expiration.to_string(),"signature":format!("0x{}",hex::encode(signature))},
+        "owner":OWNER,"orderType":input.order_type,"postOnly":false,"deferExec":false});
     Ok(serde_json::to_vec(&body)?)
 }
-
-pub fn build(input: &Input) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
-    let hash = digest(input)?;
-    let signature = signer()?.sign(&hash)?;
+pub fn build_for(
+    input: &Input,
+    identity: &crate::identity::Identity,
+    signer: &pm_sign::EoaSigner,
+) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    identity.validate()?;
+    require(
+        signer.address()? == identity.signer,
+        "signer identity mismatch",
+    )?;
+    let order = order(input, identity)?;
+    let domain = identity.domain();
+    let hash = pm_sign::order_digest(&domain, &order)?;
+    let signature = if identity.signature_type == 3 {
+        signer.sign_poly1271(&domain, &order)?.to_vec()
+    } else {
+        signer.sign(&hash)?.to_vec()
+    };
     Ok((
-        envelope(input, &signature)?,
+        envelope(input, identity, &signature)?,
         hash,
         pm_codec::sha256(&signature),
     ))
 }
-
-/// Recovery verifies stored bytes and signatures, without creating a signature.
-pub fn verify(input: &Input, prepared: &pm_journal::Prepared) -> Result<()> {
+#[cfg(test)]
+pub fn build(input: &Input) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    build_for(input, &crate::identity::Identity::legacy()?, &signer()?)
+}
+/// Verify every stored envelope byte using public identity, without loading a key.
+pub fn verify(
+    input: &Input,
+    identity: &crate::identity::Identity,
+    prepared: &pm_journal::Prepared,
+) -> Result<()> {
     #[derive(Deserialize)]
     struct Envelope {
         order: Signature,
@@ -88,20 +97,28 @@ pub fn verify(input: &Input, prepared: &pm_journal::Prepared) -> Result<()> {
         signature: String,
     }
     let value: Envelope = serde_json::from_slice(prepared.signed_order())?;
-    let signature: [u8; 65] = hex::decode(
+    let signature = hex::decode(
         value
             .order
             .signature
             .strip_prefix("0x")
             .ok_or(Error::Invalid("signature encoding"))?,
     )
-    .map_err(|_| Error::Invalid("signature encoding"))?
-    .try_into()
-    .map_err(|_| Error::Invalid("signature length"))?;
-    let hash = digest(input)?;
-    pm_sign::verify_eoa(&hash, &signature, &signer()?.address()?)?;
+    .map_err(|_| Error::Invalid("signature encoding"))?;
+    let order = order(input, identity)?;
+    let domain = identity.domain();
+    let hash = pm_sign::order_digest(&domain, &order)?;
+    if identity.signature_type == 3 {
+        pm_sign::verify_poly1271(&domain, &order, &signature, &identity.signer)?;
+    } else {
+        let bytes = signature
+            .as_slice()
+            .try_into()
+            .map_err(|_| Error::Invalid("signature length"))?;
+        pm_sign::verify_eoa(&hash, bytes, &identity.signer)?;
+    }
     require(
-        prepared.signed_order() == envelope(input, &signature)?
+        prepared.signed_order() == envelope(input, identity, &signature)?
             && prepared.order_hash() == &hash
             && prepared.sig_sha256() == &pm_codec::sha256(&signature)
             && prepared.expiration().seconds() == input.expiration
@@ -180,7 +197,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
             && observed.owner == OWNER
             && observed
                 .maker_address
-                .eq_ignore_ascii_case(&format!("0x{}", hex::encode(signer()?.address()?))),
+                .eq_ignore_ascii_case(&format!("0x{}", hex::encode(order.identity.maker))),
         "order identity mismatch",
     )?;
     require(
@@ -195,7 +212,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
     let amount = matched(&observed.size_matched)?;
     require(
         (amount >= order.matched
-            || (order.version == 2 && order.executed.reversed > 0 && amount == order.executed.net))
+            || (order.version >= 2 && order.executed.reversed > 0 && amount == order.executed.net))
             && amount <= order.intent.size().micros(),
         "cumulative fill mismatch",
     )?;
@@ -203,7 +220,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
         matches!(observed.status.as_str(), "LIVE" | "MATCHED" | "CANCELED"),
         "invalid status",
     )?;
-    if order.version == 2 && order.reconcile_needed && observed.status == "LIVE" {
+    if order.version >= 2 && order.reconcile_needed && observed.status == "LIVE" {
         require(
             amount >= order.matched.max(order.executed.gross)
                 && (!order.terminal() || amount == order.intent.size().micros()),
@@ -247,7 +264,7 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
     match event(reply, order).and_then(|e| {
         e.map(|(event, amount)| {
             Ok((
-                if order.version == 2 && order.terminal() {
+                if order.version >= 2 && order.terminal() {
                     order.state
                 } else {
                     pm_oms::apply(Some(order.state), event)?
@@ -261,7 +278,7 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
         Ok(Some((state, amount))) => {
             observation.state = format!("{state:?}");
             observation.matched = amount;
-            observation.definitive = order.version == 2 && reply.method == "GET";
+            observation.definitive = order.version >= 2 && reply.method == "GET";
         }
         Ok(None) => {}
         Err(_) => observation.alarm = true,

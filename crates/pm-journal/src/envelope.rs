@@ -44,6 +44,7 @@ pub(crate) fn check(
                 "signature",
             ];
             let mut seen = BTreeSet::new();
+            let (mut signature_type, mut signature_len) = (None, None);
             json.object(|json, key| {
                 let result = match key.as_str() {
                     "expiration" => require(json.string()? == seconds.to_string()),
@@ -54,7 +55,15 @@ pub(crate) fn check(
                                 Side::Sell => "SELL",
                             },
                     ),
-                    "signatureType" => require(json.eat('0')),
+                    "signatureType" => {
+                        signature_type = Some(if json.eat('0') {
+                            0
+                        } else {
+                            require(json.eat('3'))?;
+                            3
+                        });
+                        Ok(())
+                    }
                     "makerAmount" => require(json.string()? == amounts.0.micros().to_string()),
                     "takerAmount" => require(json.string()? == amounts.1.micros().to_string()),
                     "tokenId" => require(
@@ -67,7 +76,8 @@ pub(crate) fn check(
                         let bytes = crate::records::unhex(
                             signature.strip_prefix("0x").ok_or(MalformedRequest)?,
                         )?;
-                        require(bytes.len() == 65 && &pm_codec::sha256(&bytes) == signature_sha256)
+                        signature_len = Some(bytes.len());
+                        require(&pm_codec::sha256(&bytes) == signature_sha256)
                     }
                     _ if fields.iter().any(|k| key.eq_ignore_ascii_case(k)) => {
                         Err(MalformedRequest)
@@ -77,7 +87,14 @@ pub(crate) fn check(
                 require(seen.insert(key))?;
                 result
             })?;
-            require(fields.iter().all(|k| seen.contains(*k)))
+            require(fields.iter().all(|k| seen.contains(*k)))?;
+            // See ENGINE_SLICE, Persisted account identity and signing. V2's
+            // canonical wrapper is 65 + 32 + 32 + 186 + 2 bytes. Verification
+            // of its contents stays in pm-sign, outside journal I/O.
+            require(matches!(
+                (signature_type, signature_len),
+                (Some(0), Some(65)) | (Some(3), Some(317))
+            ))
         }
         key if key.eq_ignore_ascii_case("orderType") || key.eq_ignore_ascii_case("order") => {
             Err(MalformedRequest)

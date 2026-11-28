@@ -136,7 +136,7 @@ impl Engine {
                     let input = intents
                         .remove(&id)
                         .ok_or(Error::Invalid("Prepared without intent"))?;
-                    wire::verify(&input, &prepared)?;
+                    wire::verify(&input, &a.identity, &prepared)?;
                     a.prepared(input, *prepared.order_hash())?;
                     reserved = None;
                 }
@@ -151,7 +151,7 @@ impl Engine {
                     imports.insert(frame.header.seq, raw);
                 }
                 6 => a.apply_discovery(&parse(p)?)?,
-                7 if a.opening.version == 2 => {
+                7 if a.opening.version >= 2 => {
                     let decision: ExecutionDecision = parse(p)?;
                     let raw = imports
                         .remove(&decision.evidence_seq)
@@ -291,8 +291,8 @@ impl Engine {
     }
     fn settle(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
         require(
-            self.account.opening.version == 2,
-            "receipt requires format 2",
+            self.account.opening.version >= 2,
+            "receipt requires execution accounting",
         )?;
         let order = self
             .account
@@ -359,7 +359,7 @@ impl Engine {
         }
         let credentials = pm_venue::ApiCredentials::from_json(&read_input(&credential_path)?)?;
         require(
-            credentials.address() == wire::signer()?.address()?,
+            credentials.address() == self.account.identity.signer,
             "credential signer differs from account",
         )?;
         let order = self
@@ -368,14 +368,14 @@ impl Engine {
             .get(&id)
             .ok_or(Error::Invalid("unknown discovery order"))?;
         require(
-            self.account.opening.version == 2 && order.receipt_source != Some(false),
+            self.account.opening.version >= 2 && order.receipt_source != Some(false),
             "discovery requires receipt accounting",
         )?;
         let (hash, instrument, side) = (order.hash, order.intent.instrument(), order.intent.side());
         let expected = pm_venue::ExpectedOrder {
             hash,
             owner: credentials.owner(),
-            wallet: wire::signer()?.address()?,
+            wallet: self.account.identity.maker,
             instrument,
             side,
         };
@@ -472,7 +472,11 @@ impl Engine {
             "placements held",
         )?;
         let reservation = self.account.reserve(&input)?;
-        let (body, hash, sig) = wire::build(&input)?;
+        let (body, hash, sig) = crate::identity::prepare(
+            input.clone(),
+            self.account.identity,
+            self.account.opening.version == 3,
+        )?;
         self.account.unique_hash(&hash)?;
         let prepared = Prepared::from_intent(input.intent()?, &reservation, body, hash, sig)?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
@@ -583,22 +587,31 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init DIR CASH_MICROS TOKEN | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
     let rest: Vec<_> = args.collect();
-    if command == "init" {
-        let [cash, token] = rest.as_slice() else {
-            return Err(Error::Invalid(usage));
+    if matches!(command, "init" | "init-account") {
+        let (cash, token, identity) = match (command, rest.as_slice()) {
+            ("init", [cash, token]) => (*cash, *token, None),
+            ("init-account", [cash, token, path]) => (
+                *cash,
+                *token,
+                Some(crate::identity::Identity::from_json(&read_input(
+                    Path::new(path),
+                )?)?),
+            ),
+            _ => return Err(Error::Invalid(usage)),
         };
         let engine = Engine::initialize(
             dir,
             Opening {
-                version: 2,
+                version: if identity.is_some() { 3 } else { 2 },
                 cash: cash.parse().map_err(|_| Error::Invalid("cash"))?,
-                token: (*token).into(),
+                token: token.into(),
                 tick: "0.01".into(),
+                identity,
             },
         )?;
         return engine.account.summary(false);

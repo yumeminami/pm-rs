@@ -346,3 +346,97 @@ transaction once, cash became 7,970,000, shares 5,000,000 and actual cash fees
 journal and the development pause variable had no effect. The previous default
 release normalized-execution smoke also passed. These are loopback validations,
 not evidence of authenticated production access or Linux operational readiness.
+
+## Persisted account identity and signing
+
+Format 3 keeps format-2 execution accounting and adds a required public identity:
+protocol version, chain, exchange, signature type, maker/funder wallet, signing
+EOA, builder and metadata. `init-account DIR CASH_MICROS TOKEN IDENTITY.json`
+validates and commits it. Existing format-1/2 accounts keep their original public
+test identity; no existing journal is silently assigned a different wallet.
+All order hashing, replay verification, trade discovery and receipt matching use
+the committed identity, not a later configuration file or a global test signer.
+
+For EOA (type 0), maker and signing EOA must agree. For DepositWallet POLY_1271
+(type 3), the signed order's maker and signer both equal the funder wallet; the
+L2 authentication address and the recovered inner signature belong to the EOA.
+The V2 order hash is distinct from the nested TypedDataSign digest. The full
+wrapper contains the inner signature, exchange domain separator, contents hash,
+literal Order type and its big-endian two-byte length. Replay verifies every
+wrapper byte and the inner signature using public identity only. This does not
+prove the EOA's on-chain ownership/authorization of the wallet contract.
+
+The journal's pre-send envelope check pairs signature type with the canonical
+wire length (65 bytes for type 0, 317 bytes for V2 type 3) and checks the SHA-256
+of the entire signature. It continues checking reserved economics and duplicate
+JSON fields. Cryptographic verification stays in pm-sign, keeping signing
+dependencies out of journal I/O. This does not change old Prepared encoding.
+
+Only the short-lived signer thread reads `CREDENTIALS_DIRECTORY/pm-signing-key`
+(systemd LoadCredential convention). It requires an operator-owned directory
+and a bounded regular private file, rejecting symlinks and FIFOs before open.
+The opened descriptor is also checked; same-user directory replacement during
+open is outside this loader's trust boundary. The file contains a 32-byte hex
+key. The loader clears its input buffers with zeroize, checks the derived EOA
+against the committed identity, signs once and drops SigningKey.
+The joining caller receives only public signed bytes. No key, key-file path or
+credential-directory value enters the journal. info/recover/cancel/settle and
+authenticated discovery do not load a signing key. Legacy loopback accounts
+retain their public fixture key. API credentials remain separate.
+
+Alternatives rejected: storing a key in opening configuration; interpreting
+all type-3 addresses as EOAs; allowing replay to reload mutable configuration;
+and writing a new curve, hash or zeroization primitive. Production transport,
+wallet-contract authorization and the accepted-order hash gate remain separate
+live requirements. The current mock transport's owner label is still a mock
+label, not a production API key. Initial balances remain explicitly supplied,
+pending the balance-reconciliation integration.
+
+Protocol/signature evidence is reproducible in
+[signing/README.md](evidence/signing/README.md): Python 1.0.2 and the unmodified
+official Rust SDK 0.9.1 agree on 16 V2 order hashes and complete signatures.
+The Rust SDK uses its public signing API, explicit public fixture credentials
+and a prefilled neg-risk cache, with an unreachable loopback origin. Its
+standalone workspace and lockfile do not enter the engine release graph.
+The engine's normal vector tests compare both saved oracle outputs and reject
+a one-bit mutation at each wrapper byte, truncated/trailing bytes, alternate account
+fields, wrong authorizers and wrong domains. Wide unsigned fields are pure
+signing coverage; they do not extend the engine's economic input bounds.
+
+Configured-account process tests exercise both schemes and both exchanges,
+nonzero metadata/builder, deleted signing keys and changed configuration files,
+wrong/missing/malformed credentials, Unix permissions, symlinks and FIFOs, and
+SIGKILL after Prepared, HTTP response and response commit. Discovery uses the
+EOA in L2 authentication while receipt evidence binds the maker wallet and
+configured exchange. The default-release smoke is
+`python3 scripts/smoke_configured_account.py`; it requires previously built
+release pm-engine and pm-mock-exchange binaries and uses public fixtures only.
+
+The larger process suite exposed a BSD socket-inheritance bug in the independent
+test peers. After accept from a nonblocking listener, their synchronous reads
+could immediately return WouldBlock and prematurely close a valid request.
+An isolated Darwin probe measured a 0 ms read before resetting the flag and a
+200 ms read at the configured timeout afterward. A delayed, fragmented HTTP
+regression failed with BrokenPipe before the fix. Both test peers now explicitly
+set accepted sockets to blocking mode while retaining the same bounded read and
+write deadlines. Production HTTP deadlines and retry behavior are unchanged.
+
+Release acceptance on Darwin 27.2.0 arm64 / Rust 1.93.0 passed 64 engine/venue
+tests, including 35 engine process scenarios. The separately built default
+release binary passed the independent Python HTTP smoke: a configured type-3
+neg-risk account signed one order, then recovered and canceled with its signing
+key and identity input removed. Two HMAC-checked trade reads and eight RPC reads
+booked one transaction once: cash 7,970,000, shares 5,000,000 and fees 30,000
+micro-units. All read servers and API credentials were then removed and offline
+replay was identical. Credential canaries were absent; the fault hook had no
+effect on the default release. [Smoke output](evidence/signing/release_smoke.json)
+records the result. This still does not validate Linux/systemd deployment,
+on-chain wallet authorization or the live accepted-order hash gate.
+
+Final full `scripts/ci.sh` acceptance passed 313 tests with zero failures and
+two existing opt-in long tests skipped. All 337 forbidden layer probes and
+25 controls passed; all-feature Clippy and root cargo-deny passed. The measured
+workspace release superset remains 91 normal-edge packages (81 third-party),
+with 15 direct third-party dependencies and no aws-lc-rs. Both early intermittent
+process failures are covered by the reproduced socket-inheritance regression
+and the subsequent full debug and release process runs.

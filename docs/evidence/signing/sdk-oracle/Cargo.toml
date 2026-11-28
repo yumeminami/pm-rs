@@ -1,0 +1,15 @@
+[package]
+name = "pm-signing-sdk-oracle"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+# Isolated evidence tool, never part of the release dependency graph.
+[workspace]
+
+[dependencies]
+polymarket_client_sdk_v2 = { version = "=0.9.1", default-features = false, features = ["clob"] }
+alloy = { version = "=1.6.3", default-features = false, features = ["signer-local", "signers", "sol-types"] }
+tokio = { version = "=1.54.1", features = ["rt"] }
+serde_json = "=1.0.149"

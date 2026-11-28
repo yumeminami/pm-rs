@@ -7,6 +7,7 @@
 mod discovery;
 mod engine;
 mod executions;
+mod identity;
 mod model;
 mod network;
 mod wire;
