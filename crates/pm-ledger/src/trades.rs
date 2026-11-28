@@ -55,6 +55,11 @@ impl ExecutionBook {
     pub fn trade(&self, key: &ExecutionKey) -> Option<&Trade> {
         self.trades.get(key)
     }
+    /// Read-only provenance checks must visit every finalized row, including
+    /// offsetting executions that would disappear in an aggregate comparison.
+    pub fn trades(&self) -> impl Iterator<Item = (&ExecutionKey, &Trade)> {
+        self.trades.iter()
+    }
     pub fn len(&self) -> usize {
         self.trades.len()
     }

@@ -1,6 +1,7 @@
 //! Single writer orchestration. Every command opens, replays, completes any
 //! interrupted reply classification, acts once, then closes. Failures drop it.
 use crate::{
+    balances::{Event as BalanceEvent, Record as BalanceRecord},
     checkpoint,
     discovery::DiscoveryRecord,
     executions::{ExecutionDecision, RawExecution},
@@ -35,6 +36,12 @@ struct Engine {
 }
 enum PendingEvidence {
     Http(Box<Reply>),
+    Execution(RawExecution),
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ReconcileRecord {
+    Balance(Box<BalanceRecord>),
     Execution(RawExecution),
 }
 pub(crate) fn read_input(path: &Path) -> Result<Vec<u8>> {
@@ -175,11 +182,13 @@ impl Engine {
                     transport::validate_reply(a, &reply)?;
                     responses.insert(frame.header.seq, reply);
                 }
-                13 => {
-                    let raw: RawExecution = parse(p)?;
-                    a.plan_execution(frame.header.seq, &raw)?;
-                    imports.insert(frame.header.seq, raw);
-                }
+                13 => match parse::<ReconcileRecord>(p)? {
+                    ReconcileRecord::Balance(record) => a.apply_balances(&record)?,
+                    ReconcileRecord::Execution(raw) => {
+                        a.plan_execution(frame.header.seq, &raw)?;
+                        imports.insert(frame.header.seq, raw);
+                    }
+                },
                 6 => a.apply_discovery(&parse(p)?)?,
                 7 if a.opening.version >= 2 => {
                     let decision: ExecutionDecision = parse(p)?;
@@ -190,7 +199,7 @@ impl Engine {
                         decision == a.plan_execution(decision.evidence_seq, &raw)?,
                         "execution decision differs from evidence",
                     )?;
-                    a.apply_execution(&decision)?;
+                    a.apply_execution_evidence(&decision, &raw)?;
                 }
                 5 | 7 => {
                     let observed: Observation = parse(p)?;
@@ -312,7 +321,7 @@ impl Engine {
         commit(&mut self.writer)?;
         checkpoint("after-trade-commit")?;
         checkpoint("after-execution-commit")?;
-        self.account.apply_execution(&decision)
+        self.account.apply_execution_evidence(&decision, raw)
     }
     fn import_execution(&mut self, path: &Path) -> Result<()> {
         let raw = RawExecution::new(read_input(path)?)?;
@@ -487,6 +496,7 @@ impl Engine {
     }
     fn place(&mut self, transport: Transport<'_>, input: Input) -> Result<()> {
         transport.validate(&self.account.opening)?;
+        self.tick_balances()?;
         transport.placement_gate()?;
         require(
             !self.placement_hold
@@ -507,6 +517,11 @@ impl Engine {
             (self.account.opening.version == 4).then(|| transport.owner().to_owned()),
         )?;
         self.account.unique_hash(&hash)?;
+        // Key loading/signing may have taken time. Recheck the explicit funds
+        // clock immediately before reserving durably; a stale sample cannot
+        // become a Prepared merely because signing began while it was fresh.
+        self.tick_balances()?;
+        self.account.spendable()?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;
@@ -678,10 +693,60 @@ impl Engine {
         checkpoint("after-control-commit")?;
         apply_control(&mut self.account, &control)
     }
+    fn record_balances(&mut self, event: BalanceEvent) -> Result<()> {
+        let record = self.account.plan_balances(event)?;
+        append(&mut self.writer, 13, &record)?;
+        commit(&mut self.writer)?;
+        checkpoint("after-balance-commit")?;
+        self.account.apply_balances(&record)
+    }
+    fn tick_balances(&mut self) -> Result<()> {
+        if let Some(tracking) = &self.account.balances {
+            let at = transport::timestamp()?;
+            if at != tracking.state.snapshot().as_of {
+                self.record_balances(BalanceEvent::Tick { at })?;
+            }
+        }
+        Ok(())
+    }
+    fn reconcile_balances(&mut self, path: &Path) -> Result<()> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Providers {
+            providers: [String; 2],
+        }
+        let providers: Providers = serde_json::from_slice(&read_input(path)?)?;
+        let rpc = pm_venue::BalanceRpc::new(&providers.providers)?;
+        if let Some(tracking) = &self.account.balances {
+            require(
+                &tracking.binding == rpc.binding(),
+                "balance provider configuration changed",
+            )?;
+        } else {
+            self.record_balances(BalanceEvent::Bind {
+                at: transport::timestamp()?,
+                binding: rpc.binding().clone(),
+            })?;
+        }
+        let start = std::time::Instant::now();
+        let evidence = rpc.read(
+            self.account.identity.maker,
+            pm_types::InstrumentId::from_decimal_str(&self.account.opening.token)?,
+        );
+        let elapsed_ms = u64::try_from(start.elapsed().as_millis())
+            .map_err(|_| Error::Invalid("balance duration overflow"))?;
+        let at = transport::timestamp()?;
+        checkpoint("after-balance-read")?;
+        self.record_balances(BalanceEvent::Round {
+            at,
+            elapsed_ms,
+            evidence: Box::new(evidence),
+        })
+    }
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -730,6 +795,14 @@ pub fn run(args: Vec<String>) -> Result<String> {
     let mut engine = Engine::load(dir)?;
     match (command, rest.as_slice()) {
         ("info", []) => {}
+        ("reconcile-balances", [config]) => engine.reconcile_balances(Path::new(config))?,
+        ("resume-balances", [approval]) => {
+            engine.tick_balances()?;
+            engine.record_balances(BalanceEvent::Resume {
+                at: transport::timestamp()?,
+                approval: (*approval).into(),
+            })?;
+        }
         ("place", [addr, input]) => {
             let addr = network::address(addr)?;
             engine.place(

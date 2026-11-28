@@ -239,7 +239,7 @@ disallowed method `alloc::vec::Vec::splice`'
 done
 
 # Slice D has type-only crates. Exercise their inherited rules directly.
-for crate in pm-oms pm-risk pm-ledger; do
+for crate in pm-oms pm-risk pm-ledger pm-reconcile; do
     probe "$crate" PASS clean ''
     probe "$crate" "$missing_std" clock 'pub fn f() { let _ = std::time::Instant::now(); }'
     probe "$crate" 'disallowed type `f64`' float-type 'pub struct Probe(pub f64);'
@@ -401,6 +401,6 @@ probe pm-journal PASS HashMap-without-rule "$hash_probe"
 mv "$config.bak" "$config"
 if ((fail == 0)); then echo "self-test: probes depend on the rules"; fi
 
-[[ $rejected == 337 && $controls == 25 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
+[[ $rejected == 340 && $controls == 26 ]] || { echo "unexpected counts: $rejected rejected, $controls controls" >&2; exit 1; }
 echo "layer probes: $rejected rejected as expected, $controls controls accepted"
 exit "$fail"

@@ -538,3 +538,124 @@ opt-in tests ignored. All 337 forbidden layer probes and 25 controls pass;
 all-feature workspace Clippy and cargo-deny pass. The root normal-edge graph
 remains 15 direct third-party dependencies and 91 total packages (81 external).
 The only root lockfile change is the existing local venue-to-journal edge.
+
+## Finalized balance reconciliation
+
+Measured correction to F55's proposed 4 KB bound: the already archived public
+Polygon block bodies in `evidence/receipts/ctf-v2-public-20261128.json` are
+4,595–7,634 bytes (43–87 transaction hashes), even with full transactions disabled.
+Balance/chain replies retain 4 KB; block replies use the existing receipt reader's
+64 KiB bound. Larger blocks fail closed. This is a bounded compatibility change,
+not evidence of coverage for every mainnet block size.
+
+Requirements follow plan 2.7/F55/F75: two independent RPC origins, chain 137,
+fixed pUSD/CTF balanceOf calls for the committed maker (not the signing EOA),
+a shared finalized block, deterministic journal replay, and conservative funds
+while reads fail. CLOB balance/allowance is not authoritative and cannot open a
+funds gate. This change does not grant approvals or enable production placement.
+
+Acquisition reads both finalized heads and selects the lower height, checks its
+canonical hash on both providers, and pins both balance calls to that hash with
+EIP-1898 requireCanonical. There is no latest tag, arbitrary call data, transaction
+method, redirect or retry. The existing verified-root transport retains 2 s
+connect / 3 s call / 8 s round deadlines. Provider pairs are concurrent; each
+round owns its tasks and drops/aborts them on failure or deadline. Only public
+contract constants from the official contracts page are used. This slice covers
+CTF markets and their pUSD collateral, not ExchangeV3/PositionManager markets.
+
+RPC observations retain selected typed values plus original response length,
+SHA-256 and a fixed fault class. Unknown fields and provider error text are
+not persisted. Successful balance results must fit signed micro-units without
+rescaling. A response cannot supply a different wallet, instrument or contract.
+The endpoint config is bound by a digest, never stored as a URL that may contain
+provider credentials. Provider IDs alone cannot prove operational independence;
+the operator must select independent HTTPS hosts. Numeric loopback is for tests.
+
+The new pure pm-reconcile core receives explicit time, validated readings and
+ledger values. No clock, network, serialization or wallet knowledge enters it.
+A fresh account needs two clean readings. Once healthy, failed rounds retain the
+last chain budget for at most 120 s; after that, new orders are held until two
+clean readings. More than 600 s without a valid reading latches a pause. Two
+healthy readings are necessary but insufficient to clear that latch: the explicit
+resume-balances command also records an operator approval reference. Clock
+regression fails closed. Repeated unexplained differences hold the account;
+changes outside ledger explanations plus 50% of the previous asset balance are
+implausible faults. Finalized heights cannot regress or change hash at one height.
+
+Receipt-backed execution deltas retain their canonical block anchor in the
+reconstructed account index. Comparing a balance at height N uses opening funds
+plus only finalized receipt deltas through N. Later confirmed entries and all
+provisional entries are excluded. A normalized final execution with no block
+anchor cannot silently enter this comparison; it holds balance qualification.
+The index is rebuilt from existing receipt evidence, preserving old journals.
+
+reconcile-balances DIR PROVIDERS.json binds the provider configuration on first
+use for format 4 and commits each result as a tagged kind-13 Reconcile record.
+Old untagged execution evidence keeps its existing meaning. A round records its
+inputs and derived comparison together; replay recomputes the conclusion without
+RPC. Crashing after replies but before commit leaves no new qualification. A
+failed attempt records a fault, never a successful read. Once tracking is bound,
+place-clob advances and commits the funds clock before testing the gate. Available
+funds are bounded by both the ledger and the last chain balance less open holds,
+provisional debits and settled debits after the sampled block. Provisional or
+later incoming assets cannot raise that chain budget. Cancels and reads continue.
+
+info remains a deterministic offline view as of the last recorded event; it
+reports the balance sample, comparison, gate, and that event time. It does not
+pretend an old sample is current. The production placement gate remains closed
+until independent hash, authorization, clock and operational qualification exists.
+
+Rejected alternatives: trusting one RPC or balance-allowance, mixing heights,
+comparing all finalized ledger entries with an older chain block, adopting an
+external deposit by overwriting the ledger, counting a failed read as a success,
+re-reading RPC during recovery, or automatically clearing a prolonged-outage pause.
+Primary references: https://docs.polymarket.com/resources/contracts.md,
+https://docs.polymarket.com/concepts/pusd.md, https://eips.ethereum.org/EIPS/eip-1898.
+
+Acquisition duration is also enforced at the engine boundary. A round exceeding
+8,000 ms is recorded as Deadline even if the runtime returned complete replies;
+scheduler stalls or machine suspension cannot refresh the last valid sample.
+Observation time is captured before persistence. A very long failed attempt is
+still journaled, rather than discarded because its duration exceeds a reporting
+bound. The explicit-time regression verifies both the 8,001 ms failure and a
+601-second pause across replay.
+
+Validation on Darwin arm64 / Rust 1.93.0: 302 workspace tests and 46 independent
+process cases pass; two existing long opt-in tests remain ignored. The changed
+engine, venue and reconciliation crates pass 97 release tests. All-feature
+Clippy, cargo-deny, 340 forbidden layer probes and 26 controls pass. A full
+`scripts/ci.sh` run passed; the final duration regression is additionally covered
+by the final workspace/release runs. No external dependency was added: the
+normal graph is 15 direct third-party dependencies, 92 total packages including
+81 external packages. The new core includes the same checked-arithmetic and
+no-floating-point lint policy as the other core crates.
+
+Default release acceptance passes formats 3 and 4 and the new
+`--authenticated --balances` Python scenario. Python independently checks the
+ABI maker/token, fixed contracts, canonical block pin and HMAC. The balance
+scenario performs 30 balance RPC calls, eight receipt calls, two trade reads and
+seven authenticated order requests (one POST). An older block excludes incoming
+shares; the next matching block releases them. Final cash is 7,970,000, inventory
+5,000,000 and fees 30,000 micro-units. Credentials and peers are removed before
+identical offline replay. Default builds ignore both balance crash hooks, and
+the journal contains none of the secret/signature canaries. See
+[release_smoke.json](evidence/balances/release_smoke.json).
+
+The default release also completed two read-only public Polygon rounds against
+`polygon.drpc.org` and `polygon.publicnode.com`, using the public burn address
+and token 1234. The first selected block 98,093,229 from heads 98,093,229 and
+98,093,230; the second selected 98,093,234. Both providers agreed on 8,384,776
+collateral micro-units and zero shares. The temporary ledger started at zero,
+so both comparisons correctly remained Mismatch/Held without adopting the
+public balance. Rounds took 5,220 ms and 7,397 ms; block bodies were 5,770–6,394
+bytes, independently confirming why a uniform 4 KB cap is incompatible here.
+These observations establish this reader path, not operator wallet authorization,
+allowances, exchange-clock qualification or live trading. Evidence and the
+reproducible read-only probe are
+[public-20261128.json](evidence/balances/public-20261128.json) and
+[probe_public_balances.py](../scripts/probe_public_balances.py).
+
+The release verification initially encountered missing source files in the
+temporary Cargo registry cache. Cached crate archives were checked against the
+unchanged lockfile checksums and restored to a separate user cache; final Clippy,
+workspace and release checks then passed. No dependency version changed.

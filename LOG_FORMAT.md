@@ -1026,6 +1026,26 @@ the real OMS and venue, where point C follows an actual request.
 
 ## 12. Golden samples rule
 
+The integration engine adds a version-1 balance payload to kind 13 (Reconcile)
+for format-4 accounts. It is `engine_json={"balance":{...},"decision":{...}}`.
+The `balance.event` tag is `Bind`, `Round`, `Tick` or `Resume`; the binding's
+`version` is 1. Existing execution payloads (`body`, `sha256`, optional `receipt`)
+retain their original untagged meaning and cannot be combined with a balance
+payload. Both representations reject unknown top-level fields.
+
+Bind commits provider origin IDs and a digest of endpoint/transport policy,
+without URLs. Round commits explicit observation time, duration, bounded selected
+RPC values and original response length/SHA-256, plus the comparison and resulting
+funds state. No raw provider message, unknown JSON field or URL credential is
+persisted. A failed attempt has a fixed fault class and cannot count as a healthy
+read. Replay recomputes the entire derived decision from earlier receipts and the
+recorded time; neither RPC nor the current clock participates. A Round whose frame
+never reached the durable bound has no effect. Tick makes expiry/pause durable;
+Resume additionally records a bounded operator approval reference. Receipt block
+anchors are rebuilt from the existing raw execution evidence, so old execution
+decisions retain their bytes and semantics. The fixture `fixtures/balances_v1.json`
+pins Bind and two successful Round records and their expected decisions.
+
 R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and
 updates the check tool and golden samples in that same PR. Review both

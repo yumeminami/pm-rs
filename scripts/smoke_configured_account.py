@@ -14,6 +14,7 @@ import selectors
 import subprocess
 import tempfile
 import threading
+import time
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,7 +23,11 @@ from urllib.parse import parse_qs, urlsplit
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--authenticated", action="store_true", help="Exercise format 4 L2 POST/GET/DELETE and redacted journal")
-AUTH = parser.parse_args().authenticated
+parser.add_argument("--balances", action="store_true", help="Also exercise finalized funds qualification with independent Python RPC peers")
+options = parser.parse_args()
+AUTH, BALANCES = options.authenticated, options.balances
+if BALANCES and not AUTH:
+    parser.error("--balances requires --authenticated")
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / "target/release/pm-engine"
@@ -66,9 +71,11 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                 check=True, timeout=10, env=env)
             return json.loads(reply.stdout)
 
-        counts = dict(auth=0, rpc=0)
+        counts = dict(auth=0, rpc=0, balances=0)
         counts_lock = threading.Lock()
         order_calls, signatures = [], []
+        balance_sample = dict(height=99, hash="0x" + "43" * 32,
+                              timestamp=int(time.time()) - 10, cash=10000000, shares=0)
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -143,6 +150,29 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
                     self.order_request()
                     return
                 value = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/balances":
+                    with counts_lock:
+                        counts["balances"] += 1
+                    call_id, method, params = value["id"], value["method"], value["params"]
+                    if call_id == 1:
+                        assert method == "eth_chainId" and params == []
+                        result = "0x89"
+                    elif call_id in (2, 3):
+                        assert method == "eth_getBlockByNumber"
+                        assert params == ["finalized" if call_id == 2 else hex(balance_sample["height"]), False]
+                        result = dict(number=hex(balance_sample["height"]), hash=balance_sample["hash"],
+                                      timestamp=hex(balance_sample["timestamp"]), unknown_secret=credentials)
+                    else:
+                        assert method == "eth_call" and call_id in (4, 5)
+                        assert params[1] == dict(blockHash=balance_sample["hash"], requireCanonical=True)
+                        expected_contract = "0xc011a7e12a19f7b1f670d46f03b03f3342e82dfb" if call_id == 4 else "0x4d97dcd97ec945f40cf65f87097ace5ea0476045"
+                        calldata = ("0x70a08231" if call_id == 4 else "0x00fdd58e") + wallet[2:].rjust(64, "0")
+                        if call_id == 5:
+                            calldata += format(1234, "064x")
+                        assert params[0] == dict(to=expected_contract, data=calldata)
+                        result = "0x" + format(balance_sample["cash" if call_id == 4 else "shares"], "064x")
+                    self.send(200, json.dumps(dict(jsonrpc="2.0", id=call_id, result=result)))
+                    return
                 field = {1: "chain", 2: "receipt", 3: "finalized", 4: "canonical"}[value["id"]]
                 with counts_lock:
                     counts["rpc"] += 1
@@ -168,10 +198,19 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         secret.chmod(0o600)
         (work / "clob.json").write_text(json.dumps(dict(endpoint=origin + "/", credentials_file=secret.name)))
         (work / "rpc.json").write_text(json.dumps(dict(providers=[rpc_a + "/rpc", rpc_b + "/rpc"])))
+        (work / "balances.json").write_text(json.dumps(dict(providers=[rpc_a + "/balances", rpc_b + "/balances"])))
         account_file = work / "identity.json"
         account_file.write_text(json.dumps(identity))
         opened = run("init-clob", "10000000", "1234", str(account_file), str(work / "clob.json")) if AUTH else run("init-account", "10000000", "1234", str(account_file))
         assert opened["account"] == identity and opened["accounting_version"] == (4 if AUTH else 3)
+        if BALANCES:
+            env["PM_ENGINE_PAUSE_AT"] = "after-balance-commit"
+            first = run("reconcile-balances", str(work / "balances.json"))
+            assert first["balances"]["gate"] == "Held" and not first["funds_qualified"]
+            qualified = run("reconcile-balances", str(work / "balances.json"))
+            assert qualified["balances"]["gate"] == "Open" and qualified["funds_qualified"]
+            assert qualified["available_cash_micros"] == 10000000
+            env["PM_ENGINE_PAUSE_AT"] = "after-prepared-commit"
         order = json.loads((ROOT / "examples/loopback-buy.json").read_text())
         order["cash_fee_cap"] = 100000
         (work / "input.json").write_text(json.dumps(order))
@@ -196,7 +235,15 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         booked = run("sync-trades", *args)
         assert (booked["cash_micros"], booked["inventory_micros"], booked["cash_fees_micros"]) == (7970000, 5000000, 30000)
         assert booked["account"] == identity and not booked["alarm"] and not booked["financial_pending"]
-        assert run("sync-trades", *args) == booked and counts == dict(auth=2, rpc=8)
+        assert run("sync-trades", *args) == booked and counts == dict(auth=2, rpc=8, balances=20 if BALANCES else 0)
+        if BALANCES:
+            assert booked["available_cash_micros"] == 7970000 and booked["available_shares_micros"] == 0
+            balance_sample.update(height=100, hash="0x" + "44" * 32, cash=7970000, shares=5000000)
+            env["PM_ENGINE_PAUSE_AT"] = "after-balance-read"
+            booked = run("reconcile-balances", str(work / "balances.json"))
+            assert booked["funds_qualified"] and booked["available_shares_micros"] == 5000000
+            assert booked["balances"]["expected"] == dict(cash_micros=7970000, share_micros=5000000)
+            assert counts["balances"] == 30
         secret.unlink()
         for server, worker in servers:
             server.shutdown()
@@ -214,6 +261,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         print(json.dumps(dict(accounting_version=4 if AUTH else 3, signature_type=3, exchange="neg-risk", default_release=True,
             python_hmac_verified=True, authenticated_order_calls=len(order_calls), auth_reads=counts["auth"], rpc_reads=counts["rpc"], cash_micros=7970000,
             inventory_micros=5000000, fees_micros=30000, posts=posts, offline_replay_identical=True,
+            balance_reads=counts["balances"], balance_gate_exercised=BALANCES,
             signing_key_removed_before_recovery=True, credential_canaries_absent=True, fault_hook_ignored=True)))
     finally:
         for server, worker in servers:

@@ -101,11 +101,11 @@ fn effect_name(effect: Effect) -> &'static str {
 }
 
 impl Account {
-    pub fn receipt_input(
+    fn checked_receipt(
         &self,
         id: u64,
         evidence: &pm_venue::ReceiptEvidence,
-    ) -> Result<ExecutionInput> {
+    ) -> Result<pm_venue::ConfirmedReceipt> {
         require(
             self.opening.version >= 2,
             "receipt requires execution accounting",
@@ -130,6 +130,26 @@ impl Account {
                 metadata: self.identity.metadata,
             },
         )?;
+        let trade_id = format!("ctf-v2:137:0x{}", hex::encode(checked.transaction));
+        let key = ExecutionKey::new(order.intent.id(), trade_id.as_bytes())?;
+        require(
+            self.receipt_anchors.get(&key).is_none_or(|anchor| {
+                anchor.height == checked.block_number && anchor.hash == checked.block_hash
+            }),
+            "receipt changed finalized anchor",
+        )?;
+        Ok(checked)
+    }
+    pub fn receipt_input(
+        &self,
+        id: u64,
+        evidence: &pm_venue::ReceiptEvidence,
+    ) -> Result<ExecutionInput> {
+        let checked = self.checked_receipt(id, evidence)?;
+        let order = self
+            .orders
+            .get(&id)
+            .ok_or(Error::Invalid("unknown receipt order"))?;
         Ok(ExecutionInput {
             id,
             order_hash: format!("0x{}", hex::encode(order.hash)),
@@ -147,6 +167,37 @@ impl Account {
                 hex::encode(pm_codec::sha256(&serde_json::to_vec(evidence)?))
             ),
         })
+    }
+    pub fn apply_execution_evidence(
+        &mut self,
+        decision: &ExecutionDecision,
+        raw: &RawExecution,
+    ) -> Result<()> {
+        let anchor = if decision.fault.is_none() {
+            raw.receipt
+                .as_ref()
+                .map(|evidence| -> Result<_> {
+                    let checked = self.checked_receipt(decision.input.id, evidence)?;
+                    Ok((
+                        ExecutionKey::new(
+                            pm_types::IntentId::new(decision.input.id)?,
+                            decision.input.trade_id.as_bytes(),
+                        )?,
+                        crate::balances::Anchor {
+                            height: checked.block_number,
+                            hash: checked.block_hash,
+                        },
+                    ))
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        self.apply_execution(decision)?;
+        if let Some((key, anchor)) = anchor {
+            self.receipt_anchors.insert(key, anchor);
+        }
+        Ok(())
     }
     pub fn plan_execution(&self, seq: u64, raw: &RawExecution) -> Result<ExecutionDecision> {
         require(

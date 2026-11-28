@@ -128,7 +128,7 @@ fn word(data: &[u8], index: usize) -> Result<[u8; 32]> {
         .try_into()
         .map_err(|_| Error::Field("ABI word"))
 }
-fn integer(word: [u8; 32]) -> Result<i64> {
+pub(crate) fn integer(word: [u8; 32]) -> Result<i64> {
     require(
         word.get(..24)
             .is_some_and(|high| high.iter().all(|b| *b == 0)),

@@ -2,8 +2,8 @@
 
 Private Rust rebuild of the Polymarket trading system.
 
-The integration branch now contains an executable order lifecycle and read-only
-chain receipt verification. The authenticated CLOB transport binds exact request
+The integration branch now contains an executable order lifecycle, read-only
+chain receipt verification and finalized balance reconciliation. The authenticated CLOB transport binds exact request
 bytes to durable records and redacts signatures and credentials from format-4
 journals. New order submission remains **loopback only** until live qualification
 is implemented. The engine can initialize an account, sign and commit before
@@ -77,7 +77,8 @@ network I/O. API credentials are never accepted as command-line values.
 `cancel-clob DIR CLOB.json ID` authenticate POST/GET/DELETE with exact-body HMAC.
 The production destination is restricted to `https://clob.polymarket.com:443`;
 numeric loopback HTTP supports independent test peers. New production orders
-are unconditionally held pending balance, authorization and accepted-hash gates.
+are unconditionally held pending live balance/clock qualification, authorization
+and accepted-hash gates.
 The old mock commands cannot operate a format-4 account. Recovery and cancellation
 need API credentials but no wallet signing key; `info` needs neither. Its output
 includes the committed CLOB binding and `live_placement_qualified: false`.
@@ -94,6 +95,7 @@ HMAC implementation:
 ```sh
 cargo build --release -p pm-engine -p pm-mock-exchange --locked
 python3 scripts/smoke_configured_account.py --authenticated
+python3 scripts/smoke_configured_account.py --authenticated --balances
 ```
 
 `execution DIR FILE.json` imports one **trusted offline** normalized observation:
@@ -167,9 +169,53 @@ are journaled without response bodies or credentials; `info` replays offline.
 Direct `settle` failures still return errors without a fault record. Continuous
 scheduling/backoff, WebSocket joins and resolution of failed trades are pending.
 
+`reconcile-balances DIR PROVIDERS.json` binds a format-4 account to two independent
+RPC providers and records one funds check. The provider file uses the same shape
+as `settle`; changing the committed endpoints is refused. The command needs no
+CLOB or signing credentials. Both providers must report chain 137, agree on the
+canonical hash of their lower finalized height, and agree on pUSD/CTF balanceOf
+for the committed maker and instrument. Calls use EIP-1898 `requireCanonical`;
+there is no `latest` read. Balance replies are bounded to 4 KB, block replies to
+64 KiB, calls to 3 seconds and each concurrent round to 8 seconds. Endpoint
+secrets, unknown JSON fields and RPC error text are absent from the journal.
+
+Binding immediately holds new orders until two clean readings. Once healthy,
+RPC faults retain only the conservative last balance budget for 120 seconds;
+longer outages stop new orders. Beyond 600 seconds the pause latches. Two clean
+readings then permit `resume-balances DIR APPROVAL_REF`, which records the
+operator's approval reference; they do not automatically clear that pause.
+Two consecutive unexplained cash/share differences also hold new orders. Cancels,
+receipt accounting and order recovery remain available. A successfully recorded
+failed round exits normally: inspect `balances.rpc_fault`, `balances.gate` and
+`funds_qualified`, not only the process exit code.
+
+Comparisons use opening funds plus receipt-backed finalized deltas through the
+sampled block. Later or provisional income cannot raise the chain budget;
+outgoing amounts and open holds reduce it. A final normalized import without a
+receipt anchor holds funds even if its aggregate happens to match the chain.
+External deposits/withdrawals are differences, never automatic ledger rewrites.
+`info` reports the last recorded `balances.as_of` and sample time without reading
+the clock or RPC. `place-clob` commits a current funds-clock check before signing
+and again before Prepared. No tracking is required for old loopback fixtures;
+binding is irreversible in this slice. This is a single-wallet/instrument ledger
+starting with zero shares. Clock qualification, wallet approvals, continuous
+scheduling and mainnet balance acceptance remain pending; production is held.
+
+The reader has also completed a [public-address Polygon probe](docs/evidence/balances/public-20261128.json).
+Both providers agreed on a nonzero burn-address balance; its deliberately zero
+temporary ledger correctly stayed held. To reproduce that read-only compatibility
+check with the default release binary:
+
+```sh
+python3 scripts/probe_public_balances.py --output /tmp/pm-public-balances.json
+```
+
+This uses public synthetic local configuration and the public burn address.
+It establishes no operator wallet authorization or live trading qualification.
+
 Current live blockers: credential rotation/revocation, on-chain wallet
 authorization, live signing/hash acceptance and
-verification of authenticated discovery, balance reconciliation, heartbeat/kill controls, feeds,
+verification of authenticated discovery and balances, heartbeat/kill controls, feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
 charged fees by itself. New order submission still accepts only loopback destinations

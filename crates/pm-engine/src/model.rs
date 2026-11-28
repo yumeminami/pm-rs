@@ -198,6 +198,8 @@ pub struct Account {
     pub executions: ExecutionBook,
     pub orders: BTreeMap<u64, Order>,
     pub alarm: bool,
+    pub balances: Option<crate::balances::Tracking>,
+    pub receipt_anchors: BTreeMap<pm_ledger::ExecutionKey, crate::balances::Anchor>,
 }
 impl Account {
     pub fn new(opening: Opening) -> Result<Self> {
@@ -226,6 +228,8 @@ impl Account {
             opening,
             orders: BTreeMap::new(),
             alarm: false,
+            balances: None,
+            receipt_anchors: BTreeMap::new(),
         })
     }
     pub fn available(&self) -> Result<(i64, i64)> {
@@ -294,7 +298,7 @@ impl Account {
             RiskDecision::Reserved(r) => r,
             RiskDecision::Rejected(e) => return Err(e.into()),
         };
-        let (cash, shares) = self.available()?;
+        let (cash, shares) = self.spendable()?;
         require(
             match reservation.held() {
                 Hold::Cash(n) => {
@@ -448,6 +452,39 @@ impl Account {
                 .ok_or(Error::Invalid("summary object"))?;
             fields.insert("clob".into(), serde_json::to_value(binding)?);
             fields.insert("live_placement_qualified".into(), serde_json::json!(false));
+        }
+        if let Some(tracking) = &self.balances {
+            let budget = self.balance_budget()?;
+            let funds = budget.unwrap_or_default();
+            let fields = summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?;
+            fields.insert("balances".into(), serde_json::to_value(tracking.view())?);
+            fields.insert(
+                "funds_qualified".into(),
+                serde_json::json!(budget.is_some()),
+            );
+            fields.insert(
+                "balance_binding".into(),
+                serde_json::to_value(&tracking.binding)?,
+            );
+            fields.insert(
+                "ledger_available_cash_micros".into(),
+                serde_json::json!(cash),
+            );
+            fields.insert(
+                "ledger_available_shares_micros".into(),
+                serde_json::json!(shares),
+            );
+            fields.insert(
+                "available_cash_micros".into(),
+                serde_json::json!(funds.cash),
+            );
+            fields.insert(
+                "available_shares_micros".into(),
+                serde_json::json!(funds.shares),
+            );
+            fields.insert("alarm".into(), serde_json::json!(alarm || budget.is_none()));
         }
         Ok(serde_json::to_string(&summary)?)
     }

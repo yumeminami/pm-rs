@@ -7,6 +7,8 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
+#[path = "balance_replay_tests.rs"]
+mod balance_replay;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Directory(PathBuf);

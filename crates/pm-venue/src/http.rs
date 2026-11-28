@@ -14,6 +14,7 @@ pub(crate) struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
 }
+#[derive(Clone)]
 pub(crate) struct Endpoint {
     pub(crate) host: String,
     pub(crate) port: u16,

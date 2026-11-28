@@ -283,7 +283,7 @@ fn prepared_wallet_orders_survive_kill_without_resigning_or_reposting() {
     }
 }
 
-fn configured_reading(hash: &str, expected: &Value) -> Value {
+pub(super) fn configured_reading(hash: &str, expected: &Value) -> Value {
     let mut reading = receipt_rpc::reading(hash, expected["maker"].as_str().unwrap());
     let mut receipt: Value = serde_json::from_str(reading["receipt"].as_str().unwrap()).unwrap();
     for log in receipt["result"]["logs"].as_array_mut().unwrap() {

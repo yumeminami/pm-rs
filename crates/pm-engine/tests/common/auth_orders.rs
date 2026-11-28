@@ -12,7 +12,7 @@ const OWNER: &str = "discovery-public-test-owner";
 const PASSPHRASE: &str = "discovery-public-test-passphrase";
 type CapturedCalls = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 type OverrideReply = Arc<Mutex<Option<(u16, Vec<u8>)>>>;
-struct Proxy {
+pub(super) struct Proxy {
     endpoint: String,
     calls: CapturedCalls,
     override_reply: OverrideReply,
@@ -136,7 +136,7 @@ impl Drop for Proxy {
         self.worker.take().unwrap().join().unwrap();
     }
 }
-fn setup(kind: u8) -> (Scenario, Proxy, PathBuf) {
+pub(super) fn setup(kind: u8) -> (Scenario, Proxy, PathBuf) {
     let mut s = Scenario::with_version(&[], 10_000_000, 4);
     let identity = identity_tests::identity(kind, pm_venue::CTF_EXCHANGE);
     let proxy = Proxy::new(s.addr.clone(), identity["signer"].as_str().unwrap().into());

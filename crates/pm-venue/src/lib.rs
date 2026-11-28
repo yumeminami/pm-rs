@@ -12,9 +12,14 @@ pub use orders::{
     ClobBinding, ClobClient, Exchange, ExchangeEvidence, ExpectedSignedOrder, Operation,
     RequestBinding,
 };
+mod balances;
 mod http;
 mod receipts;
 mod rpc;
+pub use balances::{
+    verify_balances, BalanceBinding, BalanceBlock, BalanceEvidence, BalanceOutcome, BalanceRpc,
+    BalanceRpcFault, BalanceSample, CTF_TOKEN, PUSD_TOKEN,
+};
 pub use discovery::{fetch_trade_page, ApiCredentials, DiscoveredTrade, DiscoveryPage, TradeStage};
 pub use receipts::{
     verify_receipt, ConfirmedReceipt, ExpectedReceipt, ReceiptEvidence, ReceiptReading,
