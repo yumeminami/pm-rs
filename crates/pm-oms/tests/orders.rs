@@ -205,3 +205,32 @@ fn signing_rejects_off_grid_size() {
         Err(TypesError::Precision)
     );
 }
+
+#[test]
+fn reversed_execution_never_reopens_an_order() {
+    assert_eq!(
+        apply(None, E::ExecutionReversed),
+        Err(TypesError::InvalidTransition)
+    );
+    for state in [
+        S::Unknown,
+        S::UnknownHeld,
+        S::Ack,
+        S::Live,
+        S::PartiallyFilled,
+        S::Matched,
+        S::Canceled,
+        S::CancelInFlight,
+        S::CancelUnknown,
+        S::Released,
+    ] {
+        assert_eq!(
+            apply(Some(state), E::ExecutionReversed),
+            Ok(Some(if state == S::Matched {
+                S::Canceled
+            } else {
+                state
+            }))
+        );
+    }
+}

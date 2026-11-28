@@ -36,6 +36,9 @@ fn invalid_input_and_remote_hosts_do_not_modify_journal() {
         ("side", json!("SELL")),
         ("expiration", json!(0)),
         ("size", json!("1000000000000000000")),
+        ("cash_fee_cap", json!(8_000_000)),
+        ("cash_fee_cap", json!(i64::MAX)),
+        ("share_fee_cap", json!(-1)),
     ] {
         let mut invalid = base.clone();
         invalid[key] = value;
@@ -43,6 +46,9 @@ fn invalid_input_and_remote_hosts_do_not_modify_journal() {
         assert!(run(&["place", dir, "127.0.0.1:1", file.to_str().unwrap()]).is_err());
         assert_eq!(run(&["info", dir]).unwrap(), init);
     }
+    fs::write(&file, vec![b' '; 16_385]).unwrap();
+    assert!(run(&["place", dir, "127.0.0.1:1", file.to_str().unwrap()]).is_err());
+    assert_eq!(run(&["info", dir]).unwrap(), init);
     fs::write(&file, base.to_string()).unwrap();
     for host in [
         "1.1.1.1:80",

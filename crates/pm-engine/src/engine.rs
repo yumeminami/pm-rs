@@ -2,6 +2,7 @@
 //! interrupted reply classification, acts once, then closes. Failures drop it.
 use crate::{
     checkpoint,
+    executions::{ExecutionDecision, RawExecution},
     model::{Account, Input, Observation, Opening},
     network::{self, Reply},
     require, wire, Error, Result,
@@ -9,9 +10,13 @@ use crate::{
 use pm_journal::{Cancel, LiveBound, Prepared, Target, Writer};
 use pm_types::{CancelOrder, PlaceOrder};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, net::SocketAddr, path::Path};
+use std::{collections::BTreeMap, fs, io::Read, net::SocketAddr, path::Path};
 
 const SEGMENT: &str = "seg-00000000000000000001.pmj";
+
+#[cfg(test)]
+#[path = "replay_tests.rs"]
+mod tests;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +29,16 @@ struct Engine {
     writer: Writer,
     account: Account,
     placement_hold: bool,
+}
+enum PendingEvidence {
+    Http(Reply),
+    Execution(RawExecution),
+}
+fn read_input(path: &Path) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?.take(16_385).read_to_end(&mut bytes)?;
+    require(bytes.len() <= 16_384, "input file too large")?;
+    Ok(bytes)
 }
 fn payload<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     let mut bytes = b"engine_json=".to_vec();
@@ -85,6 +100,7 @@ impl Engine {
         let mut account: Option<Account> = None;
         let mut intents: BTreeMap<u64, Input> = BTreeMap::new();
         let mut responses: BTreeMap<u64, Reply> = BTreeMap::new();
+        let mut imports: BTreeMap<u64, RawExecution> = BTreeMap::new();
         let mut reserved = None;
         while !tail.is_empty() {
             let frame =
@@ -128,6 +144,22 @@ impl Engine {
                     require(a.orders.contains_key(&reply.id), "reply without order")?;
                     responses.insert(frame.header.seq, reply);
                 }
+                13 => {
+                    let raw: RawExecution = parse(p)?;
+                    a.plan_execution(frame.header.seq, &raw)?;
+                    imports.insert(frame.header.seq, raw);
+                }
+                7 if a.opening.version == 2 => {
+                    let decision: ExecutionDecision = parse(p)?;
+                    let raw = imports
+                        .remove(&decision.evidence_seq)
+                        .ok_or(Error::Invalid("unbound execution decision"))?;
+                    require(
+                        decision == a.plan_execution(decision.evidence_seq, &raw)?,
+                        "execution decision differs from evidence",
+                    )?;
+                    a.apply_execution(&decision)?;
+                }
                 5 | 7 => {
                     let observed: Observation = parse(p)?;
                     let reply = responses
@@ -142,7 +174,8 @@ impl Engine {
                         "observation differs from evidence",
                     )?;
                     require(
-                        (frame.header.kind == 7) == (observed.matched > order.matched),
+                        (frame.header.kind == 7)
+                            == (a.opening.version == 1 && observed.matched > order.matched),
                         "wrong observation kind",
                     )?;
                     a.observe(&observed)?;
@@ -170,8 +203,21 @@ impl Engine {
         };
         // A complete response can survive a torn derived record. Finish from the
         // original evidence exactly once, with no external request or new permit.
-        for (seq, reply) in responses {
-            engine.record_observation(seq, &reply)?;
+        let mut pending: Vec<_> = responses
+            .into_iter()
+            .map(|(seq, reply)| (seq, PendingEvidence::Http(reply)))
+            .chain(
+                imports
+                    .into_iter()
+                    .map(|(seq, raw)| (seq, PendingEvidence::Execution(raw))),
+            )
+            .collect();
+        pending.sort_by_key(|(seq, _)| *seq);
+        for (seq, evidence) in pending {
+            match evidence {
+                PendingEvidence::Http(reply) => engine.record_observation(seq, &reply)?,
+                PendingEvidence::Execution(raw) => engine.record_execution(seq, &raw)?,
+            }
         }
         let unfinished: Vec<_> = engine
             .account
@@ -197,7 +243,7 @@ impl Engine {
             .get(&reply.id)
             .ok_or(Error::Invalid("unknown intent"))?;
         let observed = wire::classify(seq, reply, order);
-        let kind = if observed.matched > order.matched {
+        let kind = if self.account.opening.version == 1 && observed.matched > order.matched {
             7
         } else {
             5
@@ -217,10 +263,28 @@ impl Engine {
         checkpoint("after-response-commit")?;
         self.record_observation(seq, &reply)
     }
+    fn record_execution(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
+        let decision = self.account.plan_execution(seq, raw)?;
+        append(&mut self.writer, 7, &decision)?;
+        commit(&mut self.writer)?;
+        checkpoint("after-trade-commit")?;
+        checkpoint("after-execution-commit")?;
+        self.account.apply_execution(&decision)
+    }
+    fn import_execution(&mut self, path: &Path) -> Result<()> {
+        let raw = RawExecution::new(read_input(path)?)?;
+        self.account.plan_execution(0, &raw)?;
+        checkpoint("before-execution-evidence-commit")?;
+        let seq = append(&mut self.writer, 13, &raw)?;
+        commit(&mut self.writer)?;
+        checkpoint("after-execution-evidence-commit")?;
+        self.record_execution(seq, &raw)
+    }
     fn place(&mut self, addr: SocketAddr, input: Input) -> Result<()> {
         require(
             !self.placement_hold
                 && !self.account.alarm
+                && !self.account.financial_pending()
                 && !self
                     .account
                     .orders
@@ -230,6 +294,7 @@ impl Engine {
         )?;
         let reservation = self.account.reserve(&input)?;
         let (body, hash, sig) = wire::build(&input)?;
+        self.account.unique_hash(&hash)?;
         let prepared = Prepared::from_intent(input.intent()?, &reservation, body, hash, sig)?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
@@ -256,7 +321,7 @@ impl Engine {
             .orders
             .get(&id)
             .ok_or(Error::Invalid("unknown intent"))?;
-        if order.terminal() {
+        if order.terminal() && !order.reconcile_needed {
             return Ok(());
         }
         let path = format!("/data/order/0x{}", hex::encode(order.hash));
@@ -339,7 +404,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init DIR CASH_MICROS TOKEN | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON";
+    let usage = "init DIR CASH_MICROS TOKEN | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -351,7 +416,7 @@ pub fn run(args: Vec<String>) -> Result<String> {
         let engine = Engine::initialize(
             dir,
             Opening {
-                version: 1,
+                version: 2,
                 cash: cash.parse().map_err(|_| Error::Invalid("cash"))?,
                 token: (*token).into(),
                 tick: "0.01".into(),
@@ -364,12 +429,12 @@ pub fn run(args: Vec<String>) -> Result<String> {
         ("info", []) => {}
         ("place", [addr, input]) => {
             let addr = network::address(addr)?;
-            require(
-                fs::metadata(input)?.len() <= 16_384,
-                "intent file too large",
+            engine.place(
+                addr,
+                serde_json::from_slice(&read_input(Path::new(input))?)?,
             )?;
-            engine.place(addr, serde_json::from_slice(&fs::read(input)?)?)?;
         }
+        ("execution", [file]) => engine.import_execution(Path::new(file))?,
         ("recover", [addr]) => engine.recover(network::address(addr)?)?,
         ("cancel", [addr, id]) => engine.cancel(
             network::address(addr)?,

@@ -1,7 +1,7 @@
-//! Account folds use checked integer units. Reservations cover all active orders,
-//! and a journaled cumulative fill advances balances only by its unbooked delta.
+//! Account folds use checked integer units. Format 2 separates matched progress
+//! from execution money; missing executions retain risk, even on terminal orders.
 use crate::{require, Error, Result};
-use pm_ledger::Ledger;
+use pm_ledger::{ExecutionBook, Ledger};
 use pm_oms::{OrderEvent, OrderState};
 use pm_risk::{Hold, Reservation, RiskDecision};
 use pm_types::*;
@@ -20,9 +20,17 @@ pub struct Input {
     pub expiration: u64,
     pub salt: u64,
     pub timestamp_ms: u64,
+    #[serde(default)]
+    pub cash_fee_cap: i64,
+    #[serde(default)]
+    pub share_fee_cap: i64,
 }
 impl Input {
     pub fn intent(&self) -> Result<Intent> {
+        require(
+            self.cash_fee_cap >= 0 && self.share_fee_cap >= 0,
+            "negative fee cap",
+        )?;
         Ok(Intent::new(
             IntentId::new(self.id)?,
             InstrumentId::from_decimal_str(&self.token)?,
@@ -61,6 +69,18 @@ pub struct Observation {
     pub state: String,
     pub matched: i64,
     pub alarm: bool,
+    #[serde(default)]
+    pub definitive: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionStats {
+    pub gross: i64,
+    pub net: i64,
+    pub cash_fees: i64,
+    pub share_fees: i64,
+    pub reversed: u32,
 }
 
 pub struct Order {
@@ -70,6 +90,9 @@ pub struct Order {
     pub state: OrderState,
     pub reservation: Option<Reservation>,
     pub matched: i64,
+    pub version: u8,
+    pub executed: ExecutionStats,
+    pub reconcile_needed: bool,
 }
 impl Order {
     pub fn terminal(&self) -> bool {
@@ -88,46 +111,149 @@ impl Order {
             .as_ref()
             .map_or(Hold::Cash(Micros::new(0)), Reservation::held)
     }
+    pub fn risk_hold(&self) -> Result<Hold> {
+        self.risk_hold_with(self.executed, self.reconcile_needed)
+    }
+    pub fn risk_hold_with(&self, executed: ExecutionStats, reconcile_needed: bool) -> Result<Hold> {
+        if self.version == 1 {
+            return Ok(self.held());
+        }
+        let size = self.intent.size().micros();
+        let consumed = executed.gross.max(self.matched);
+        let remaining = if self.terminal() {
+            0
+        } else {
+            size.saturating_sub(consumed).max(0)
+        };
+        let missing = self.matched.saturating_sub(executed.gross).max(0);
+        let quantity = if reconcile_needed {
+            size.max(missing)
+        } else {
+            remaining.checked_add(missing).ok_or(TypesError::Overflow)?
+        };
+        let amount = match self.intent.side() {
+            Side::Buy => bounded_notional(self.intent.price(), quantity, true)?.checked_add(
+                if quantity > 0 {
+                    self.input
+                        .cash_fee_cap
+                        .saturating_sub(executed.cash_fees)
+                        .max(0)
+                } else {
+                    0
+                },
+            ),
+            Side::Sell => quantity.checked_add(if quantity > 0 {
+                self.input
+                    .share_fee_cap
+                    .saturating_sub(executed.share_fees)
+                    .max(0)
+            } else {
+                0
+            }),
+        }
+        .ok_or(TypesError::Overflow)?;
+        Ok(match self.intent.side() {
+            Side::Buy => Hold::Cash(Micros::new(amount)),
+            Side::Sell => Hold::Shares(if amount == 0 {
+                None
+            } else {
+                Some(Qty::new(amount)?)
+            }),
+        })
+    }
+}
+
+pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> {
+    require(quantity >= 0, "negative quantity")?;
+    let product = i128::from(price.pips())
+        .checked_mul(i128::from(quantity))
+        .ok_or(TypesError::Overflow)?;
+    let rounded = product
+        .checked_add(if ceil { 9999 } else { 0 })
+        .ok_or(TypesError::Overflow)?
+        / 10_000;
+    i64::try_from(rounded).map_err(|_| TypesError::Overflow.into())
 }
 
 pub struct Account {
     pub opening: Opening,
     pub ledger: Ledger,
+    pub executions: ExecutionBook,
     pub orders: BTreeMap<u64, Order>,
     pub alarm: bool,
 }
 impl Account {
     pub fn new(opening: Opening) -> Result<Self> {
-        require(opening.version == 1, "unsupported engine version")?;
+        require(
+            matches!(opening.version, 1 | 2),
+            "unsupported engine version",
+        )?;
         InstrumentId::from_decimal_str(&opening.token)?;
         Price::from_decimal_str(&opening.tick)?;
         Ok(Self {
             ledger: Ledger::new(Micros::new(opening.cash))?,
+            executions: ExecutionBook::new(Micros::new(opening.cash), Micros::new(0), 4096)?,
             opening,
             orders: BTreeMap::new(),
             alarm: false,
         })
     }
     pub fn available(&self) -> Result<(i64, i64)> {
-        let (mut cash, mut shares) = (
-            self.ledger.cash().micros(),
-            self.ledger.inventory().map_or(0, Qty::micros),
-        );
+        let (cash, shares) = if self.opening.version == 1 {
+            (
+                self.ledger.cash().micros(),
+                self.ledger.inventory().map_or(0, Qty::micros),
+            )
+        } else {
+            (
+                self.executions.ledger().available_cash()?.micros(),
+                self.executions.ledger().available_shares()?.micros(),
+            )
+        };
+        let (cash, shares) = self.available_after(cash, shares, None)?;
+        if self.opening.version == 1 {
+            require(cash >= 0 && shares >= 0, "negative available balance")?;
+        }
+        Ok((cash, shares))
+    }
+    pub fn available_after(
+        &self,
+        cash: i64,
+        shares: i64,
+        changed: Option<(u64, ExecutionStats, bool)>,
+    ) -> Result<(i64, i64)> {
+        let (mut cash, mut shares) = (i128::from(cash), i128::from(shares));
         for order in self.orders.values() {
-            match order.held() {
-                Hold::Cash(n) => cash = cash.checked_sub(n.micros()).ok_or(TypesError::Overflow)?,
+            let hold = match changed {
+                Some((id, stats, reconcile)) if id == order.input.id => {
+                    order.risk_hold_with(stats, reconcile)?
+                }
+                _ => order.risk_hold()?,
+            };
+            match hold {
+                Hold::Cash(n) => {
+                    cash = cash
+                        .checked_sub(i128::from(n.micros()))
+                        .ok_or(TypesError::Overflow)?
+                }
                 Hold::Shares(n) => {
                     shares = shares
-                        .checked_sub(n.map_or(0, Qty::micros))
+                        .checked_sub(i128::from(n.map_or(0, Qty::micros)))
                         .ok_or(TypesError::Overflow)?
                 }
             }
         }
-        require(cash >= 0 && shares >= 0, "negative available balance")?;
-        Ok((cash, shares))
+        Ok((
+            i64::try_from(cash).map_err(|_| TypesError::Overflow)?,
+            i64::try_from(shares).map_err(|_| TypesError::Overflow)?,
+        ))
     }
     pub fn reserve(&self, input: &Input) -> Result<Reservation> {
         require(!self.orders.contains_key(&input.id), "duplicate intent")?;
+        require(
+            self.opening.version == 2 || (input.cash_fee_cap == 0 && input.share_fee_cap == 0),
+            "legacy account does not support fee caps",
+        )?;
         let intent = input.intent()?;
         price_on_market_tick(intent.price(), Price::from_decimal_str(&self.opening.tick)?)?;
         require(
@@ -141,8 +267,18 @@ impl Account {
         let (cash, shares) = self.available()?;
         require(
             match reservation.held() {
-                Hold::Cash(n) => cash >= n.micros(),
-                Hold::Shares(n) => shares >= n.map_or(0, Qty::micros),
+                Hold::Cash(n) => {
+                    cash >= n
+                        .micros()
+                        .checked_add(input.cash_fee_cap)
+                        .ok_or(TypesError::Overflow)?
+                }
+                Hold::Shares(n) => {
+                    shares
+                        >= n.map_or(0, Qty::micros)
+                            .checked_add(input.share_fee_cap)
+                            .ok_or(TypesError::Overflow)?
+                }
             },
             "insufficient available funds",
         )?;
@@ -150,6 +286,7 @@ impl Account {
     }
     pub fn prepared(&mut self, input: Input, hash: [u8; 32]) -> Result<()> {
         let reservation = self.reserve(&input)?;
+        self.unique_hash(&hash)?;
         let intent = input.intent()?;
         self.orders.insert(
             input.id,
@@ -158,11 +295,20 @@ impl Account {
                 intent,
                 hash,
                 state: OrderState::Unknown,
-                reservation: Some(reservation),
+                reservation: (self.opening.version == 1).then_some(reservation),
                 matched: 0,
+                version: self.opening.version,
+                executed: ExecutionStats::default(),
+                reconcile_needed: false,
             },
         );
         Ok(())
+    }
+    pub fn unique_hash(&self, hash: &[u8; 32]) -> Result<()> {
+        require(
+            self.orders.values().all(|order| &order.hash != hash),
+            "order hash already belongs to an intent",
+        )
     }
     pub fn observe(&mut self, observation: &Observation) -> Result<()> {
         let order = self
@@ -178,7 +324,7 @@ impl Account {
             .matched
             .checked_sub(order.matched)
             .ok_or(TypesError::Overflow)?;
-        if delta > 0 {
+        if delta > 0 && self.opening.version == 1 {
             require(!order.terminal(), "fill after terminal")?;
             let shares = Qty::new(delta)?;
             let cost = notional(order.intent.price(), shares)?;
@@ -194,6 +340,9 @@ impl Account {
                 .ok_or(Error::Invalid("missing reservation"))?
                 .apply(spent)?;
             self.ledger = ledger;
+            order.matched = observation.matched;
+        }
+        if self.opening.version == 2 {
             order.matched = observation.matched;
         }
         if observation.state != format!("{:?}", order.state) {
@@ -215,6 +364,9 @@ impl Account {
                     .map_err(|_| Error::Invalid("release"))?;
             }
         }
+        if observation.definitive && !observation.alarm {
+            order.reconcile_needed = false;
+        }
         self.alarm |= observation.alarm;
         self.available()?;
         Ok(())
@@ -222,19 +374,42 @@ impl Account {
     pub fn summary(&self, placement_hold: bool) -> Result<String> {
         let (cash, shares) = self.available()?;
         let alarm = self.alarm
+            || cash < 0
+            || shares < 0
             || placement_hold
             || self
                 .orders
                 .values()
                 .any(|order| order.state == OrderState::UnknownHeld);
-        let orders: Vec<_> = self.orders.values().map(|o| serde_json::json!({
+        let orders: Vec<_> = self.orders.values().map(|o| Ok(serde_json::json!({
             "id": o.input.id, "hash": format!("0x{}", hex::encode(o.hash)), "state": format!("{:?}", o.state),
-            "matched_micros": o.matched, "held": match o.held() { Hold::Cash(n) => n.micros(), Hold::Shares(n) => n.map_or(0, Qty::micros) }
-        })).collect();
+            "matched_micros": o.matched, "executed_micros":o.executed.gross,"net_filled_micros":o.executed.net,"needs_reconcile":o.reconcile_needed,
+            "held": match o.risk_hold()? { Hold::Cash(n) => n.micros(), Hold::Shares(n) => n.map_or(0, Qty::micros) }
+        }))).collect::<Result<_>>()?;
+        let (ledger_cash, inventory) = if self.opening.version == 1 {
+            (
+                self.ledger.cash().micros(),
+                self.ledger.inventory().map_or(0, Qty::micros),
+            )
+        } else {
+            (
+                self.executions.ledger().cash()?.micros(),
+                self.executions.ledger().inventory()?.micros(),
+            )
+        };
         Ok(serde_json::to_string(
-            &serde_json::json!({ "mode": "loopback", "cash_micros": self.ledger.cash().micros(),
-            "inventory_micros": self.ledger.inventory().map_or(0, Qty::micros), "available_cash_micros": cash,
-            "available_shares_micros": shares, "placement_hold": placement_hold, "alarm": alarm, "orders": orders }),
+            &serde_json::json!({ "mode": "loopback", "accounting_version":self.opening.version,"cash_micros": ledger_cash,
+            "inventory_micros": inventory, "available_cash_micros": cash,
+            "available_shares_micros": shares, "placement_hold": placement_hold,"financial_pending":self.financial_pending(),
+            "cash_fees_micros":self.executions.ledger().cash_fees().micros(),"share_fees_micros":self.executions.ledger().share_fees().micros(),
+            "alarm": alarm, "orders": orders }),
         )?)
+    }
+    pub fn financial_pending(&self) -> bool {
+        self.opening.version == 2
+            && self
+                .orders
+                .values()
+                .any(|o| o.reconcile_needed || o.matched > o.executed.gross)
     }
 }

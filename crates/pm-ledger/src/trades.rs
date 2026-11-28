@@ -98,6 +98,17 @@ impl ExecutionBook {
             .map(|(_, _, effect)| effect)
     }
 
+    pub fn projected(
+        &self,
+        key: ExecutionKey,
+        execution: Execution,
+        reported: Settlement,
+        evidence: Evidence,
+    ) -> Result<(SettlementLedger, Effect), SettlementError> {
+        self.prepare(key, execution, reported, evidence)
+            .map(|(_, ledger, effect)| (ledger, effect))
+    }
+
     pub fn observe(
         &mut self,
         key: ExecutionKey,

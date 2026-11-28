@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod engine;
+mod executions;
 mod model;
 mod network;
 mod wire;
@@ -17,6 +18,7 @@ pub enum Error {
     Open(pm_journal::OpenError),
     Types(pm_types::TypesError),
     Sign(pm_sign::SignError),
+    Settlement(pm_ledger::SettlementError),
     Invalid(&'static str),
 }
 impl std::fmt::Display for Error {
@@ -40,6 +42,7 @@ convert!(pm_journal::JournalError, Journal);
 convert!(pm_journal::OpenError, Open);
 convert!(pm_types::TypesError, Types);
 convert!(pm_sign::SignError, Sign);
+convert!(pm_ledger::SettlementError, Settlement);
 pub type Result<T> = std::result::Result<T, Error>;
 
 fn require(condition: bool, why: &'static str) -> Result<()> {

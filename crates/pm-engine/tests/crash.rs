@@ -55,6 +55,9 @@ fn line(process: &mut Process) -> String {
 }
 impl Scenario {
     fn new(flags: &[&str], cash: i64) -> Self {
+        Self::with_version(flags, cash, 2)
+    }
+    fn with_version(flags: &[&str], cash: i64, version: u8) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "pm-engine-process-{}-{}",
             std::process::id(),
@@ -74,14 +77,26 @@ impl Scenario {
         let addr = line(&mut venue);
         assert!(addr.starts_with("127.0.0.1:"), "{addr}");
         let journal = dir.join("journal");
-        let output = Command::new(ENGINE)
-            .arg("init")
-            .arg(&journal)
-            .arg(cash.to_string())
-            .arg("1234")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{:?}", output);
+        if version == 1 {
+            fs::create_dir(&journal).unwrap();
+            let (mut writer, _) =
+                pm_journal::Writer::open_live(&journal, 1, pm_journal::LiveBound::Fresh).unwrap();
+            let opening = format!(
+                "engine_json={}",
+                json!({"version":1,"cash":cash,"token":"1234","tick":"0.01"})
+            );
+            writer.append(515, 0, 0, opening.as_bytes()).unwrap();
+            writer.commit().unwrap();
+        } else {
+            let output = Command::new(ENGINE)
+                .arg("init")
+                .arg(&journal)
+                .arg(cash.to_string())
+                .arg("1234")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output);
+        }
         Self {
             dir,
             journal,
@@ -93,6 +108,43 @@ impl Scenario {
         let file = self.dir.join(format!("intent-{id}.json"));
         fs::write(&file, json!({"id":id,"token":"1234","side":side,"price":"0.44","size":"5","order_type":"GTD","expiration":2000000000,"salt":id,"timestamp_ms":1700000000000u64}).to_string()).unwrap();
         file
+    }
+    fn execution(&self, id: u64, changes: Value) -> PathBuf {
+        let state = self.run("info", &[]);
+        let order = state["orders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == id)
+            .unwrap();
+        let file = self.dir.join(format!("execution-{id}.json"));
+        fs::write(
+            &file,
+            json!({
+                "id":id,"order_hash":order["hash"],"trade_id":format!("trade-{id}"),
+                "token":"1234","side":"BUY","collateral_micros":2_200_000,
+                "quantity_micros":5_000_000,"cash_fee_micros":0,"share_fee_micros":0,
+                "status":"final","source":"direct","evidence_id":"fixture-receipt-1"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        edit(&file, changes);
+        file
+    }
+    fn import(&self, id: u64, changes: Value) -> Value {
+        self.run(
+            "execution",
+            &[self.execution(id, changes).to_str().unwrap()],
+        )
+    }
+    fn rejects(&self, action: &str, extra: &[&str]) {
+        assert!(!self
+            .command(action, extra)
+            .output()
+            .unwrap()
+            .status
+            .success());
     }
     fn command(&self, action: &str, extra: &[&str]) -> Command {
         let mut c = Command::new(ENGINE);
@@ -135,6 +187,14 @@ impl Scenario {
             .count()
     }
 }
+fn edit(file: &Path, changes: Value) {
+    let mut value: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .extend(changes.as_object().unwrap().clone());
+    fs::write(file, value.to_string()).unwrap();
+}
 fn held(value: &Value, state: &str, cash: i64, inventory: i64, hold: i64) {
     assert_eq!(value["orders"][0]["state"], state);
     assert_eq!(value["cash_micros"], cash);
@@ -162,12 +222,19 @@ fn aggregate_risk_and_duplicate_intents_do_not_reach_venue() {
 fn fills_win_over_cancel_and_replay_does_not_book_twice() {
     let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
     s.place(1, "BUY");
-    let bought = s.run("cancel", &["1"]);
+    let progress = s.run("cancel", &["1"]);
+    held(&progress, "Matched", 10_000_000, 0, 2_200_000);
+    assert_eq!(progress["financial_pending"], true);
+    s.rejects("place", &[s.input(2, "SELL").to_str().unwrap()]);
+    let bought = s.import(1, json!({}));
     held(&bought, "Matched", 7_800_000, 5_000_000, 0);
+    assert_eq!(bought["financial_pending"], false);
+    assert_eq!(s.import(1, json!({})), bought);
     assert_eq!(s.run("recover", &[]), bought);
     assert_eq!(s.run("info", &[]), bought);
     s.place(2, "SELL");
-    let flat = s.run("cancel", &["2"]);
+    s.run("cancel", &["2"]);
+    let flat = s.import(2, json!({"side":"SELL"}));
     assert_eq!(flat["cash_micros"], 10_000_000);
     assert_eq!(flat["inventory_micros"], 0);
     assert_eq!(s.run("recover", &[]), flat);
@@ -182,7 +249,17 @@ fn partial_cancel_books_only_filled_quantity_and_releases_remainder() {
     );
     s.place(1, "BUY");
     s.run("recover", &[]);
-    let canceled = s.run("cancel", &["1"]);
+    held(
+        &s.run("cancel", &["1"]),
+        "Canceled",
+        10_000_000,
+        0,
+        1_100_000,
+    );
+    let canceled = s.import(
+        1,
+        json!({"collateral_micros":1_100_000,"quantity_micros":2_500_000}),
+    );
     held(&canceled, "Canceled", 8_900_000, 2_500_000, 0);
     assert_eq!(s.run("recover", &[]), canceled);
     assert_eq!(s.posts(), 1);
@@ -305,14 +382,27 @@ fn crash_before_cancel_send_can_reconcile_and_cancel_again() {
 
 #[test]
 fn durable_fill_replays_once_if_killed_before_balance_update() {
-    let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
-    s.place(1, "BUY");
-    s.kill_at("cancel", &["1"], "after-trade-commit");
-    let state = s.run("info", &[]);
-    held(&state, "Matched", 7_800_000, 5_000_000, 0);
-    assert_eq!(s.run("recover", &[]), state);
-    assert_eq!(s.run("info", &[]), state);
-    assert_eq!(s.posts(), 1);
+    for point in [
+        "before-execution-evidence-commit",
+        "after-execution-evidence-commit",
+        "after-execution-commit",
+    ] {
+        let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
+        s.place(1, "BUY");
+        s.run("cancel", &["1"]);
+        let file = s.execution(1, json!({}));
+        s.kill_at("execution", &[file.to_str().unwrap()], point);
+        if point == "before-execution-evidence-commit" {
+            held(&s.run("info", &[]), "Matched", 10_000_000, 0, 2_200_000);
+            s.run("execution", &[file.to_str().unwrap()]);
+        }
+        let state = s.run("info", &[]);
+        held(&state, "Matched", 7_800_000, 5_000_000, 0);
+        assert_eq!(s.run("recover", &[]), state);
+        assert_eq!(s.run("info", &[]), state);
+        assert_eq!(s.run("execution", &[file.to_str().unwrap()]), state);
+        assert_eq!(s.posts(), 1);
+    }
 }
 
 #[test]
@@ -335,5 +425,233 @@ fn repeated_ambiguous_cancel_cannot_release_cash() {
         0,
         2_200_000,
     );
+    assert_eq!(s.posts(), 1);
+}
+
+#[test]
+fn actual_price_and_fees_drive_money_and_pending_credits_cannot_fund_sales() {
+    let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
+    let buy = s.input(1, "BUY");
+    edit(
+        &buy,
+        json!({"cash_fee_cap":100_000,"share_fee_cap":100_000}),
+    );
+    held(
+        &s.run("place", &[buy.to_str().unwrap()]),
+        "Ack",
+        10_000_000,
+        0,
+        2_300_000,
+    );
+    s.run("cancel", &["1"]);
+    let execution = s.execution(
+        1,
+        json!({
+            "collateral_micros":2_000_000,"cash_fee_micros":30_000,
+            "share_fee_micros":100_000,"source":"stream"
+        }),
+    );
+    let pending = s.run("execution", &[execution.to_str().unwrap()]);
+    held(&pending, "Matched", 7_970_000, 4_900_000, 0);
+    assert_eq!(pending["available_shares_micros"], 0);
+    assert_eq!(pending["cash_fees_micros"], 30_000);
+    assert_eq!(pending["share_fees_micros"], 100_000);
+    assert_eq!(pending["alarm"], false);
+    let sell = s.input(2, "SELL");
+    edit(&sell, json!({"size":"4.9","cash_fee_cap":20_000}));
+    s.rejects("place", &[sell.to_str().unwrap()]);
+    edit(&execution, json!({"source":"direct"}));
+    let final_buy = s.run("execution", &[execution.to_str().unwrap()]);
+    assert_eq!(final_buy["available_shares_micros"], 4_900_000);
+    assert_eq!(s.run("info", &[]), final_buy);
+    s.run("place", &[sell.to_str().unwrap()]);
+    s.run("cancel", &["2"]);
+    let flat = s.import(
+        2,
+        json!({
+            "side":"SELL","collateral_micros":2_200_000,
+            "quantity_micros":4_900_000,"cash_fee_micros":20_000
+        }),
+    );
+    assert_eq!(flat["cash_micros"], 10_150_000);
+    assert_eq!(flat["inventory_micros"], 0);
+    assert_eq!(flat["cash_fees_micros"], 50_000);
+    assert_eq!(flat["alarm"], false);
+    assert_eq!(s.run("recover", &[]), flat);
+    assert_eq!(s.posts(), 2);
+}
+
+#[test]
+fn sell_fee_reserves_shares_before_send_and_debits_them_only_once() {
+    let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
+    s.place(1, "BUY");
+    s.run("cancel", &["1"]);
+    s.import(1, json!({}));
+    let sell = s.input(2, "SELL");
+    edit(&sell, json!({"share_fee_cap":100_000}));
+    s.rejects("place", &[sell.to_str().unwrap()]);
+    assert_eq!(s.posts(), 1);
+    edit(&sell, json!({"size":"4.9"}));
+    let selling = s.run("place", &[sell.to_str().unwrap()]);
+    assert_eq!(selling["orders"][1]["held"], 5_000_000);
+    assert_eq!(selling["available_shares_micros"], 0);
+    s.rejects("place", &[s.input(3, "SELL").to_str().unwrap()]);
+    s.run("cancel", &["2"]);
+    let terms = json!({"side":"SELL","quantity_micros":4_900_000,"share_fee_micros":100_000});
+    let flat = s.import(2, terms.clone());
+    assert_eq!(flat["inventory_micros"], 0);
+    assert_eq!(flat["cash_micros"], 10_000_000);
+    assert_eq!(flat["share_fees_micros"], 100_000);
+    assert_eq!(flat["alarm"], false);
+    assert_eq!(s.import(2, terms), flat);
+    assert_eq!(s.run("recover", &[]), flat);
+    assert_eq!(s.posts(), 2);
+}
+
+#[test]
+fn only_direct_reversal_restores_money_and_order_lookup_does_not_reopen_it() {
+    for point in [
+        "before-execution-evidence-commit",
+        "after-execution-evidence-commit",
+        "after-execution-commit",
+    ] {
+        let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
+        let buy = s.input(1, "BUY");
+        edit(
+            &buy,
+            json!({"cash_fee_cap":100_000,"share_fee_cap":100_000}),
+        );
+        s.run("place", &[buy.to_str().unwrap()]);
+        s.run("cancel", &["1"]);
+        let file = s.execution(1, json!({"status":"provisional","collateral_micros":2_000_000,"cash_fee_micros":30_000,"share_fee_micros":100_000}));
+        let pending = s.run("execution", &[file.to_str().unwrap()]);
+        held(&pending, "Matched", 7_970_000, 4_900_000, 0);
+        edit(&file, json!({"status":"reversed","source":"stream"}));
+        assert_eq!(s.run("execution", &[file.to_str().unwrap()]), pending);
+        edit(&file, json!({"source":"direct"}));
+        s.kill_at("execution", &[file.to_str().unwrap()], point);
+        if point == "before-execution-evidence-commit" {
+            assert_eq!(s.run("info", &[]), pending);
+            s.run("execution", &[file.to_str().unwrap()]);
+        }
+        let reversed = s.run("info", &[]);
+        held(&reversed, "Canceled", 10_000_000, 0, 2_270_000);
+        assert_eq!(reversed["financial_pending"], true);
+        assert_eq!(reversed["cash_fees_micros"], 0);
+        assert_eq!(reversed["share_fees_micros"], 0);
+        assert_eq!(reversed["orders"][0]["net_filled_micros"], 0);
+        assert_eq!(s.run("execution", &[file.to_str().unwrap()]), reversed);
+        s.rejects("place", &[s.input(2, "BUY").to_str().unwrap()]);
+        let reconciled = s.run("recover", &[]);
+        held(&reconciled, "Canceled", 10_000_000, 0, 0);
+        assert_eq!(reconciled["financial_pending"], false);
+        assert_eq!(s.run("info", &[]), reconciled);
+        assert_eq!(s.posts(), 1);
+    }
+}
+
+#[test]
+fn reversal_cannot_silently_increase_the_live_remainder() {
+    let s = Scenario::new(&[], 10_000_000);
+    s.place(1, "BUY");
+    s.import(1, json!({"status":"provisional"}));
+    let reversed = s.import(1, json!({"status":"reversed"}));
+    held(&reversed, "Ack", 10_000_000, 0, 2_200_000);
+    let inconsistent = s.run("recover", &[]);
+    assert_eq!(inconsistent["alarm"], true);
+    assert_eq!(inconsistent["financial_pending"], true);
+    assert_eq!(inconsistent["orders"][0]["held"], 2_200_000);
+    s.rejects("place", &[s.input(2, "BUY").to_str().unwrap()]);
+    assert_eq!(s.run("info", &[]), inconsistent);
+    assert_eq!(s.posts(), 1);
+}
+
+#[test]
+fn conflicting_execution_terms_or_finality_fault_durably_without_changing_money() {
+    for conflicting in [
+        json!({"collateral_micros":2_000_000}),
+        json!({"status":"reversed"}),
+    ] {
+        let s = Scenario::new(&["--fill-during-cancel"], 10_000_000);
+        s.place(1, "BUY");
+        s.run("cancel", &["1"]);
+        let accepted = s.import(1, json!({}));
+        assert_eq!(accepted["alarm"], false);
+        assert_eq!(s.import(1, json!({})), accepted);
+        let fault = s.import(1, conflicting);
+        held(&fault, "Matched", 7_800_000, 5_000_000, 0);
+        assert_eq!(fault["alarm"], true);
+        assert_eq!(fault["orders"][0]["executed_micros"], 5_000_000);
+        assert_eq!(s.run("info", &[]), fault);
+        s.rejects("place", &[s.input(2, "BUY").to_str().unwrap()]);
+        assert_eq!(s.posts(), 1);
+    }
+}
+
+#[test]
+fn malformed_execution_identity_or_missing_fees_never_enters_the_journal() {
+    let s = Scenario::new(&[], 10_000_000);
+    let before = s.place(1, "BUY");
+    let segment = s.journal.join("seg-00000000000000000001.pmj");
+    let bytes = fs::read(&segment).unwrap();
+    for changes in [
+        json!({"order_hash":format!("0x{}", "00".repeat(32))}),
+        json!({"token":"1235"}),
+        json!({"side":"SELL"}),
+        json!({"quantity_micros":0}),
+        json!({"cash_fee_micros":-1}),
+        json!({"status":"confirmed"}),
+        json!({"source":"unknown"}),
+        json!({"evidence_id":""}),
+    ] {
+        let file = s.execution(1, changes);
+        s.rejects("execution", &[file.to_str().unwrap()]);
+        assert_eq!(fs::read(&segment).unwrap(), bytes);
+    }
+    let file = s.execution(1, json!({}));
+    let mut value: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    value.as_object_mut().unwrap().remove("share_fee_micros");
+    fs::write(&file, value.to_string()).unwrap();
+    s.rejects("execution", &[file.to_str().unwrap()]);
+    assert_eq!(fs::read(&segment).unwrap(), bytes);
+    assert_eq!(s.run("info", &[]), before);
+}
+
+#[test]
+fn late_execution_overfill_and_fees_book_truth_and_hold_new_placements() {
+    let s = Scenario::new(&[], 2_200_000);
+    s.place(1, "BUY");
+    held(&s.run("cancel", &["1"]), "Canceled", 2_200_000, 0, 0);
+    let late = s.import(1, json!({"collateral_micros":2_640_000,"quantity_micros":6_000_000,"cash_fee_micros":100_000}));
+    held(&late, "Canceled", -540_000, 6_000_000, 0);
+    assert_eq!(late["available_cash_micros"], -540_000);
+    assert_eq!(late["cash_fees_micros"], 100_000);
+    assert_eq!(late["alarm"], true);
+    assert_eq!(s.run("info", &[]), late);
+    s.rejects("place", &[s.input(2, "SELL").to_str().unwrap()]);
+    assert_eq!(s.posts(), 1);
+}
+
+#[test]
+fn distinct_intent_cannot_reuse_a_signed_order_hash() {
+    let s = Scenario::new(&[], 10_000_000);
+    let before = s.place(1, "BUY");
+    let other = s.input(2, "BUY");
+    edit(&other, json!({"salt":1}));
+    s.rejects("place", &[other.to_str().unwrap()]);
+    assert_eq!(s.run("info", &[]), before);
+    assert_eq!(s.posts(), 1);
+}
+
+#[test]
+fn legacy_journal_keeps_its_limit_price_fold_and_rejects_new_accounting() {
+    let s = Scenario::with_version(&["--fill-during-cancel-partial"], 10_000_000, 1);
+    s.place(1, "BUY");
+    let canceled = s.run("cancel", &["1"]);
+    held(&canceled, "Canceled", 8_900_000, 2_500_000, 0);
+    assert_eq!(canceled["accounting_version"], 1);
+    assert_eq!(s.run("recover", &[]), canceled);
+    s.rejects("execution", &[s.execution(1, json!({})).to_str().unwrap()]);
+    assert_eq!(s.run("info", &[]), canceled);
     assert_eq!(s.posts(), 1);
 }

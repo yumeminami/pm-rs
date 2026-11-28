@@ -1,6 +1,6 @@
 //! The loopback envelope and observations bind instrument, account and economics.
-//! Parsing failures retain reservations. This model prices fills at the order
-//! limit; live operation must instead consume authoritative execution amounts.
+//! Parsing failures retain reservations. Only legacy format 1 uses limit-price
+//! accounting. Format 2 records progress here and money from execution evidence.
 use crate::{
     model::{Input, Observation, Order},
     network::Reply,
@@ -139,7 +139,7 @@ fn matched(text: &str) -> Result<i64> {
     }
 }
 fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
-    if order.terminal() {
+    if order.terminal() && (order.version == 1 || !order.reconcile_needed) {
         return Ok(None);
     }
     if reply.method == "DELETE" {
@@ -194,13 +194,22 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
     )?;
     let amount = matched(&observed.size_matched)?;
     require(
-        amount >= order.matched && amount <= order.intent.size().micros(),
+        (amount >= order.matched
+            || (order.version == 2 && order.executed.reversed > 0 && amount == order.executed.net))
+            && amount <= order.intent.size().micros(),
         "cumulative fill mismatch",
     )?;
     require(
         matches!(observed.status.as_str(), "LIVE" | "MATCHED" | "CANCELED"),
         "invalid status",
     )?;
+    if order.version == 2 && order.reconcile_needed && observed.status == "LIVE" {
+        require(
+            amount >= order.matched.max(order.executed.gross)
+                && (!order.terminal() || amount == order.intent.size().micros()),
+            "resting quantity increased after reversal",
+        )?;
+    }
     let event = if amount == order.intent.size().micros() {
         OrderEvent::Full(Qty::new(amount)?)
     } else if observed.status == "CANCELED" {
@@ -214,7 +223,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
         }
     };
     // Reject quantities whose exact micro-collateral cannot be represented.
-    if amount > order.matched {
+    if order.version == 1 && amount > order.matched {
         pm_types::notional(
             order.intent.price(),
             Qty::new(
@@ -233,12 +242,18 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
         state: format!("{:?}", order.state),
         matched: order.matched,
         alarm: false,
+        definitive: false,
     };
     match event(reply, order).and_then(|e| {
         e.map(|(event, amount)| {
             Ok((
-                pm_oms::apply(Some(order.state), event)?.ok_or(Error::Invalid("missing state"))?,
-                amount,
+                if order.version == 2 && order.terminal() {
+                    order.state
+                } else {
+                    pm_oms::apply(Some(order.state), event)?
+                        .ok_or(Error::Invalid("missing state"))?
+                },
+                amount.max(order.matched),
             ))
         })
         .transpose()
@@ -246,6 +261,7 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
         Ok(Some((state, amount))) => {
             observation.state = format!("{state:?}");
             observation.matched = amount;
+            observation.definitive = order.version == 2 && reply.method == "GET";
         }
         Ok(None) => {}
         Err(_) => observation.alarm = true,

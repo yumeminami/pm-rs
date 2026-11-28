@@ -1,6 +1,8 @@
 # Executable order lifecycle
 
-The next acceptance unit is a running trader and an independent venue process.
+## Initial lifecycle (e0fd642, account format 1)
+
+The first acceptance unit is a running trader and an independent venue process.
 It must prove durable preparation before sending, no POST replay after SIGKILL,
 aggregate cash/share limits, and identical balances after replay. Component tests
 alone do not establish these properties.
@@ -77,7 +79,7 @@ does not include an actual debit/credit breakdown, and the
 schedule rather than per-fill settlement evidence. Unknown fees remain an
 explicit reconciliation gap, never an implicit zero.
 
-The pure ledger will fold explicit execution terms and generic Provisional,
+The pure ledger folds explicit execution terms and generic Provisional,
 Final and Reversed states. Provisional incoming money and shares count toward
 exposure but cannot fund new orders; provisional outgoing amounts immediately
 reduce spendable balances. Only a direct authoritative observation can finalize
@@ -110,9 +112,76 @@ absence evidence. The result is gross fill evidence, not a spendable ledger
 entry. The caller must still resolve actual settlement amounts and fees. This
 keeps the documented fee rate hint from silently becoming an actual fee debit.
 
-These components pass 16 new tests (11 ledger and 5 venue). The whole workspace
-passes 267 tests with the same two opt-in long tests skipped. Release component
+At 243007c these components passed 16 new tests (11 ledger and 5 venue). The whole
+workspace passed 267 tests with the same two opt-in long tests skipped. Release component
 tests, all-feature Clippy, core purity, dependency layering, debug/release
 production lint checks, format and dependency audit pass. No new external
-dependency is introduced. Engine money-path integration and authentic execution
-fee evidence are not complete; the current executable remains format 1.
+dependency is introduced. At that checkpoint, engine money-path integration and
+authentic execution fee evidence were not complete, and the executable still
+used format 1.
+
+## Format 2 integration
+
+New accounts use format 2. Order lookup updates order progress but never books
+money. A terminal order with unaccounted matched quantity retains a limit-price
+hold and blocks new placements until execution evidence accounts for it. Format
+1 replay keeps the old loopback fold; its records are not silently migrated.
+
+The `execution DIR FILE` command imports one normalized execution observation
+from a trusted recorder/test fixture. It is explicitly an offline input boundary,
+not an authenticated live exchange adapter. The record contains exact order hash,
+instrument, side, gross collateral/shares, charged fees, execution ID, settlement
+state, source and evidence ID. Missing amounts or fees fail validation. The
+original bytes and their digest are committed as Reconcile, followed by one
+atomic Trade decision. Reopen completes a surviving raw record offline; replay
+verifies the decision against those same bytes and prior state. A contradictory
+terminal result or changed economics is durably recorded as a blocking fault.
+
+The live producer still needs to bind these records to authenticated evidence.
+For CTF V2, the official [OrderFilled ABI](https://github.com/Polymarket/ctf-exchange-v2/blob/main/src/exchange/interfaces/ITrading.sol)
+contains maker/taker filled amounts and an actual fee. The implementation in
+[Trading.sol](https://github.com/Polymarket/ctf-exchange-v2/blob/main/src/exchange/mixins/Trading.sol)
+settles that fee in collateral. Receipt identity, contract, order and block
+finality must be checked before using it. A fee-rate hint cannot substitute for
+that evidence. No live connection is enabled by the offline import command.
+
+Order holds are derived from gross execution progress, including reversed
+quantities, so reversal cannot recreate a resting order. Unconfirmed credits
+remain unavailable. New reversals force a direct order lookup; increased resting
+quantity stays blocked pending the later resurrection checks. Optional cash/share
+fee caps reserve the outgoing fee asset before sending. Unexpected actual fees
+or verified deficits are booked and trigger a hold instead of discarding money.
+
+Each signed order hash belongs to exactly one intent, including terminal intents.
+Otherwise two local IDs could book the same venue execution twice. Check this
+before committing Prepared or sending, and again during replay. A terminal order
+cannot regain a live remainder merely because a fill failed: a direct LIVE reply
+with any remaining quantity retains the reconciliation hold and raises an alarm.
+
+The summary's `executed_micros` counts every unique gross execution, including
+reversals; `net_filled_micros` excludes reversals but is still before share fees.
+Cash/inventory include provisional exposure. Available balances exclude incoming
+provisional assets as well as order holds. `financial_pending` reports missing
+execution amounts or an unresolved post-reversal order lookup. The ledger's
+4096 execution rows retain terminal tombstones; reaching capacity records a
+blocking fault. This CLI still replays one complete journal on each invocation;
+rotation, snapshots and long-running capacity management remain future work.
+
+Format-2 validation used Rust 1.93.0 on Darwin 27.2.0 arm64. Full `scripts/ci.sh`
+passed with 281 tests and two existing opt-in long tests skipped, including 19
+engine process scenarios. All-feature Clippy, production debug/release checks,
+purity/layer checks and dependency audit passed. The empty-core negative probe
+now also reclassifies sign/edge consumers so their dependencies remain legal
+while testing the intended missing-core diagnostic: all 337 forbidden probes
+were rejected and 25 controls accepted. The 19 process scenarios and the rest
+of the engine/ledger/OMS tests also passed in release (48 tests total). Linux-only
+checks were not executed on this host.
+
+A separate default-feature release smoke used a normalized offline fixture:
+BUY 5 at limit 0.44, cancellation with 2.5 matched, then exact gross collateral
+1.00 and cash fee 0.02. Before importing the fixture, cash remained 10.00 and
+the unaccounted fill plus fee budget stayed reserved. After import, cash was
+8.98, inventory 2.5 and the hold zero. Re-import and restart were identical; the
+mock recorded one POST. The crash-hook environment variable had no effect on
+the default release binary. This checks the import/ledger boundary, without
+establishing the authenticity of a live receipt or any performance guarantee.

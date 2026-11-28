@@ -36,6 +36,7 @@ pub enum OrderEvent {
     CancelCommitted,
     CancelReplyLost,
     OperatorReleased,
+    ExecutionReversed,
 }
 
 pub fn apply(
@@ -46,6 +47,8 @@ pub fn apply(
     use OrderState::*;
     let next = match (state, event) {
         (None, E::PreparedCommitted) => Unknown,
+        (Some(Matched), E::ExecutionReversed) => Canceled,
+        (Some(state), E::ExecutionReversed) => state,
         (Some(Unknown), E::PlaceAccepted) => Ack,
         (Some(Unknown | UnknownHeld | CancelUnknown), E::Adopted) => Live,
         (None, E::Adopted) => return Err(TypesError::UnknownOrder),
