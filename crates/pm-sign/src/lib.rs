@@ -1,4 +1,4 @@
-//! Deterministic V2 EIP-712 encoding, EOA signatures and raw HMAC-SHA256.
+//! Deterministic V2/V3 EIP-712 encoding, EOA signatures and raw HMAC-SHA256.
 //! All integers are unsigned big-endian ABI words. No clocks, entropy or I/O.
 //! Expiration belongs to the HTTP envelope, not the V2 signed struct. Callers
 //! must durably bind the exact envelope before sending. Crypto primitives use
@@ -25,6 +25,8 @@ pub enum SignError {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Domain {
+    /// Exchange signing version, distinct from Gamma's market protocol version.
+    pub version: u8,
     pub chain_id: u64,
     pub exchange: [u8; 20],
 }
@@ -55,12 +57,17 @@ pub fn word(bytes: &[u8]) -> Result<Word, SignError> {
 }
 
 pub fn domain_separator(domain: &Domain) -> Result<Word, SignError> {
+    let version = match domain.version {
+        2 => b"2",
+        3 => b"3",
+        _ => return Err(SignError::Field),
+    };
     let mut domain_hash = Keccak256::new();
     domain_hash.update(Keccak256::digest(
         b"EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
     ));
     domain_hash.update(Keccak256::digest(b"Polymarket CTF Exchange"));
-    domain_hash.update(Keccak256::digest(b"2"));
+    domain_hash.update(Keccak256::digest(version));
     domain_hash.update(word(&domain.chain_id.to_be_bytes())?);
     domain_hash.update(word(&domain.exchange)?);
     Ok(domain_hash.finalize().into())

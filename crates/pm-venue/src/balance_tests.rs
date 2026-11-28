@@ -48,6 +48,7 @@ fn fixture() -> (BalanceBinding, BalanceEvidence) {
     (
         binding,
         BalanceEvidence {
+            positions: PositionLedger::Ctf,
             maker: [5; 20],
             token: InstrumentId::from_decimal_str("1234").unwrap().bytes(),
             observations,
@@ -150,8 +151,18 @@ fn fixed_abi_and_canonical_pin() {
             format!("0x70a08231{}{}", "0".repeat(24), "05".repeat(20)),
         ),
         (
-            Call::Shares([5; 20], token, [3; 32]),
+            Call::Shares([5; 20], token, [3; 32], PositionLedger::Ctf),
             CTF_TOKEN,
+            format!(
+                "0x00fdd58e{}{}{}04d2",
+                "0".repeat(24),
+                "05".repeat(20),
+                "0".repeat(60)
+            ),
+        ),
+        (
+            Call::Shares([5; 20], token, [3; 32], PositionLedger::PositionManager),
+            crate::POSITION_MANAGER,
             format!(
                 "0x00fdd58e{}{}{}04d2",
                 "0".repeat(24),
@@ -177,6 +188,38 @@ fn fixed_abi_and_canonical_pin() {
         "http://other.example/b".into()
     ])
     .is_err());
+}
+#[test]
+fn balance_evidence_cannot_cross_ledgers_or_erase_its_version() {
+    let (ctf, mut evidence) = fixture();
+    let positions = BalanceRpc::for_positions(
+        &["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()],
+        PositionLedger::PositionManager,
+    )
+    .unwrap()
+    .binding;
+    assert_ne!(ctf.config_sha256, positions.config_sha256);
+    assert_eq!(positions.version, 2);
+    assert!(check(&positions, &evidence).is_err());
+    evidence.positions = PositionLedger::PositionManager;
+    assert!(matches!(
+        check(&positions, &evidence).unwrap(),
+        BalanceOutcome::Reading(_)
+    ));
+    assert!(check(&ctf, &evidence).is_err());
+    let mut wrong = positions.clone();
+    wrong.version = 1;
+    assert!(wrong.validate().is_err());
+    let mut erased = serde_json::to_value(&positions).unwrap();
+    erased.as_object_mut().unwrap().remove("positions");
+    assert!(serde_json::from_value::<BalanceBinding>(erased)
+        .unwrap()
+        .validate()
+        .is_err());
+    assert!(serde_json::to_value(&ctf)
+        .unwrap()
+        .get("positions")
+        .is_none());
 }
 #[test]
 fn unsigned_word_bounds_and_error_projection() {

@@ -184,3 +184,73 @@ fn authenticated_envelope_matches_official_sdk_serialization() {
     }
     assert_eq!(checked, 4);
 }
+#[test]
+fn v3_wire_matches_sdk_and_rejects_mixed_identity_or_collateral_budget_buys() {
+    let all: Value = serde_json::from_str(include_str!(
+        "../../../docs/evidence/signing/v3_vectors.json"
+    ))
+    .unwrap();
+    for row in all["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["kind"] == "smoke")
+    {
+        let fields = &row["fields"];
+        let identity = crate::identity::Identity::from_json(&serde_json::to_vec(&json!({
+            "protocol_version":3,"chain_id":137,"exchange":row["exchange"],
+            "signature_type":fields["signatureType"],"maker":fields["maker"],"signer":row["authorizer"],
+            "wallet_signer":if row["mode"] == "session" { "session_key" } else { "owner" },
+            "metadata":fields["metadata"],"builder":fields["builder"]
+        })).unwrap()).unwrap();
+        let key: [u8; 32] = hex::decode(
+            row["private_key"]
+                .as_str()
+                .unwrap()
+                .trim_start_matches("0x"),
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let signer = pm_sign::EoaSigner::new(&key).unwrap();
+        let mut input = Input {
+            id: 1,
+            token: fields["tokenId"].as_str().unwrap().into(),
+            side: if fields["side"] == 0 { "BUY" } else { "SELL" }.into(),
+            price: "0.44".into(),
+            size: "5".into(),
+            order_type: "GTD".into(),
+            expiration: 2000000000,
+            salt: fields["salt"].as_str().unwrap().parse().unwrap(),
+            timestamp_ms: 1700000000000,
+            cash_fee_cap: 0,
+            share_fee_cap: 0,
+        };
+        let (bytes, hash, _) = build_for_owner(
+            &input,
+            &identity,
+            &signer,
+            row["envelope"]["owner"].as_str().unwrap(),
+        )
+        .unwrap();
+        let actual: Value = serde_json::from_slice(&bytes).unwrap();
+        let mut expected = row["envelope"].clone();
+        expected["postOnly"] = json!(false); // SDK 0.20.1 omits the false default.
+        assert_eq!(actual, expected);
+        assert_eq!(format!("0x{}", hex::encode(hash)), row["order_digest"]);
+        let mut wrong = identity;
+        wrong.protocol_version = 2;
+        assert!(wrong.validate().is_err());
+        wrong = identity;
+        wrong.exchange = crate::identity::Identity::legacy().unwrap().exchange;
+        assert!(wrong.validate().is_err());
+        for kind in ["FAK", "FOK"] {
+            input.order_type = kind.into();
+            input.expiration = 0;
+            assert_eq!(
+                build_for_owner(&input, &identity, &signer, "test").is_ok(),
+                input.side == "SELL"
+            );
+        }
+    }
+}

@@ -15,14 +15,13 @@ fn fixed_calldata_uses_maker_selected_exchange_and_canonical_hash() {
         (3, crate::WalletSigner::Owner),
         (3, crate::WalletSigner::SessionKey),
     ] {
-        for negative in [false, true] {
+        for exchange in [
+            crate::CTF_EXCHANGE,
+            crate::NEG_RISK_EXCHANGE,
+            crate::EXCHANGE_V3,
+        ] {
             let context = crate::AuthorizationContext {
-                exchange: address(if negative {
-                    crate::NEG_RISK_EXCHANGE
-                } else {
-                    crate::CTF_EXCHANGE
-                })
-                .unwrap(),
+                exchange: address(exchange).unwrap(),
                 maker: if kind == 3 {
                     [0xab; 20]
                 } else {
@@ -40,6 +39,9 @@ fn fixed_calldata_uses_maker_selected_exchange_and_canonical_hash() {
                 generation: 1,
             };
             let c = AuthorizationChallenge::new(context, &signer).unwrap();
+            if exchange == crate::EXCHANGE_V3 {
+                assert!(!context.ids().unwrap().iter().any(|id| *id >= 6));
+            }
             for id in context.ids().unwrap() {
                 let call = Call::new(id, &c).unwrap();
                 let v: serde_json::Value = serde_json::from_slice(&call.body).unwrap();
@@ -114,7 +116,13 @@ fn fixed_calldata_uses_maker_selected_exchange_and_canonical_hash() {
                     );
                     assert_eq!(
                         v["params"][0]["to"],
-                        if cash { PUSD_TOKEN } else { CTF_TOKEN }
+                        if cash {
+                            PUSD_TOKEN
+                        } else if exchange == crate::EXCHANGE_V3 {
+                            crate::POSITION_MANAGER
+                        } else {
+                            crate::CTF_TOKEN
+                        }
                     );
                     assert!(v["params"][0].get("from").is_none());
                 }

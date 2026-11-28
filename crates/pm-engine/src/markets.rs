@@ -169,6 +169,8 @@ impl Account {
             Ok(Route::Ctf)
         } else if exchange.eq_ignore_ascii_case(pm_venue::NEG_RISK_EXCHANGE) {
             Ok(Route::NegRiskCtf)
+        } else if exchange.eq_ignore_ascii_case(pm_venue::EXCHANGE_V3) {
+            Ok(Route::PositionManager)
         } else {
             Err(Error::Invalid("unsupported market settlement"))
         }
@@ -307,6 +309,15 @@ impl Account {
                             .and_then(|c| c.bounds())
                             .ok_or(Error::Invalid("market clock unavailable"))?;
                         match input.intent() {
+                            Ok(intent)
+                                if self
+                                    .identity
+                                    .positions()?
+                                    .check_order_kind(intent.side(), intent.order_type())
+                                    .is_err() =>
+                            {
+                                Some("CollateralBudgetUnsupported".into())
+                            }
                             Ok(intent) => pm_oms::check_market(intent, next.meta()?, bounds)
                                 .err()
                                 .map(|e| format!("{e:?}")),

@@ -80,6 +80,35 @@ fn check(b: &AuthorizationBinding, e: &AuthorizationEvidence) -> Result<Authoriz
     verify_authorizations(e, b, &e.challenge.context)
 }
 #[test]
+fn v3_authorizations_require_the_matching_position_ledger_policy() {
+    let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
+    let (ctf, mut evidence) = fixture(3, false);
+    let rpc = AuthorizationRpc::for_positions(
+        &providers,
+        WalletSigner::Owner,
+        crate::PositionLedger::PositionManager,
+    )
+    .unwrap();
+    let positions = rpc.binding();
+    assert_ne!(positions.config_sha256, ctf.config_sha256);
+    assert!(check(positions, &evidence).is_err());
+    let mut context = evidence.challenge.context;
+    context.exchange = address(crate::EXCHANGE_V3).unwrap();
+    let challenge =
+        AuthorizationChallenge::new(context, &EoaSigner::new(&[2; 32]).unwrap()).unwrap();
+    evidence.challenge = challenge.receipt.clone();
+    assert!(check(&ctf, &evidence).is_err());
+    assert!(matches!(
+        check(positions, &evidence).unwrap(),
+        AuthorizationOutcome::Reading(_)
+    ));
+    let wrong = AuthorizationRpc::new(&providers).unwrap().read(&challenge);
+    assert!(
+        wrong.observations.is_empty(),
+        "mismatched ledger must not issue RPC"
+    );
+}
+#[test]
 fn session_policy_cannot_reuse_owner_authority_and_signs_the_official_challenge() {
     let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
     let owner = AuthorizationRpc::new(&providers).unwrap();

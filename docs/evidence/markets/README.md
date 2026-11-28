@@ -4,6 +4,11 @@ This slice connects a public market read to order policy and actual dispatch.
 It is not a continuous market-data service, trading strategy, settlement-fence
 study or production acceptance test. New production POSTs remain hard-held.
 
+This records the original metadata slice. The subsequent
+[ExchangeV3 slice](../v3/README.md) enables the PositionManager route for explicit
+domain-3 accounts within its documented order-kind limits. The public captures
+and historical results below retain their original meaning.
+
 ## Public evidence and version routing
 
 On 2026-11-28 the public Gamma list API supplied the exact archived JSON bodies

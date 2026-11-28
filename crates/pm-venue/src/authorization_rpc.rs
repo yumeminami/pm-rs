@@ -4,7 +4,7 @@ use crate::{
     http::{self, Endpoint},
     receipts::{bytes, quantity, response},
     require, AuthorizationBinding, AuthorizationChallenge, AuthorizationEvidence, BalanceRpc,
-    BalanceRpcFault, Error, Result, CTF_TOKEN, NEG_RISK_ADAPTER, PUSD_TOKEN,
+    BalanceRpcFault, Error, PositionLedger, Result, NEG_RISK_ADAPTER, PUSD_TOKEN,
 };
 use http_body_util::Full;
 use hyper::{body::Bytes, Request};
@@ -61,7 +61,7 @@ impl Call {
                 let (to, selector) = if matches!(id, 4 | 6) {
                     (PUSD_TOKEN, "dd62ed3e")
                 } else {
-                    (CTF_TOKEN, "e985e9c5")
+                    (context.positions()?.contract(), "e985e9c5")
                 };
                 let data = format!(
                     "0x{selector}{:0>64}{:0>64}",
@@ -172,14 +172,31 @@ impl AuthorizationRpc {
         providers: &[String; 2],
         wallet_signer: crate::WalletSigner,
     ) -> Result<Self> {
-        let balances = BalanceRpc::new(providers)?.binding().clone();
+        Self::for_positions(providers, wallet_signer, PositionLedger::Ctf)
+    }
+    pub fn for_positions(
+        providers: &[String; 2],
+        wallet_signer: crate::WalletSigner,
+        positions: PositionLedger,
+    ) -> Result<Self> {
+        let balances = BalanceRpc::for_positions(providers, positions)?
+            .binding()
+            .clone();
         let mut policy = serde_json::json!({
-            "version":1,"balances":balances,"chain":137,"cash":PUSD_TOKEN,"shares":CTF_TOKEN,
+            "version":1,"balances":balances,"chain":137,"cash":PUSD_TOKEN,"shares":positions.contract(),
             "negative_risk_adapter":NEG_RISK_ADAPTER,"challenge":"zero-amount-owner-v1",
             "calls":["chainId","getCode","isValidSignature","allowance","isApprovedForAll"],
             "connect_seconds":2,"call_seconds":3,"round_seconds":8,"value_limit":VALUE_LIMIT,"code_limit":CODE_LIMIT,
             "pin":"EIP1898-canonical-qualified-balance-block"
         });
+        if !positions.is_ctf() {
+            let object = policy
+                .as_object_mut()
+                .ok_or(Error::Field("authorization policy"))?;
+            object.insert("negative_risk_adapter".into(), serde_json::Value::Null);
+            object.insert("exchange".into(), serde_json::json!(crate::EXCHANGE_V3));
+            object.insert("domain_version".into(), serde_json::json!(3));
+        }
         if !wallet_signer.is_owner() {
             let object = policy
                 .as_object_mut()
@@ -260,6 +277,10 @@ impl AuthorizationRpc {
                     .authorization_version()
                     == self.binding.version,
                 "authorization signer policy differs",
+            )?;
+            require(
+                challenge.receipt.context.positions()? == self.binding.balances.positions,
+                "authorization position ledger differs",
             )?;
             let tls = http::tls()?;
             let runtime = tokio::runtime::Builder::new_current_thread()

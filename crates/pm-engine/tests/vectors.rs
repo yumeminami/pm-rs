@@ -5,6 +5,8 @@ use pm_sign::{Domain, EoaSigner, Order};
 use serde_json::Value;
 #[path = "common/session_vectors.rs"]
 mod session;
+#[path = "common/v3_vectors.rs"]
+mod v3;
 
 fn hex_array<const N: usize>(s: &str) -> [u8; N] {
     hex::decode(s.strip_prefix("0x").unwrap_or(s))
@@ -78,6 +80,7 @@ fn full_wallet_signatures_and_both_digests_match_python_for_both_exchanges() {
         assert_eq!(sdk["order_digest"], row["order_digest"]);
         let order = order(&row["fields"]);
         let domain = Domain {
+            version: 2,
             chain_id: 137,
             exchange: hex_array(row["exchange"].as_str().unwrap()),
         };
@@ -117,6 +120,7 @@ fn wallet_verification_binds_every_wrapper_byte_and_account_field() {
     let data = wallet_fixtures();
     let row = &data["orders"][0];
     let domain = Domain {
+        version: 2,
         chain_id: 137,
         exchange: hex_array(row["exchange"].as_str().unwrap()),
     };
@@ -165,10 +169,12 @@ fn wallet_verification_binds_every_wrapper_byte_and_account_field() {
     }
     for other in [
         Domain {
+            version: 2,
             chain_id: 1,
             exchange: domain.exchange,
         },
         Domain {
+            version: 2,
             chain_id: 137,
             exchange: [0xee; 20],
         },
@@ -223,6 +229,7 @@ fn every_original_v2_digest_and_signature_matches_python() {
         };
         let digest = pm_sign::order_digest(
             &Domain {
+                version: 2,
                 chain_id: 137,
                 exchange: hex_array(vector["verifying_contract"].as_str().unwrap()),
             },
@@ -256,6 +263,7 @@ fn every_original_v2_digest_and_signature_matches_python() {
             )
             .unwrap();
             let domain = Domain {
+                version: 2,
                 chain_id: 137,
                 exchange: hex_array(vector["verifying_contract"].as_str().unwrap()),
             };

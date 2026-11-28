@@ -10,7 +10,7 @@ struct Source {
     outcome: String,
 }
 impl Engine {
-    fn record_market(&mut self, event: Event) -> Result<()> {
+    pub(super) fn record_market(&mut self, event: Event) -> Result<()> {
         let record = self.account.plan_market(event)?;
         append(&mut self.writer, 13, &record)?;
         commit(&mut self.writer)?;

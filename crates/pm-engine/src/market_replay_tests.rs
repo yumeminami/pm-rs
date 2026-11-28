@@ -143,3 +143,91 @@ fn beginning_a_new_clock_round_cannot_reuse_qualified_metadata() {
         "Held"
     );
 }
+#[test]
+fn position_metadata_requires_v3_identity_and_replays_with_its_raw_evidence() {
+    for protocol in [2, 3] {
+        let (dir, mut engine, _) =
+            private_prepared_with_protocol(pm_venue::WalletSigner::Owner, protocol);
+        let f = fixture();
+        for row in f["clock_records"].as_array().unwrap() {
+            engine
+                .record_clock(serde_json::from_value(row["clock"].clone()).unwrap())
+                .unwrap();
+        }
+        for row in f["records"].as_array().unwrap().iter().take(2) {
+            engine
+                .record_market(serde_json::from_value(row["market"].clone()).unwrap())
+                .unwrap();
+        }
+        let binding = engine.account.market.as_ref().unwrap().binding.clone();
+        let old: pm_feeds::MarketObservation =
+            serde_json::from_value(f["records"][2]["market"]["observation"].clone()).unwrap();
+        let mut raw: serde_json::Value =
+            serde_json::from_str(f["bodies"][hex::encode(old.sha256)].as_str().unwrap()).unwrap();
+        raw["version"] = json!("v2");
+        raw["positionIds"] = json!(["5678", "1234"]);
+        // Both ID fields exist; only the V2 field is authoritative.
+        raw["clobTokenIds"] = json!("[\"99\",\"100\"]");
+        let raw = serde_json::to_vec(&raw).unwrap();
+        let observation = pm_feeds::MarketObservation {
+            status: 200,
+            length: raw.len(),
+            sha256: pm_codec::sha256(&raw),
+            data: Some(pm_feeds::parse_market(&raw, &binding).unwrap()),
+            fault: None,
+        };
+        market_raw::persist(
+            &dir.0,
+            1,
+            &pm_feeds::MarketRead {
+                observation: observation.clone(),
+                raw,
+            },
+        )
+        .unwrap();
+        engine
+            .record_market(Event::Round {
+                generation: 1,
+                observation,
+                point: Some(engine.account.clock.as_ref().unwrap().last_point()),
+            })
+            .unwrap();
+        engine
+            .record_market(serde_json::from_value(f["records"][3]["market"].clone()).unwrap())
+            .unwrap();
+        let mut input: Input =
+            serde_json::from_value(f["records"][3]["market"]["order"].clone()).unwrap();
+        assert_eq!(engine.account.reserve(&input).is_ok(), protocol == 3);
+        let summary = engine.account.summary(false).unwrap();
+        drop(engine);
+        let mut engine = Engine::load(&dir.0).unwrap();
+        assert_eq!(engine.account.summary(false).unwrap(), summary);
+        assert!(engine.time_lease.is_none());
+        if protocol == 3 {
+            input.order_type = "FAK".into();
+            input.expiration = 0;
+            engine
+                .record_market(Event::Check {
+                    generation: 1,
+                    clock_generation: 1,
+                    point: Some(engine.account.clock.as_ref().unwrap().last_point()),
+                    order: Some(input.clone()),
+                })
+                .unwrap();
+            assert!(engine.account.reserve(&input).is_err());
+            assert_eq!(
+                engine
+                    .account
+                    .market
+                    .as_ref()
+                    .unwrap()
+                    .last_order
+                    .as_ref()
+                    .unwrap()
+                    .reason
+                    .as_deref(),
+                Some("CollateralBudgetUnsupported")
+            );
+        }
+    }
+}

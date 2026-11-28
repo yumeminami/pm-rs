@@ -106,3 +106,9 @@ calldata values, including inner signatures. It then tests keyless recovery,
 cancellation, receipt accounting, balance/allowance refresh and offline replay.
 It establishes no live wallet grant, current session scope/expiry, or mainnet
 accepted-order hash. See the [official session contract](https://docs.polymarket.com/trading/session-keys.md).
+
+`v3_vectors.json` extends the same pinned SDK oracle to domain version 3 and
+ExchangeV3: 27 EOA/owner/session order and zero-amount challenge vectors with full
+POST envelopes. `generate_v3_vectors.py` reproduces it with sockets disabled.
+The position-ledger integration, unsupported collateral-target BUY boundary and
+independent three-mode release flows are documented in [V3 evidence](../v3/README.md).

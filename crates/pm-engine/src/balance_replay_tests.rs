@@ -36,6 +36,29 @@ pub(super) fn round(engine: &Engine, at: u64, height: u64) -> BalanceEvent {
 fn state(engine: &Engine) -> serde_json::Value {
     serde_json::from_str(&engine.account.summary(false).unwrap()).unwrap()
 }
+#[test]
+fn immutable_account_rejects_another_ledgers_provider_binding() {
+    for protocol in [2, 3] {
+        let (_dir, mut engine, _) =
+            private_prepared_with_protocol(pm_venue::WalletSigner::Owner, protocol);
+        let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
+        let wrong = if protocol == 2 {
+            pm_venue::PositionLedger::PositionManager
+        } else {
+            pm_venue::PositionLedger::Ctf
+        };
+        assert!(engine
+            .record_balances(BalanceEvent::Bind {
+                at: 1000,
+                binding: pm_venue::BalanceRpc::for_positions(&providers, wrong)
+                    .unwrap()
+                    .binding()
+                    .clone()
+            })
+            .is_err());
+        assert!(engine.account.balances.is_none());
+    }
+}
 
 #[test]
 fn prolonged_pause_survives_replay_and_requires_recorded_operator_reference() {

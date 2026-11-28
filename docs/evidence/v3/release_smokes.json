@@ -1,0 +1,83 @@
+[
+  {
+    "mode": "session",
+    "default_release": true,
+    "binary_sha256": "efc6cc49340123f086e3b75b5f3917ebe3e296404b8e104b9651a38666112556",
+    "counts": {
+      "time": 9,
+      "post": 2,
+      "get": 2,
+      "delete": 0,
+      "balances": 40,
+      "authorizations": 30,
+      "receipts": 32,
+      "market": 1
+    },
+    "cash_micros": 10460000,
+    "inventory_micros": 0,
+    "cash_fees_micros": 40000,
+    "sdk_wire_and_challenges_verified": true,
+    "position_manager_rpc_targets_verified": true,
+    "collateral_budget_buys_rejected_without_key": true,
+    "duplicate_receipts_idempotent": true,
+    "delayed_order_recovered_without_key": true,
+    "closed_market_held": true,
+    "offline_replay_identical": true,
+    "credential_canaries_absent": true,
+    "live_orders": 0
+  },
+  {
+    "mode": "eoa",
+    "default_release": true,
+    "binary_sha256": "efc6cc49340123f086e3b75b5f3917ebe3e296404b8e104b9651a38666112556",
+    "counts": {
+      "time": 9,
+      "post": 2,
+      "get": 2,
+      "delete": 0,
+      "balances": 40,
+      "authorizations": 18,
+      "receipts": 32,
+      "market": 1
+    },
+    "cash_micros": 10460000,
+    "inventory_micros": 0,
+    "cash_fees_micros": 40000,
+    "sdk_wire_and_challenges_verified": true,
+    "position_manager_rpc_targets_verified": true,
+    "collateral_budget_buys_rejected_without_key": true,
+    "duplicate_receipts_idempotent": true,
+    "delayed_order_recovered_without_key": true,
+    "closed_market_held": true,
+    "offline_replay_identical": true,
+    "credential_canaries_absent": true,
+    "live_orders": 0
+  },
+  {
+    "mode": "owner",
+    "default_release": true,
+    "binary_sha256": "efc6cc49340123f086e3b75b5f3917ebe3e296404b8e104b9651a38666112556",
+    "counts": {
+      "time": 9,
+      "post": 2,
+      "get": 2,
+      "delete": 0,
+      "balances": 40,
+      "authorizations": 30,
+      "receipts": 32,
+      "market": 1
+    },
+    "cash_micros": 10460000,
+    "inventory_micros": 0,
+    "cash_fees_micros": 40000,
+    "sdk_wire_and_challenges_verified": true,
+    "position_manager_rpc_targets_verified": true,
+    "collateral_budget_buys_rejected_without_key": true,
+    "duplicate_receipts_idempotent": true,
+    "delayed_order_recovered_without_key": true,
+    "closed_market_held": true,
+    "offline_replay_identical": true,
+    "credential_canaries_absent": true,
+    "live_orders": 0
+  }
+]

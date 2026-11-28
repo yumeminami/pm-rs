@@ -90,13 +90,8 @@ impl Identity {
     pub fn validate(&self) -> Result<()> {
         self.wallet_signer.signature_len(self.signature_type)?;
         require(
-            self.protocol_version == 2 && self.chain_id == 137,
+            self.protocol_version == self.positions()?.domain_version() && self.chain_id == 137,
             "unsupported account protocol/chain",
-        )?;
-        require(
-            self.exchange == fixed(pm_venue::CTF_EXCHANGE)?
-                || self.exchange == fixed(pm_venue::NEG_RISK_EXCHANGE)?,
-            "unsupported account exchange",
         )?;
         require(
             matches!(self.signature_type, 0 | 3) && self.maker != [0; 20] && self.signer != [0; 20],
@@ -116,8 +111,19 @@ impl Identity {
     }
     pub fn domain(&self) -> pm_sign::Domain {
         pm_sign::Domain {
+            version: self.protocol_version,
             chain_id: self.chain_id,
             exchange: self.exchange,
+        }
+    }
+    pub fn positions(&self) -> Result<pm_venue::PositionLedger> {
+        Ok(pm_venue::PositionLedger::for_exchange(self.exchange)?)
+    }
+    pub fn receipt_prefix(&self) -> &'static str {
+        if self.protocol_version == 3 {
+            "exchange-v3:137:0x"
+        } else {
+            "ctf-v2:137:0x"
         }
     }
     pub fn summary(&self) -> serde_json::Value {

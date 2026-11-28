@@ -22,6 +22,9 @@ pub fn signer() -> Result<pm_sign::EoaSigner> {
 }
 pub(crate) fn order(input: &Input, identity: &crate::identity::Identity) -> Result<pm_sign::Order> {
     let intent = input.intent()?;
+    identity
+        .positions()?
+        .check_order_kind(intent.side(), intent.order_type())?;
     let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
     Ok(pm_sign::Order {
         salt: pm_sign::word(&input.salt.to_be_bytes())?,

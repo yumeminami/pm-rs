@@ -786,7 +786,10 @@ impl Engine {
             providers: [String; 2],
         }
         let providers: Providers = serde_json::from_slice(&read_input(path)?)?;
-        let rpc = pm_venue::BalanceRpc::new(&providers.providers)?;
+        let rpc = pm_venue::BalanceRpc::for_positions(
+            &providers.providers,
+            self.account.identity.positions()?,
+        )?;
         if let Some(tracking) = &self.account.balances {
             require(
                 &tracking.binding == rpc.binding(),

@@ -209,12 +209,25 @@ fn private_prepared() -> (Directory, Engine, Reply) {
     private_prepared_with_role(pm_venue::WalletSigner::Owner)
 }
 fn private_prepared_with_role(role: pm_venue::WalletSigner) -> (Directory, Engine, Reply) {
+    private_prepared_with_protocol(role, 2)
+}
+fn private_prepared_with_protocol(
+    role: pm_venue::WalletSigner,
+    protocol: u8,
+) -> (Directory, Engine, Reply) {
     let dir = Directory(std::env::temp_dir().join(format!(
         "pm-private-replay-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     )));
     let mut identity = crate::identity::Identity::legacy().unwrap();
+    if protocol == 3 {
+        identity.protocol_version = 3;
+        identity.exchange = hex::decode(pm_venue::EXCHANGE_V3.trim_start_matches("0x"))
+            .unwrap()
+            .try_into()
+            .unwrap();
+    }
     if !role.is_owner() {
         identity.wallet_signer = role;
         identity.signature_type = 3;

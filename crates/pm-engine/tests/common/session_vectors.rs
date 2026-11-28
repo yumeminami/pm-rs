@@ -18,6 +18,7 @@ fn session_signatures_match_official_sdk_for_orders_and_zero_amount_challenges()
     for row in data["rows"].as_array().unwrap() {
         let order = order(&row["fields"]);
         let domain = Domain {
+            version: 2,
             chain_id: 137,
             exchange: hex_array(row["exchange"].as_str().unwrap()),
         };
@@ -61,6 +62,7 @@ fn every_session_byte_is_bound_and_downgrades_are_rejected() {
     let data = data();
     let row = &data["rows"][0];
     let domain = Domain {
+        version: 2,
         chain_id: 137,
         exchange: hex_array(row["exchange"].as_str().unwrap()),
     };

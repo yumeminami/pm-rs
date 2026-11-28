@@ -44,6 +44,7 @@ fn fixture() -> (MarketOrder, PreparedReceipt, ExpectedSignedOrder) {
             builder: [0; 32],
         },
         domain: pm_sign::Domain {
+            version: 2,
             chain_id: 137,
             exchange: [4; 20],
         },

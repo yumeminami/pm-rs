@@ -31,7 +31,9 @@ pub use authorization::{
 pub use authorization_rpc::AuthorizationRpc;
 mod clock_stream;
 mod http;
+mod protocol;
 mod receipts;
+pub use protocol::{PositionLedger, EXCHANGE_V3, POSITION_MANAGER};
 mod rpc;
 pub use balances::{
     verify_balances, BalanceBinding, BalanceBlock, BalanceEvidence, BalanceOutcome, BalanceRpc,

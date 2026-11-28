@@ -1,0 +1,65 @@
+{
+  "validated_at_utc": "2026-11-28T10:00:15.740831+00:00",
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "rustc": "1.93.0",
+  "base_commit": "dbc1fa7",
+  "ci_script": "passed",
+  "workspace_tests": {
+    "passed": 360,
+    "failed": 0,
+    "ignored": 2
+  },
+  "process_tests": {
+    "passed": 63,
+    "failed": 0,
+    "ignored": 0
+  },
+  "release_tests": {
+    "passed": 316,
+    "failed": 0,
+    "ignored": 1
+  },
+  "all_feature_clippy": "passed",
+  "dependency_audit": "passed",
+  "dependency_counts": {
+    "direct": 16,
+    "total_including_workspace": 99,
+    "external": 86,
+    "scope": "whole workspace Linux normal-edge graph; not Linux execution"
+  },
+  "new_dependencies": 0,
+  "layer_probes": {
+    "rejected": 340,
+    "controls": 26
+  },
+  "layer_selftest": {
+    "rejected": 43,
+    "controls": 3
+  },
+  "sdk_vectors": {
+    "rows": 27,
+    "reproduced_byte_identically": true,
+    "sha256": "611141d8feb431045bca583de0b097a908c1f0729dc64d88a42cdcc2ac165a4d"
+  },
+  "v3_default_release_smokes": 3,
+  "legacy_default_release_smokes": 8,
+  "default_binary": {
+    "sha256": "efc6cc49340123f086e3b75b5f3917ebe3e296404b8e104b9651a38666112556",
+    "bytes": 7005656
+  },
+  "limits": [
+    "No live orders, approvals, wallet permissions or accepted-order hashes",
+    "Production placement remains held",
+    "V3 FAK/FOK BUY requires collateral-budget model",
+    "No CLOB balance-cache refresh",
+    "No live V3 discovery/fill verification",
+    "No Linux execution or long soak",
+    "Opt-in random_differential_full and kill_full_matrix not run",
+    "Previous direct-network failure unresolved"
+  ],
+  "missing_release_roots": [
+    "pm-ctl",
+    "pm-kill",
+    "pm-recorder"
+  ]
+}

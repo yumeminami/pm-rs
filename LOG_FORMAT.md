@@ -1028,10 +1028,10 @@ the real OMS and venue, where point C follows an actual request.
 
 ## 12. Golden samples rule
 
-The integration engine adds a version-1 balance payload to kind 13 (Reconcile)
+The integration engine adds a balance payload to kind 13 (Reconcile)
 for format-4/5 accounts. It is `engine_json={"balance":{...},"decision":{...}}`.
 The `balance.event` tag is `Bind`, `Round`, `Tick` or `Resume`; the binding's
-`version` is 1. Existing execution payloads (`body`, `sha256`, optional `receipt`)
+`version` is 1 for CTF. Existing execution payloads (`body`, `sha256`, optional `receipt`)
 retain their original untagged meaning and cannot be combined with a balance
 payload. Both representations reject unknown top-level fields.
 
@@ -1136,6 +1136,24 @@ objects, plus its historical clock prerequisites. The offline generator is
 `scripts/generate_market_fixture.py`. Old unbound accounts retain their format;
 old readers refuse new market records or the evidence directory. All metadata
 clock facts are historical; replay never constructs an Instant or send permit.
+
+ExchangeV3 identities retain account format 4/5 but require `protocol_version=3`
+and the exact ExchangeV3 address. Old readers reject that identity. CTF identities
+remain version 2 and serialize unchanged. Version here means the exchange's
+signing domain, not Gamma's protocol version.
+
+PositionManager balance bindings use version 2 with
+`"positions":"position_manager"`; Round evidence carries the same explicit
+ledger. The account, binding and evidence must agree. Missing ledger fields mean
+CTF; CTF serializes without them and keeps balance binding version 1. Consequently
+erasing the ledger from a version-2 binding fails validation. Authorization
+binding versions still select owner/session policy (1/2), and their nested balance
+binding and policy digest commit the position ledger and selected contracts.
+V3 receipt execution IDs use `exchange-v3:137:0x<transaction>`; legacy CTF IDs
+retain `ctf-v2:137:0x<transaction>`. Neither prefix can supply another account's
+settlement. Market decisions can record `CollateralBudgetUnsupported` for V3
+FAK/FOK BUY. See [the V3 design](docs/EXCHANGE_V3.md) for admission limits and
+[independent evidence](docs/evidence/v3/README.md) for compatibility checks.
 
 R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and

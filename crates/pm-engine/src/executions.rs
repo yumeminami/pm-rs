@@ -130,7 +130,11 @@ impl Account {
                 metadata: self.identity.metadata,
             },
         )?;
-        let trade_id = format!("ctf-v2:137:0x{}", hex::encode(checked.transaction));
+        let trade_id = format!(
+            "{}{}",
+            self.identity.receipt_prefix(),
+            hex::encode(checked.transaction)
+        );
         let key = ExecutionKey::new(order.intent.id(), trade_id.as_bytes())?;
         require(
             self.receipt_anchors.get(&key).is_none_or(|anchor| {
@@ -153,7 +157,11 @@ impl Account {
         Ok(ExecutionInput {
             id,
             order_hash: format!("0x{}", hex::encode(order.hash)),
-            trade_id: format!("ctf-v2:137:0x{}", hex::encode(checked.transaction)),
+            trade_id: format!(
+                "{}{}",
+                self.identity.receipt_prefix(),
+                hex::encode(checked.transaction)
+            ),
             token: order.input.token.clone(),
             side: order.input.side.clone(),
             collateral_micros: checked.collateral_micros,
@@ -366,7 +374,7 @@ impl Account {
         if decision.receipt {
             let transaction = input
                 .trade_id
-                .strip_prefix("ctf-v2:137:0x")
+                .strip_prefix(self.identity.receipt_prefix())
                 .ok_or(Error::Invalid("receipt execution identity"))?;
             let transaction: [u8; 32] = hex::decode(transaction)
                 .map_err(|_| Error::Invalid("receipt transaction"))?

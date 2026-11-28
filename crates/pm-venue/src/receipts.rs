@@ -1,4 +1,4 @@
-//! CTF V2 settlement amounts from two finalized, canonical receipt readings.
+//! CTF V2/ExchangeV3 settlement amounts from two finalized receipt readings.
 //! RPC providers are trusted witnesses, not a cryptographic inclusion proof.
 //! See docs/ENGINE_SLICE.md, "Receipt acquisition and accounting".
 use crate::{require, Error, Result};
@@ -309,11 +309,8 @@ pub fn verify_receipt(
         expected.order_hash != [0; 32] && expected.wallet != [0; 20],
         "receipt order identity",
     )?;
-    require(
-        expected.exchange == bytes::<20>(CTF_EXCHANGE)?
-            || expected.exchange == bytes::<20>(NEG_RISK_EXCHANGE)?,
-        "unsupported exchange",
-    )?;
+    // ExchangeV3 retains this exact OrderFilled ABI; see docs/EXCHANGE_V3.md.
+    crate::PositionLedger::for_exchange(expected.exchange)?;
     let [a, b] = &evidence.readings;
     require(
         a.provider != b.provider && a.provider != [0; 32] && b.provider != [0; 32],

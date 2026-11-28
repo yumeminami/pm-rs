@@ -3,6 +3,9 @@ use crate::{require, ApiCredentials, Error, ExpectedSignedOrder, Operation, Resu
 use pm_journal::PreparedReceipt;
 use pm_types::{InstrumentId, OrderType, Price, Qty};
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+#[path = "order_wire_tests.rs"]
+mod v3_tests;
 fn word(value: &str) -> Result<[u8; 32]> {
     require(
         value.len() <= 78 && !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()),
@@ -94,6 +97,19 @@ pub(crate) fn verify(
             && expected.authorizer == credentials.address()
             && s.expiration == receipt.expiration().seconds().to_string(),
         "outbound economics/identity",
+    )?;
+    let positions = crate::PositionLedger::for_exchange(expected.domain.exchange)?;
+    require(
+        expected.domain.chain_id == 137 && expected.domain.version == positions.domain_version(),
+        "outbound exchange domain",
+    )?;
+    positions.check_order_kind(
+        if o.side == 0 {
+            pm_types::Side::Buy
+        } else {
+            pm_types::Side::Sell
+        },
+        receipt.order_type(),
     )?;
     let hash =
         pm_sign::order_digest(&expected.domain, &o).map_err(|_| Error::Field("order digest"))?;

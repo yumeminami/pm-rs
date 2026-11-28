@@ -1,0 +1,47 @@
+{
+  "reviewed_at_utc": "2026-11-28T09:50:52.160985+00:00",
+  "contract_revision": "741f8bbe88c3f29a1c55d1248a3dd411f622f111",
+  "sources": [
+    {
+      "url": "https://raw.githubusercontent.com/Polymarket/polymarket-v2-external/741f8bbe88c3f29a1c55d1248a3dd411f622f111/src/exchange/Exchange.sol",
+      "length": 63341,
+      "sha256": "698f29ff5c659e7f54cb98bfe206bddd19d62e7dfbe9bddfe3f06e6d5cfadcd0"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Polymarket/polymarket-v2-external/741f8bbe88c3f29a1c55d1248a3dd411f622f111/src/exchange/OrderStructs.sol",
+      "length": 2839,
+      "sha256": "cf1fdef7a5d82e501ef2f468a53755486920dfc7d3596803804e73641854020d"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Polymarket/polymarket-v2-external/741f8bbe88c3f29a1c55d1248a3dd411f622f111/src/positionManager/PositionManager.sol",
+      "length": 22383,
+      "sha256": "365c7fcda09cbb4777ebfbb6b41d1c938e3af2eb13c1aaa13e5f30c3f78bbbeb"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Polymarket/polymarket-v2-external/741f8bbe88c3f29a1c55d1248a3dd411f622f111/docs/exchange.md",
+      "length": 7620,
+      "sha256": "7f16c2dc3f87384d7108db867e84853c89dbd1f49ed1cf55394af47dd9b965bd"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/Polymarket/polymarket-v2-external/741f8bbe88c3f29a1c55d1248a3dd411f622f111/src/exchange/test/EIP712Digest.t.sol",
+      "length": 4237,
+      "sha256": "10b21475863c00384e0b8e5bbde93c25f4838f2fceaa1e58f8c8a1067e75b02d"
+    },
+    {
+      "url": "https://docs.polymarket.com/migrate/polymarket-v2/api-integrations.md",
+      "length": 5144,
+      "sha256": "9ce9f17caf4ec112d16b5604b7ec0e334a447d2e5c6f29b955323354b60362b2",
+      "acquisition": "Reused public documentation fetched in the preceding metadata slice on 2026-11-28"
+    },
+    {
+      "url": "https://docs.polymarket.com/migrate/polymarket-v2/contract-integrations.md",
+      "length": 4135,
+      "sha256": "3d777498188e5db693d3aa95e456ede1d1b30eb1bc9d3bf77d12ec3e09be8348",
+      "acquisition": "Reused public documentation fetched in the preceding metadata slice on 2026-11-28"
+    }
+  ],
+  "address_table": "https://docs.polymarket.com/resources/contracts.md",
+  "limitations": "Official source interface evidence; not deployed bytecode, live authorization or accepted-order evidence.",
+  "verified_commit_api": "https://api.github.com/repos/Polymarket/polymarket-v2-external/commits/741f8bbe88c3f29a1c55d1248a3dd411f622f111",
+  "commit_tree_sha": "4698bf5d15e73444130fad07a563fa21d2a4b587"
+}

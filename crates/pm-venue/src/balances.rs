@@ -3,7 +3,7 @@
 use crate::{
     http::{self, Endpoint},
     receipts::{bytes, integer, quantity, response, BLOCK_LIMIT},
-    require, Error, Result,
+    require, Error, PositionLedger, Result,
 };
 use http_body_util::Full;
 use hyper::{body::Bytes, Request};
@@ -20,6 +20,8 @@ const VALUE_LIMIT: usize = 4096;
 #[serde(deny_unknown_fields)]
 pub struct BalanceBinding {
     pub version: u8,
+    #[serde(default, skip_serializing_if = "PositionLedger::is_ctf")]
+    pub positions: PositionLedger,
     pub config_sha256: [u8; 32],
     pub providers: [[u8; 32]; 2],
 }
@@ -27,7 +29,7 @@ impl BalanceBinding {
     pub fn validate(&self) -> Result<()> {
         let [a, b] = self.providers;
         require(
-            self.version == 1
+            self.version == self.positions.balance_version()
                 && self.config_sha256 != [0; 32]
                 && a != [0; 32]
                 && b != [0; 32]
@@ -85,6 +87,8 @@ struct Observation {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BalanceEvidence {
+    #[serde(default, skip_serializing_if = "PositionLedger::is_ctf")]
+    positions: PositionLedger,
     maker: [u8; 20],
     token: [u8; 32],
     observations: Vec<Observation>,
@@ -181,7 +185,10 @@ pub fn verify_balances(
 ) -> Result<BalanceOutcome> {
     binding.validate()?;
     require(
-        maker != [0; 20] && evidence.maker == maker && evidence.token == token.bytes(),
+        maker != [0; 20]
+            && evidence.maker == maker
+            && evidence.token == token.bytes()
+            && evidence.positions == binding.positions,
         "balance account binding",
     )?;
     require(
@@ -242,7 +249,7 @@ enum Call {
     Finalized,
     Canonical(u64),
     Cash([u8; 20], [u8; 32]),
-    Shares([u8; 20], InstrumentId, [u8; 32]),
+    Shares([u8; 20], InstrumentId, [u8; 32], PositionLedger),
 }
 impl Call {
     fn id(self) -> u64 {
@@ -285,10 +292,10 @@ impl Call {
                     hash,
                 ),
             ),
-            Self::Shares(maker, token, hash) => (
+            Self::Shares(maker, token, hash, positions) => (
                 "eth_call",
                 balance(
-                    CTF_TOKEN,
+                    positions.contract(),
                     format!(
                         "0x00fdd58e{:0>64}{}",
                         hex::encode(maker),
@@ -392,6 +399,9 @@ pub struct BalanceRpc {
 }
 impl BalanceRpc {
     pub fn new(providers: &[String; 2]) -> Result<Self> {
+        Self::for_positions(providers, PositionLedger::Ctf)
+    }
+    pub fn for_positions(providers: &[String; 2], positions: PositionLedger) -> Result<Self> {
         let [a, b] = providers;
         let (a, b) = (Endpoint::parse(a)?, Endpoint::parse(b)?);
         require(
@@ -401,12 +411,13 @@ impl BalanceRpc {
         // Include all request/timeout/size policy in the versioned commitment;
         // URLs can contain provider secrets and are deliberately not serialized.
         let config = serde_json::to_vec(&serde_json::json!({
-            "version":1,"providers":providers,"chain":137,"cash":PUSD_TOKEN,"shares":CTF_TOKEN,
+            "version":positions.balance_version(),"providers":providers,"chain":137,"cash":PUSD_TOKEN,"shares":positions.contract(),
             "connect_seconds":2,"call_seconds":3,"round_seconds":8,"value_limit":VALUE_LIMIT,"block_limit":BLOCK_LIMIT,
             "pin":"EIP1898-canonical"
         })).map_err(Error::Json)?;
         let binding = BalanceBinding {
-            version: 1,
+            version: positions.balance_version(),
+            positions,
             config_sha256: pm_codec::sha256(&config),
             providers: [a.identity, b.identity],
         };
@@ -473,7 +484,7 @@ impl BalanceRpc {
             tls,
             vec![
                 Call::Cash(maker, block.hash),
-                Call::Shares(maker, token, block.hash),
+                Call::Shares(maker, token, block.hash, self.binding.positions),
             ],
             evidence,
         )
@@ -483,6 +494,7 @@ impl BalanceRpc {
     /// No provider URL, arbitrary JSON field or provider error text is returned.
     pub fn read(&self, maker: [u8; 20], token: InstrumentId) -> BalanceEvidence {
         let mut evidence = BalanceEvidence {
+            positions: self.binding.positions,
             maker,
             token: token.bytes(),
             observations: Vec::new(),

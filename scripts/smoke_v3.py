@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Independent loopback V3 BUY/SELL, RPC, SDK-wire and keyless replay smoke.
+
+Python stdlib only. All keys are public fixtures. Never contacts a live service.
+Run against a default-feature release binary, not a fault-injection build.
+"""
+import argparse
+import base64
+import hashlib
+import hmac
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from socketserver import TCPServer
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--mode", choices=("eoa", "owner", "session"), default="session")
+mode = parser.parse_args().mode
+root = Path(__file__).resolve().parents[1]
+engine = root / "target/release/pm-engine"
+rows = json.loads((root / "docs/evidence/signing/v3_vectors.json").read_text())["rows"]
+orders = [next(r for r in rows if r["mode"] == mode and r["kind"] == "smoke" and r["fields"]["side"] == side) for side in (0, 1)]
+first = orders[0]
+fields = first["fields"]
+token, maker = fields["tokenId"], fields["maker"]
+identity = dict(protocol_version=3, chain_id=137, exchange=first["exchange"],
+    signature_type=fields["signatureType"], maker=maker, signer=first["authorizer"],
+    builder=fields["builder"], metadata=fields["metadata"])
+if mode == "session":
+    identity["wallet_signer"] = "session_key"
+credentials = json.loads((root / "fixtures/discovery_auth.json").read_text())["credentials"]
+credentials["address"] = first["authorizer"]
+pusd = "0xc011a7e12a19f7b1f670d46f03b03f3342e82dfb"
+positions = "0x006f54f7f9a22e0000cc2ab60031000000ae9fef"
+topic = json.loads((root / "fixtures/ctf_v2_receipts.json").read_text())["topic"]
+
+
+def word(value):
+    return format(value, "064x")
+
+
+with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
+    work = Path(directory)
+    key_dir = work / "credentials"
+    key_dir.mkdir(mode=0o700)
+    key_file = key_dir / "pm-signing-key"
+    api_file = work / "api.json"
+    env = dict(os.environ, CREDENTIALS_DIRECTORY=str(key_dir), PM_ENGINE_PAUSE_AT="after-prepared-commit")
+    counts = dict(time=0, post=0, get=0, delete=0, balances=0, authorizations=0, receipts=0, market=0)
+    errors, servers, signatures = [], [], []
+    lock = threading.Lock()
+    phase, generation = "balances", 0
+    sample = dict(height=99, hash="0x" + "03" * 32, timestamp=int(time.time()) - 10, cash=10_000_000, shares=0)
+    received = set()
+    metadata = json.loads((root / "fixtures/market_position_5m.json").read_text())
+    metadata["slug"] = "btc-updown-5m-1795709400"
+    metadata["closed"] = True
+
+    def key():
+        key_file.write_text(first["private_key"] + "\n")
+        key_file.chmod(0o600)
+
+    def run(action, *args, failure=False):
+        command = [str(engine), action, str(work / "account")]
+        if action in ("place-clob", "recover-clob", "cancel-clob"):
+            command.append(str(work / "clob.json"))
+        process = subprocess.run(command + list(args), text=True, capture_output=True, env=env, timeout=12)
+        assert not errors, errors
+        if failure:
+            assert process.returncode and "collateral-budget accounting" in process.stderr, process.stderr
+            return
+        assert process.returncode == 0, (action, process.stderr)
+        return json.loads(process.stdout)
+
+    def receipt(order_id):
+        row = orders[order_id - 1]
+        side = row["fields"]["side"]
+        tx, block = "0x" + f"{0x32 + order_id:02x}" * 32, "0x" + f"{3 + order_id:02x}" * 32
+        allocations = [(1_000_000, 2_500_000, 20_000), (1_000_000, 2_500_000, 10_000)] if side == 0 else [(1_250_000, 2_500_000, 5_000)] * 2
+        logs = []
+        for index, (cash, shares, fee) in enumerate(allocations):
+            making, taking = (cash, shares) if side == 0 else (shares, cash)
+            data = "0x" + "".join(word(v) for v in (side, int(token), making, taking, fee))
+            data += fields["builder"][2:] + fields["metadata"][2:]
+            logs.append(dict(address=identity["exchange"], topics=[topic, row["order_digest"],
+                "0x" + maker[2:].rjust(64, "0"), "0x" + "66" * 32], data=data,
+                blockHash=block, blockNumber=hex(99 + order_id), transactionHash=tx, logIndex=hex(index), removed=False))
+        # Indexed addresses must use standard zero ABI padding.
+        for log in logs:
+            log["topics"][3] = "0x" + "00" * 12 + "66" * 20
+        return dict(transactionHash=tx, blockHash=block, blockNumber=hex(99 + order_id), status="0x1", logs=logs)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, value, status=200):
+            body = json.dumps(value).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def handle_request(self):
+            try:
+                self.dispatch()
+            except Exception as error:
+                with lock:
+                    errors.append(repr(error))
+                self.send(dict(error="fixture assertion"), 400)
+
+        do_GET = do_POST = do_DELETE = handle_request
+
+        def dispatch(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if self.path == "/time" or self.path == "/markets/" + metadata["id"]:
+                assert self.command == "GET" and not any(h.lower().startswith("poly_") for h in self.headers)
+                field = "time" if self.path == "/time" else "market"
+                with lock:
+                    counts[field] += 1
+                self.send(int(time.time()) + 2 if field == "time" else metadata)
+                return
+            if self.path == "/order" or self.path.startswith("/data/order/"):
+                timestamp = self.headers["POLY_TIMESTAMP"]
+                message = (timestamp + self.command + self.path).encode() + body
+                signature = base64.urlsafe_b64encode(hmac.new(base64.urlsafe_b64decode(credentials["api_secret"]), message, hashlib.sha256).digest()).decode()
+                assert hmac.compare_digest(signature, self.headers["POLY_SIGNATURE"])
+                assert self.headers["POLY_API_KEY"] == credentials["api_key"]
+                assert self.headers["POLY_PASSPHRASE"] == credentials["passphrase"]
+                assert self.headers["POLY_ADDRESS"] == identity["signer"]
+                assert int(time.time()) <= int(timestamp) <= int(time.time()) + 4
+                with lock:
+                    counts[self.command.lower()] += 1
+                if self.command == "POST":
+                    actual = json.loads(body)
+                    order_id = actual["order"]["salt"]
+                    assert type(order_id) is int and order_id in (1, 2) and order_id not in received
+                    row = orders[order_id - 1]
+                    assert actual == dict(row["envelope"], postOnly=False)
+                    received.add(order_id)
+                    signatures.extend([row["signature"], row["inner_signature"]])
+                    self.send(dict(success=True, orderID=row["order_digest"], status="DELAYED" if order_id == 1 else "LIVE"))
+                elif self.command == "GET":
+                    row = next(r for r in orders if self.path == "/data/order/" + r["order_digest"])
+                    assert int(row["fields"]["salt"]) in received
+                    self.send(dict(id=row["order_digest"], status="MATCHED", asset_id=token,
+                        side=row["envelope"]["order"]["side"], price="0.44", original_size="5", size_matched="5",
+                        expiration="2000000000", owner=credentials["api_key"], maker_address=maker, order_type="GTD"))
+                else:
+                    raise AssertionError("terminal cancel must not send DELETE")
+                return
+            assert self.command == "POST"
+            request = json.loads(body)
+            call_id, method, params = request["id"], request["method"], request["params"]
+            if self.path == "/balances":
+                with lock:
+                    counts[phase] += 1
+                if call_id == 1:
+                    assert method == "eth_chainId" and params == []
+                    result = "0x89"
+                elif phase == "balances" and call_id in (2, 3):
+                    assert method == "eth_getBlockByNumber"
+                    assert params == ["finalized" if call_id == 2 else hex(sample["height"]), False]
+                    result = dict(number=hex(sample["height"]), hash=sample["hash"], timestamp=hex(sample["timestamp"]))
+                else:
+                    assert params[1] == dict(blockHash=sample["hash"], requireCanonical=True)
+                    if phase == "authorizations" and call_id == 2:
+                        assert method == "eth_getCode" and params[0] == maker and mode != "eoa"
+                        result = "0x6000"
+                    elif phase == "authorizations" and call_id == 3:
+                        oracle = next(r for r in rows if r["mode"] == mode and r["kind"] == "challenge" and r["generation"] == generation)
+                        raw = bytes.fromhex(oracle["signature"][2:])
+                        data = "0x1626ba7e" + oracle["order_digest"][2:] + word(64) + word(len(raw)) + raw.hex() + "00" * (-len(raw) % 32)
+                        assert method == "eth_call" and params[0] == dict(to=maker, data=data, **{"from": identity["exchange"]})
+                        signatures.extend([oracle["signature"], oracle["inner_signature"]])
+                        result = "0x1626ba7e" + "00" * 28
+                    else:
+                        assert method == "eth_call" and call_id in (4, 5), "V3 must not query the CTF adapter"
+                        cash = call_id == 4
+                        selector = ("dd62ed3e" if cash else "e985e9c5") if phase == "authorizations" else ("70a08231" if cash else "00fdd58e")
+                        data = "0x" + selector + maker[2:].rjust(64, "0")
+                        if phase == "authorizations":
+                            data += identity["exchange"][2:].rjust(64, "0")
+                        elif not cash:
+                            data += word(int(token))
+                        assert params[0] == dict(to=pusd if cash else positions, data=data)
+                        value = (5_000_000 if cash else 1) if phase == "authorizations" else sample["cash" if cash else "shares"]
+                        result = "0x" + word(value)
+            else:
+                assert self.path in ("/receipts/1", "/receipts/2")
+                proof = receipt(int(self.path[-1]))
+                with lock:
+                    counts["receipts"] += 1
+                if call_id == 1:
+                    assert method == "eth_chainId" and params == []
+                    result = "0x89"
+                elif call_id == 2:
+                    assert method == "eth_getTransactionReceipt" and params == [proof["transactionHash"]]
+                    result = proof
+                else:
+                    assert method == "eth_getBlockByNumber" and call_id in (3, 4)
+                    assert params == ["finalized" if call_id == 3 else proof["blockNumber"], False]
+                    result = dict(number=proof["blockNumber"], hash=proof["blockHash"])
+            self.send(dict(jsonrpc="2.0", id=call_id, result=result))
+
+    class Server(ThreadingHTTPServer):
+        def server_bind(self):
+            TCPServer.server_bind(self)  # Avoid reverse DNS in HTTPServer.
+            self.server_name, self.server_port = self.server_address
+
+    try:
+        origins = []
+        for _ in range(3):
+            server = Server(("127.0.0.1", 0), Handler)
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            servers.append((server, worker))
+            origins.append("http://127.0.0.1:" + str(server.server_port))
+        key()
+        api_file.write_text(json.dumps(credentials)); api_file.chmod(0o600)
+        (work / "clob.json").write_text(json.dumps(dict(endpoint=origins[0], credentials_file=api_file.name)))
+        (work / "identity.json").write_text(json.dumps(identity))
+        (work / "balances.json").write_text(json.dumps(dict(providers=[u + "/balances" for u in origins[1:]])))
+        opened = run("init-clob", "10000000", token, str(work / "identity.json"), str(work / "clob.json"))
+        assert opened["account"] == identity and not opened["live_placement_qualified"]
+        (work / "identity.json").unlink()
+        key_file.unlink()
+        assert run("check-clock")["clock"]["gate"] == "Checked"
+        assert run("reconcile-balances", str(work / "balances.json"))["balances"]["gate"] == "Held"
+        assert run("reconcile-balances", str(work / "balances.json"))["funds_qualified"]
+        key()
+        phase, generation = "authorizations", 1
+        assert run("check-authorizations", str(work / "balances.json"))["available_cash_micros"] == 5_000_000
+        key_file.unlink()
+        base = dict(token=token, price="0.44", size="5", timestamp_ms=1700000000000, cash_fee_cap=100000)
+        for kind in ("FAK", "FOK"):
+            (work / "input.json").write_text(json.dumps(dict(base, id=1, salt=1, side="BUY", order_type=kind, expiration=0)))
+            run("place-clob", str(work / "input.json"), failure=True)
+        assert counts["post"] == 0 and run("info")["orders"] == []
+        for order_id, side, cash, shares in [(1, "BUY", 7_970_000, 5_000_000), (2, "SELL", 10_460_000, 0)]:
+            key()
+            (work / "input.json").write_text(json.dumps(dict(base, id=order_id, salt=order_id, side=side, order_type="GTD", expiration=2000000000)))
+            placed = run("place-clob", str(work / "input.json"))
+            assert placed["orders"][order_id - 1]["state"] == ("Unknown" if order_id == 1 else "Ack"), placed["orders"]
+            key_file.unlink()
+            run("recover-clob")
+            (work / "receipts.json").write_text(json.dumps(dict(providers=[u + f"/receipts/{order_id}" for u in origins[1:]])))
+            settled = run("settle", str(order_id), receipt(order_id)["transactionHash"], str(work / "receipts.json"))
+            assert (settled["cash_micros"], settled["inventory_micros"]) == (cash, shares)
+            assert not settled["alarm"] and not settled["financial_pending"]
+            assert run("settle", str(order_id), receipt(order_id)["transactionHash"], str(work / "receipts.json")) == settled
+            phase = "balances"
+            sample.update(height=99 + order_id, hash=receipt(order_id)["blockHash"], timestamp=int(time.time()) - 2, cash=cash, shares=shares)
+            refreshed = run("reconcile-balances", str(work / "balances.json"))
+            assert refreshed["funds_qualified"] and refreshed["authorizations"]["gate"] == "Held"
+            phase, generation = "authorizations", order_id + 1
+            key()
+            checked = run("check-authorizations", str(work / "balances.json"))
+            assert checked["authorizations"]["gate"] == "Checked" and checked["available_shares_micros"] == shares
+        assert checked["cash_fees_micros"] == 40_000 and counts["post"] == 2
+        key_file.unlink()
+        run("cancel-clob", "2")
+        (work / "market.json").write_text(json.dumps(dict(endpoint=origins[0], market_id=metadata["id"], outcome="Up")))
+        closed = run("check-market", str(work / "market.json"))
+        assert closed["market"]["gate"] == "Held" and closed["market"]["state"]["closed_seen"]
+        assert counts["delete"] == 0 and counts["balances"] == 40 and counts["receipts"] == 32
+        assert counts["authorizations"] == (18 if mode == "eoa" else 30)
+        api_file.unlink()
+        (work / "clob.json").unlink()
+        expected = run("info")
+        for server, worker in servers:
+            server.shutdown(); server.server_close(); worker.join(timeout=3)
+        servers.clear()
+        assert run("info") == expected
+        durable = b"".join(p.read_bytes() for p in (work / "account").rglob("*") if p.is_file())
+        for canary in [first["private_key"], credentials["api_key"], credentials["api_secret"], credentials["passphrase"], *signatures]:
+            assert canary.encode() not in durable
+        assert b"exchange-v3:137:0x" in durable and b"position_manager" in durable
+        print(json.dumps(dict(mode=mode, default_release=True, binary_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),
+            counts=counts, cash_micros=10_460_000, inventory_micros=0, cash_fees_micros=40_000,
+            sdk_wire_and_challenges_verified=True, position_manager_rpc_targets_verified=True,
+            collateral_budget_buys_rejected_without_key=True, duplicate_receipts_idempotent=True,
+            delayed_order_recovered_without_key=True, closed_market_held=True,
+            offline_replay_identical=True, credential_canaries_absent=True, live_orders=0)))
+    finally:
+        for server, worker in servers:
+            server.shutdown(); server.server_close(); worker.join(timeout=3)

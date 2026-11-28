@@ -51,11 +51,11 @@ impl AuthorizationContext {
                 && self.generation != 0,
             "authorization context",
         )?;
-        require(
-            self.exchange == address(crate::CTF_EXCHANGE)?
-                || self.exchange == address(crate::NEG_RISK_EXCHANGE)?,
-            "authorization exchange",
-        )
+        self.positions()?;
+        Ok(())
+    }
+    pub(crate) fn positions(&self) -> Result<crate::PositionLedger> {
+        crate::PositionLedger::for_exchange(self.exchange)
     }
     pub(crate) fn negative_risk(&self) -> Result<bool> {
         Ok(self.exchange == address(crate::NEG_RISK_EXCHANGE)?)
@@ -71,11 +71,12 @@ impl AuthorizationContext {
         }
         Ok(ids)
     }
-    fn domain(&self) -> Domain {
-        Domain {
+    fn domain(&self) -> Result<Domain> {
+        Ok(Domain {
+            version: self.positions()?.domain_version(),
             chain_id: 137,
             exchange: self.exchange,
-        }
+        })
     }
     fn order(&self) -> Result<Order> {
         self.validate()?;
@@ -101,7 +102,7 @@ impl AuthorizationContext {
         })
     }
     pub fn digest(&self) -> Result<Word> {
-        pm_sign::order_digest(&self.domain(), &self.order()?)
+        pm_sign::order_digest(&self.domain()?, &self.order()?)
             .map_err(|_| Error::Field("challenge digest"))
     }
 }
@@ -151,10 +152,10 @@ impl AuthorizationChallenge {
         let order = context.order()?;
         let signature = context
             .wallet_signer
-            .sign(&context.domain(), &order, signer)?;
+            .sign(&context.domain()?, &order, signer)?;
         context
             .wallet_signer
-            .verify(&context.domain(), &order, &signature, &context.signer)?;
+            .verify(&context.domain()?, &order, &signature, &context.signer)?;
         Ok(Self {
             receipt: ChallengeReceipt {
                 context,
@@ -321,7 +322,8 @@ pub fn verify_authorizations(
 ) -> Result<AuthorizationOutcome> {
     binding.validate()?;
     require(
-        binding.version == expected.wallet_signer.authorization_version(),
+        binding.version == expected.wallet_signer.authorization_version()
+            && binding.balances.positions == expected.positions()?,
         "authorization signer policy differs",
     )?;
     evidence.challenge.validate(expected)?;

@@ -305,9 +305,22 @@ fields, stale time, failed refreshes and closed markets hold new orders.
 An observed closure stays latched; cancellation/recovery remain available.
 
 Gamma `version="v1"` selects `clobTokenIds`; `"v2"` selects `positionIds`.
-The latter requires ExchangeV3/PositionManager support, which is not implemented.
-The existing CTFExchangeV2 domain version 2 is a different version concept.
-Both schemas are parsed, but unsupported settlement routes cannot place orders.
+For a new V2-position account, use `init-clob` with `protocol_version: 3` and
+`exchange: "0xe3333700ca9d93003f00f0f71f8515005f6c00aa"`. This explicit identity
+selects the ExchangeV3 signing domain, PositionManager balance/operator reads,
+pUSD allowance to ExchangeV3 and matching settlement receipts. It supports EOA,
+owner and session signing. Existing accounts keep their CTF identity and ledger;
+there is no automatic conversion or rebinding. Account `protocol_version` names
+the exchange signing version, distinct from Gamma's market version.
+
+The V3 path supports GTD BUY and GTD/FAK/FOK SELL. V3 FAK/FOK BUY is rejected
+before loading a signing key: those orders target collateral, while this engine's
+progress and reservation model currently targets shares. Order `size` continues
+to mean shares. Fees are reserved separately and booked from actual receipt
+amounts. Live placement remains disabled, and CLOB balance-cache refresh and
+live acceptance have not been qualified. See the
+[V3 design and scope](docs/EXCHANGE_V3.md) and
+[independent V3 evidence](docs/evidence/v3/README.md).
 
 Public raw responses are committed under `DIR/evidence/<sha256>.bin` before their
 normalized journal records. Back up the entire directory. Missing/corrupt evidence
@@ -318,8 +331,8 @@ authority. See [market evidence](docs/evidence/markets/README.md) and run
 
 Current live blockers: credential rotation/revocation, operator-controlled wallet
 and real-order authorization evidence, live session scope/expiry checks, live signing/hash acceptance and
-verification of authenticated discovery and balances, ExchangeV3/PositionManager
-support, heartbeat/kill controls, continuous feeds,
+verification of authenticated discovery and balances, V3 collateral-budget buys,
+CLOB balance-cache refresh, heartbeat/kill controls, continuous feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
 charged fees by itself. New order submission still accepts only loopback destinations

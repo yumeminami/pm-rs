@@ -222,6 +222,10 @@ impl Account {
             .unwrap_or(crate::identity::Identity::legacy()?);
         identity.validate()?;
         require(
+            identity.protocol_version != 3 || opening.version >= 4,
+            "ExchangeV3 requires authenticated account",
+        )?;
+        require(
             (opening.version == 5) != identity.wallet_signer.is_owner(),
             "session signer requires account format 5",
         )?;
@@ -293,13 +297,16 @@ impl Account {
         ))
     }
     pub fn reserve(&self, input: &Input) -> Result<Reservation> {
+        let intent = input.intent()?;
+        self.identity
+            .positions()?
+            .check_order_kind(intent.side(), intent.order_type())?;
         self.market_order_allowed(input)?;
         require(!self.orders.contains_key(&input.id), "duplicate intent")?;
         require(
             self.opening.version >= 2 || (input.cash_fee_cap == 0 && input.share_fee_cap == 0),
             "legacy account does not support fee caps",
         )?;
-        let intent = input.intent()?;
         let tick = match &self.market {
             Some(m) => m.meta()?.tick,
             None => Price::from_decimal_str(&self.opening.tick)?,

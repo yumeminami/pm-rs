@@ -53,6 +53,39 @@ fn python_buy_and_sell_vectors_use_actual_amounts_and_one_fee_per_allocation() {
     }
 }
 #[test]
+fn v3_reuses_verified_event_abi_but_never_another_exchanges_receipt() {
+    for side in [Side::Buy, Side::Sell] {
+        let (mut proof, mut expected) = fixture(side);
+        for reading in &mut proof.readings {
+            change(&mut reading.receipt, |v| {
+                for log in v["result"]["logs"].as_array_mut().unwrap() {
+                    log["address"] = json!(pm_venue::EXCHANGE_V3);
+                }
+            });
+        }
+        assert!(verify_receipt(&proof, &expected).is_err());
+        expected.exchange = hex::decode(pm_venue::EXCHANGE_V3.trim_start_matches("0x"))
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let actual = verify_receipt(&proof, &expected).unwrap();
+        assert_eq!(
+            (
+                actual.collateral_micros,
+                actual.quantity_micros,
+                actual.cash_fee_micros
+            ),
+            (2_000_000, 5_000_000, 30_000)
+        );
+        change(&mut proof.readings[1].receipt, |v| {
+            for log in v["result"]["logs"].as_array_mut().unwrap() {
+                log["address"] = json!(CTF_EXCHANGE);
+            }
+        });
+        assert!(verify_receipt(&proof, &expected).is_err());
+    }
+}
+#[test]
 fn canonical_finality_and_provider_agreement_are_required() {
     for fault in [
         "chain",

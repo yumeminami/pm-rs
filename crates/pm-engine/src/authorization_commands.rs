@@ -29,9 +29,10 @@ impl Engine {
             providers: [String; 2],
         }
         let providers: Providers = serde_json::from_slice(&read_input(path)?)?;
-        let rpc = pm_venue::AuthorizationRpc::for_wallet_signer(
+        let rpc = pm_venue::AuthorizationRpc::for_positions(
             &providers.providers,
             self.account.identity.wallet_signer,
+            self.account.identity.positions()?,
         )?;
         self.tick_balances()?;
         self.tick_authorizations()?;

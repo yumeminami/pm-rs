@@ -1127,3 +1127,14 @@ PositionManager accounting/authorization, accepted-order and operator-wallet
 evidence, continuous feeds, orchestration and heartbeat/kill remain outstanding.
 The real direct-network connectivity failure remains unresolved; research HTTP
 samples and loopback peers do not count as a successful live Rust connection.
+
+## ExchangeV3 and PositionManager
+
+The subsequent [V3 design](EXCHANGE_V3.md) adds explicit domain-3 accounts and
+ledger-specific balances, authorizations, receipts and metadata routing while
+preserving the CTF path. Its admission scope is GTD BUY and GTD/FAK/FOK SELL;
+collateral-target FAK/FOK BUY remains rejected. The design was written before
+implementation and records version compatibility and failure behavior.
+See [V3 evidence](evidence/v3/README.md) for independent SDK, RPC and release
+checks. This supersedes the preceding slice's V3 implementation gap, not its
+live qualification, continuous-feed or operating-service limitations.

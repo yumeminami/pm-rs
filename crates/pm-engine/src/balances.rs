@@ -155,6 +155,10 @@ impl Account {
         if let Event::Bind { at, binding } = event {
             require(self.balances.is_none(), "balance providers already bound")?;
             binding.validate()?;
+            require(
+                binding.positions == self.identity.positions()?,
+                "balance position ledger differs",
+            )?;
             return Ok((
                 Tracking {
                     binding: binding.clone(),
