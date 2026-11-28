@@ -29,13 +29,17 @@ adds public market discovery, subscription rollover and explicit paper payouts
 across finite windows. Paired logs now rotate in bounded, verified segments while
 retaining input retry history and the same account. Terminal order objects are
 archived without resetting active quotes, execution identities or funds; cumulative
-order creation can exceed 512 while resident state stays bounded. Long-duration operation,
+order creation can exceed 512 while resident state stays bounded. Paid cycle markets
+and terminal executions now leave the working set while retaining historical
+identity, payout checks and account totals; lifetime history can exceed 128 markets
+and 4096 fills. Long-duration operation,
 execution calibration and live qualification remain incomplete.
 [Run the paired strategy example](docs/PAIRED_PAPER_RUNBOOK.md) or the
 [fixed-market streaming experiment](docs/PAIRED_STREAM_RUNBOOK.md), then the
 [multi-window paper experiment](docs/PAIRED_CYCLE_RUNBOOK.md).
 [Log rotation, recovery and remaining limits](docs/PAIRED_LOG_RUNBOOK.md).
 [Order retention and compatibility](docs/PAIRED_ORDER_RETENTION.md).
+[Settled market history and inspection](docs/PAIRED_MARKET_ARCHIVE_RUNBOOK.md).
 [Paired stream clock correction and replay evidence](docs/evidence/paired-clock/README.md).
 [Source, reproduction and remaining work](docs/STRATEGY_PORT.md).
 It is not ready for live funds.

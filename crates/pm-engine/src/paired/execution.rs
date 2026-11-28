@@ -62,7 +62,9 @@ impl State {
             "paired order boundary",
         )?;
         self.intent(&spec)?;
-        // At most 4096 fills: each may round cash and fee upward by <1 micro.
+        // An order's market stays resident until every order is terminal, so its
+        // fills cannot exceed the 4096 resident rows. Cash and fee each round by
+        // <1 micro per fill, even when other paid markets leave the working set.
         let cash_cap = plus(cost(spec.qty_micros, self.unit(&spec)?)?, 8192)?;
         require(
             cash_cap <= self.execution_budget(spec.market)?,
@@ -145,10 +147,7 @@ impl State {
                 )?
             };
             let row = Row {
-                id: add(
-                    u64::try_from(self.rows.len()).map_err(|_| Error::Invalid("paired rows"))?,
-                    1,
-                )?,
+                id: add(self.execution_count()?, 1)?,
                 order: f.id.get(),
                 market,
                 leg,
@@ -179,6 +178,9 @@ impl State {
             )?;
             if !f.maker {
                 self.venue_mut(market, leg)?.taken = true;
+            }
+            if let Some(h) = &mut self.history {
+                h.last_execution = row.id;
             }
             self.rows.push(row);
         }

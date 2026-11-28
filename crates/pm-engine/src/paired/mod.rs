@@ -1,5 +1,10 @@
 //! Recorded-input, unsigned shared-account strategy execution. No live authority.
 //! A single owner commits concrete decisions before exposing their effects.
+mod archive;
+mod archive_io;
+mod archive_store;
+#[cfg(test)]
+mod archive_tests;
 mod config;
 mod cycle;
 #[cfg(feature = "paired-stream")]

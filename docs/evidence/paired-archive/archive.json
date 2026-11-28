@@ -1,0 +1,335 @@
+{
+  "crash": {
+    "archived_inspection": true,
+    "cash_micros": 179200000,
+    "conflicting_finality_refused": true,
+    "crash": {
+      "continuation_identical": true,
+      "journal_identical": true,
+      "point": "after-paired-market-archive-commit",
+      "recovered": {
+        "execution_retention": {
+          "allocated": 126,
+          "archived": 2,
+          "resident": 124,
+          "resident_limit": 4096
+        },
+        "journal": {
+          "bytes": 3736779,
+          "input_cache_limit": 4096,
+          "segments": 1
+        },
+        "market_archive": {
+          "chain": [
+            144,
+            55,
+            32,
+            210,
+            183,
+            238,
+            157,
+            255,
+            67,
+            229,
+            62,
+            31,
+            114,
+            74,
+            252,
+            196,
+            134,
+            175,
+            100,
+            69,
+            213,
+            53,
+            225,
+            112,
+            182,
+            249,
+            178,
+            212,
+            116,
+            217,
+            79,
+            52
+          ],
+          "executions": 2,
+          "last_execution": 126,
+          "markets": 1,
+          "realized_micros": 1200000
+        },
+        "order_retention": {
+          "allocated_orders": 189,
+          "archived_orders": 3,
+          "resident_limit": 512,
+          "resident_orders": 186,
+          "through": 3
+        },
+        "realized_pnl_micros": 75600000,
+        "sequence": 695,
+        "state_sha256": "a5bb0d2991e3b60713c7a180fe539002f3ffad7413e5246d6ef7ad0396ab903d"
+      },
+      "signal": "SIGKILL"
+    },
+    "engine_sha256": "be878ea4e6158d8e57f48d6f66ff29866002c19ef04101b1228621b963f664db",
+    "final": {
+      "execution_retention": {
+        "allocated": 132,
+        "archived": 6,
+        "resident": 126,
+        "resident_limit": 4096
+      },
+      "journal": {
+        "bytes": 4050877,
+        "input_cache_limit": 4096,
+        "segments": 1
+      },
+      "market_archive": {
+        "chain": [
+          126,
+          154,
+          44,
+          159,
+          106,
+          180,
+          224,
+          120,
+          180,
+          169,
+          184,
+          167,
+          221,
+          43,
+          134,
+          63,
+          162,
+          242,
+          200,
+          215,
+          42,
+          4,
+          17,
+          85,
+          165,
+          249,
+          74,
+          185,
+          169,
+          151,
+          150,
+          113
+        ],
+        "executions": 6,
+        "last_execution": 132,
+        "markets": 3,
+        "realized_micros": 3600000
+      },
+      "order_retention": {
+        "allocated_orders": 198,
+        "archived_orders": 9,
+        "resident_limit": 512,
+        "resident_orders": 189,
+        "through": 9
+      },
+      "realized_pnl_micros": 79200000,
+      "sequence": 727,
+      "state_sha256": "bae4466664498026da514497b54d629b4e7eb214d4c0412e7996fd3f9970f1e8"
+    },
+    "fixture_sha256": "cffdab4ef455b8ecf2be37d78fc18c01da97d6db9f6a7050be0c13f8508f8aed",
+    "journal_sha256": {
+      "seg-00000000000000000001.pmj": "1e725e1b793d6178b2e52eada4975faf3423d6be9096bd7b81ee46ab390fac90"
+    },
+    "lifetime_executions": 132,
+    "lifetime_markets": 66,
+    "measurements": {
+      "apply_s": 13.644,
+      "child_peak_rss_bytes": 21987328,
+      "elapsed_s": 135.036,
+      "machine": "arm64",
+      "platform": "macOS-27.2-arm64-arm-64bit",
+      "scope": "maximum individual child RSS across this scenario; cached local filesystem; synthetic event time"
+    },
+    "network": false,
+    "policy_resimulation": true,
+    "recorded_replay": true,
+    "retry_identical": true,
+    "scope": "paired-settled-market-archive"
+  },
+  "debug": {
+    "archived_inspection": true,
+    "cash_micros": 179200000,
+    "conflicting_finality_refused": true,
+    "engine_sha256": "4bfd25fc9bd5a1a664d3f969d1826edf8ec4baff2c8dc9e4973b414c39e086dd",
+    "final": {
+      "execution_retention": {
+        "allocated": 132,
+        "archived": 6,
+        "resident": 126,
+        "resident_limit": 4096
+      },
+      "journal": {
+        "bytes": 4050877,
+        "input_cache_limit": 4096,
+        "segments": 1
+      },
+      "market_archive": {
+        "chain": [
+          126,
+          154,
+          44,
+          159,
+          106,
+          180,
+          224,
+          120,
+          180,
+          169,
+          184,
+          167,
+          221,
+          43,
+          134,
+          63,
+          162,
+          242,
+          200,
+          215,
+          42,
+          4,
+          17,
+          85,
+          165,
+          249,
+          74,
+          185,
+          169,
+          151,
+          150,
+          113
+        ],
+        "executions": 6,
+        "last_execution": 132,
+        "markets": 3,
+        "realized_micros": 3600000
+      },
+      "order_retention": {
+        "allocated_orders": 198,
+        "archived_orders": 9,
+        "resident_limit": 512,
+        "resident_orders": 189,
+        "through": 9
+      },
+      "realized_pnl_micros": 79200000,
+      "sequence": 727,
+      "state_sha256": "bae4466664498026da514497b54d629b4e7eb214d4c0412e7996fd3f9970f1e8"
+    },
+    "fixture_sha256": "cffdab4ef455b8ecf2be37d78fc18c01da97d6db9f6a7050be0c13f8508f8aed",
+    "journal_sha256": {
+      "seg-00000000000000000001.pmj": "1e725e1b793d6178b2e52eada4975faf3423d6be9096bd7b81ee46ab390fac90"
+    },
+    "lifetime_executions": 132,
+    "lifetime_markets": 66,
+    "measurements": {
+      "apply_s": 13.53,
+      "child_peak_rss_bytes": 21397504,
+      "elapsed_s": 83.473,
+      "machine": "arm64",
+      "platform": "macOS-27.2-arm64-arm-64bit",
+      "scope": "maximum individual child RSS across this scenario; cached local filesystem; synthetic event time"
+    },
+    "network": false,
+    "policy_resimulation": true,
+    "recorded_replay": true,
+    "retry_identical": true,
+    "scope": "paired-settled-market-archive"
+  },
+  "release": {
+    "archived_inspection": true,
+    "cash_micros": 179200000,
+    "conflicting_finality_refused": true,
+    "engine_sha256": "f4bed5733d21a71b7232856486c21238cb7bebec3b84938311a667fd45f46ea6",
+    "final": {
+      "execution_retention": {
+        "allocated": 132,
+        "archived": 6,
+        "resident": 126,
+        "resident_limit": 4096
+      },
+      "journal": {
+        "bytes": 4050877,
+        "input_cache_limit": 4096,
+        "segments": 1
+      },
+      "market_archive": {
+        "chain": [
+          126,
+          154,
+          44,
+          159,
+          106,
+          180,
+          224,
+          120,
+          180,
+          169,
+          184,
+          167,
+          221,
+          43,
+          134,
+          63,
+          162,
+          242,
+          200,
+          215,
+          42,
+          4,
+          17,
+          85,
+          165,
+          249,
+          74,
+          185,
+          169,
+          151,
+          150,
+          113
+        ],
+        "executions": 6,
+        "last_execution": 132,
+        "markets": 3,
+        "realized_micros": 3600000
+      },
+      "order_retention": {
+        "allocated_orders": 198,
+        "archived_orders": 9,
+        "resident_limit": 512,
+        "resident_orders": 189,
+        "through": 9
+      },
+      "realized_pnl_micros": 79200000,
+      "sequence": 727,
+      "state_sha256": "bae4466664498026da514497b54d629b4e7eb214d4c0412e7996fd3f9970f1e8"
+    },
+    "fixture_sha256": "cffdab4ef455b8ecf2be37d78fc18c01da97d6db9f6a7050be0c13f8508f8aed",
+    "journal_sha256": {
+      "seg-00000000000000000001.pmj": "1e725e1b793d6178b2e52eada4975faf3423d6be9096bd7b81ee46ab390fac90"
+    },
+    "lifetime_executions": 132,
+    "lifetime_markets": 66,
+    "measurements": {
+      "apply_s": 5.807,
+      "child_peak_rss_bytes": 16171008,
+      "elapsed_s": 10.477,
+      "machine": "arm64",
+      "platform": "macOS-27.2-arm64-arm-64bit",
+      "scope": "maximum individual child RSS across this scenario; cached local filesystem; synthetic event time"
+    },
+    "network": false,
+    "policy_resimulation": true,
+    "recorded_replay": true,
+    "retry_identical": true,
+    "scope": "paired-settled-market-archive"
+  }
+}

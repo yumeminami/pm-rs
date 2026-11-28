@@ -58,6 +58,25 @@ impl State {
         }
     }
 
+    pub(super) fn retirement_through(&self, cut: u64) -> Option<Retirement> {
+        let waiting = self
+            .orders
+            .values()
+            .filter(|o| o.phase == Phase::Waiting)
+            .map(|o| o.spec.id)
+            .min()
+            .unwrap_or(self.next_id);
+        let through = cut
+            .max(self.retention.as_ref().map_or(0, |r| r.through))
+            .min(waiting.saturating_sub(1));
+        let orders = self.terminal_through(through);
+        if orders.is_empty() {
+            None
+        } else {
+            Some(Retirement { through, orders })
+        }
+    }
+
     fn terminal_through(&self, through: u64) -> Vec<u64> {
         self.orders
             .range(..=through)

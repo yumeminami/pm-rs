@@ -91,8 +91,9 @@ quote alone. Prints older than the latest depth cannot consume its queues.
 Fills immediately debit shared available cash but credit only provisional shares.
 Finality can settle or reverse them; repeated identical finality is idempotent and
 conflicting terminal evidence fails. A reversal cancels any remainder of its order.
-The runtime does not automatically resolve/redeem markets or realize PnL. All
-unresolved costs stay in global strategy risk; elapsed market time releases no
+With a fixed-market configuration, the runtime does not automatically resolve or
+redeem markets or realize PnL. The optional cycle policy adds explicit public-result
+paper payouts. All unresolved costs stay in global strategy risk; elapsed market time releases no
 inventory or cash. [Terminal order objects are archived](PAIRED_ORDER_RETENTION.md)
 when resident history fills, with exact retirement recorded alongside decisions.
 Their original specifications remain in the journal, and execution identities,
@@ -123,6 +124,8 @@ The [paired-stream service](PAIRED_STREAM_RUNBOOK.md) now adds authenticated
 reference ingestion, both public books and durable input provenance to this owner.
 Still required for the complete trading system: current effective parameters,
 settlement availability beyond the finite [cycle experiment](PAIRED_CYCLE_RUNBOOK.md),
-execution/market archival, actual-fill calibration,
+actual-fill calibration,
 standalone strategy/replay artifacts, performance/soak qualification and the live
 gates. This runtime is an executable integration step, not industrial qualification.
+[Settled-market history](PAIRED_MARKET_ARCHIVE_RUNBOOK.md) now reclaims eligible
+cycle markets and executions while retaining one account and historical checks.

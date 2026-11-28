@@ -29,13 +29,15 @@ synchronously, so its I/O can delay the owner and trigger existing source-age
 fences. All history is retained; recovery replays it in bounded segment buffers.
 There is no constant-time recovery or wall-clock stability claim.
 
-Limits still include 512 resident order objects, 4096 executions, 128 markets/256 tokens,
+Limits still include 512 resident order objects, 4096 resident executions, 128 resident markets/256 tokens,
 4096 control IDs per stream session, and 4096 segments. The latter is an upper
 bound of 256 GiB, not a reserved disk budget; disk exhaustion remains a fatal I/O
-error. Monitor actual bytes and disk space. Long paper operation still needs
-execution/market archival, settlement availability, real feed credentials,
-fill calibration and sustained-run evidence. Existing unresolved reference
-reconnect intermittency is not fixed by log rotation.
+error. Monitor actual bytes and disk space. [Settled-market archival](PAIRED_MARKET_ARCHIVE_RUNBOOK.md)
+now removes the lifetime market/execution ceiling when paid holdings qualify for
+retirement. Long paper operation still needs settlement availability, real feed
+credentials, fill calibration and sustained-run evidence. The later
+[clock correction](evidence/paired-clock/README.md) addresses one captured cause
+of false reference fences; log rotation itself makes no timing change.
 
 [Order retention](PAIRED_ORDER_RETENTION.md) now archives terminal owner/matcher
 objects in place. It preserves active quotes, executions and account balances and

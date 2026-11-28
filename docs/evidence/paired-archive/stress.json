@@ -1,0 +1,227 @@
+{
+  "archived_inspection": true,
+  "cash_micros": 3172000000,
+  "conflicting_finality_refused": true,
+  "crash": {
+    "continuation_identical": true,
+    "journal_identical": true,
+    "point": "after-paired-market-archive-commit",
+    "recovered": {
+      "execution_retention": {
+        "allocated": 2016,
+        "archived": 32,
+        "resident": 1984,
+        "resident_limit": 4096
+      },
+      "journal": {
+        "bytes": 14943668,
+        "input_cache_limit": 4096,
+        "segments": 1
+      },
+      "market_archive": {
+        "chain": [
+          254,
+          25,
+          211,
+          193,
+          48,
+          27,
+          138,
+          67,
+          221,
+          40,
+          169,
+          167,
+          58,
+          91,
+          140,
+          234,
+          53,
+          251,
+          25,
+          255,
+          128,
+          168,
+          60,
+          228,
+          93,
+          92,
+          109,
+          234,
+          50,
+          167,
+          15,
+          221
+        ],
+        "executions": 32,
+        "last_execution": 2016,
+        "markets": 1,
+        "realized_micros": 19200000
+      },
+      "order_retention": {
+        "allocated_orders": 189,
+        "archived_orders": 3,
+        "resident_limit": 512,
+        "resident_orders": 186,
+        "through": 3
+      },
+      "realized_pnl_micros": 1209600000,
+      "sequence": 2585,
+      "state_sha256": "0ca3aa6170bd094cbd7df866276570d2336d96a52053a985ac65174f7e77b932"
+    },
+    "signal": "SIGKILL"
+  },
+  "engine_sha256": "09c56d81a573cc39b9896658cfbdf3b7f4f7dc0adb7d25e3ff742a0a37dbfdf5",
+  "final": {
+    "execution_retention": {
+      "allocated": 5120,
+      "archived": 3104,
+      "resident": 2016,
+      "resident_limit": 4096
+    },
+    "journal": {
+      "bytes": 56430400,
+      "input_cache_limit": 4096,
+      "segments": 1
+    },
+    "market_archive": {
+      "chain": [
+        127,
+        209,
+        91,
+        187,
+        202,
+        95,
+        67,
+        69,
+        223,
+        84,
+        67,
+        118,
+        179,
+        52,
+        68,
+        128,
+        248,
+        186,
+        153,
+        223,
+        200,
+        148,
+        19,
+        68,
+        202,
+        191,
+        75,
+        223,
+        190,
+        128,
+        107,
+        206
+      ],
+      "executions": 3104,
+      "last_execution": 5120,
+      "markets": 97,
+      "realized_micros": 1862400000
+    },
+    "order_retention": {
+      "allocated_orders": 480,
+      "archived_orders": 291,
+      "resident_limit": 512,
+      "resident_orders": 189,
+      "through": 291
+    },
+    "realized_pnl_micros": 3072000000,
+    "sequence": 6561,
+    "state_sha256": "9be5101effc31b1a8f756023345238aff151fcca07bc864dcabea8f8561950e6"
+  },
+  "fixture_sha256": "5201ea9387dc7fa3f25c7e4380f1f9926054441a1245cd5be401809338e0aee4",
+  "journal_sha256": {
+    "seg-00000000000000000001.pmj": "672cc09dcc48d5f40f471209087bbafed6c973528afbcdb457037dad50d46716"
+  },
+  "lifetime_executions": 5120,
+  "lifetime_markets": 160,
+  "measurements": {
+    "apply_s": 74.615,
+    "child_peak_rss_bytes": 95125504,
+    "elapsed_s": 478.102,
+    "machine": "arm64",
+    "platform": "macOS-27.2-arm64-arm-64bit",
+    "scope": "maximum individual child RSS across this scenario; cached local filesystem; synthetic event time"
+  },
+  "migration": {
+    "continued": {
+      "execution_retention": {
+        "allocated": 5120,
+        "archived": 3104,
+        "resident": 2016,
+        "resident_limit": 4096
+      },
+      "journal": {
+        "bytes": 69805034,
+        "input_cache_limit": 4096,
+        "segments": 2
+      },
+      "market_archive": {
+        "chain": [
+          126,
+          92,
+          176,
+          52,
+          173,
+          169,
+          122,
+          191,
+          219,
+          25,
+          15,
+          184,
+          17,
+          95,
+          59,
+          35,
+          144,
+          255,
+          116,
+          120,
+          8,
+          21,
+          55,
+          64,
+          23,
+          175,
+          201,
+          158,
+          205,
+          177,
+          126,
+          30
+        ],
+        "executions": 3104,
+        "last_execution": 5120,
+        "markets": 97,
+        "realized_micros": 1862400000
+      },
+      "order_retention": {
+        "allocated_orders": 480,
+        "archived_orders": 291,
+        "resident_limit": 512,
+        "resident_orders": 189,
+        "through": 291
+      },
+      "realized_pnl_micros": 3072000000,
+      "sequence": 6562,
+      "state_sha256": "fe75a117c965513007bc9e706849e51cc13f413221591516cfbab8dabb928b0a"
+    },
+    "legacy_engine_sha256": "13982557d6dbee92aa39ab8346f297e2fc1b47e953b160da68a6d2cc6a590689",
+    "legacy_executions": 4096,
+    "legacy_markets": 128,
+    "legacy_state_sha256": "e205cf6d3daa65f2234e26e6f5d118d5802536dad645165f80cc7acb98de22cd",
+    "old_reader_refused": true
+  },
+  "network": false,
+  "policy_resimulation": true,
+  "recorded_replay": true,
+  "retry_identical": true,
+  "scope": "paired-settled-market-archive"
+}

@@ -79,7 +79,9 @@ and journal limits above. It preserves all events in bounded segments and perfor
 disk checks for retries outside a bounded fingerprint cache. Account state archival
 was still outstanding at that milestone. [Terminal order retention](PAIRED_ORDER_RETENTION.md)
 now also supersedes the lifetime 512-order limit: only resident objects are bounded
-to 512. Execution and market archival remain outstanding; their limits still apply.
+to 512. [Settled-market archival](PAIRED_MARKET_ARCHIVE_DESIGN.md) subsequently
+extends execution and market history beyond those resident limits while retaining
+historical identity and payout checks. Unresolved holdings still cannot retire.
 
 Do not use the last reference price as settlement, synthesize sells to redeem,
 restart the account per window, block HTTP in the serial owner, or silently switch

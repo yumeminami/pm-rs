@@ -235,6 +235,7 @@ fn version_one_replay_does_not_invent_retirement_at_the_new_threshold() {
     s.ingest(&event).unwrap();
     let r = Record {
         paired_event: 1,
+        archive: None,
         retirement: None,
         input: event,
         decisions: s.decide().unwrap(),

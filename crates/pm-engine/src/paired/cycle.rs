@@ -76,7 +76,8 @@ pub struct Payout {
     pub cost_micros: i64,
     pub realized_micros: i64,
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tracked {
     pub metadata: MarketData,
     pub observed_ms: u64,
@@ -121,10 +122,10 @@ impl Cycle {
             .try_fold(0, |sum, p| plus(sum, p.realized_micros))
     }
     #[cfg(feature = "paired-stream")]
-    pub fn resolutions(&self, now: u64) -> Vec<LifecycleRequest> {
+    pub fn resolutions(&self, now: u64, paid: bool) -> Vec<LifecycleRequest> {
         self.markets
             .values()
-            .filter(|m| m.metadata.end_ns / 1_000_000 <= now)
+            .filter(|m| m.metadata.end_ns / 1_000_000 <= now && m.payout.is_some() == paid)
             .map(|m| LifecycleRequest::Resolve {
                 condition: m.metadata.condition,
             })
@@ -165,7 +166,17 @@ impl State {
         require(books.len() <= 8, "paired cycle book capacity")?;
         Ok(books)
     }
-    fn admit(&mut self, c: &mut Cycle, data: MarketData, received: u64) -> Result<()> {
+    fn admit(
+        &mut self,
+        c: &mut Cycle,
+        data: MarketData,
+        received: u64,
+        historical: &super::archive::Historical,
+    ) -> Result<()> {
+        require(
+            !historical.collision,
+            "paired archived market identity reused",
+        )?;
         let id: u64 = data
             .id
             .parse()
@@ -271,6 +282,7 @@ impl State {
         reply: &LifecycleReply,
         received: u64,
         age_ms: u64,
+        historical: &super::archive::Historical,
     ) -> Result<()> {
         require(
             received > 0
@@ -292,9 +304,47 @@ impl State {
                 )?;
                 let data =
                     pm_feeds::discover_market(reply.body.as_bytes(), &c.policy.gamma_origin, slug)?;
-                self.admit(c, data, received)
+                self.admit(c, data, received, historical)
             }
             LifecycleRequest::Resolve { condition } => {
+                if !c
+                    .markets
+                    .values()
+                    .any(|m| m.metadata.condition == *condition)
+                {
+                    let old = historical
+                        .condition
+                        .as_ref()
+                        .filter(|a| a.tracked.metadata.condition == *condition)
+                        .ok_or(Error::Invalid("paired unbound resolution"))?;
+                    require(
+                        old.tracked.metadata.end_ns / 1_000_000 <= received,
+                        "paired early archived resolution read",
+                    )?;
+                    let resolution = pm_feeds::parse_resolution(reply.body.as_bytes(), *condition)?;
+                    let accepted = old
+                        .tracked
+                        .resolution
+                        .as_ref()
+                        .ok_or(Error::Invalid("paired archived resolution missing"))?;
+                    if resolution
+                        .as_ref()
+                        .is_none_or(|r| r.payouts_micros != accepted.payouts_micros)
+                    {
+                        c.halted = true;
+                        return Err(Error::Invalid("paired conflicting archived resolution"));
+                    }
+                    let r =
+                        resolution.ok_or(Error::Invalid("paired archived resolution missing"))?;
+                    require(
+                        r.at_ns >= old.tracked.metadata.end_ns
+                            && received
+                                .checked_mul(1_000_000)
+                                .is_some_and(|ns| r.at_ns <= ns),
+                        "paired archived resolution causality",
+                    )?;
+                    return Ok(());
+                }
                 let m = c
                     .markets
                     .values_mut()
@@ -331,7 +381,11 @@ impl State {
             }
         }
     }
-    pub fn ingest_cycle(&mut self, input: &Input) -> Result<()> {
+    pub fn ingest_cycle(
+        &mut self,
+        input: &Input,
+        historical: &super::archive::Historical,
+    ) -> Result<()> {
         if let Input::CycleStart { policy } = input {
             policy.check()?;
             if let Some(old) = &self.cycle {
@@ -368,7 +422,13 @@ impl State {
         // Admission may allocate/register two instruments: plan it atomically too.
         let mut candidate = self.clone();
         let mut candidate_cycle = c.clone();
-        let result = candidate.observe_cycle(&mut candidate_cycle, reply, *received_ms, *age_ms);
+        let result = candidate.observe_cycle(
+            &mut candidate_cycle,
+            reply,
+            *received_ms,
+            *age_ms,
+            historical,
+        );
         let fault = if result.is_ok() {
             *self = candidate;
             c = candidate_cycle;

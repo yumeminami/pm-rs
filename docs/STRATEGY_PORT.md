@@ -163,6 +163,7 @@ strategy system. Paired recorded-input execution, durable recovery and policy
 resimulation are implemented. The [paired-stream service](PAIRED_STREAM_RUNBOOK.md)
 adds authenticated reference facts, both public books and durable control sessions.
 The optional [cycle policy](PAIRED_CYCLE_RUNBOOK.md) now discovers and rotates finite
-market windows and accounts for explicit paper payouts. Parameter management,
-long-duration archival, standalone package, calibration and live gates remain
+market windows and accounts for explicit paper payouts. [Settled-market archival](PAIRED_MARKET_ARCHIVE_RUNBOOK.md)
+preserves the account beyond the resident market/execution limits. Parameter management,
+soak qualification, standalone package, calibration and live gates remain
 required. See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md).

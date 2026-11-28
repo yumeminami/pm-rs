@@ -57,8 +57,10 @@ Automatically pruning all replayed old records would change historical decisions
 and digests. A new input type would require callers to renumber recorded batches.
 An explicit versioned operation in an existing input record avoids those issues.
 
-This change does not archive executions or markets: the existing 4096 execution,
-128 market and 256 instrument bounds remain. It does not authorize live trading
+Order retention alone does not archive executions or markets. The later
+[settled-market archive](PAIRED_MARKET_ARCHIVE_RUNBOOK.md) removes eligible paid
+markets and terminal rows; the resident 4096 execution, 128 market and 256
+instrument bounds remain. It does not authorize live trading
 or dropping real exchange evidence. Recovery still reads the complete journal.
 Retention allocates bounded ID vectors and scans bounded maps on the single owner;
 it adds no I/O, thread, wall-clock dependency or unbounded tombstone collection.
@@ -81,8 +83,9 @@ Retention is automatic on new `paired-apply` and `paired-serve` inputs. No confi
 change, extra input sequence, account reset or manual compaction is needed.
 `paired-info` and controller INFO expose `order_retention`: `resident_orders`,
 `resident_limit`, `allocated_orders`, `archived_orders` and `through`. The `orders`
-object contains resident orders, not the complete lifetime history. All execution
-rows remain available. Full historical order specifications, decisions and inputs
+object contains resident orders, not the complete lifetime history. Execution
+inspection across settled-market retirement is described in that runbook. Full
+historical order specifications, decisions and inputs
 remain in the original verified journal segments. Do not delete old segments.
 
 Reproduce active churn and process recovery with:

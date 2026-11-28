@@ -392,3 +392,188 @@ fn verified_deficits_are_shared_and_a_discarded_clone_cannot_mutate_the_owner() 
         0
     );
 }
+
+#[test]
+fn retired_inventory_exports_terminal_fees_and_preserves_other_holds() {
+    let mut book = PortfolioBook::new(
+        Micros::new(10_000_000),
+        &[
+            (instrument("1"), Micros::new(0)),
+            (instrument("2"), Micros::new(0)),
+        ],
+        2,
+        2,
+    )
+    .unwrap();
+    let first = Execution::new(
+        Side::Buy,
+        Micros::new(4_000_000),
+        Qty::new(10_000_000).unwrap(),
+        Micros::new(20_000),
+        Micros::new(30_000),
+    )
+    .unwrap();
+    let second = execution(Side::Buy, 2_000_000, 5_000_000, 5_000);
+    book.observe(
+        instrument("1"),
+        key(1),
+        first,
+        Settlement::Final,
+        Evidence::Direct,
+    )
+    .unwrap();
+    book.observe(
+        instrument("2"),
+        key(2),
+        second,
+        Settlement::Provisional,
+        Evidence::Direct,
+    )
+    .unwrap();
+    book.redeem(instrument("1"), Micros::new(1_000_000))
+        .unwrap();
+    let mut control = book.clone();
+    let before = (
+        book.cash().unwrap(),
+        book.available_cash().unwrap(),
+        book.settled_cash(),
+        book.cash_fees(),
+    );
+    let archived = book.retire_redeemed(&[instrument("1")]).unwrap();
+    assert_eq!(
+        (
+            book.cash().unwrap(),
+            book.available_cash().unwrap(),
+            book.settled_cash(),
+            book.cash_fees()
+        ),
+        before
+    );
+    assert_eq!(book.settled_cash().micros(), 15_950_000);
+    assert_eq!(book.available_cash().unwrap().micros(), 13_945_000);
+    assert_eq!(archived.inventories.len(), 1);
+    let (id, payout, fees) = archived.inventories.first().unwrap();
+    assert_eq!(*id, instrument("1"));
+    assert_eq!(
+        (payout.shares_micros, payout.cash_micros, fees.micros()),
+        (9_970_000, 9_970_000, 30_000)
+    );
+    assert_eq!(archived.trades.len(), 1);
+    let (execution_key, row) = archived.trades.first().unwrap();
+    assert_eq!(*execution_key, key(1));
+    assert_eq!(row.trade().execution(), first);
+    assert_eq!(row.trade().state(), Some(Settlement::Final));
+    assert!(book.ledger(instrument("1")).is_err());
+    assert!(book.trade(&key(1)).is_none());
+    assert_eq!(book.len(), 1);
+    assert_eq!(
+        book.instruments().collect::<Vec<_>>(),
+        vec![instrument("2")]
+    );
+    for account in [&mut book, &mut control] {
+        account
+            .observe(
+                instrument("2"),
+                key(2),
+                second,
+                Settlement::Reversed,
+                Evidence::Direct,
+            )
+            .unwrap();
+    }
+    assert_eq!(book.cash().unwrap(), control.cash().unwrap());
+    assert_eq!(book.cash_fees(), control.cash_fees());
+    assert_eq!(book.cash().unwrap().micros(), 15_950_000);
+    assert_eq!(book.cash_fees().micros(), 20_000);
+    // The owner must check durable history before admitting this fresh identity.
+    book.register(instrument("3")).unwrap();
+    book.observe(
+        instrument("3"),
+        key(3),
+        execution(Side::Buy, 1_000_000, 2_000_000, 0),
+        Settlement::Final,
+        Evidence::Direct,
+    )
+    .unwrap();
+    assert_eq!(book.cash().unwrap().micros(), 14_950_000);
+    assert_eq!(book.len(), 2);
+}
+
+#[test]
+fn retirement_refuses_unpaid_mixed_duplicate_and_unknown_sets_atomically() {
+    let mut book = account(10_000_000);
+    let fill = execution(Side::Buy, 2_000_000, 5_000_000, 20_000);
+    book.observe(
+        instrument("1"),
+        key(1),
+        fill,
+        Settlement::Provisional,
+        Evidence::Direct,
+    )
+    .unwrap();
+    assert_eq!(
+        book.retire_redeemed(&[instrument("1")]),
+        Err(PortfolioError::Unsettled)
+    );
+    book.observe(
+        instrument("1"),
+        key(1),
+        fill,
+        Settlement::Final,
+        Evidence::Direct,
+    )
+    .unwrap();
+    assert_eq!(
+        book.retire_redeemed(&[instrument("1")]),
+        Err(PortfolioError::Unsettled)
+    );
+    let payout = book.redeem(instrument("1"), Micros::new(500_000)).unwrap();
+    let cash = (
+        book.cash().unwrap(),
+        book.available_cash().unwrap(),
+        book.settled_cash(),
+        book.cash_fees(),
+    );
+    for (ids, error) in [
+        (
+            vec![instrument("1"), instrument("2")],
+            PortfolioError::Unsettled,
+        ),
+        (
+            vec![instrument("1"), instrument("1")],
+            PortfolioError::DuplicateInstrument,
+        ),
+        (
+            vec![instrument("1"), instrument("99")],
+            PortfolioError::UnknownInstrument,
+        ),
+        (vec![], PortfolioError::UnknownInstrument),
+    ] {
+        assert_eq!(book.retire_redeemed(&ids), Err(error));
+        assert_eq!(
+            (
+                book.cash().unwrap(),
+                book.available_cash().unwrap(),
+                book.settled_cash(),
+                book.cash_fees()
+            ),
+            cash
+        );
+        assert_eq!(book.len(), 1);
+        assert_eq!(book.instruments().count(), 2);
+        assert_eq!(
+            book.redeem(instrument("1"), Micros::new(500_000)).unwrap(),
+            payout
+        );
+    }
+    book.redeem(instrument("2"), Micros::new(0)).unwrap();
+    let archived = book
+        .retire_redeemed(&[instrument("1"), instrument("2")])
+        .unwrap();
+    assert_eq!(archived.inventories.len(), 2);
+    assert_eq!(archived.trades.len(), 1);
+    assert_eq!(book.cash().unwrap(), cash.0);
+    assert!(book.is_empty());
+    assert_eq!(book.instruments().count(), 0);
+    assert!(book.redeem(instrument("1"), Micros::new(500_000)).is_err());
+}

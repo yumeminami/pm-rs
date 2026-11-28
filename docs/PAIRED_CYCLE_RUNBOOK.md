@@ -86,16 +86,16 @@ and all prior execution identities remain in the same account.
 
 ## Limits and evidence
 
-This is a finite experiment: 128 markets, 256 tokens, 512 resident order objects
-and 4096 fills. [Terminal order retention](PAIRED_ORDER_RETENTION.md) allows lifetime
-order creation beyond 512 without replacing the account or matcher. Active orders
-and execution identities remain bounded. New market admission stops at registry
-capacity; order/execution capacity fails closed. [Paired log rotation](PAIRED_LOG_RUNBOOK.md) removes the cumulative
+Resident limits are 128 markets, 256 tokens, 512 order objects and 4096 fills.
+[Terminal order retention](PAIRED_ORDER_RETENTION.md) allows lifetime order creation
+beyond 512 without replacing the account or matcher. [Settled-market archival](PAIRED_MARKET_ARCHIVE_RUNBOOK.md)
+also permits more lifetime markets and executions while preserving historical
+identity and payout checks. Unresolved holdings remain resident; new admission
+and execution still fail at their capacity bounds. [Paired log rotation](PAIRED_LOG_RUNBOOK.md) removes the cumulative
 100,000-input/64 MiB stop: logs retain up to 4096 segments of at most 64 MiB each,
-and old input retries are checked from disk. Accounting history is never evicted
-and cash is never reset to extend a run. Account bounds can still be reached before
-a day of operation. Execution/market archival, long-duration operation and fill calibration
-remain unfinished. This does not qualify the system for unattended live trading.
+and old input retries are checked from disk. The journal retains accounting history
+and cash is never reset to extend a run. Long-duration operation and fill calibration
+remain unqualified. This does not qualify the system for unattended live trading.
 
 The [design](PAIRED_CYCLE_DESIGN.md) links official API contracts. A public Gamma
 read of `btc-updown-5m-1795879800` succeeded; its exact body is

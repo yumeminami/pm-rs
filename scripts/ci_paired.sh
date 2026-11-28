@@ -14,6 +14,7 @@ cargo test --workspace --features pm-engine/paired-paper,pm-engine/paper --locke
 cargo build -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --output "$reports/debug.json"
 python3 scripts/smoke_paired_retention.py --binary target/debug/pm-engine --output "$reports/retention-debug.json"
+python3 scripts/smoke_paired_archive.py --binary target/debug/pm-engine --output "$reports/archive-debug.json"
 if [[ $log_stress == 1 ]]; then
     python3 scripts/smoke_paired_log.py --binary target/debug/pm-engine --output "$reports/log-debug.json"
 fi
@@ -22,6 +23,7 @@ cargo test --release -p pm-ledger --test portfolio --locked
 cargo build --release -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --output "$reports/release.json"
 python3 scripts/smoke_paired_retention.py --output "$reports/retention-release.json"
+python3 scripts/smoke_paired_archive.py --output "$reports/archive-release.json"
 cargo test --release -p pm-journal --lib --test segmented_kill --locked
 if [[ $log_stress == 1 ]]; then
     python3 scripts/smoke_paired_log.py --output "$reports/log-release.json"
@@ -38,6 +40,12 @@ retention = [json.loads((root/f"retention-{p}.json").read_text()) for p in ("deb
 for report in retention: report.pop("engine_sha256")
 assert retention[0] == retention[1]
 print("paired order retention debug/release states identical")
+archive = [json.loads((root/f"archive-{p}.json").read_text()) for p in ("debug", "release")]
+for report in archive:
+    report.pop("engine_sha256")
+    report.pop("measurements")
+assert archive[0] == archive[1]
+print("paired market archive debug/release states identical")
 if (root/"log-debug.json").exists():
     reports = [json.loads((root/f"log-{p}.json").read_text()) for p in ("debug", "release")]
     for report in reports:
@@ -48,6 +56,7 @@ PY
 cargo build -p pm-engine --features paired-paper,fault-injection --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --crash --output "$reports/crash.json"
 python3 scripts/smoke_paired_retention.py --binary target/debug/pm-engine --crash --output "$reports/retention-crash.json"
+python3 scripts/smoke_paired_archive.py --binary target/debug/pm-engine --crash --output "$reports/archive-crash.json"
 if [[ $log_stress == 1 ]]; then
     python3 scripts/smoke_paired_log.py --binary target/debug/pm-engine --crash --output "$reports/log-crash.json"
 fi

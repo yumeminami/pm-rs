@@ -197,6 +197,7 @@ impl Row {
 }
 #[derive(Clone)]
 pub struct State {
+    pub history: Option<super::archive::History>,
     pub cycle: Option<super::cycle::Cycle>,
     pub sources: Option<super::sources::Sources>,
     pub config: Config,
@@ -258,6 +259,7 @@ impl State {
             }
         }
         Ok(Self {
+            history: None,
             cycle: None,
             sources: None,
             ledger: PortfolioBook::new(
@@ -476,7 +478,16 @@ impl State {
         }
         Ok(())
     }
+    #[cfg(test)]
     pub fn ingest(&mut self, event: &Event) -> Result<()> {
+        self.ingest_with_history(event, &super::archive::Historical::default())
+    }
+    pub(super) fn ingest_with_history(
+        &mut self,
+        event: &Event,
+        historical: &super::archive::Historical,
+    ) -> Result<()> {
+        historical.check(self, event)?;
         require(
             event.sequence == add(self.sequence, 1)?
                 && event.at_ms >= self.now
@@ -489,7 +500,7 @@ impl State {
             event.input,
             Input::CycleStart { .. } | Input::CycleReply { .. }
         ) {
-            self.ingest_cycle(&event.input)?;
+            self.ingest_cycle(&event.input, historical)?;
             return self.advance();
         }
         if matches!(
@@ -605,12 +616,25 @@ impl State {
                 execution,
                 reversed,
             } => {
-                let row = self
-                    .rows
-                    .iter()
-                    .find(|r| r.id == *execution)
-                    .ok_or(Error::Invalid("paired unknown execution"))?
-                    .clone();
+                let row = self.rows.iter().find(|r| r.id == *execution).cloned();
+                if row.is_none() {
+                    let old = historical
+                        .execution
+                        .as_ref()
+                        .filter(|r| r.id == *execution)
+                        .ok_or(Error::Invalid("paired unknown execution"))?;
+                    require(
+                        old.status
+                            == if *reversed {
+                                Finality::Reversed
+                            } else {
+                                Finality::Final
+                            },
+                        "paired conflicting archived finality",
+                    )?;
+                    return self.advance();
+                }
+                let row = row.ok_or(Error::Invalid("paired missing execution"))?;
                 let state = if *reversed {
                     Settlement::Reversed
                 } else {

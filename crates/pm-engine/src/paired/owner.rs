@@ -14,6 +14,8 @@ const INPUT_CACHE: usize = 4096;
 pub struct Record {
     pub paired_event: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<super::archive::Record>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retirement: Option<super::retention::Retirement>,
     pub input: Event,
     pub decisions: Decisions,
@@ -39,7 +41,7 @@ fn payload<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     require(bytes.len() <= 950_000, "paired record bound")?;
     Ok(bytes)
 }
-fn hash<T: Serialize>(value: &T) -> Result<[u8; 32]> {
+pub(super) fn hash<T: Serialize>(value: &T) -> Result<[u8; 32]> {
     Ok(pm_codec::sha256(&serde_json::to_vec(value)?))
 }
 pub(super) fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
@@ -65,11 +67,16 @@ fn remember(seen: &mut BTreeMap<u64, [u8; 32]>, sequence: u64, fingerprint: [u8;
 }
 impl State {
     fn execution_changes(&self, previous: &[Row]) -> Vec<Row> {
+        let mut old = previous.iter().peekable();
         self.rows
             .iter()
-            .enumerate()
-            .filter(|(i, row)| previous.get(*i) != Some(*row))
-            .map(|(_, row)| row.clone())
+            .filter(|row| {
+                while old.peek().is_some_and(|p| p.id < row.id) {
+                    old.next();
+                }
+                old.peek().is_none_or(|p| *p != *row)
+            })
+            .cloned()
             .collect()
     }
     fn balances(&self) -> Result<serde_json::Value> {
@@ -124,38 +131,90 @@ impl State {
                 .ok_or(Error::Invalid("paired state object"))?
                 .insert("order_retention".into(), serde_json::to_value(retention)?);
         }
+        if let Some(history) = &self.history {
+            value
+                .as_object_mut()
+                .ok_or(Error::Invalid("paired state object"))?
+                .insert("market_archive".into(), serde_json::to_value(history)?);
+        }
         hash(&value)
     }
+    #[cfg(any(test, feature = "paired-stream"))]
     pub fn plan(&self, event: Event) -> Result<(Self, Record)> {
+        let (next, record, _) =
+            self.plan_archived(event, &super::archive::Historical::default())?;
+        Ok((next, record))
+    }
+    pub(super) fn plan_archived(
+        &self,
+        event: Event,
+        historical: &super::archive::Historical,
+    ) -> Result<(Self, Record, Option<super::archive::Capsule>)> {
         let mut next = self.clone();
-        next.ingest(&event)?;
-        let retirement = next.retirement();
+        next.ingest_with_history(&event, historical)?;
+        let candidate = next.archive_candidate();
+        let retirement = next.retirement_for_archive(candidate);
         if let Some(r) = &retirement {
             next.retire(r)?;
         }
         let decisions = next.decide()?;
+        let executions = next.execution_changes(&self.rows);
+        let capsule = candidate.map(|id| next.capsule(id)).transpose()?;
+        if let Some(c) = &capsule {
+            next.archive(c)?;
+        }
         let r = Record {
-            paired_event: if retirement.is_some() { 2 } else { 1 },
+            paired_event: if next.history.is_some() {
+                3
+            } else if retirement.is_some() {
+                2
+            } else {
+                1
+            },
+            archive: capsule.as_ref().map(|c| c.record()).transpose()?,
             retirement,
             input: event,
             decisions,
-            executions: next.execution_changes(&self.rows),
+            executions,
             after: next.digest()?,
         };
-        Ok((next, r))
+        Ok((next, r, capsule))
     }
+    #[cfg(test)]
     pub fn replay(&mut self, r: &Record, resim: bool) -> Result<()> {
+        self.replay_archived(r, resim, &super::archive::Historical::default())
+            .map(|_| ())
+    }
+    pub(super) fn replay_archived(
+        &mut self,
+        r: &Record,
+        resim: bool,
+        historical: &super::archive::Historical,
+    ) -> Result<Option<super::archive::Capsule>> {
         require(
-            matches!(
-                (r.paired_event, r.retirement.is_some()),
-                (1, false) | (2, true)
-            ),
+            match r.paired_event {
+                1 => r.retirement.is_none() && r.archive.is_none() && self.history.is_none(),
+                2 => r.retirement.is_some() && r.archive.is_none() && self.history.is_none(),
+                3 => self.history.is_some() || r.archive.is_some(),
+                _ => false,
+            },
             "paired event schema",
         )?;
         let previous = self.rows.clone();
-        self.ingest(&r.input)?;
+        self.ingest_with_history(&r.input, historical)?;
+        if r.paired_event == 3 && resim {
+            let candidate = self.archive_candidate();
+            require(
+                candidate == r.archive.as_ref().map(|a| a.market),
+                "paired resimulation archive mismatch",
+            )?;
+            require(
+                self.retirement_for_archive(candidate) == r.retirement,
+                "paired resimulation retirement mismatch",
+            )?;
+        }
         if let Some(retirement) = &r.retirement {
-            if resim {
+            if resim && r.paired_event != 3 {
                 require(
                     self.retirement().as_ref() == Some(retirement),
                     "paired resimulation retirement mismatch",
@@ -175,10 +234,31 @@ impl State {
             self.execution_changes(&previous) == r.executions,
             "paired execution evidence mismatch",
         )?;
-        require(self.digest()? == r.after, "paired state mismatch")
+        let capsule = r
+            .archive
+            .as_ref()
+            .map(|a| self.capsule(a.market))
+            .transpose()?;
+        if let Some(c) = &capsule {
+            require(
+                c.record()?
+                    == *r
+                        .archive
+                        .as_ref()
+                        .ok_or(Error::Invalid("paired archive record"))?,
+                "paired archive evidence mismatch",
+            )?;
+            self.archive(c)?;
+        }
+        require(self.digest()? == r.after, "paired state mismatch")?;
+        Ok(capsule)
     }
 }
+
 pub struct Owner {
+    // Fields drop in declaration order: remove the derived cache while the
+    // journal's exclusive directory lock is still held by the writer.
+    archive_index: super::archive_store::Store,
     writer: SegmentedWriter,
     pub state: State,
     stop: pm_journal::StopFence,
@@ -207,6 +287,7 @@ impl Owner {
         let (mut writer, _) = SegmentedWriter::open(dir, 1, LiveBound::Fresh)?;
         commit(&mut writer, 515, &bytes)?;
         Ok(Self {
+            archive_index: super::archive_store::Store::new(dir),
             writer,
             state,
             stop,
@@ -225,6 +306,7 @@ impl Owner {
         let mut state: Option<State> = None;
         let mut seen = BTreeMap::new();
         let mut latest = None;
+        let mut archive_index = super::archive_store::Store::new(dir);
         for index in 0..writer.segment_count() {
             let bytes = writer.read_segment(index)?;
             let mut tail = bytes.as_slice();
@@ -242,10 +324,16 @@ impl Owner {
                     }
                     13 => {
                         let r: Record = parse(frame.payload)?;
-                        state
+                        let state = state
                             .as_mut()
-                            .ok_or(Error::Invalid("paired missing opening"))?
-                            .replay(&r, resim)?;
+                            .ok_or(Error::Invalid("paired missing opening"))?;
+                        let historical =
+                            super::archive_io::historical(state, &r.input, &mut archive_index)?;
+                        if let Some(capsule) = state.replay_archived(&r, resim, &historical)? {
+                            let prepared =
+                                archive_index.prepare(&capsule.keys()?, capsule.bytes()?)?;
+                            archive_index.publish(prepared)?;
+                        }
                         remember(&mut seen, r.input.sequence, hash(&r.input)?);
                         latest = Some(r.decisions);
                     }
@@ -255,6 +343,7 @@ impl Owner {
         }
         Ok(Self {
             writer,
+            archive_index,
             state: state.ok_or(Error::Invalid("paired missing opening"))?,
             stop,
             seen,
@@ -262,6 +351,7 @@ impl Owner {
         })
     }
     pub fn apply(&mut self, event: Event) -> Result<()> {
+        self.archive_index.check()?;
         self.stop.check()?;
         let fingerprint = hash(&event)?;
         if let Some(old) = self.seen.get(&event.sequence) {
@@ -273,7 +363,13 @@ impl Owner {
                 "paired conflicting/unknown archived retry",
             );
         }
-        let (next, r) = self.state.plan(event)?;
+        let historical =
+            super::archive_io::historical(&self.state, &event, &mut self.archive_index)?;
+        let (next, r, capsule) = self.state.plan_archived(event, &historical)?;
+        let prepared = capsule
+            .as_ref()
+            .map(|c| self.archive_index.prepare(&c.keys()?, c.bytes()?))
+            .transpose()?;
         let bytes = payload(&r)?;
         self.stop.check()?;
         commit(&mut self.writer, 13, &bytes)?;
@@ -281,15 +377,17 @@ impl Owner {
         if r.retirement.is_some() {
             crate::checkpoint("after-paired-retirement-commit")?;
         }
-        if next.rows.len() > self.state.rows.len() {
+        if r.archive.is_some() {
+            crate::checkpoint("after-paired-market-archive-commit")?;
+        }
+        if next.execution_count()? > self.state.execution_count()? {
             crate::checkpoint("after-paired-fill-commit")?;
         }
-        if next.cycle.as_ref().map_or(0, |c| {
-            c.markets.values().filter(|m| m.payout.is_some()).count()
-        }) > self.state.cycle.as_ref().map_or(0, |c| {
-            c.markets.values().filter(|m| m.payout.is_some()).count()
-        }) {
+        if next.settled_market_count()? > self.state.settled_market_count()? {
             crate::checkpoint("after-paired-payout-commit")?;
+        }
+        if let Some(prepared) = prepared {
+            self.archive_index.publish(prepared)?;
         }
         remember(&mut self.seen, r.input.sequence, fingerprint);
         self.latest = Some(r.decisions);
@@ -329,6 +427,7 @@ impl Owner {
         Ok(result)
     }
     pub(super) fn info(&self, resim: bool) -> Result<serde_json::Value> {
+        self.archive_index.check()?;
         let mut value = serde_json::json!({"mode":"paired-paper","strategy_driven":true,
             "input":if self.state.sources.is_some() {"recorded-stream"} else {"recorded-normalized"},"calibration":"uncalibrated","finality":"explicit-simulated-evidence",
             "live_authority":false,"resimulation_verified":resim,"policy":self.state.config.policy,
@@ -348,19 +447,32 @@ impl Owner {
             object.insert("lifecycle".into(), serde_json::to_value(cycle)?);
             object.insert(
                 "realized_pnl_micros".into(),
-                serde_json::json!(cycle.realized()?),
+                serde_json::json!(self.state.realized()?),
             );
             object.insert(
                 "finality".into(),
                 serde_json::json!("public-resolution-paper-model-v1"),
             );
         }
+        if let Some(history) = &self.state.history {
+            value
+                .as_object_mut()
+                .ok_or(Error::Invalid("paired info object"))?
+                .insert("market_archive".into(), serde_json::to_value(history)?);
+            value.as_object_mut().ok_or(Error::Invalid("paired info object"))?.insert("execution_retention".into(),serde_json::json!({"resident_limit":super::state::EXECUTION_LIMIT,"resident":self.state.rows.len(),"archived":history.executions,"allocated":history.last_execution}));
+        }
         Ok(value)
+    }
+    pub(super) fn archive_lookup(
+        &mut self,
+        key: super::archive::Key,
+    ) -> Result<Option<super::archive::Capsule>> {
+        super::archive_io::lookup(&mut self.archive_index, &key)
     }
     #[cfg(feature = "paired-stream")]
     pub(super) fn control_info(&self) -> Result<serde_json::Value> {
         // A journal can hold thousands of records/control IDs. Keep socket
-        // replies bounded; offline paired-info/resim retain the complete history.
+        // replies bounded; archived records have explicit inspection commands.
         let mut value = self.info(false)?;
         let v = value
             .as_object_mut()
@@ -374,7 +486,7 @@ impl Owner {
         v.insert("orders".into(), serde_json::to_value(recent_orders)?);
         v.insert("executions".into(), serde_json::to_value(recent_rows)?);
         v.remove("latest_decisions");
-        v.insert("record_window".into(),serde_json::json!({"limit":64,"order_count":self.state.orders.len(),"execution_count":self.state.rows.len()}));
+        v.insert("record_window".into(),serde_json::json!({"limit":64,"order_count":self.state.orders.len(),"execution_count":self.state.execution_count()?}));
         if let Some(s) = v
             .get_mut("sources")
             .and_then(serde_json::Value::as_object_mut)
@@ -402,6 +514,22 @@ pub fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
         ("paired-serve",[sources,socket])=>return super::service::serve(Owner::load(dir,false)?,Path::new(sources),Path::new(socket)),
         ("paired-init",[file])=>Owner::init(dir,serde_json::from_slice(&read(Path::new(file),1_048_576)?)?)?,
         ("paired-info"|"paired-resim",[])=>Owner::load(dir,resim)?,
+        ("paired-archive",[ordinal])=>{
+            let ordinal=ordinal.parse().map_err(|_|Error::Invalid("paired archive ordinal"))?;
+            let mut owner=Owner::load(dir,false)?;
+            let capsule=owner.archive_lookup(super::archive::Key::Ordinal(ordinal))?.ok_or(Error::Invalid("paired archive not found"))?;
+            return Ok(serde_json::to_string(&capsule)?);
+        },
+        ("paired-execution",[id])=>{
+            let id=id.parse().map_err(|_|Error::Invalid("paired execution id"))?;
+            let mut owner=Owner::load(dir,false)?;
+            if let Some(row)=owner.state.rows.iter().find(|r|r.id==id) {
+                return Ok(serde_json::to_string(&serde_json::json!({"archived":false,"execution":row}))?);
+            }
+            let capsule=owner.archive_lookup(super::archive::Key::Execution(id))?.ok_or(Error::Invalid("paired execution not found"))?;
+            let row=capsule.executions.iter().find(|r|r.id==id).ok_or(Error::Invalid("paired archive execution identity"))?;
+            return Ok(serde_json::to_string(&serde_json::json!({"archived":true,"archive_ordinal":capsule.ordinal,"execution":row}))?);
+        },
         ("paired-apply",[file])=>{
             let batch:Batch=serde_json::from_slice(&read(Path::new(file),16_777_216)?)?;
             require(batch.version==1 && !batch.events.is_empty() && batch.events.len()<=4096,"paired input batch schema/bound")?;
@@ -409,7 +537,7 @@ pub fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
             for event in batch.events {owner.apply(event)?;}
             owner
         }
-        _=>return Err(Error::Invalid("paired-init DIR CONFIG.json | paired-apply DIR EVENTS.json | paired-info DIR | paired-resim DIR")),
+        _=>return Err(Error::Invalid("paired-init DIR CONFIG.json | paired-apply DIR EVENTS.json | paired-info DIR | paired-resim DIR | paired-archive DIR ORDINAL | paired-execution DIR ID")),
     };
     owner.view(resim)
 }

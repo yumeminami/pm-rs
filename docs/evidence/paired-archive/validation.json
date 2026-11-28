@@ -1,0 +1,106 @@
+{
+  "base_commit": "23fa095b939ac9138d6982c8f2d0cb06bfb11636",
+  "binaries": {
+    "default_restored": {
+      "bytes": 7525128,
+      "local_path": "/Users/a32107/polymarket/pm-rs/target/release/pm-engine",
+      "sha256": "7afbd3612eb3431db0648d0fc75e7b9fca0bc3ff2f65f42666ea92f54066bb11"
+    },
+    "fault_injection": {
+      "bytes": 9307208,
+      "local_path": "/tmp/pm-paired-archive-fault-release/pm-engine",
+      "sha256": "09c56d81a573cc39b9896658cfbdf3b7f4f7dc0adb7d25e3ff742a0a37dbfdf5"
+    },
+    "paired_paper": {
+      "bytes": 9287960,
+      "local_path": "/tmp/pm-paired-archive-offline-release/pm-engine",
+      "sha256": "f4bed5733d21a71b7232856486c21238cb7bebec3b84938311a667fd45f46ea6"
+    },
+    "paired_stream": {
+      "bytes": 10257032,
+      "local_path": "/tmp/pm-paired-archive-stream-release/pm-engine",
+      "sha256": "d07a00b7b710707dfaf69a78b5e258b83d08a152c3e9cff6bd447691ed69fb16"
+    }
+  },
+  "ci_job_timeout_minutes": 40,
+  "codec_release": {
+    "result": "passed",
+    "rust_pass_events": 2,
+    "sha256": "a3129b31cb70eacf6a71bb611c14fd4ae5f0badcd5e983a0ccfc39fb845a23bb"
+  },
+  "date": "2026-11-29",
+  "default_dependency_budget": {
+    "direct": 16,
+    "normal_tree": 100
+  },
+  "dependency_manifests_changed": false,
+  "gates": {
+    "base": {
+      "command": "bash scripts/ci.sh",
+      "ignored_tests": [
+        "kill_full_matrix",
+        "random_differential_full"
+      ],
+      "local_log": "/tmp/pm-paired-archive-ci-base.log",
+      "log_write_span_seconds": 292.244,
+      "result": "passed",
+      "rust_pass_events": 508,
+      "sha256": "b8ddb5a6c951bc1f8a496c41ff63f0e30259b6fd25d9856c2cdc4969640bc52e"
+    },
+    "paired": {
+      "command": "bash scripts/ci_paired.sh",
+      "ignored_tests": [
+        "kill_full_matrix",
+        "random_differential_full"
+      ],
+      "local_log": "/tmp/pm-paired-archive-ci-paired.log",
+      "log_write_span_seconds": 888.726,
+      "result": "passed",
+      "rust_pass_events": 607,
+      "sha256": "a57bdc5b05a3e765bbf90ee4117b10f34f21cf94f425f29d05d6fda03f922171"
+    },
+    "stream": {
+      "command": "bash scripts/ci_paired_stream.sh",
+      "ignored_tests": [
+        "kill_full_matrix",
+        "random_differential_full"
+      ],
+      "local_log": "/tmp/pm-paired-archive-ci-stream.log",
+      "log_write_span_seconds": 330.095,
+      "result": "passed",
+      "rust_pass_events": 628,
+      "sha256": "82846e96de03a9a3b4bd840506775731d07879e8fcd4bd9e901610c8f0d3a6f7"
+    }
+  },
+  "host": {
+    "cpu": "Apple M4",
+    "machine": "arm64",
+    "memory_bytes": 17179869184,
+    "platform": "macOS-27.2-arm64-arm-64bit"
+  },
+  "initial_development_stress": {
+    "engine_sha256": "8805fa2c92fd1fc69777cf581787d22c9f5effc9712bf210d0ef5d8ef6bf35e4",
+    "final_state_unchanged": true,
+    "fixture_unchanged": true,
+    "journal_unchanged": true,
+    "migration_unchanged": true
+  },
+  "limits": [
+    "Local macOS execution, not Linux validation.",
+    "Synthetic normalized inputs/local peers; no real order or transaction sent.",
+    "Synthetic event time, not a multi-day continuous wall-clock soak.",
+    "Real feed entitlement, public result transport and fill calibration remain unqualified.",
+    "Capacity still applies to unresolved resident holdings and finite disk history.",
+    "Recovery replays complete history; no latency, throughput or constant-time recovery SLO.",
+    "Existing opt-in random_differential_full and kill_full_matrix remain ignored.",
+    "Large log-only/100000-input fixtures and optional wall-clock rollover extension were not repeated.",
+    "Optional stream dependency-budget exception is unchanged."
+  ],
+  "reports": {
+    "archive.json": "65e7380cb9264ec12ff45e54b3f9e7fb22cae85facdd07081e10bd061d8897e7",
+    "regressions.json": "6689059bb7caa0a6ded0d61a1cadd9448a50d7229ab5b6b1112269ac8bb04b4b",
+    "stress.json": "59c86de77a2ebcc4c94be313d0f9bc2046270c49a42e373f9c0007003bcc7549"
+  },
+  "rustc": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "source_diff_excluding_this_evidence_sha256": "87e1ea408d30c9b4bde80ae75a5840da72f5e22519b7a6c316e7f32d28eb25fc"
+}

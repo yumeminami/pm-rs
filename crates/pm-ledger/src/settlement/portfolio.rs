@@ -1,11 +1,12 @@
 //! One authoritative cash asset and separate instrument inventories.
 //! Reuse Trade's settlement algebra; bind identity and commit all changes atomically.
-//! See docs/PAIRED_STRATEGY_RUNTIME.md. Capacity bounds never evict terminal evidence.
+//! Default capacity bounds never evict evidence. Opt-in retirement requires an
+//! owner with durable identity lookup; see docs/PAIRED_MARKET_ARCHIVE_DESIGN.md.
 use super::{
     Asset, Effect, Evidence, Execution, Settlement, SettlementError, SettlementLedger, Trade,
 };
 use crate::ExecutionKey;
-use alloc::collections::BTreeMap;
+use alloc::{collections::BTreeMap, vec::Vec};
 use pm_types::{InstrumentId, Micros, TypesError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,6 +43,13 @@ pub struct Redemption {
 pub struct PortfolioTrade {
     instrument: InstrumentId,
     trade: Trade,
+}
+/// Complete retired evidence. The caller must durably retain these identities,
+/// finalities and amounts before publishing removal from its working set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortfolioArchive {
+    pub inventories: Vec<(InstrumentId, Redemption, Micros)>,
+    pub trades: Vec<(ExecutionKey, PortfolioTrade)>,
 }
 impl PortfolioTrade {
     pub fn instrument(&self) -> InstrumentId {
@@ -90,7 +98,8 @@ impl PortfolioBook {
             execution_capacity,
         })
     }
-    /// Register a newly discovered instrument; never create or reset inventory.
+    /// Register a newly discovered instrument; never reset a resident inventory.
+    /// Callers using retirement must also check their durable historical index.
     pub fn register(&mut self, instrument: InstrumentId) -> Result<()> {
         if self.inventories.contains_key(&instrument) {
             return Err(PortfolioError::DuplicateInstrument);
@@ -137,6 +146,53 @@ impl PortfolioBook {
     }
     pub fn is_empty(&self) -> bool {
         self.trades.is_empty()
+    }
+    /// Remove redeemed, empty inventories and their terminal execution objects.
+    /// Cash (including all fees and other instruments' provisional holds) stays
+    /// unchanged. This is not an eviction policy or an identity-reuse permit:
+    /// the journal owner must check retired identities before register/observe.
+    pub fn retire_redeemed(&mut self, instruments: &[InstrumentId]) -> Result<PortfolioArchive> {
+        if instruments.is_empty() || instruments.len() > self.inventories.len() {
+            return Err(PortfolioError::UnknownInstrument);
+        }
+        let mut inventories = Vec::new();
+        for &id in instruments {
+            if inventories.iter().any(|(old, _, _)| *old == id) {
+                return Err(PortfolioError::DuplicateInstrument);
+            }
+            let shares = self
+                .inventories
+                .get(&id)
+                .ok_or(PortfolioError::UnknownInstrument)?;
+            let redemption = self.redemptions.get(&id).ok_or(PortfolioError::Unsettled)?;
+            if shares.settled != 0 || shares.debit != 0 || shares.credit != 0 {
+                return Err(PortfolioError::Unsettled);
+            }
+            inventories.push((id, *redemption, Micros::new(shares.fees)));
+        }
+        let mut trades = Vec::new();
+        for (&key, &row) in &self.trades {
+            if instruments.contains(&row.instrument) {
+                if !matches!(
+                    row.trade.state(),
+                    Some(Settlement::Final | Settlement::Reversed)
+                ) {
+                    return Err(PortfolioError::Unsettled);
+                }
+                trades.push((key, row));
+            }
+        }
+        for &id in instruments {
+            self.inventories.remove(&id);
+            self.redemptions.remove(&id);
+        }
+        for (key, _) in &trades {
+            self.trades.remove(key);
+        }
+        Ok(PortfolioArchive {
+            inventories,
+            trades,
+        })
     }
     /// Authority is supplied by the caller. No price, elapsed time or stream fact
     /// establishes that authority here. Persist the evidence before visibility.

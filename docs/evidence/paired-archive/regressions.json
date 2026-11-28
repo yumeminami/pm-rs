@@ -1,0 +1,838 @@
+{
+  "cycle": {
+    "cycle-crash": {
+      "binary_sha256": "fce00b4f1e89b7ee4fd731ec436fcda3cd2d4740f55e985efca7688839e99e94",
+      "execution_count": 1,
+      "final_state_sha256": "4112825c360850abc226206a5ccac2d7b690f81403744d8f11535b2e14eab03d",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "profile": "crash",
+      "public_get_count": 2
+    },
+    "cycle-debug": {
+      "binary_sha256": "67026b2c85574ce48fcd0fada4dbe025f9371e60644cd3a29740e0e5d2e297d9",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 32.26,
+      "execution_count": 2,
+      "final_state_sha256": "b0815ca944a02432d36eadf561d3b66b35a4099e9496aeb5898082bf352fb37c",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true,
+      "sampled_local_clock_checked": true
+    },
+    "cycle-release": {
+      "binary_sha256": "d07a00b7b710707dfaf69a78b5e258b83d08a152c3e9cff6bd447691ed69fb16",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 25.73,
+      "execution_count": 2,
+      "final_state_sha256": "c5947956c54118e63b7b3c68adc5e57780554e127537a9480a9b19f4300aab9f",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true,
+      "sampled_local_clock_checked": true
+    }
+  },
+  "paired": {
+    "crash": {
+      "calibration": "uncalibrated",
+      "engine_sha256": "be878ea4e6158d8e57f48d6f66ff29866002c19ef04101b1228621b963f664db",
+      "network": false,
+      "results": [
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "maker-optimistic",
+          "state_sha256": "3e1241c04be16abb1b24d17a36f74b9b225fadc15b563ecf1548470f1ecd474f"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "maker-conservative",
+          "state_sha256": "3f50f6b162bde548415535554ebf9c83a76e93f35e00fa6c4e06b0fce5d82580"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "taker-final",
+          "state_sha256": "2b2a1ae918a46db8958c3aed2182f33c9418b2d29fff50b464a67873a1a7850c"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "taker-reversed",
+          "state_sha256": "ec956934690c739d7fd1412df0ca9448cc471c05803c3eacdf6cd84950be7e9f"
+        },
+        {
+          "events": 8,
+          "executions": 0,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "gap-restart",
+          "state_sha256": "6bae440fc5c589a4b9a4ce0fc2e6b140b52e36e3421e0dfde27135428d47acdf"
+        },
+        {
+          "events": 5,
+          "executions": 0,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "one-cash-owner",
+          "state_sha256": "d2760ada9e5ebf805db4dd70d87d1ccff1a9fd6c1949e356260437985e2bae61"
+        },
+        {
+          "executions": 1,
+          "retry_identical": true,
+          "scenario": "after-paired-commit",
+          "signal": "SIGKILL",
+          "state_sha256": "a01fb374d741cc50f3716bf1e81d970a7e6faf08502717742ad9953dd18b3ef9"
+        },
+        {
+          "executions": 1,
+          "retry_identical": true,
+          "scenario": "after-paired-fill-commit",
+          "signal": "SIGKILL",
+          "state_sha256": "a01fb374d741cc50f3716bf1e81d970a7e6faf08502717742ad9953dd18b3ef9"
+        }
+      ],
+      "scope": "recorded-input-paired-paper"
+    },
+    "debug": {
+      "calibration": "uncalibrated",
+      "engine_sha256": "4bfd25fc9bd5a1a664d3f969d1826edf8ec4baff2c8dc9e4973b414c39e086dd",
+      "network": false,
+      "results": [
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "maker-optimistic",
+          "state_sha256": "3e1241c04be16abb1b24d17a36f74b9b225fadc15b563ecf1548470f1ecd474f"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "maker-conservative",
+          "state_sha256": "3f50f6b162bde548415535554ebf9c83a76e93f35e00fa6c4e06b0fce5d82580"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "taker-final",
+          "state_sha256": "2b2a1ae918a46db8958c3aed2182f33c9418b2d29fff50b464a67873a1a7850c"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "taker-reversed",
+          "state_sha256": "ec956934690c739d7fd1412df0ca9448cc471c05803c3eacdf6cd84950be7e9f"
+        },
+        {
+          "events": 8,
+          "executions": 0,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "gap-restart",
+          "state_sha256": "6bae440fc5c589a4b9a4ce0fc2e6b140b52e36e3421e0dfde27135428d47acdf"
+        },
+        {
+          "events": 5,
+          "executions": 0,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "one-cash-owner",
+          "state_sha256": "d2760ada9e5ebf805db4dd70d87d1ccff1a9fd6c1949e356260437985e2bae61"
+        }
+      ],
+      "scope": "recorded-input-paired-paper"
+    },
+    "release": {
+      "calibration": "uncalibrated",
+      "engine_sha256": "f4bed5733d21a71b7232856486c21238cb7bebec3b84938311a667fd45f46ea6",
+      "network": false,
+      "results": [
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "maker-optimistic",
+          "state_sha256": "3e1241c04be16abb1b24d17a36f74b9b225fadc15b563ecf1548470f1ecd474f"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "maker-conservative",
+          "state_sha256": "3f50f6b162bde548415535554ebf9c83a76e93f35e00fa6c4e06b0fce5d82580"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "taker-final",
+          "state_sha256": "2b2a1ae918a46db8958c3aed2182f33c9418b2d29fff50b464a67873a1a7850c"
+        },
+        {
+          "events": 10,
+          "executions": 1,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "taker-reversed",
+          "state_sha256": "ec956934690c739d7fd1412df0ca9448cc471c05803c3eacdf6cd84950be7e9f"
+        },
+        {
+          "events": 8,
+          "executions": 0,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "gap-restart",
+          "state_sha256": "6bae440fc5c589a4b9a4ce0fc2e6b140b52e36e3421e0dfde27135428d47acdf"
+        },
+        {
+          "events": 5,
+          "executions": 0,
+          "resimulation_identical": true,
+          "retry_identical": true,
+          "scenario": "one-cash-owner",
+          "state_sha256": "d2760ada9e5ebf805db4dd70d87d1ccff1a9fd6c1949e356260437985e2bae61"
+        }
+      ],
+      "scope": "recorded-input-paired-paper"
+    },
+    "retention-crash": {
+      "crash": {
+        "continuation_identical": true,
+        "journal_identical": true,
+        "point": "after-paired-retirement-commit",
+        "recovered": {
+          "balances": {
+            "available_cash": 87983616,
+            "cash_fees": 0,
+            "exposure_cash": 96000000,
+            "inventories": [
+              {
+                "available": 0,
+                "exposure": 10000000,
+                "leg": "up",
+                "market": 1,
+                "settled": 0
+              },
+              {
+                "available": 0,
+                "exposure": 0,
+                "leg": "down",
+                "market": 1,
+                "settled": 0
+              }
+            ],
+            "reserved_cash": 8016384,
+            "settled_cash": 100000000
+          },
+          "executions": [
+            {
+              "at_ms": 1000250,
+              "cash": 4000000,
+              "fee": 0,
+              "id": 1,
+              "leg": "up",
+              "maker": true,
+              "market": 1,
+              "order": 1,
+              "price_pips": 4000,
+              "shares": 10000000,
+              "status": "provisional"
+            }
+          ],
+          "resident_orders": 66,
+          "retention": {
+            "allocated_orders": 257,
+            "archived_orders": 191,
+            "resident_limit": 512,
+            "resident_orders": 66,
+            "through": 191
+          },
+          "sequence": 769,
+          "state_sha256": "7ba3ca1ce32806d9283f7c47c5f3d9d863e87ce393e075f8c180b0df01994c87"
+        },
+        "signal": "SIGKILL"
+      },
+      "engine_sha256": "be878ea4e6158d8e57f48d6f66ff29866002c19ef04101b1228621b963f664db",
+      "final": {
+        "balances": {
+          "available_cash": 92000000,
+          "cash_fees": 0,
+          "exposure_cash": 92000000,
+          "inventories": [
+            {
+              "available": 20000000,
+              "exposure": 20000000,
+              "leg": "up",
+              "market": 1,
+              "settled": 20000000
+            },
+            {
+              "available": 0,
+              "exposure": 0,
+              "leg": "down",
+              "market": 1,
+              "settled": 0
+            }
+          ],
+          "reserved_cash": 0,
+          "settled_cash": 92000000
+        },
+        "executions": [
+          {
+            "at_ms": 1000250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 1,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 1,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          },
+          {
+            "at_ms": 1037750,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 2,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 302,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "reversed"
+          },
+          {
+            "at_ms": 1075250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 3,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 603,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          }
+        ],
+        "resident_orders": 150,
+        "retention": {
+          "allocated_orders": 1103,
+          "archived_orders": 953,
+          "resident_limit": 512,
+          "resident_orders": 150,
+          "through": 953
+        },
+        "sequence": 3309,
+        "state_sha256": "a8b6d4bf389d63fd4e0e5dfd440b83662620cb8d6c1ac0865008314f4357ec9c"
+      },
+      "fixture_sha256": "e4c6a3abcbf6d7b2cf2e03b5285c687e90122251e7c9d549124e2223c2de7503",
+      "network": false,
+      "pending": {
+        "balances": {
+          "available_cash": 88000000,
+          "cash_fees": 0,
+          "exposure_cash": 88000000,
+          "inventories": [
+            {
+              "available": 10000000,
+              "exposure": 30000000,
+              "leg": "up",
+              "market": 1,
+              "settled": 10000000
+            },
+            {
+              "available": 0,
+              "exposure": 0,
+              "leg": "down",
+              "market": 1,
+              "settled": 0
+            }
+          ],
+          "reserved_cash": 0,
+          "settled_cash": 96000000
+        },
+        "executions": [
+          {
+            "at_ms": 1000250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 1,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 1,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "provisional"
+          },
+          {
+            "at_ms": 1037750,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 2,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 302,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "provisional"
+          },
+          {
+            "at_ms": 1075250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 3,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 603,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          }
+        ],
+        "resident_orders": 150,
+        "retention": {
+          "allocated_orders": 1103,
+          "archived_orders": 953,
+          "resident_limit": 512,
+          "resident_orders": 150,
+          "through": 953
+        },
+        "sequence": 3305,
+        "state_sha256": "87c4f254b3557c9d7752a2c2e3aff788593ac360daa7ccf7b56ebb876a790a8d"
+      },
+      "policy_resimulation": true,
+      "recorded_replay": true,
+      "retry_identical": true,
+      "scope": "paired-terminal-order-retention"
+    },
+    "retention-debug": {
+      "engine_sha256": "4bfd25fc9bd5a1a664d3f969d1826edf8ec4baff2c8dc9e4973b414c39e086dd",
+      "final": {
+        "balances": {
+          "available_cash": 92000000,
+          "cash_fees": 0,
+          "exposure_cash": 92000000,
+          "inventories": [
+            {
+              "available": 20000000,
+              "exposure": 20000000,
+              "leg": "up",
+              "market": 1,
+              "settled": 20000000
+            },
+            {
+              "available": 0,
+              "exposure": 0,
+              "leg": "down",
+              "market": 1,
+              "settled": 0
+            }
+          ],
+          "reserved_cash": 0,
+          "settled_cash": 92000000
+        },
+        "executions": [
+          {
+            "at_ms": 1000250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 1,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 1,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          },
+          {
+            "at_ms": 1037750,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 2,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 302,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "reversed"
+          },
+          {
+            "at_ms": 1075250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 3,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 603,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          }
+        ],
+        "resident_orders": 150,
+        "retention": {
+          "allocated_orders": 1103,
+          "archived_orders": 953,
+          "resident_limit": 512,
+          "resident_orders": 150,
+          "through": 953
+        },
+        "sequence": 3309,
+        "state_sha256": "a8b6d4bf389d63fd4e0e5dfd440b83662620cb8d6c1ac0865008314f4357ec9c"
+      },
+      "fixture_sha256": "e4c6a3abcbf6d7b2cf2e03b5285c687e90122251e7c9d549124e2223c2de7503",
+      "network": false,
+      "pending": {
+        "balances": {
+          "available_cash": 88000000,
+          "cash_fees": 0,
+          "exposure_cash": 88000000,
+          "inventories": [
+            {
+              "available": 10000000,
+              "exposure": 30000000,
+              "leg": "up",
+              "market": 1,
+              "settled": 10000000
+            },
+            {
+              "available": 0,
+              "exposure": 0,
+              "leg": "down",
+              "market": 1,
+              "settled": 0
+            }
+          ],
+          "reserved_cash": 0,
+          "settled_cash": 96000000
+        },
+        "executions": [
+          {
+            "at_ms": 1000250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 1,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 1,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "provisional"
+          },
+          {
+            "at_ms": 1037750,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 2,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 302,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "provisional"
+          },
+          {
+            "at_ms": 1075250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 3,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 603,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          }
+        ],
+        "resident_orders": 150,
+        "retention": {
+          "allocated_orders": 1103,
+          "archived_orders": 953,
+          "resident_limit": 512,
+          "resident_orders": 150,
+          "through": 953
+        },
+        "sequence": 3305,
+        "state_sha256": "87c4f254b3557c9d7752a2c2e3aff788593ac360daa7ccf7b56ebb876a790a8d"
+      },
+      "policy_resimulation": true,
+      "recorded_replay": true,
+      "retry_identical": true,
+      "scope": "paired-terminal-order-retention"
+    },
+    "retention-release": {
+      "engine_sha256": "f4bed5733d21a71b7232856486c21238cb7bebec3b84938311a667fd45f46ea6",
+      "final": {
+        "balances": {
+          "available_cash": 92000000,
+          "cash_fees": 0,
+          "exposure_cash": 92000000,
+          "inventories": [
+            {
+              "available": 20000000,
+              "exposure": 20000000,
+              "leg": "up",
+              "market": 1,
+              "settled": 20000000
+            },
+            {
+              "available": 0,
+              "exposure": 0,
+              "leg": "down",
+              "market": 1,
+              "settled": 0
+            }
+          ],
+          "reserved_cash": 0,
+          "settled_cash": 92000000
+        },
+        "executions": [
+          {
+            "at_ms": 1000250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 1,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 1,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          },
+          {
+            "at_ms": 1037750,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 2,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 302,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "reversed"
+          },
+          {
+            "at_ms": 1075250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 3,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 603,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          }
+        ],
+        "resident_orders": 150,
+        "retention": {
+          "allocated_orders": 1103,
+          "archived_orders": 953,
+          "resident_limit": 512,
+          "resident_orders": 150,
+          "through": 953
+        },
+        "sequence": 3309,
+        "state_sha256": "a8b6d4bf389d63fd4e0e5dfd440b83662620cb8d6c1ac0865008314f4357ec9c"
+      },
+      "fixture_sha256": "e4c6a3abcbf6d7b2cf2e03b5285c687e90122251e7c9d549124e2223c2de7503",
+      "network": false,
+      "pending": {
+        "balances": {
+          "available_cash": 88000000,
+          "cash_fees": 0,
+          "exposure_cash": 88000000,
+          "inventories": [
+            {
+              "available": 10000000,
+              "exposure": 30000000,
+              "leg": "up",
+              "market": 1,
+              "settled": 10000000
+            },
+            {
+              "available": 0,
+              "exposure": 0,
+              "leg": "down",
+              "market": 1,
+              "settled": 0
+            }
+          ],
+          "reserved_cash": 0,
+          "settled_cash": 96000000
+        },
+        "executions": [
+          {
+            "at_ms": 1000250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 1,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 1,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "provisional"
+          },
+          {
+            "at_ms": 1037750,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 2,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 302,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "provisional"
+          },
+          {
+            "at_ms": 1075250,
+            "cash": 4000000,
+            "fee": 0,
+            "id": 3,
+            "leg": "up",
+            "maker": true,
+            "market": 1,
+            "order": 603,
+            "price_pips": 4000,
+            "shares": 10000000,
+            "status": "final"
+          }
+        ],
+        "resident_orders": 150,
+        "retention": {
+          "allocated_orders": 1103,
+          "archived_orders": 953,
+          "resident_limit": 512,
+          "resident_orders": 150,
+          "through": 953
+        },
+        "sequence": 3305,
+        "state_sha256": "87c4f254b3557c9d7752a2c2e3aff788593ac360daa7ccf7b56ebb876a790a8d"
+      },
+      "policy_resimulation": true,
+      "recorded_replay": true,
+      "retry_identical": true,
+      "scope": "paired-terminal-order-retention"
+    }
+  },
+  "stream": {
+    "crash": {
+      "app_pings": 0,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": true,
+      "engine_sha256": "fce00b4f1e89b7ee4fd731ec436fcda3cd2d4740f55e985efca7688839e99e94",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": false,
+      "private_file_checked": true,
+      "provider_failure_parked": false,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "sampled_local_clock_checked": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": false,
+      "server_ping_pongs": 2,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    },
+    "debug": {
+      "app_pings": 0,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": false,
+      "engine_sha256": "67026b2c85574ce48fcd0fada4dbe025f9371e60644cd3a29740e0e5d2e297d9",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": true,
+      "private_file_checked": true,
+      "provider_failure_parked": true,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "sampled_local_clock_checked": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": true,
+      "server_ping_pongs": 4,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    },
+    "release": {
+      "app_pings": 1,
+      "authenticated_then_subscribed": true,
+      "committed_fill_sigkill": false,
+      "engine_sha256": "d07a00b7b710707dfaf69a78b5e258b83d08a152c3e9cff6bd447691ed69fb16",
+      "exact_price_input": true,
+      "exposure_cash": 6000000,
+      "live_orders_sent": false,
+      "offline_network_feature_absent": true,
+      "offline_resimulation_identical": true,
+      "one_shared_account_fill": true,
+      "opposite_book_retained": true,
+      "private_file_checked": true,
+      "provider_failure_parked": true,
+      "real_credentials_used": false,
+      "restarted_paused": true,
+      "sampled_local_clock_checked": true,
+      "secret_canaries_absent": true,
+      "sequence_gap_reconnected": true,
+      "server_ping_pongs": 4,
+      "shares": 10000000,
+      "stale_session_rejected": true
+    }
+  }
+}

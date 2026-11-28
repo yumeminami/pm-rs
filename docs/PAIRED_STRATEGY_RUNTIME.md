@@ -99,10 +99,10 @@ later event does not roll back previously committed events in a batch.
 
 The current owner allocates and clones bounded state per event. It is synchronous
 and may block on file reads/fsync; it makes no latency or throughput claim. Limits
-are 128 fixed markets, 256 instruments, 512 resident order objects, 4096 executions,
+are 128 resident markets, 256 instruments, 512 resident order objects, 4096 resident executions,
 3600 observations per reference series, 4096 journal segments of at most 64 MiB each,
 16 MiB/4096 events per input file and 950000 bytes per journal payload. Capacity
-fails closed and never evicts an execution or outstanding inventory. Input identity
+fails closed and never forgets an execution identity or outstanding inventory. Input identity
 checks use a 4096-entry cache with immutable-log lookup for older retries. The
 [cycle policy](PAIRED_CYCLE_RUNBOOK.md) adds market discovery and paper resolution;
 effective parameter changes are not runtime events.
@@ -116,6 +116,13 @@ New inputs can continue an old journal; old executables refuse it after the firs
 version 2 record. INFO `orders` now means resident objects, and `order_retention`
 reports resident, archived and lifetime allocated counts. Control `order_count`
 also means resident objects; its displayed order window remains limited to 64.
+
+[Settled-market archival](PAIRED_MARKET_ARCHIVE_DESIGN.md) adds version 3 records
+that bind a canonical capsule derived from paid resident state. A verified derived
+disk index supplies old identities and terminal facts after those objects leave
+memory. Cash, cumulative PnL and lifetime execution IDs continue in the same account.
+Version 1/2 prefixes keep their previous replay semantics; old readers refuse
+version 3. The runbook describes historical inspection and remaining resource bounds.
 
 See [the runnable contract and example](PAIRED_PAPER_RUNBOOK.md). The streaming
 owner appends a session start, obtains fresh coverage, then accepts an explicit resume.

@@ -14,8 +14,8 @@ use pm_types::{Micros, Qty, Side, TypesError};
 mod settlement;
 mod trades;
 pub use settlement::{
-    Effect, Evidence, Execution, PortfolioBook, PortfolioError, PortfolioTrade, Redemption,
-    Settlement, SettlementError, SettlementLedger, Trade,
+    Effect, Evidence, Execution, PortfolioArchive, PortfolioBook, PortfolioError, PortfolioTrade,
+    Redemption, Settlement, SettlementError, SettlementLedger, Trade,
 };
 pub use trades::{ExecutionBook, ExecutionKey};
 
