@@ -72,6 +72,16 @@ snapshots. HTTP Retry-After is honored up to 600 seconds; larger or malformed
 intervals park the worker. Server pings are answered and an application pong is
 required within 30 seconds of a ping.
 
+The service samples current UTC after dequeuing each input and checks it against
+bounded monotonic intervals. INFO's `local_clock` shows the sample, anchor and
+limits: 50 ms pair uncertainty, a 30-second maximum anchor age, and refresh after
+15 seconds of valid elapsed time. Backward UTC, larger pair discrepancies and stale
+anchors stop the service; restart still requires new snapshots and an explicit
+Resume. This local check does not qualify exchange time or authorize live sends.
+The recorded `received_ms <= event.at_ms` and queue-age checks remain strict.
+See [clock design](PAIRED_CLOCK_DESIGN.md) for the reproduced false resnapshot and
+its independent regression test.
+
 The owner samples all link statuses as one recorded input before arrivals,
 queued messages, clock ticks and controls. Old queued generations cannot restore
 coverage. A reference gap clears price history and cancels quotes while retaining

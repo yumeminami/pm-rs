@@ -16,7 +16,7 @@ use std::{
     io::Read,
     os::unix::fs::MetadataExt,
     path::Path,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
 #[derive(Deserialize)]
@@ -195,19 +195,8 @@ pub fn serve(mut owner: Owner, source_file: &Path, socket: &Path) -> Result<Stri
             .join(credential_path)
     };
     let secrets = credentials(&credential_path, uid)?;
-    // Capture Instant before wall time and retain fractional milliseconds.
-    // Rounding both base and elapsed separately can put the owner one ms behind
-    // its own input receipt time and spuriously fence valid loopback/live data.
-    let start = Instant::now();
-    let base = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| Error::Invalid("paired wall clock"))?
-        .max(Duration::from_millis(owner.state.now));
-    let now = || {
-        ms(base
-            .checked_add(start.elapsed())
-            .ok_or(Error::Invalid("paired clock overflow"))?)
-    };
+    let clock = super::service_clock::Clock::new(owner.state.now)?;
+    let now = || clock.now();
     if let Some(policy) = &cycle_policy {
         owner.input(
             now()?,
@@ -323,7 +312,12 @@ pub fn serve(mut owner: Owner, source_file: &Path, socket: &Path) -> Result<Stri
             let id = request.request_id.clone();
             let shutdown = matches!(request.action, pm_ctl::Action::Shutdown { .. });
             let response = if matches!(request.action, pm_ctl::Action::Info) {
-                pm_ctl::Response::success(&id, owner.control_info()?)
+                let mut value = owner.control_info()?;
+                value
+                    .as_object_mut()
+                    .ok_or(Error::Invalid("paired control info object"))?
+                    .insert("local_clock".into(), clock.view());
+                pm_ctl::Response::success(&id, value)
             } else {
                 let event = Event {
                     sequence: add(owner.state.sequence, 1)?,

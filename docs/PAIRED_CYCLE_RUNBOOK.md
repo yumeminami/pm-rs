@@ -54,6 +54,11 @@ Discovery alternates with round-robin checks of expired conditions, including
 previously accepted results. A larger registry lengthens the result polling cycle.
 Reader retirement signals all old workers before bounded joins (up to their
 network deadline); queued stale events are rejected after a pause in the owner.
+The owner uses the [checked local clock](PAIRED_CLOCK_DESIGN.md), shared with the
+fixed-market service. INFO reports its bounds under `local_clock`; it is not an
+exchange clock qualification. Metadata rotation must retain a healthy reference
+connection. The cycle fixture now preserves failed journals and diagnostics
+before temporary-directory cleanup so a retention assertion can be investigated.
 
 Expiry cancels quotes and unsubscribes books. Inventory/cost stays reserved until
 an explicit result is accepted. A 0/1 market price or `closed` flag never credits

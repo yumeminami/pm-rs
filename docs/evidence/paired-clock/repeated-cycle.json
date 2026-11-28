@@ -1,0 +1,196 @@
+{
+  "expected_runs": 10,
+  "completed_runs": 10,
+  "runs": [
+    {
+      "run": 1,
+      "elapsed_s": 63.999,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 30.34,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "7982405fe678393e1aa2cfc03c828681985ed8bb2c830b2f73cb5405310f0709",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 2,
+      "elapsed_s": 64.354,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 26.1,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "24d9251e0259946bed619e77f842623dc76488a573cca9a21778768914ae56cb",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 3,
+      "elapsed_s": 64.372,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 20.46,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "cd41561475fccf75180ddee87fe0c732a36f3635eba760b769f94f1c89d347ae",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 4,
+      "elapsed_s": 99.306,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 24.45,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "04072e2401841b681f7e1f65a1683d9b12892b873e253482d1caeed0041ff2a2",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 5,
+      "elapsed_s": 64.406,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 31.22,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "f4e162a3c71f8b6093b2309b442459f09649d40d27d379ed38d743894d8d7212",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 6,
+      "elapsed_s": 64.393,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 19.81,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "efd5ae75c43329756428a15dc81fa1a908a2221274452d5f025a547b3203ab18",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 7,
+      "elapsed_s": 64.407,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 22.3,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "8fe2ede066d931aeb4f670eca591b20489ecd507359c5ff3a1bd8c36325f5744",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 8,
+      "elapsed_s": 106.807,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 21.68,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "a0da21a3bf83e341542c1cd513f2c7737f58e5a00ff465bfc087364cd2b791f4",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 9,
+      "elapsed_s": 63.885,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 21.65,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "c6885fde69be068785d32fd507066b62544a1b64623b1b1dca5db5c9213a7fd5",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    },
+    {
+      "run": 10,
+      "elapsed_s": 64.399,
+      "report": {
+        "profile": "normal",
+        "binary_sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c",
+        "live_orders": false,
+        "sampled_local_clock_checked": true,
+        "prior_payout_micros": 6000000,
+        "control_during_slow_http_ms": 20.06,
+        "reference_survived_rotation": true,
+        "conflict_paused": true,
+        "offline_recovery": true,
+        "payout_once": true,
+        "final_state_sha256": "53002ec8e001f9e9c1ab6b4e5b997f1cc035c8ec3aaf9a1ef71a2b2498a3fb86",
+        "public_get_count": 14,
+        "execution_count": 2
+      }
+    }
+  ]
+}

@@ -1,0 +1,239 @@
+{
+  "bad_receipt_comparisons": [
+    {
+      "age_ms": 0,
+      "at_ms": 1795887782287,
+      "generation": 1,
+      "input_sequence": 445,
+      "next_reference_resnapshot": {
+        "at_ms": 1795887782397,
+        "input": {
+          "kind": "stream_links",
+          "links": [
+            {
+              "fault": "reference-resnapshot",
+              "generation": 1,
+              "online": false
+            },
+            {
+              "fault": null,
+              "generation": 2,
+              "online": true
+            },
+            {
+              "fault": null,
+              "generation": 2,
+              "online": true
+            }
+          ]
+        },
+        "sequence": 450
+      },
+      "receipt_ahead_ms": 1,
+      "received_ns": 1795887782288114000,
+      "source_sequence": 41
+    },
+    {
+      "age_ms": 0,
+      "at_ms": 1795887785426,
+      "generation": 2,
+      "input_sequence": 521,
+      "next_reference_resnapshot": {
+        "at_ms": 1795887785534,
+        "input": {
+          "kind": "stream_links",
+          "links": [
+            {
+              "fault": "reference-resnapshot",
+              "generation": 2,
+              "online": false
+            },
+            {
+              "fault": null,
+              "generation": 3,
+              "online": true
+            },
+            {
+              "fault": "stream-resnapshot",
+              "generation": 3,
+              "online": false
+            }
+          ]
+        },
+        "sequence": 525
+      },
+      "receipt_ahead_ms": 2,
+      "received_ns": 1795887785428234000,
+      "source_sequence": 10
+    },
+    {
+      "age_ms": 0,
+      "at_ms": 1795887788376,
+      "generation": 3,
+      "input_sequence": 594,
+      "next_reference_resnapshot": {
+        "at_ms": 1795887788484,
+        "input": {
+          "kind": "stream_links",
+          "links": [
+            {
+              "fault": "reference-resnapshot",
+              "generation": 3,
+              "online": false
+            },
+            {
+              "fault": null,
+              "generation": 4,
+              "online": true
+            },
+            {
+              "fault": null,
+              "generation": 5,
+              "online": true
+            }
+          ]
+        },
+        "sequence": 598
+      },
+      "receipt_ahead_ms": 1,
+      "received_ns": 1795887788377783000,
+      "source_sequence": 10
+    }
+  ],
+  "base_commit": "d59dcb13316658bca60d1498b8abfdf570e0b32a",
+  "binary_sha256": "24fb41f482ee7a1b0a8386df5fed0c9f80a3e85f43103f00e5b9d0d8edcca146",
+  "clock_probe": [
+    "samples=100 min_gap_ns=-125 max_gap_ns=12833 millisecond_future_samples=1",
+    "samples=200 min_gap_ns=-125 max_gap_ns=25167 millisecond_future_samples=2",
+    "samples=300 min_gap_ns=-125 max_gap_ns=37500 millisecond_future_samples=4",
+    "samples=400 min_gap_ns=-125 max_gap_ns=50583 millisecond_future_samples=8",
+    "samples=500 min_gap_ns=-125 max_gap_ns=63292 millisecond_future_samples=12",
+    "samples=600 min_gap_ns=-125 max_gap_ns=76125 millisecond_future_samples=18"
+  ],
+  "failure_run": 7,
+  "inputs": 646,
+  "journal_files": {
+    "LOCK": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "seg-00000000000000000001.pmj": {
+      "bytes": 747970,
+      "sha256": "200053f13f801d7017bc8cb27032393dfe8c91eceee5f9d3958bd4ba085b8e01"
+    }
+  },
+  "limits": [
+    "Original historical assertion had no preserved journal; exact historical cause is unknown.",
+    "No OS trace establishes the mechanism of UTC/Instant divergence.",
+    "Clock test uses a constructed fixed anchor/elapsed pair matching the observed millisecond mismatch; original anchor was not logged.",
+    "Failures are synthetic local HTTP/WebSocket peers, not live venue evidence."
+  ],
+  "old_replay": {
+    "paired-info": "75342286038615889c22b78dbd84eadef4e7b11bac5412e92021b3cbf670a1dc",
+    "paired-resim": "75342286038615889c22b78dbd84eadef4e7b11bac5412e92021b3cbf670a1dc"
+  },
+  "peer_end_reasons": [
+    {
+      "closed": true,
+      "end_reason": "client EOF"
+    },
+    {
+      "closed": true,
+      "end_reason": "client EOF"
+    },
+    {
+      "closed": true,
+      "end_reason": "client EOF"
+    },
+    {
+      "closed": false,
+      "end_reason": "running"
+    }
+  ],
+  "successes_before_failure": [
+    {
+      "binary_sha256": "24fb41f482ee7a1b0a8386df5fed0c9f80a3e85f43103f00e5b9d0d8edcca146",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 24.2,
+      "execution_count": 2,
+      "final_state_sha256": "556370e5d567f1164a7f46e30042c92cec4516c974a047947a6d6909bd2a51a5",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    },
+    {
+      "binary_sha256": "24fb41f482ee7a1b0a8386df5fed0c9f80a3e85f43103f00e5b9d0d8edcca146",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 28.59,
+      "execution_count": 2,
+      "final_state_sha256": "f7caa97158dde1dcec442b6cd7bb4aa5b1e45e7e970dbed534f8d384da8311eb",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    },
+    {
+      "binary_sha256": "24fb41f482ee7a1b0a8386df5fed0c9f80a3e85f43103f00e5b9d0d8edcca146",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 25.44,
+      "execution_count": 2,
+      "final_state_sha256": "e84e69d6e628053c4abc2aee632dbe4948218be64a4c93bfd4fec9194b85aec2",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    },
+    {
+      "binary_sha256": "24fb41f482ee7a1b0a8386df5fed0c9f80a3e85f43103f00e5b9d0d8edcca146",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 28.59,
+      "execution_count": 2,
+      "final_state_sha256": "fad7ea03b6344d1a865b5d5e378f91663ec015b07c4e83bfbb5afc1022007156",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    },
+    {
+      "binary_sha256": "24fb41f482ee7a1b0a8386df5fed0c9f80a3e85f43103f00e5b9d0d8edcca146",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 22.65,
+      "execution_count": 2,
+      "final_state_sha256": "617c50bcf396f256bafb5c8fce057ec2a780c5b996a204d21be4ead41b2dff84",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    },
+    {
+      "binary_sha256": "24fb41f482ee7a1b0a8386df5fed0c9f80a3e85f43103f00e5b9d0d8edcca146",
+      "conflict_paused": true,
+      "control_during_slow_http_ms": 26.92,
+      "execution_count": 2,
+      "final_state_sha256": "0e9d20a13cfb761d87582ea99fb4cec33f17ee815c64e02f550d6c44b2573f4e",
+      "live_orders": false,
+      "offline_recovery": true,
+      "payout_once": true,
+      "prior_payout_micros": 6000000,
+      "profile": "normal",
+      "public_get_count": 14,
+      "reference_survived_rotation": true
+    }
+  ]
+}

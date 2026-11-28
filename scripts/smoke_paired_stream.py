@@ -265,7 +265,13 @@ try:
         session, request_count = 1, 0
 
         def info():
-            return invoke(ctl, "info", sock)["data"]
+            value = invoke(ctl, "info", sock)["data"]
+            clock = value["local_clock"]
+            assert clock["mode"] == "sampled-local-utc" and clock["fault"] is None, clock
+            assert clock["pair_uncertainty_ns"] == 50_000_000 and clock["max_anchor_age_ns"] == 30_000_000_000, clock
+            assert 0 <= clock["sampled_wall_ns"] - clock["anchor_wall_ns"] <= clock["max_anchor_age_ns"], clock
+            assert clock["exchange_qualified"] is False, clock
+            return value
 
         def command(action, *words, ok=True, force_session=None):
             global request_count
@@ -386,6 +392,7 @@ try:
             server_ping_pongs=control_pongs, app_pings=app_pings, committed_fill_sigkill=args.crash,
             provider_failure_parked=not args.crash, sequence_gap_reconnected=not args.crash,
             opposite_book_retained=not args.crash, real_credentials_used=False, live_orders_sent=False)
+        report["sampled_local_clock_checked"] = True
         print(json.dumps(report, sort_keys=True))
         if args.output:
             args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")

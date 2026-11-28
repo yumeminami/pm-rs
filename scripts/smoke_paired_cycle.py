@@ -16,10 +16,13 @@ import re
 import socket
 import struct
 import subprocess
+import shutil
+import sys
 import tempfile
 import threading
 import time
 from datetime import datetime, timezone
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -158,6 +161,26 @@ class Peer(BaseHTTPRequestHandler):
         finally: self.closed=True
 
 def write(path,value): path.write_text(json.dumps(value)); return path
+@contextmanager
+def workspace():
+    # Preserve the failed durable prefix before TemporaryDirectory removes it.
+    # Stop this fixture's processes first so the evidence cannot keep changing.
+    with tempfile.TemporaryDirectory(prefix='pm-cycle-') as temporary:
+        try:
+            yield temporary
+        except BaseException:
+            for child in processes:
+                if child.poll() is None: child.kill(); child.wait(timeout=10)
+            if args.output: args.output.parent.mkdir(parents=True,exist_ok=True)
+            evidence=Path(tempfile.mkdtemp(prefix='pm-cycle-failed-',
+                dir=args.output.parent if args.output else None))
+            home=Path(temporary)
+            for name in ('journal','stdout','stderr','config.json','sources.json'):
+                source=home/name
+                if source.is_dir(): shutil.copytree(source,evidence/name)
+                elif source.is_file(): shutil.copy2(source,evidence/name)
+            print(f'Cycle failure evidence retained at {evidence}',file=sys.stderr)
+            raise
 def invoke(command,*rest,binary=engine):
     r=subprocess.run([str(binary),command,*map(str,rest)],capture_output=True,text=True,timeout=30)
     assert r.returncode==0,(command,r.stdout[-1500:],r.stderr[-1500:])
@@ -177,7 +200,7 @@ ws=f'ws://127.0.0.1:{server.server_port}/ws/market'
 report=dict(profile='crash' if args.crash else 'rollover' if args.rollover else 'normal',
     binary_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),live_orders=False)
 try:
-    with tempfile.TemporaryDirectory(prefix='pm-cycle-') as temporary:
+    with workspace() as temporary:
         home=Path(temporary); journal=home/'journal'; sock=home/'control.sock'
         config=json.loads((repo/'fixtures/paired/config.json').read_text()); config['markets']=[]
         config['params']['shrink_ppt']=10**12
@@ -215,6 +238,13 @@ try:
             assert r.returncode==0,(r.stdout,r.stderr,(home/'stderr').read_text())
             response=json.loads(r.stdout)
             assert response['ok'],response
+            if action=='info':
+                clock=response['data']['local_clock']
+                assert clock['mode']=='sampled-local-utc' and clock['fault'] is None,clock
+                assert clock['pair_uncertainty_ns']==50_000_000 and clock['max_anchor_age_ns']==30_000_000_000,clock
+                assert 0<=clock['sampled_wall_ns']-clock['anchor_wall_ns']<=clock['max_anchor_age_ns'],clock
+                assert clock['exchange_qualified'] is False,clock
+                report['sampled_local_clock_checked']=True
             return response['data']
         # The CLI spelling/response contract is shared with the existing stream proof.
         wait(lambda:sock.exists(),'control socket')

@@ -36,6 +36,7 @@ execution calibration and live qualification remain incomplete.
 [multi-window paper experiment](docs/PAIRED_CYCLE_RUNBOOK.md).
 [Log rotation, recovery and remaining limits](docs/PAIRED_LOG_RUNBOOK.md).
 [Order retention and compatibility](docs/PAIRED_ORDER_RETENTION.md).
+[Paired stream clock correction and replay evidence](docs/evidence/paired-clock/README.md).
 [Source, reproduction and remaining work](docs/STRATEGY_PORT.md).
 It is not ready for live funds.
 

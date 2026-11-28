@@ -1,0 +1,63 @@
+{
+  "base_commit": "d59dcb13316658bca60d1498b8abfdf570e0b32a",
+  "default_and_offline_releases_match_prior": true,
+  "default_release": {
+    "bytes": 7524824,
+    "sha256": "369f96183d2002755a907dc6683196d8c5f5bac292dd332748491be7784a033c"
+  },
+  "dependency_manifests_unchanged": true,
+  "gates": {
+    "base": {
+      "ignored_events": 2,
+      "log_sha256": "72071bbf6a8769ac59390bfd34cfad3572b219fc1b7c289a1106e4d5e94eb3da",
+      "passed": true,
+      "rust_pass_events": 504
+    },
+    "stream": {
+      "ignored_events": 2,
+      "log_sha256": "2198853e1da8343f6f1b830c49da028b38430b955a849cda473bf957c482eefd",
+      "passed": true,
+      "rust_pass_events": 598
+    }
+  },
+  "limitations": [
+    "Local clock pairing does not qualify exchange time or authorize live sends.",
+    "Repeated process scenarios are not an uptime or profitability result.",
+    "The earlier historical retention assertion had no preserved journal; this report fixes the newly reproduced and evidenced failure.",
+    "No OS trace establishes the underlying UTC/Instant divergence mechanism.",
+    "Execution/market archival remains unfinished; existing account and history limits are unchanged.",
+    "The optional stream dependency-budget exception remains unresolved."
+  ],
+  "offline_release": {
+    "bytes": 9070088,
+    "sha256": "13982557d6dbee92aa39ab8346f297e2fc1b47e953b160da68a6d2cc6a590689"
+  },
+  "omitted": [
+    "random_differential_full",
+    "kill_full_matrix",
+    "Linux execution",
+    "full 550-cycle order-retention process stress matrix (offline executable is unchanged)",
+    "64 MiB / 100000-input log pressure extension",
+    "optional wall-clock market rollover extension",
+    "multi-day single-account soak",
+    "real feed credentials / real execution calibration"
+  ],
+  "paired_golden_scenarios": 6,
+  "paired_golden_scenarios_match_prior": true,
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "repeat_process_elapsed_s": 720.328,
+  "repeat_runs": 10,
+  "report_sha256": {
+    "baseline.json": "f82ef998ad5b09e3c71307a756d6f3fa15359b27953afce1402013bb81d5814f",
+    "failure-replay.json": "648543c4f4d0ea1c3939c202603acccb33b4094dd6ad63e169e7599e9a0526d5",
+    "repeated-cycle.json": "ca8fedb9b66705c887350ba8da938d56a422f16c19926726799df39195f1993b",
+    "stream.json": "d2d12d0c164a558076502e786048981b0789e0e2f3f09a05db38fa75dc732fbd"
+  },
+  "source_patch_scope": "git diff d59dcb1 --binary -- . :(exclude)docs/evidence/paired-clock",
+  "source_patch_sha256": "4bbfd62c3ab7b2d0220c803bb19483fc7f6ab40f8606ac3ba084894ae1fa86d0",
+  "stream_release": {
+    "bytes": 10093816,
+    "sha256": "5334301affc06571afa367cfefc1dcddc42b03937bd340d4ca55b770e1f9ff4c"
+  },
+  "toolchain": "rustc 1.93.0 (254b59607 2026-01-19)"
+}

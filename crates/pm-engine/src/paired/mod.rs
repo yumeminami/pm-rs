@@ -14,6 +14,8 @@ mod retention;
 mod retention_tests;
 #[cfg(feature = "paired-stream")]
 mod service;
+#[cfg(feature = "paired-stream")]
+mod service_clock;
 #[cfg(test)]
 mod source_tests;
 mod sources;
