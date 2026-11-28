@@ -19,6 +19,8 @@ use std::{
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
 const ENGINE: &str = env!("CARGO_BIN_EXE_pm-engine");
+#[path = "common/auth_orders.rs"]
+mod auth_orders;
 #[path = "common/clob.rs"]
 mod clob;
 #[path = "common/discovery_tests.rs"]

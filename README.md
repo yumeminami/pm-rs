@@ -3,10 +3,12 @@
 Private Rust rebuild of the Polymarket trading system.
 
 The integration branch now contains an executable order lifecycle and read-only
-chain receipt verification. Order submission supports the independent
-**loopback mock only**: initialize an account, prepare and sign
-an order, commit before sending, cancel, query by hash, and reconstruct cash,
-inventory and reservations after a crash. It is not ready for live funds.
+chain receipt verification. The authenticated CLOB transport binds exact request
+bytes to durable records and redacts signatures and credentials from format-4
+journals. New order submission remains **loopback only** until live qualification
+is implemented. The engine can initialize an account, sign and commit before
+sending, cancel, query by hash, and reconstruct balances and holds after a crash.
+It is not ready for live funds.
 
 Run the independent-process crash scenarios:
 
@@ -50,7 +52,7 @@ Type 3 uses the wallet for both order addresses and the EOA for the nested
 POLY_1271 signature and L2 authentication. The account's identity cannot change
 after initialization; changing the JSON file does not alter replay.
 
-For configured accounts, only `place` reads
+For configured accounts, only `place` and `place-clob` read
 `CREDENTIALS_DIRECTORY/pm-signing-key`, following systemd's LoadCredential
 convention. The operator-owned directory must contain a regular, non-symlink
 file without group/other permissions; contents are 64 hex digits with an optional
@@ -58,9 +60,41 @@ file without group/other permissions; contents are 64 hex digits with an optiona
 arguments. A short-lived signer thread loads it, checks the derived EOA and
 clears its input buffers. Recovery, cancellation and accounting require no
 signing key. Existing format-1/2 journals retain their public fixture identity.
-The process tests use public synthetic keys only. Configured accounts still
-send orders solely to the loopback mock; wallet contract authorization and
-live acceptance have not been established.
+The process tests use public synthetic keys only. Formats 1–3 retain the old
+mock transport and full signed Prepared records; use format 4 for the redacted
+authenticated path. Wallet contract authorization and live acceptance have not
+been established.
+
+`init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json` creates format 4. Its
+opening record binds the public identity, canonical CLOB origin and SHA-256 of
+the API owner. The CLOB config has `endpoint` and `credentials_file`; the latter
+is relative to the config directory and must be a private regular file (0600).
+Its JSON contains `api_key`, `api_secret` (URL-safe base64), `passphrase` and
+`address` (the authorizing EOA). A changed origin, owner or EOA is refused before
+network I/O. API credentials are never accepted as command-line values.
+
+`place-clob DIR CLOB.json INPUT.json`, `recover-clob DIR CLOB.json` and
+`cancel-clob DIR CLOB.json ID` authenticate POST/GET/DELETE with exact-body HMAC.
+The production destination is restricted to `https://clob.polymarket.com:443`;
+numeric loopback HTTP supports independent test peers. New production orders
+are unconditionally held pending balance, authorization and accepted-hash gates.
+The old mock commands cannot operate a format-4 account. Recovery and cancellation
+need API credentials but no wallet signing key; `info` needs neither. Its output
+includes the committed CLOB binding and `live_placement_qualified: false`.
+
+The format-4 journal contains unsigned intent fields and request/signature hashes,
+never the outbound signature or owner key. Authenticated replies retain validated
+public fields with a hashed owner; malformed/error bodies retain only status,
+length, SHA-256 and a coarse class. Request sequence, digest, operation and account
+are checked again on replay. A restart never reconstructs a POST permit.
+
+Run the default release acceptance with public fixtures and Python's independent
+HMAC implementation:
+
+```sh
+cargo build --release -p pm-engine -p pm-mock-exchange --locked
+python3 scripts/smoke_configured_account.py --authenticated
+```
 
 `execution DIR FILE.json` imports one **trusted offline** normalized observation:
 
@@ -133,13 +167,13 @@ are journaled without response bodies or credentials; `info` replays offline.
 Direct `settle` failures still return errors without a fault record. Continuous
 scheduling/backoff, WebSocket joins and resolution of failed trades are pending.
 
-Current live blockers: authenticated venue order transport and credential
-lifecycle, on-chain wallet authorization, live signing/hash acceptance and
+Current live blockers: credential rotation/revocation, on-chain wallet
+authorization, live signing/hash acceptance and
 verification of authenticated discovery, balance reconciliation, heartbeat/kill controls, feeds,
 strategy orchestration, and operational soak tests. The `pm-venue` trade-page
 parser identifies gross fills and maker allocations; it cannot establish actual
-charged fees by itself. Order submission still accepts only loopback addresses
-and its mock owner label. Receipt retrieval has passed a public mainnet read
+charged fees by itself. New order submission still accepts only loopback destinations
+under the engine qualification gate. Receipt retrieval has passed a public mainnet read
 ([recorded evidence](docs/evidence/receipts/ctf-v2-public-20261128.json)); this does
 not establish authenticated account trading or the live signing/hash gate.
 

@@ -440,3 +440,101 @@ workspace release superset remains 91 normal-edge packages (81 third-party),
 with 15 direct third-party dependencies and no aws-lc-rs. Both early intermittent
 process failures are covered by the reproduced socket-inheritance regression
 and the subsequent full debug and release process runs.
+
+## Authenticated order transport and redacted preparation
+
+Requirements: authenticate the exact POST/DELETE bytes and GET path using L2;
+persist the complete public economic intent before any send; never persist the
+API owner key, HMAC headers or wallet signature; recover without a signing key
+and without re-POSTing. Existing formats 1–3 remain readable and keep their
+explicit mock behavior. This follows R15/F76 and the request binding in plan
+2.2; the older full-signed Prepared layout is a legacy test format, not the
+authenticated journal format.
+
+Format 4 commits public account identity plus a CLOB origin and full SHA-256
+of the credential owner. A changed origin/key or signing EOA is rejected before
+network I/O. Full owner hashes bind identity; shortened references are display
+only. `init-clob DIR CASH TOKEN IDENTITY.json CLOB.json` creates this account.
+`place-clob DIR CLOB.json INPUT.json`, `recover-clob DIR CLOB.json` and
+`cancel-clob DIR CLOB.json ID` use it. Signing credentials remain separate.
+
+A private prepared request contains validated outbound bytes only in memory.
+Its durable receipt contains intent ID, order hash, signature hash, request hash
+and length, order type and expiration. Kind 1/2 records and the committed account
+provide the unsigned fields. Kind 3 is explicitly distinguishable from the old
+full-body representation. The writer validates the reservation and envelope,
+deduplicates intents/hashes, writes only the receipt, and moves the same request
+into Pending. The existing commit proof and one-use SendPermit release that
+buffer. No public-record decoder can manufacture a send permit. Restart checks
+the order hash/economic metadata and holds exposure; it neither regenerates a
+signature nor claims that a redacted signature can be verified from disk.
+
+The venue edge accepts typed POST and DELETE permits, not arbitrary method/body
+pairs. Before opening a socket it rehashes the permit bytes, checks the durable
+receipt, parses the order exactly once, compares all expected signed fields,
+verifies the signature and unsigned routing flags, and checks credential owner.
+DELETE is bound to the recorded exact order hash. GET takes a 32-byte hash.
+Only `/order` and `/data/order/{hash}` are added to the existing authenticated
+reader surface; no auth/credential creation or unrestricted path API is added.
+
+The L2 timestamp is supplied at the edge. HTTPS uses the existing fixed-root
+direct Hyper transport, deadlines and no redirects/retries. The only credential
+destinations are the official CLOB origin or explicit numeric-loopback HTTP.
+The transport implements HTTPS writes, while the engine continues refusing
+production placements until the hash/balance/live qualification gates exist;
+there is no boolean bypass. Loopback exercises the real authenticated wire
+contract. Tests use public synthetic credentials; no live order is submitted.
+
+Authenticated responses are projected before journaling. Known order/status,
+economic and identity fields are validated and normalized; owner becomes its
+hash. Unknown fields and arbitrary error strings are discarded. Invalid or
+unparseable responses retain only status, length, SHA-256 and a coarse class.
+Every stored exchange also binds its request digest/length, operation, origin,
+credential reference and timestamp. POST replies bind the Prepared sequence;
+DELETE replies bind the Cancel sequence. Replay validates these links before
+deriving an observation. Error/ambiguous replies keep existing exposure.
+
+Alternatives rejected: persisting real signed bodies or credentials; rebuilding
+the body after fsync; substituting credentials after a permit is released;
+minting permits from decoded receipts; re-signing on recovery; accepting an
+arbitrary URL/method as the authenticated transport API; and mixing a new
+authenticated reply with legacy raw mock observations. The new journal path
+adds no crypto or serde dependency to journal I/O. The venue can depend on the
+existing journal's typed permits without changing any core layer.
+
+Review of the unmodified official SDK serializer found a wire mismatch that the
+old mock accepted: CLOB salt is a JSON number, whereas the legacy envelope used
+a string. Format 4 uses numeric u64 salt; formats 1–3 retain exact legacy replay.
+The SDK oracle now emits signed JSON as well as digests/signatures. A regression
+compares all fields and JSON value types for four ordinary deposit-wallet orders;
+the authenticated edge rejects string salt before connecting. Wide uint256 salt
+vectors remain signing-only and explicitly fail the SDK's u64 serialization.
+
+Acceptance on Darwin arm64 / Rust 1.93.0: release engine/venue tests pass all
+73 cases, including 40 process scenarios. The separately rebuilt default release
+passes both format-3 and format-4 independent Python smoke runs. In format 4,
+Python checks seven HMAC-authenticated order requests, two trade reads and eight
+RPC reads. One POST produces one booked transaction: cash 7,970,000, inventory
+5,000,000 and fees 30,000 micro-units. Signing credentials are removed before
+recovery/cancellation, API credentials and servers before final offline replay;
+state is identical and credential/signature canaries are absent. The default
+release ignores the fault-injection environment variable. Results are recorded
+in [authenticated_release_smoke.json](evidence/signing/authenticated_release_smoke.json).
+
+The smoke server initially paused in Python HTTPServer's reverse-DNS startup;
+a macOS process sample identified `socket_gethostbyaddr`. The loopback fixture
+now binds its numeric server name directly, avoiding that unrelated network
+lookup. Both smoke modes then finish using only local peers. This does not
+change engine deadlines or retry behavior.
+
+Remaining live blockers include accepted mainnet hash qualification, balances
+and allowances, on-chain wallet authorization, credential rotation, heartbeat
+and kill controls, feeds/strategy orchestration, Linux deployment and soak tests.
+No production order was submitted. Authenticating requests and passing offline
+SDK comparisons do not satisfy those qualification gates.
+
+Final full `scripts/ci.sh` passes 324 tests with zero failures and the same two
+opt-in tests ignored. All 337 forbidden layer probes and 25 controls pass;
+all-feature workspace Clippy and cargo-deny pass. The root normal-edge graph
+remains 15 direct third-party dependencies and 91 total packages (81 external).
+The only root lockfile change is the existing local venue-to-journal edge.

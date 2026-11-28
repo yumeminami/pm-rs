@@ -3,7 +3,7 @@
 use super::*;
 
 const KEY: [u8; 32] = [2; 32];
-fn identity(signature_type: u8, exchange: &str) -> Value {
+pub(super) fn identity(signature_type: u8, exchange: &str) -> Value {
     let signer = format!(
         "0x{}",
         hex::encode(pm_sign::EoaSigner::new(&KEY).unwrap().address().unwrap())
@@ -18,7 +18,7 @@ fn config(s: &Scenario, value: &Value) -> PathBuf {
     fs::write(&path, value.to_string()).unwrap();
     path
 }
-fn write_key(s: &Scenario, bytes: &[u8]) {
+pub(super) fn write_key(s: &Scenario, bytes: &[u8]) {
     let path = s
         .credential_directory
         .as_ref()
@@ -52,7 +52,7 @@ fn setup(signature_type: u8, exchange: &str, fill: bool) -> (Scenario, Value) {
     assert_eq!(state["accounting_version"], 3);
     (s, expected)
 }
-fn remove_key(s: &Scenario) {
+pub(super) fn remove_key(s: &Scenario) {
     fs::remove_file(
         s.credential_directory
             .as_ref()
@@ -61,7 +61,7 @@ fn remove_key(s: &Scenario) {
     )
     .unwrap();
 }
-fn segment(s: &Scenario) -> Vec<u8> {
+pub(super) fn segment(s: &Scenario) -> Vec<u8> {
     fs::read(s.journal.join("seg-00000000000000000001.pmj")).unwrap()
 }
 fn prepared(s: &Scenario) -> Value {

@@ -144,6 +144,27 @@ impl Writer {
         prepared: Prepared,
         reservation: &pm_risk::Reservation,
     ) -> Result<Pending<PlaceOrder>> {
+        let payload = prepared.payload();
+        self.append_prepared_payload(utc_ns, mono_ns, prepared, reservation, &payload)
+    }
+    pub fn append_private_prepared(
+        &mut self,
+        utc_ns: u64,
+        mono_ns: u64,
+        prepared: crate::PrivatePrepared,
+        reservation: &pm_risk::Reservation,
+    ) -> Result<Pending<PlaceOrder>> {
+        let (prepared, receipt) = prepared.into_parts();
+        self.append_prepared_payload(utc_ns, mono_ns, prepared, reservation, &receipt.payload())
+    }
+    fn append_prepared_payload(
+        &mut self,
+        utc_ns: u64,
+        mono_ns: u64,
+        prepared: Prepared,
+        reservation: &pm_risk::Reservation,
+        payload: &str,
+    ) -> Result<Pending<PlaceOrder>> {
         self.synced_point()?;
         prepared.check_envelope(reservation)?;
         if self.index.ids.contains(&prepared.intent_id()) {
@@ -152,13 +173,7 @@ impl Writer {
         if self.index.hashes.contains(prepared.order_hash()) {
             return Err(DuplicateHash);
         }
-        let seq = self.buffer(
-            PREPARED,
-            Class::Fact,
-            utc_ns,
-            mono_ns,
-            prepared.payload().as_bytes(),
-        )?;
+        let seq = self.buffer(PREPARED, Class::Fact, utc_ns, mono_ns, payload.as_bytes())?;
         self.index.hashes.insert(*prepared.order_hash());
         self.index.ids.insert(prepared.intent_id());
         Ok(Pending::buffered(

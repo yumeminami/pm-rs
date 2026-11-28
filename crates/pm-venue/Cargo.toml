@@ -11,6 +11,7 @@ pm-types = { path = "../pm-types", version = "0.1.0" }
 pm-ledger = { path = "../pm-ledger", version = "0.1.0" }
 pm-codec = { path = "../pm-codec", version = "0.1.0" }
 pm-sign = { path = "../pm-sign", version = "0.1.0" }
+pm-journal = { path = "../pm-journal", version = "0.1.0" }
 base64 = "=0.22.1"
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.145"

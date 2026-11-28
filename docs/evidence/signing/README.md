@@ -18,6 +18,14 @@ signs the V2 orders. All **16** order hashes and complete signatures agree with
 the Python vectors. `sdk_vectors.json` records those outputs. No private helper
 was extracted, patched or reimplemented in the comparison tool.
 
+The same unmodified SDK now serializes the signed POST envelopes. The 12 cases
+whose salt fits u64 retain the complete JSON; the four wide-salt signing-only
+vectors explicitly fail SDK serialization and use `envelope: null`. Engine wire
+tests compare all fields of the four ordinary deposit-wallet envelopes with
+these outputs, including JSON value types. This caught the mock-only string
+`salt`: format 4 now uses the SDK's numeric salt, while legacy replay keeps its
+original bytes. Signature/hash agreement alone did not detect this wire mismatch.
+
 The SDK tool has a separate workspace and lockfile. Its dependencies are not in
 the engine's release graph. Reproduce with Rust 1.93.0 and Python 3.14:
 
@@ -41,3 +49,10 @@ references: [Python V2 order builder](https://github.com/Polymarket/py-clob-clie
 arm64. Reproduce after a default-feature release build with
 `python3 scripts/smoke_configured_account.py`. It verifies the EOA authentication
 address, maker wallet filtering, actual receipt accounting and keyless recovery.
+
+`authenticated_release_smoke.json` records the format-4 run. Reproduce with
+`python3 scripts/smoke_configured_account.py --authenticated` after the same
+default release build. Python independently verifies the exact POST/DELETE bodies
+and GET paths, forwards to the independent mock, and verifies redaction and
+receipt accounting. It never connects to production or creates API credentials.
+The L2 contract follows the [official API authentication documentation](https://docs.polymarket.com/getting-started/api).

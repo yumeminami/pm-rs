@@ -45,7 +45,7 @@ fn fits(len: usize) -> Result<()> {
 fn hex_len(bytes: &[u8]) -> usize {
     bytes.len().saturating_mul(2)
 }
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(hex_len(bytes));
     for &b in bytes {
         for n in [b >> 4, b & 15] {
@@ -75,14 +75,14 @@ pub(crate) fn unhex(s: &str) -> Result<Vec<u8>> {
         .map(|[a, b]| Ok(digit(*a)? << 4 | digit(*b)?))
         .collect()
 }
-fn digest(s: &str) -> Result<[u8; 32]> {
+pub(crate) fn digest(s: &str) -> Result<[u8; 32]> {
     if s.len() != 64 {
         return Err(MalformedRequest);
     }
     unhex(s)?.try_into().map_err(|_| MalformedRequest)
 }
 
-fn order_type_name(order_type: OrderType) -> &'static str {
+pub(crate) fn order_type_name(order_type: OrderType) -> &'static str {
     match order_type {
         OrderType::Gtd => "Gtd",
         OrderType::Fak => "Fak",
@@ -90,7 +90,7 @@ fn order_type_name(order_type: OrderType) -> &'static str {
     }
 }
 
-fn decimal(value: &str) -> Result<u64> {
+pub(crate) fn decimal(value: &str) -> Result<u64> {
     if (value.len() > 1 && value.starts_with('0')) || !value.bytes().all(|b| b.is_ascii_digit()) {
         return Err(MalformedRequest);
     }
@@ -274,7 +274,7 @@ impl Cancel {
         out
     }
 }
-fn fields<'a>(payload: &'a [u8], keys: &[&str]) -> Result<BTreeMap<&'a str, &'a str>> {
+pub(crate) fn fields<'a>(payload: &'a [u8], keys: &[&str]) -> Result<BTreeMap<&'a str, &'a str>> {
     fits(payload.len())?;
     let mut out = BTreeMap::new();
     for field in std::str::from_utf8(payload)
@@ -342,10 +342,16 @@ pub(crate) fn durable_prepared_index(
     while !bytes.is_empty() {
         let record = decode_at(bytes, 0).map_err(|_| ErrorKind::InvalidData)?;
         if record.header.kind == PREPARED {
-            let prepared = decode_prepared(record.payload).map_err(|_| ErrorKind::InvalidData)?;
-            if !index.ids.insert(prepared.intent_id())
-                || !index.hashes.insert(*prepared.order_hash())
-            {
+            let (id, hash) = if record.payload.starts_with(b"private=1\t") {
+                let receipt = crate::decode_prepared_receipt(record.payload)
+                    .map_err(|_| ErrorKind::InvalidData)?;
+                (receipt.intent_id(), *receipt.order_hash())
+            } else {
+                let prepared =
+                    decode_prepared(record.payload).map_err(|_| ErrorKind::InvalidData)?;
+                (prepared.intent_id(), *prepared.order_hash())
+            };
+            if !index.ids.insert(id) || !index.hashes.insert(hash) {
                 return Err(ErrorKind::InvalidData);
             }
         } else if record.header.kind == CANCEL {

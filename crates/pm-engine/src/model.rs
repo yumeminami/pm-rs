@@ -55,6 +55,8 @@ impl Input {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Opening {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clob: Option<pm_venue::ClobBinding>,
     pub version: u8,
     pub cash: i64,
     pub token: String,
@@ -86,6 +88,9 @@ pub struct ExecutionStats {
 }
 
 pub struct Order {
+    pub owner_ref: String,
+    pub prepared_request: Option<pm_venue::RequestBinding>,
+    pub cancel_request: Option<pm_venue::RequestBinding>,
     pub identity: crate::identity::Identity,
     pub input: Input,
     pub intent: Intent,
@@ -197,19 +202,23 @@ pub struct Account {
 impl Account {
     pub fn new(opening: Opening) -> Result<Self> {
         require(
-            matches!(opening.version, 1..=3),
+            matches!(opening.version, 1..=4),
             "unsupported engine version",
         )?;
         InstrumentId::from_decimal_str(&opening.token)?;
         Price::from_decimal_str(&opening.tick)?;
         require(
-            (opening.version == 3) == opening.identity.is_some(),
+            (opening.version >= 3) == opening.identity.is_some()
+                && (opening.version == 4) == opening.clob.is_some(),
             "account identity/version mismatch",
         )?;
         let identity = opening
             .identity
             .unwrap_or(crate::identity::Identity::legacy()?);
         identity.validate()?;
+        if let Some(binding) = &opening.clob {
+            binding.validate()?;
+        }
         Ok(Self {
             identity,
             ledger: Ledger::new(Micros::new(opening.cash))?,
@@ -312,6 +321,12 @@ impl Account {
         self.orders.insert(
             input.id,
             Order {
+                owner_ref: self.opening.clob.as_ref().map_or_else(
+                    || crate::wire::OWNER.into(),
+                    |b| hex::encode(b.owner_sha256),
+                ),
+                prepared_request: None,
+                cancel_request: None,
                 identity: self.identity,
                 input,
                 intent,
@@ -422,13 +437,19 @@ impl Account {
                 self.executions.ledger().inventory()?.micros(),
             )
         };
-        Ok(serde_json::to_string(
-            &serde_json::json!({ "mode": if self.opening.version==3 {"configured-loopback"} else {"loopback"}, "account":self.identity.summary(), "accounting_version":self.opening.version,"cash_micros": ledger_cash,
+        let mut summary = serde_json::json!({ "mode": match self.opening.version {4 => "authenticated",3 => "configured-loopback",_ => "loopback"}, "account":self.identity.summary(), "accounting_version":self.opening.version,"cash_micros": ledger_cash,
             "inventory_micros": inventory, "available_cash_micros": cash,
             "available_shares_micros": shares, "placement_hold": placement_hold,"financial_pending":self.financial_pending(),
             "cash_fees_micros":self.executions.ledger().cash_fees().micros(),"share_fees_micros":self.executions.ledger().share_fees().micros(),
-            "alarm": alarm, "orders": orders }),
-        )?)
+            "alarm": alarm, "orders": orders });
+        if let Some(binding) = &self.opening.clob {
+            let fields = summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?;
+            fields.insert("clob".into(), serde_json::to_value(binding)?);
+            fields.insert("live_placement_qualified".into(), serde_json::json!(false));
+        }
+        Ok(serde_json::to_string(&summary)?)
     }
     pub fn financial_pending(&self) -> bool {
         self.opening.version >= 2

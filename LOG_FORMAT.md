@@ -275,10 +275,10 @@ Report the final path and digest in Cut. From P9b2, every open reports unacknowl
 backups in OpenReport.unacked_cuts so the caller can include the .note text in each P1 alarm and hold placements.
 
 Generic `Writer::append` rejects Prepared (3) and Cancel (8) with WrongKind and consumes no seq.
-Only `append_prepared` and `append_cancel` write these kinds (slice B, ours).
+Only `append_prepared`, `append_private_prepared` and `append_cancel` write these kinds.
 Each takes a typed, owned input and returns its seq. Payloads use tab-separated key=value fields.
 Encode opaque byte values as lowercase hex so tabs and arbitrary bytes round-trip.
-Prepared keeps the full caller-supplied signed V2 POST bytes in `signed_order` as lowercase hex.
+Legacy Prepared (engine formats 1–3) keeps the full caller-supplied signed V2 POST bytes in `signed_order` as lowercase hex.
 Slice D will build `signed_order`, `orderType` and `expiration` from one Intent.
 Its test `prepared_fields_must_match_signed_bytes` will check their agreement.
 The public GTC, expiring and FOK envelope variants share a digest and signature,
@@ -289,7 +289,7 @@ Encode `order_type` as ASCII `Gtd`, `Fak` or `Fok`. Encode `intent_id` as decima
 Encode `order_hash` and `sig_sha256` (each `[u8; 32]`) as lowercase hex. The latter hashes only the signature bytes.
 Expiration is outside the V2 EIP-712 hash. Slice B neither parses signed_order nor recomputes order_hash. Golden-vector hash recomputation follows in pm-sign.
 Cancel uses one target key: `order_hash` (lowercase 0x hex) or `order_id` (hex of the UTF-8 bytes).
-The optional `request` holds the exact cancel POST body. Omit the key for None. An empty value is allowed.
+The optional `request` holds the exact cancel DELETE body. Omit the key for None. An empty value is allowed.
 
 On reopen, decode every Prepared and Cancel in the kept prefix before writing a backup,
 creating a cut note or truncating the segment. A malformed typed payload or a second durable
@@ -308,6 +308,30 @@ from durable kind-3 records in the sole segment. Include unsynced appends in the
 The writer also indexes buffered and durable order hashes. A repeated `IntentId` returns DuplicateIntent and a repeated order_hash returns DuplicateHash. Cancel targets may repeat.
 After commit, drop and KnownOnDisk or Known reopen, decode_prepared and decode_cancel return
 the original owned fields, including the full signed bytes. Replay never sends.
+
+Engine format 4 uses `PrivatePrepared` and `append_private_prepared`. Kind 3
+starts with `private=1`, followed by these canonical tab-separated fields:
+`request_sha256`, `request_len`, `expiration`, `order_type`, `intent_id`,
+`order_hash`, `sig_sha256`. Hashes are lowercase 64-digit hex and nonzero;
+request length is 1..=65,536. The writer computes request digest/length from the
+owned bytes and writes only this public receipt. It moves the same bytes into
+Pending for the existing durability/one-use permit flow. Intent (kind 1), risk
+reservation (kind 2), and immutable account opening (kind 515) supply the unsigned
+fields. The format-4 opening also binds canonical CLOB origin and full SHA-256 of
+the API owner. The engine checks the public order digest on replay, without
+loading a signing key or claiming to verify a signature that is no longer stored.
+Legacy and private receipts share the durable intent/hash uniqueness index.
+A format-4 account refuses legacy full-body Prepared records and vice versa.
+
+Format-4 HttpExchange (kind 4) contains a validated response projection plus an
+`auth` object: operation, order hash, provider and owner hashes, timestamp,
+request sequence/digest/length, response digest/length and coarse class. POST
+binds its Prepared sequence and DELETE its Cancel sequence; GET uses sequence
+zero and SHA-256 of an empty body, with the path determined by the order hash.
+Replay refuses missing or mismatched binding before deriving OrderUpdate.
+Transport failures and unparseable/error replies never persist their raw body.
+The response owner is a full SHA-256 string; unknown fields are discarded.
+Neither API authentication headers nor raw order signatures enter this format.
 
 P10 (slice D, later) adds the send boundary described below.
 Only `Writer::outbox<T>(&self) -> Outbox<T>` constructs an outbox (ours).
@@ -557,8 +581,8 @@ a displayed copy cannot remove credentials already written to disk.
 | Reply headers | Allow only content-type, content-length, date, cf-ray. |
 | POLY_* auth headers | Drop all of them. |
 | Private WS subscription | Remove the entire auth object, including apiKey, secret and passphrase. |
-| Signed order | Prepared retains the full signed_order for replay (§4). Omit the raw signature from other outputs and separate fields. |
-| owner in a body | Replace this API key ID with owner_ref, the first 8 hex digits (ours) of SHA-256 of the ID. |
+| Signed order | Format 4 stores unsigned intent fields and request/order/signature hashes only (§4). Legacy formats 1–3 retain full signed_order solely for the old mock path. |
+| owner in a body | Format 4 binds the full SHA-256 of the ID; short references are for display only. Never persist the owner key. |
 | Parsed reply | Field-redact before retaining up to 64 KiB (ours). Store only SHA-256 for the excess. |
 | Unparseable authenticated reply | Store only length, SHA-256 and a coarse class of the first bytes. Never copy a prefix into the class. |
 

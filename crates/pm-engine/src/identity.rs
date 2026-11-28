@@ -182,6 +182,7 @@ pub fn prepare(
     input: Input,
     identity: Identity,
     configured: bool,
+    owner: Option<String>,
 ) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
     // spawn + join forms a single bounded handoff. No secret crosses the join;
     // the key and zeroizing file buffers are dropped on the signer thread.
@@ -197,7 +198,10 @@ pub fn prepare(
                 signer.address()? == identity.signer,
                 "signing credential differs from account",
             )?;
-            crate::wire::build_for(&input, &identity, &signer)
+            match owner {
+                Some(owner) => crate::wire::build_for_owner(&input, &identity, &signer, &owner),
+                None => crate::wire::build_for(&input, &identity, &signer),
+            }
         })?
         .join()
         .map_err(|_| Error::Invalid("signer thread failed"))?

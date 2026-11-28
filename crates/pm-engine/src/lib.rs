@@ -1,6 +1,6 @@
 //! A serial, journal-owned order lifecycle. See docs/ENGINE_SLICE.md.
-//! Order submission accepts only the independent loopback venue. Receipt
-//! verification can read HTTPS RPC providers without sending transactions.
+//! Authenticated order transport is journal-bound and redacted. Production
+//! placement remains held pending live qualification. Receipt readers use HTTPS.
 //! Replay never sends requests; all account state is derived from the journal.
 #![forbid(unsafe_code)]
 
@@ -10,6 +10,7 @@ mod executions;
 mod identity;
 mod model;
 mod network;
+mod transport;
 mod wire;
 pub use engine::run;
 

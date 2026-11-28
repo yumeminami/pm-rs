@@ -20,6 +20,7 @@ fn fixture(version: u8) -> (Account, Value) {
     };
     let (_, hash, _) = build(&input).unwrap();
     let mut account = Account::new(Opening {
+        clob: None,
         identity: None,
         version,
         cash: 10_000_000,
@@ -35,6 +36,7 @@ fn classify_body(account: &Account, body: &Value) -> Observation {
     classify(
         9,
         &Reply {
+            auth: None,
             id: 1,
             method: "GET".into(),
             status: 200,
@@ -116,4 +118,69 @@ fn missing_fractional_fill_rounds_risk_up_without_inventing_collateral() {
     );
     assert_eq!(account.available().unwrap(), (9_999_999, 0));
     assert!(account.financial_pending());
+}
+
+#[test]
+fn authenticated_envelope_matches_official_sdk_serialization() {
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../docs/evidence/signing/identity_vectors.json"
+    ))
+    .unwrap();
+    let sdk: Value = serde_json::from_str(include_str!(
+        "../../../docs/evidence/signing/sdk_vectors.json"
+    ))
+    .unwrap();
+    let key: [u8; 32] = hex::decode(
+        vectors["private_key"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("0x")
+            .unwrap(),
+    )
+    .unwrap()
+    .try_into()
+    .unwrap();
+    let signer = pm_sign::EoaSigner::new(&key).unwrap();
+    let mut checked = 0;
+    for row in vectors["orders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["name"].as_str().unwrap().starts_with("ordinary_"))
+    {
+        let fields = &row["fields"];
+        let identity=crate::identity::Identity::from_json(&serde_json::to_vec(&json!({"protocol_version":2,"chain_id":137,"exchange":row["exchange"],"signature_type":3,
+            "maker":fields["maker"],"signer":vectors["authorizer"],"metadata":fields["metadata"],"builder":fields["builder"]})).unwrap()).unwrap();
+        let input = Input {
+            id: 1,
+            token: fields["tokenId"].as_str().unwrap().into(),
+            side: if fields["side"] == 0 { "BUY" } else { "SELL" }.into(),
+            price: "0.44".into(),
+            size: "5".into(),
+            order_type: "GTD".into(),
+            expiration: 2000000000,
+            salt: fields["salt"].as_str().unwrap().parse().unwrap(),
+            timestamp_ms: fields["timestamp"].as_str().unwrap().parse().unwrap(),
+            cash_fee_cap: 0,
+            share_fee_cap: 0,
+        };
+        let (bytes, _, _) = build_for_owner(
+            &input,
+            &identity,
+            &signer,
+            "00000000-0000-0000-0000-000000000000",
+        )
+        .unwrap();
+        let actual: Value = serde_json::from_slice(&bytes).unwrap();
+        let expected = &sdk["orders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == row["name"])
+            .unwrap()["envelope"];
+        assert_eq!(&actual, expected, "{}", row["name"]);
+        assert!(actual["order"]["salt"].is_u64());
+        checked += 1;
+    }
+    assert_eq!(checked, 4);
 }

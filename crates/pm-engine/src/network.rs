@@ -10,6 +10,8 @@ use std::{net::SocketAddr, time::Duration};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reply {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<pm_venue::ExchangeEvidence>,
     pub id: u64,
     pub method: String,
     pub status: u16,
@@ -81,6 +83,7 @@ pub fn request(
         Err(_) => (0, Vec::new(), Some("HTTP deadline exceeded".into())),
     };
     Ok(Reply {
+        auth: None,
         id,
         method: method.into(),
         status,

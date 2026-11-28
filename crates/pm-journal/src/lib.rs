@@ -27,7 +27,9 @@ mod kinds;
 mod open;
 mod outbox;
 pub use outbox::{Claim, Digest, Outbox, Pending, QueueError, ReleaseError, SendPermit};
+mod private_prepared;
 mod records;
+pub use private_prepared::{decode_prepared_receipt, PreparedReceipt, PrivatePrepared};
 mod writer;
 pub use records::{decode_cancel, decode_prepared, Cancel, Prepared, Target};
 

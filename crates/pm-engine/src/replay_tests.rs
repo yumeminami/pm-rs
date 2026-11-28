@@ -24,6 +24,7 @@ fn prepared(version: u8) -> (Directory, Engine, [u8; 32]) {
     let mut engine = Engine::initialize(
         &dir.0,
         Opening {
+            clob: None,
             identity: None,
             version,
             cash: 10_000_000,
@@ -122,6 +123,7 @@ fn replay_rejects_forged_missing_or_duplicate_execution_decisions() {
 fn old_serialized_fields_and_limit_price_facts_replay_without_migration() {
     let (dir, mut engine, hash) = prepared(1);
     let reply = Reply {
+        auth: None,
         id: 1,
         method: "GET".into(),
         status: 200,
@@ -192,5 +194,189 @@ fn receipt_raw_bytes_are_bound_to_the_generated_execution_during_replay() {
         commit(&mut engine.writer).unwrap();
         drop(engine);
         assert!(Engine::load(&dir.0).is_err(), "{fault}");
+    }
+}
+
+fn private_prepared() -> (Directory, Engine, Reply) {
+    let dir = Directory(std::env::temp_dir().join(format!(
+        "pm-private-replay-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )));
+    let identity = crate::identity::Identity::legacy().unwrap();
+    let binding = pm_venue::ClobBinding {
+        origin: "http://127.0.0.1:9".into(),
+        owner_sha256: pm_codec::sha256(b"test-owner"),
+    };
+    let mut engine = Engine::initialize(
+        &dir.0,
+        Opening {
+            version: 4,
+            cash: 10_000_000,
+            token: "1234".into(),
+            tick: "0.01".into(),
+            identity: Some(identity),
+            clob: Some(binding.clone()),
+        },
+    )
+    .unwrap();
+    let input:Input=serde_json::from_value(json!({"id":1,"token":"1234","side":"BUY","price":"0.44","size":"5","order_type":"GTD","expiration":2000000000,"salt":1,"timestamp_ms":1700000000000u64})).unwrap();
+    let reservation = engine.account.reserve(&input).unwrap();
+    let (body, hash, sig) =
+        wire::build_for_owner(&input, &identity, &wire::signer().unwrap(), "test-owner").unwrap();
+    let prepared = pm_journal::PrivatePrepared::from_intent(
+        input.intent().unwrap(),
+        &reservation,
+        body,
+        hash,
+        sig,
+    )
+    .unwrap();
+    let receipt = prepared.receipt().clone();
+    append(&mut engine.writer, 1, &input).unwrap();
+    append(&mut engine.writer, 2, &1u64).unwrap();
+    let seq = engine
+        .writer
+        .append_private_prepared(0, 0, prepared, &reservation)
+        .unwrap()
+        .seq();
+    commit(&mut engine.writer).unwrap();
+    engine.account.prepared(input, hash).unwrap();
+    let request = pm_venue::RequestBinding::prepared(seq, &receipt);
+    engine.account.orders.get_mut(&1).unwrap().prepared_request = Some(request.clone());
+    let body = serde_json::to_vec(
+        &json!({"success":true,"orderID":format!("0x{}",hex::encode(hash)),"status":"LIVE"}),
+    )
+    .unwrap();
+    let reply = Reply {
+        id: 1,
+        method: "POST".into(),
+        status: 200,
+        error: None,
+        auth: Some(pm_venue::ExchangeEvidence {
+            operation: pm_venue::Operation::Post,
+            order_hash: hash,
+            provider: binding.provider().unwrap(),
+            owner_sha256: binding.owner_sha256,
+            timestamp: 1700000000,
+            request,
+            response_sha256: pm_codec::sha256(&body),
+            response_len: body.len(),
+            class: "projected".into(),
+        }),
+        body,
+    };
+    (dir, engine, reply)
+}
+#[test]
+fn authenticated_replay_rejects_unbound_responses_and_completes_bound_evidence() {
+    for change in 0..8 {
+        let (dir, mut engine, mut reply) = private_prepared();
+        let auth = reply.auth.as_mut().unwrap();
+        match change {
+            0 => auth.request.seq = 99,
+            1 => auth.request.sha256 = [9; 32],
+            2 => auth.request.length = 1,
+            3 => auth.order_hash = [8; 32],
+            4 => auth.provider = [7; 32],
+            5 => auth.owner_sha256 = [6; 32],
+            6 => reply.method = "DELETE".into(),
+            _ => reply.auth = None,
+        }
+        append(&mut engine.writer, 4, &reply).unwrap();
+        commit(&mut engine.writer).unwrap();
+        drop(engine);
+        assert!(Engine::load(&dir.0).is_err(), "accepted mismatch {change}");
+    }
+    let (dir, mut engine, reply) = private_prepared();
+    append(&mut engine.writer, 4, &reply).unwrap();
+    commit(&mut engine.writer).unwrap();
+    drop(engine);
+    let replay = Engine::load(&dir.0).unwrap();
+    assert_eq!(replay.account.orders[&1].state, pm_oms::OrderState::Ack);
+    let before = replay.account.summary(false).unwrap();
+    drop(replay);
+    assert_eq!(
+        Engine::load(&dir.0)
+            .unwrap()
+            .account
+            .summary(false)
+            .unwrap(),
+        before
+    );
+}
+
+#[test]
+fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let identity = crate::identity::Identity::legacy().unwrap();
+    let credentials=pm_venue::ApiCredentials::from_json(&serde_json::to_vec(&json!({"api_key":"test-owner","api_secret":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","passphrase":"public-test-passphrase","address":format!("0x{}",hex::encode(identity.signer))})).unwrap()).unwrap();
+    let client = pm_venue::ClobClient::new(
+        &format!("http://{}", listener.local_addr().unwrap()),
+        credentials,
+    )
+    .unwrap();
+    for mutation in 0..8 {
+        let (_dir, mut engine, _) = private_prepared();
+        let mut input = engine.account.orders[&1].input.clone();
+        input.id = 2;
+        input.salt = 2;
+        let reservation = engine.account.reserve(&input).unwrap();
+        let (body, hash, mut sig) =
+            wire::build_for_owner(&input, &identity, &wire::signer().unwrap(), "test-owner")
+                .unwrap();
+        let mut value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let mut expected = pm_venue::ExpectedSignedOrder {
+            order: wire::order(&input, &identity).unwrap(),
+            domain: identity.domain(),
+            authorizer: identity.signer,
+        };
+        match mutation {
+            0 => value["owner"] = json!("other-owner"),
+            1 => expected.authorizer = [8; 20],
+            2 => expected.order.timestamp = [9; 32],
+            3 => expected.domain.chain_id = 1,
+            7 => value["order"]["salt"] = json!(input.salt.to_string()),
+            4 => {
+                let signature = vec![1u8; 65];
+                sig = pm_codec::sha256(&signature);
+                value["order"]["signature"] = json!(format!("0x{}", hex::encode(signature)));
+            }
+            _ => {}
+        }
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let prepared = pm_journal::PrivatePrepared::from_intent(
+            input.intent().unwrap(),
+            &reservation,
+            bytes,
+            hash,
+            sig,
+        )
+        .unwrap();
+        let mut receipt = prepared.receipt().clone();
+        if mutation == 6 {
+            let payload=format!("private=1\trequest_sha256={}\trequest_len={}\texpiration={}\torder_type=Gtd\tintent_id=2\torder_hash={}\tsig_sha256={}","01".repeat(32),receipt.request_len(),input.expiration,hex::encode(hash),hex::encode(sig));
+            receipt = pm_journal::decode_prepared_receipt(payload.as_bytes()).unwrap();
+        }
+        let pending = engine
+            .writer
+            .append_private_prepared(0, 0, prepared, &reservation)
+            .unwrap();
+        let seq = if mutation == 5 { 99 } else { pending.seq() };
+        let mut out = engine.writer.outbox::<PlaceOrder>();
+        out.queue(pending).unwrap();
+        let proof = commit(&mut engine.writer).unwrap();
+        let permit = out.release(&proof).unwrap().pop().unwrap();
+        assert!(
+            client
+                .post(permit, seq, &receipt, &expected, 1700000000)
+                .is_err(),
+            "accepted mutation {mutation}"
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 }

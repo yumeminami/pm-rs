@@ -6,6 +6,12 @@
 mod trades;
 pub use trades::{parse_trades, ExpectedOrder, GrossFill, TradePage};
 mod discovery;
+mod order_wire;
+mod orders;
+pub use orders::{
+    ClobBinding, ClobClient, Exchange, ExchangeEvidence, ExpectedSignedOrder, Operation,
+    RequestBinding,
+};
 mod http;
 mod receipts;
 mod rpc;

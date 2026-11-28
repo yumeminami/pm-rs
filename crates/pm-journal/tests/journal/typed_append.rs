@@ -770,3 +770,78 @@ fn token_and_signature_digest_must_match_the_reserved_request() {
         Err(J::MalformedRequest)
     );
 }
+
+#[test]
+fn private_prepared_persists_only_receipt_and_releases_exact_bytes_once() {
+    let (d, mut w) = fresh("private-prepared");
+    w.append(6, 0, 0, b"prior").unwrap();
+    let old = w.commit().unwrap().unwrap();
+    let intent = intent(1, OrderType::Fok, 0);
+    let r = reservation(intent);
+    let body = signed(OrderType::Fok, 0);
+    let p = PrivatePrepared::from_intent(intent, &r, body.clone(), [7; 32], sha256(&bytes(SIG)))
+        .unwrap();
+    let receipt = p.receipt().clone();
+    let pending = w.append_private_prepared(0, 0, p, &r).unwrap();
+    let seq = pending.seq();
+    let mut out = w.outbox::<PlaceOrder>();
+    out.queue(pending).unwrap();
+    assert!(out.release(&old).unwrap().is_empty());
+    let proof = w.commit().unwrap().unwrap();
+    let (actual, digest, _, request) = out.release(&proof).unwrap().pop().unwrap().into_request();
+    assert_eq!(actual, seq);
+    assert_eq!(digest.as_bytes(), receipt.request_sha256());
+    assert_eq!(receipt.request_len(), u64::try_from(body.len()).unwrap());
+    assert_eq!(request, body);
+    assert!(out.release(&proof).unwrap().is_empty());
+    let rows = records(&d);
+    let payload = &rows.last().unwrap().2;
+    assert_eq!(decode_prepared_receipt(payload).unwrap(), receipt);
+    let text = String::from_utf8(payload.clone()).unwrap();
+    for secret in [
+        SIG.to_owned(),
+        hex(SIG.as_bytes()),
+        "00000000-0000-4000-8000-000000000001".into(),
+        hex(b"00000000-0000-4000-8000-000000000001"),
+    ] {
+        assert!(!text.contains(&secret));
+    }
+    assert!(decode_prepared(payload).is_err());
+    drop(out);
+    drop(w);
+    let mut w = disk(&d);
+    assert_eq!(
+        append(&mut w, 0, 0, prepared(1)).map(|p| p.seq()),
+        Err(J::DuplicateIntent)
+    );
+    w.append(6, 0, 0, b"later").unwrap();
+    assert!(w
+        .outbox::<PlaceOrder>()
+        .release(&w.commit().unwrap().unwrap())
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn private_receipt_rejects_ambiguous_or_unbounded_fields() {
+    let valid = format!("private=1\trequest_sha256={}\trequest_len=900\texpiration=0\torder_type=Fok\tintent_id=1\torder_hash={}\tsig_sha256={}", "01".repeat(32), "02".repeat(32), "03".repeat(32));
+    assert!(decode_prepared_receipt(valid.as_bytes()).is_ok());
+    for (from, to) in [
+        ("private=1", "private=2"),
+        ("private=1", "private=1\tprivate=1"),
+        ("private=1", "private=1\tunknown=x"),
+        ("request_len=900", "request_len=0"),
+        ("request_len=900", "request_len=65537"),
+        ("request_len=900", "request_len=0900"),
+        ("expiration=0", "expiration=1"),
+        ("intent_id=1", "intent_id=0"),
+        ("order_type=Fok", "order_type=Gtd"),
+        ("sig_sha256=03", "sig_sha256=0x03"),
+    ] {
+        assert!(decode_prepared_receipt(valid.replace(from, to).as_bytes()).is_err());
+    }
+    assert!(
+        decode_prepared_receipt(valid.replace(&"03".repeat(32), &"00".repeat(32)).as_bytes())
+            .is_err()
+    );
+}

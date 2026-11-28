@@ -1,0 +1,239 @@
+//! Parse before I/O and project before persistence. Never format untrusted errors.
+use crate::{require, ApiCredentials, Error, ExpectedSignedOrder, Operation, Result};
+use pm_journal::PreparedReceipt;
+use pm_types::{InstrumentId, OrderType, Price, Qty};
+use serde::{Deserialize, Serialize};
+fn word(value: &str) -> Result<[u8; 32]> {
+    require(
+        value.len() <= 78 && !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()),
+        "uint256",
+    )?;
+    if value == "0" {
+        return Ok([0; 32]);
+    }
+    require(!value.starts_with('0'), "canonical uint256")?;
+    InstrumentId::from_decimal_str(value)
+        .map(|v| v.bytes())
+        .map_err(|_| Error::Field("uint256"))
+}
+fn fixed<const N: usize>(value: &str) -> Result<[u8; N]> {
+    crate::receipts::bytes(value)
+}
+fn hash(value: &str) -> Result<String> {
+    Ok(format!("0x{}", hex::encode(fixed::<32>(value)?)))
+}
+fn order_type(value: &str) -> Result<OrderType> {
+    match value {
+        "GTD" => Ok(OrderType::Gtd),
+        "FOK" => Ok(OrderType::Fok),
+        "FAK" => Ok(OrderType::Fak),
+        _ => Err(Error::Field("order type")),
+    }
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Envelope {
+    order: Signed,
+    owner: String,
+    order_type: String,
+    post_only: bool,
+    defer_exec: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Signed {
+    salt: u64,
+    maker: String,
+    signer: String,
+    token_id: String,
+    maker_amount: String,
+    taker_amount: String,
+    side: String,
+    signature_type: u8,
+    timestamp: String,
+    metadata: String,
+    builder: String,
+    expiration: String,
+    signature: String,
+}
+pub(crate) fn verify(
+    bytes: &[u8],
+    receipt: &PreparedReceipt,
+    expected: &ExpectedSignedOrder,
+    credentials: &ApiCredentials,
+) -> Result<()> {
+    let e: Envelope =
+        serde_json::from_slice(bytes).map_err(|_| Error::Field("outbound order schema"))?;
+    require(
+        !e.post_only
+            && !e.defer_exec
+            && e.owner == credentials.owner()
+            && order_type(&e.order_type)? == receipt.order_type(),
+        "outbound routing",
+    )?;
+    let s = e.order;
+    let o = pm_sign::Order {
+        salt: pm_sign::word(&s.salt.to_be_bytes()).map_err(|_| Error::Field("salt"))?,
+        maker: fixed(&s.maker)?,
+        signer: fixed(&s.signer)?,
+        token_id: word(&s.token_id)?,
+        maker_amount: word(&s.maker_amount)?,
+        taker_amount: word(&s.taker_amount)?,
+        side: match s.side.as_str() {
+            "BUY" => 0,
+            "SELL" => 1,
+            _ => return Err(Error::Field("order side")),
+        },
+        signature_type: s.signature_type,
+        timestamp: word(&s.timestamp)?,
+        metadata: fixed(&s.metadata)?,
+        builder: fixed(&s.builder)?,
+    };
+    require(
+        o == expected.order
+            && expected.authorizer == credentials.address()
+            && s.expiration == receipt.expiration().seconds().to_string(),
+        "outbound economics/identity",
+    )?;
+    let hash =
+        pm_sign::order_digest(&expected.domain, &o).map_err(|_| Error::Field("order digest"))?;
+    let signature = hex::decode(
+        s.signature
+            .strip_prefix("0x")
+            .ok_or(Error::Field("signature encoding"))?,
+    )
+    .map_err(|_| Error::Field("signature encoding"))?;
+    require(
+        hash == *receipt.order_hash() && pm_codec::sha256(&signature) == *receipt.sig_sha256(),
+        "outbound signature hash",
+    )?;
+    match o.signature_type {
+        0 => pm_sign::verify_eoa(
+            &hash,
+            signature
+                .as_slice()
+                .try_into()
+                .map_err(|_| Error::Field("signature length"))?,
+            &expected.authorizer,
+        ),
+        3 => pm_sign::verify_poly1271(&expected.domain, &o, &signature, &expected.authorizer),
+        _ => return Err(Error::Field("signature type")),
+    }
+    .map_err(|_| Error::Field("outbound signature"))
+}
+#[derive(Deserialize, Serialize)]
+struct Post {
+    success: bool,
+    #[serde(rename = "orderID")]
+    order_id: Option<String>,
+    status: String,
+}
+#[derive(Deserialize, Serialize)]
+struct Open {
+    id: String,
+    status: String,
+    asset_id: String,
+    side: String,
+    price: String,
+    original_size: String,
+    size_matched: String,
+    expiration: String,
+    owner: String,
+    maker_address: String,
+    order_type: String,
+}
+pub(crate) fn project(operation: Operation, bytes: &[u8]) -> Result<Vec<u8>> {
+    // DELETE acknowledgements never release risk; subsequent GET supplies facts.
+    if operation == Operation::Delete {
+        return Ok(b"{}".to_vec());
+    }
+    if operation == Operation::Post {
+        let mut p: Post = serde_json::from_slice(bytes).map_err(|_| Error::Field("POST schema"))?;
+        p.order_id = p.order_id.as_deref().map(hash).transpose()?;
+        p.status = p.status.to_ascii_uppercase();
+        require(
+            matches!(
+                p.status.as_str(),
+                "LIVE" | "DELAYED" | "PENDING" | "MATCHED"
+            ),
+            "POST status",
+        )?;
+        return serde_json::to_vec(&p).map_err(|_| Error::Field("POST projection"));
+    }
+    let Some(mut p) =
+        serde_json::from_slice::<Option<Open>>(bytes).map_err(|_| Error::Field("GET schema"))?
+    else {
+        return Ok(b"null".to_vec());
+    };
+    p.id = hash(&p.id)?;
+    require(
+        matches!(p.status.as_str(), "LIVE" | "MATCHED" | "CANCELED")
+            && matches!(p.side.as_str(), "BUY" | "SELL"),
+        "GET status/side",
+    )?;
+    word(&p.asset_id)?;
+    Price::from_decimal_str(&p.price).map_err(|_| Error::Field("GET price"))?;
+    Qty::from_decimal_str(&p.original_size).map_err(|_| Error::Field("GET size"))?;
+    if p.size_matched != "0" && p.size_matched != "0.0" && p.size_matched != "0.000000" {
+        Qty::from_decimal_str(&p.size_matched).map_err(|_| Error::Field("GET matched"))?;
+    }
+    require(
+        p.expiration.len() <= 20
+            && p.expiration.bytes().all(|b| b.is_ascii_digit())
+            && p.expiration.parse::<u64>().is_ok(),
+        "GET expiration",
+    )?;
+    require(crate::trades::ascii_id(&p.owner), "GET owner")?;
+    p.owner = hex::encode(pm_codec::sha256(p.owner.as_bytes()));
+    p.maker_address = format!("0x{}", hex::encode(fixed::<20>(&p.maker_address)?));
+    order_type(&p.order_type)?;
+    serde_json::to_vec(&p).map_err(|_| Error::Field("GET projection"))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn projection_validates_known_fields_discards_unknowns_and_hashes_owner() {
+        let base = json!({"id":format!("0x{}","01".repeat(32)),"status":"LIVE","asset_id":"1234","side":"BUY","price":"0.44","original_size":"5","size_matched":"0","expiration":"2000000000","owner":"secret-owner-canary","maker_address":format!("0x{}","02".repeat(20)),"order_type":"GTD","unknown":"secret-error-canary"});
+        let bytes = project(Operation::Get, &serde_json::to_vec(&base).unwrap()).unwrap();
+        let output = String::from_utf8(bytes).unwrap();
+        assert!(!output.contains("secret-owner-canary"));
+        assert!(!output.contains("secret-error-canary"));
+        assert!(output.contains(&hex::encode(pm_codec::sha256(b"secret-owner-canary"))));
+        for field in [
+            "id",
+            "status",
+            "asset_id",
+            "side",
+            "price",
+            "original_size",
+            "size_matched",
+            "expiration",
+            "maker_address",
+            "order_type",
+        ] {
+            let mut changed = base.clone();
+            changed[field] = json!("secret-field-canary");
+            assert!(
+                project(Operation::Get, &serde_json::to_vec(&changed).unwrap()).is_err(),
+                "{field}"
+            );
+        }
+        for bytes in [
+            b"{\"status\":\"LIVE\",\"status\":\"CANCELED\"}".as_slice(),
+            b"secret-body-canary",
+            b"[]",
+        ] {
+            assert!(project(Operation::Get, bytes).is_err());
+        }
+        assert_eq!(project(Operation::Get, b"null").unwrap(), b"null");
+        let post = json!({"success":true,"orderID":base["id"],"status":"live","errorMsg":"secret-error-canary"});
+        let bytes = project(Operation::Post, &serde_json::to_vec(&post).unwrap()).unwrap();
+        assert!(!String::from_utf8(bytes)
+            .unwrap()
+            .contains("secret-error-canary"));
+    }
+}

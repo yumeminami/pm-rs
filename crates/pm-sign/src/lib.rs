@@ -1,7 +1,7 @@
 //! Deterministic V2 EIP-712 encoding, EOA signatures and raw HMAC-SHA256.
 //! All integers are unsigned big-endian ABI words. No clocks, entropy or I/O.
 //! Expiration belongs to the HTTP envelope, not the V2 signed struct. Callers
-//! must persist the exact envelope before sending. Crypto primitives use
+//! must durably bind the exact envelope before sending. Crypto primitives use
 //! RustCrypto; independent Python fixtures verify digest and signature bytes.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -20,11 +20,13 @@ pub enum SignError {
     Field,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Domain {
     pub chain_id: u64,
     pub exchange: [u8; 20],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Order {
     pub salt: Word,
     pub maker: [u8; 20],

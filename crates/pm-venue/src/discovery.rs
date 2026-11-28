@@ -56,6 +56,40 @@ impl ApiCredentials {
     pub fn address(&self) -> [u8; 20] {
         self.address
     }
+    pub(crate) fn request(
+        &self,
+        authority: &str,
+        method: &str,
+        path: &str,
+        timestamp: u64,
+        body: Vec<u8>,
+    ) -> Result<Request<Full<Bytes>>> {
+        require(timestamp > 0, "authentication timestamp")?;
+        let timestamp = timestamp.to_string();
+        let signature = pm_sign::hmac(
+            &self.secret,
+            &[
+                timestamp.as_bytes(),
+                method.as_bytes(),
+                path.as_bytes(),
+                &body,
+            ],
+        )
+        .map_err(|_| Error::Field("HMAC"))?;
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("Host", authority)
+            .header("Connection", "close")
+            .header("Content-Type", "application/json")
+            .header("POLY_ADDRESS", format!("0x{}", hex::encode(self.address)))
+            .header("POLY_API_KEY", &self.key)
+            .header("POLY_PASSPHRASE", &self.passphrase)
+            .header("POLY_TIMESTAMP", timestamp)
+            .header("POLY_SIGNATURE", URL_SAFE.encode(signature))
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|_| Error::Field("authentication header"))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

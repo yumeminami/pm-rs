@@ -153,6 +153,13 @@ impl Account {
             }
             DiscoveryRecord::Page { page, .. } => {
                 page.validate()?;
+                if let Some(binding) = &self.opening.clob {
+                    require(
+                        page.provider == binding.provider()?
+                            && page.owner_sha256 == binding.owner_sha256,
+                        "discovery credential binding",
+                    )?;
+                }
                 require(
                     order.discovery.started
                         && page.order_hash == order.hash

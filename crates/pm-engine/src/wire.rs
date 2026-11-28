@@ -20,7 +20,7 @@ pub const OWNER: &str = "pm-rs-loopback";
 pub fn signer() -> Result<pm_sign::EoaSigner> {
     Ok(pm_sign::EoaSigner::new(&[1; 32])?)
 }
-fn order(input: &Input, identity: &crate::identity::Identity) -> Result<pm_sign::Order> {
+pub(crate) fn order(input: &Input, identity: &crate::identity::Identity) -> Result<pm_sign::Order> {
     let intent = input.intent()?;
     let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
     Ok(pm_sign::Order {
@@ -41,23 +41,49 @@ fn envelope(
     input: &Input,
     identity: &crate::identity::Identity,
     signature: &[u8],
+    owner: &str,
+    numeric_salt: bool,
 ) -> Result<Vec<u8>> {
     let intent = input.intent()?;
     let (maker, taker) = pm_oms::maker_taker_amounts(intent.side(), intent.price(), intent.size())?;
+    // Official V2 serializers require a JSON number here. Keep the old mock
+    // representation byte-for-byte for replay of formats 1–3.
+    let salt = if numeric_salt {
+        serde_json::json!(input.salt)
+    } else {
+        serde_json::json!(input.salt.to_string())
+    };
     let body = serde_json::json!({"order":{
-        "salt":input.salt.to_string(),"maker":format!("0x{}",hex::encode(identity.maker)),
+        "salt":salt,"maker":format!("0x{}",hex::encode(identity.maker)),
         "signer":format!("0x{}",hex::encode(identity.order_signer())),"tokenId":input.token,
         "makerAmount":maker.micros().to_string(),"takerAmount":taker.micros().to_string(),
         "side":input.side,"signatureType":identity.signature_type,"timestamp":input.timestamp_ms.to_string(),
         "metadata":format!("0x{}",hex::encode(identity.metadata)),"builder":format!("0x{}",hex::encode(identity.builder)),
         "expiration":input.expiration.to_string(),"signature":format!("0x{}",hex::encode(signature))},
-        "owner":OWNER,"orderType":input.order_type,"postOnly":false,"deferExec":false});
+        "owner":owner,"orderType":input.order_type,"postOnly":false,"deferExec":false});
     Ok(serde_json::to_vec(&body)?)
 }
 pub fn build_for(
     input: &Input,
     identity: &crate::identity::Identity,
     signer: &pm_sign::EoaSigner,
+) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    build_envelope(input, identity, signer, OWNER, false)
+}
+pub fn build_for_owner(
+    input: &Input,
+    identity: &crate::identity::Identity,
+    signer: &pm_sign::EoaSigner,
+    owner: &str,
+) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    build_envelope(input, identity, signer, owner, true)
+}
+fn build_envelope(
+    input: &Input,
+    identity: &crate::identity::Identity,
+    signer: &pm_sign::EoaSigner,
+    owner: &str,
+    numeric_salt: bool,
 ) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
     identity.validate()?;
     require(
@@ -73,7 +99,7 @@ pub fn build_for(
         signer.sign(&hash)?.to_vec()
     };
     Ok((
-        envelope(input, identity, &signature)?,
+        envelope(input, identity, &signature, owner, numeric_salt)?,
         hash,
         pm_codec::sha256(&signature),
     ))
@@ -118,7 +144,7 @@ pub fn verify(
         pm_sign::verify_eoa(&hash, bytes, &identity.signer)?;
     }
     require(
-        prepared.signed_order() == envelope(input, identity, &signature)?
+        prepared.signed_order() == envelope(input, identity, &signature, OWNER, false)?
             && prepared.order_hash() == &hash
             && prepared.sig_sha256() == &pm_codec::sha256(&signature)
             && prepared.expiration().seconds() == input.expiration
@@ -194,7 +220,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
     };
     require(
         observed.id == hash
-            && observed.owner == OWNER
+            && observed.owner == order.owner_ref
             && observed
                 .maker_address
                 .eq_ignore_ascii_case(&format!("0x{}", hex::encode(order.identity.maker))),

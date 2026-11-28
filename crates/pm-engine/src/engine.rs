@@ -6,12 +6,14 @@ use crate::{
     executions::{ExecutionDecision, RawExecution},
     model::{Account, Input, Observation, Opening},
     network::{self, Reply},
-    require, wire, Error, Result,
+    require,
+    transport::{self, Transport},
+    wire, Error, Result,
 };
 use pm_journal::{Cancel, LiveBound, Prepared, Target, Writer};
 use pm_types::{CancelOrder, PlaceOrder};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::Read, net::SocketAddr, path::Path};
+use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
 const SEGMENT: &str = "seg-00000000000000000001.pmj";
 
@@ -32,10 +34,10 @@ struct Engine {
     placement_hold: bool,
 }
 enum PendingEvidence {
-    Http(Reply),
+    Http(Box<Reply>),
     Execution(RawExecution),
 }
-fn read_input(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_input(path: &Path) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     fs::File::open(path)?.take(16_385).read_to_end(&mut bytes)?;
     require(bytes.len() <= 16_384, "input file too large")?;
@@ -130,6 +132,34 @@ impl Engine {
                 }
                 2 => reserved = Some(parse::<u64>(p)?),
                 3 => {
+                    if a.opening.version == 4 {
+                        let receipt = pm_journal::decode_prepared_receipt(p)?;
+                        let id = receipt.intent_id().get();
+                        require(reserved == Some(id), "Prepared without reservation")?;
+                        let input = intents
+                            .remove(&id)
+                            .ok_or(Error::Invalid("Prepared without intent"))?;
+                        let hash = pm_sign::order_digest(
+                            &a.identity.domain(),
+                            &wire::order(&input, &a.identity)?,
+                        )?;
+                        require(
+                            receipt.order_hash() == &hash
+                                && receipt.expiration().seconds() == input.expiration
+                                && receipt.order_type() == input.intent()?.order_type(),
+                            "private Prepared differs from intent",
+                        )?;
+                        a.prepared(input, hash)?;
+                        a.orders
+                            .get_mut(&id)
+                            .ok_or(Error::Invalid("prepared order"))?
+                            .prepared_request = Some(pm_venue::RequestBinding::prepared(
+                            frame.header.seq,
+                            &receipt,
+                        ));
+                        reserved = None;
+                        continue;
+                    }
                     let prepared = pm_journal::decode_prepared(p)?;
                     let id = prepared.intent_id().get();
                     require(reserved == Some(id), "Prepared without reservation")?;
@@ -142,7 +172,7 @@ impl Engine {
                 }
                 4 => {
                     let reply: Reply = parse(p)?;
-                    require(a.orders.contains_key(&reply.id), "reply without order")?;
+                    transport::validate_reply(a, &reply)?;
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => {
@@ -187,11 +217,21 @@ impl Engine {
                     let Target::OrderHash(hash) = cancel.target() else {
                         return Err(Error::Invalid("cancel target"));
                     };
+                    if a.opening.version == 4 {
+                        let expected = format!("{{\"orderID\":\"0x{}\"}}", hex::encode(hash));
+                        require(
+                            cancel.request() == Some(expected.as_bytes()),
+                            "authenticated cancel target/body mismatch",
+                        )?;
+                    }
                     let order = a
                         .orders
                         .values_mut()
                         .find(|o| &o.hash == hash)
                         .ok_or(Error::Invalid("cancel without order"))?;
+                    order.cancel_request = cancel
+                        .request()
+                        .map(|b| pm_venue::RequestBinding::new(frame.header.seq, b));
                     order.transition(pm_oms::OrderEvent::CancelCommitted)?;
                 }
                 9 => apply_control(a, &parse(p)?)?,
@@ -207,7 +247,7 @@ impl Engine {
         // original evidence exactly once, with no external request or new permit.
         let mut pending: Vec<_> = responses
             .into_iter()
-            .map(|(seq, reply)| (seq, PendingEvidence::Http(reply)))
+            .map(|(seq, reply)| (seq, PendingEvidence::Http(Box::new(reply))))
             .chain(
                 imports
                     .into_iter()
@@ -259,6 +299,7 @@ impl Engine {
         self.account.observe(&observed)
     }
     fn record_reply(&mut self, reply: Reply) -> Result<()> {
+        transport::validate_reply(&self.account, &reply)?;
         checkpoint("after-http")?;
         let seq = append(&mut self.writer, 4, &reply)?;
         commit(&mut self.writer)?;
@@ -338,30 +379,15 @@ impl Engine {
         Err(error)
     }
     fn sync_trades(&mut self, id: u64, config: &Path, providers: &Path) -> Result<()> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Config {
-            endpoint: String,
-            credentials_file: String,
-        }
-        let config_input: Config = serde_json::from_slice(&read_input(config)?)?;
-        let credential_path = config
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join(config_input.credentials_file);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            require(
-                fs::metadata(&credential_path)?.permissions().mode() & 0o077 == 0,
-                "credential file must be private (0600)",
-            )?;
-        }
-        let credentials = pm_venue::ApiCredentials::from_json(&read_input(&credential_path)?)?;
+        let client = transport::client(config)?;
+        let credentials = client.credentials();
         require(
             credentials.address() == self.account.identity.signer,
             "credential signer differs from account",
         )?;
+        if self.account.opening.version == 4 {
+            Transport::Authenticated(&client).validate(&self.account.opening)?;
+        }
         let order = self
             .account
             .orders
@@ -396,8 +422,8 @@ impl Engine {
                 .map_err(|_| Error::Invalid("authentication clock"))?
                 .as_secs();
             let page = match pm_venue::fetch_trade_page(
-                &config_input.endpoint,
-                &credentials,
+                &client.binding().origin,
+                credentials,
                 &expected,
                 &cursor,
                 timestamp,
@@ -459,7 +485,9 @@ impl Engine {
         }
         Ok(())
     }
-    fn place(&mut self, addr: SocketAddr, input: Input) -> Result<()> {
+    fn place(&mut self, transport: Transport<'_>, input: Input) -> Result<()> {
+        transport.validate(&self.account.opening)?;
+        transport.placement_gate()?;
         require(
             !self.placement_hold
                 && !self.account.alarm
@@ -475,30 +503,80 @@ impl Engine {
         let (body, hash, sig) = crate::identity::prepare(
             input.clone(),
             self.account.identity,
-            self.account.opening.version == 3,
+            self.account.opening.version >= 3,
+            (self.account.opening.version == 4).then(|| transport.owner().to_owned()),
         )?;
         self.account.unique_hash(&hash)?;
-        let prepared = Prepared::from_intent(input.intent()?, &reservation, body, hash, sig)?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;
-        let pending = self.writer.append_prepared(0, 0, prepared, &reservation)?;
+        let (pending, receipt) = if self.account.opening.version == 4 {
+            let prepared = pm_journal::PrivatePrepared::from_intent(
+                input.intent()?,
+                &reservation,
+                body,
+                hash,
+                sig,
+            )?;
+            let receipt = prepared.receipt().clone();
+            (
+                self.writer
+                    .append_private_prepared(0, 0, prepared, &reservation)?,
+                Some(receipt),
+            )
+        } else {
+            let prepared = Prepared::from_intent(input.intent()?, &reservation, body, hash, sig)?;
+            (
+                self.writer.append_prepared(0, 0, prepared, &reservation)?,
+                None,
+            )
+        };
+        let prepared_seq = pending.seq();
         outbox
             .queue(pending)
             .map_err(|_| Error::Invalid("outbox writer"))?;
         checkpoint("before-prepared-commit")?;
         let committed = commit(&mut self.writer)?;
         self.account.prepared(input.clone(), hash)?;
+        self.account
+            .orders
+            .get_mut(&input.id)
+            .ok_or(Error::Invalid("prepared order"))?
+            .prepared_request = receipt
+            .as_ref()
+            .map(|r| pm_venue::RequestBinding::prepared(prepared_seq, r));
         checkpoint("after-prepared-commit")?;
         let mut permits = outbox
             .release(&committed)
             .map_err(|_| Error::Invalid("outbox proof"))?;
         require(permits.len() == 1, "place permit count")?;
         let permit = permits.pop().ok_or(Error::Invalid("missing permit"))?;
-        let (_, _, _, bytes) = permit.into_request();
-        self.record_reply(network::request(addr, "POST", "/order", input.id, bytes)?)
+        let reply = match transport {
+            Transport::Mock(addr) => {
+                let (_, _, _, bytes) = permit.into_request();
+                network::request(addr, "POST", "/order", input.id, bytes)?
+            }
+            Transport::Authenticated(client) => transport::reply(
+                input.id,
+                client.post(
+                    permit,
+                    prepared_seq,
+                    receipt
+                        .as_ref()
+                        .ok_or(Error::Invalid("missing private receipt"))?,
+                    &pm_venue::ExpectedSignedOrder {
+                        order: wire::order(&input, &self.account.identity)?,
+                        domain: self.account.identity.domain(),
+                        authorizer: self.account.identity.signer,
+                    },
+                    transport::timestamp()?,
+                )?,
+            ),
+        };
+        self.record_reply(reply)
     }
-    fn lookup(&mut self, addr: SocketAddr, id: u64) -> Result<()> {
+    fn lookup(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
+        transport.validate(&self.account.opening)?;
         let order = self
             .account
             .orders
@@ -507,14 +585,14 @@ impl Engine {
         if order.terminal() && !order.reconcile_needed {
             return Ok(());
         }
-        let path = format!("/data/order/0x{}", hex::encode(order.hash));
-        self.record_reply(network::request(addr, "GET", &path, id, Vec::new())?)
+        self.record_reply(transport.get(id, order.hash)?)
     }
-    fn recover(&mut self, addr: SocketAddr) -> Result<()> {
+    fn recover(&mut self, transport: Transport<'_>) -> Result<()> {
+        transport.validate(&self.account.opening)?;
         let ids: Vec<_> = self.account.orders.keys().copied().collect();
         for id in ids {
             for _ in 0..4 {
-                self.lookup(addr, id)?;
+                self.lookup(transport, id)?;
                 if self.account.orders.get(&id).is_some_and(|o| {
                     !matches!(
                         o.state,
@@ -541,7 +619,8 @@ impl Engine {
         }
         Ok(())
     }
-    fn cancel(&mut self, addr: SocketAddr, id: u64) -> Result<()> {
+    fn cancel(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
+        transport.validate(&self.account.opening)?;
         let order = self
             .account
             .orders
@@ -554,28 +633,43 @@ impl Engine {
         let body = serde_json::to_vec(
             &serde_json::json!({ "orderID": format!("0x{}", hex::encode(order.hash)) }),
         )?;
-        let cancel = Cancel::new(Target::OrderHash(order.hash), Some(body))?;
+        let hash = order.hash;
+        let mut request = pm_venue::RequestBinding::new(0, &body);
+        let cancel = Cancel::new(Target::OrderHash(hash), Some(body))?;
         let mut outbox = self.writer.outbox::<CancelOrder>();
+        let pending = self.writer.append_cancel(0, 0, cancel)?;
+        request.seq = pending.seq();
         outbox
-            .queue(self.writer.append_cancel(0, 0, cancel)?)
+            .queue(pending)
             .map_err(|_| Error::Invalid("cancel queue"))?;
         let committed = commit(&mut self.writer)?;
-        self.account
+        let order = self
+            .account
             .orders
             .get_mut(&id)
-            .ok_or(Error::Invalid("unknown intent"))?
-            .transition(pm_oms::OrderEvent::CancelCommitted)?;
+            .ok_or(Error::Invalid("unknown intent"))?;
+        order.cancel_request = Some(request.clone());
+        order.transition(pm_oms::OrderEvent::CancelCommitted)?;
         checkpoint("after-cancel-commit")?;
         let mut permits = outbox
             .release(&committed)
             .map_err(|_| Error::Invalid("cancel proof"))?;
         require(permits.len() == 1, "cancel permit count")?;
-        let (_, _, _, bytes) = permits
+        let permit = permits
             .pop()
-            .ok_or(Error::Invalid("missing cancel permit"))?
-            .into_request();
-        self.record_reply(network::request(addr, "DELETE", "/order", id, bytes)?)?;
-        self.lookup(addr, id)
+            .ok_or(Error::Invalid("missing cancel permit"))?;
+        let reply = match transport {
+            Transport::Mock(addr) => {
+                let (_, _, _, bytes) = permit.into_request();
+                network::request(addr, "DELETE", "/order", id, bytes)?
+            }
+            Transport::Authenticated(client) => transport::reply(
+                id,
+                client.cancel(permit, &request, hash, transport::timestamp()?)?,
+            ),
+        };
+        self.record_reply(reply)?;
+        self.lookup(transport, id)
     }
     fn control(&mut self, control: Control) -> Result<()> {
         append(&mut self.writer, 9, &control)?;
@@ -587,15 +681,15 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
     let rest: Vec<_> = args.collect();
-    if matches!(command, "init" | "init-account") {
+    if matches!(command, "init" | "init-account" | "init-clob") {
         let (cash, token, identity) = match (command, rest.as_slice()) {
             ("init", [cash, token]) => (*cash, *token, None),
-            ("init-account", [cash, token, path]) => (
+            ("init-account", [cash, token, path]) | ("init-clob", [cash, token, path, _]) => (
                 *cash,
                 *token,
                 Some(crate::identity::Identity::from_json(&read_input(
@@ -604,10 +698,27 @@ pub fn run(args: Vec<String>) -> Result<String> {
             ),
             _ => return Err(Error::Invalid(usage)),
         };
+        let clob = if let ("init-clob", [_, _, _, config]) = (command, rest.as_slice()) {
+            let client = transport::client(Path::new(config))?;
+            require(
+                identity.is_some_and(|i| i.signer == client.credentials().address()),
+                "credential signer differs from account",
+            )?;
+            Some(client.binding().clone())
+        } else {
+            None
+        };
         let engine = Engine::initialize(
             dir,
             Opening {
-                version: if identity.is_some() { 3 } else { 2 },
+                version: if clob.is_some() {
+                    4
+                } else if identity.is_some() {
+                    3
+                } else {
+                    2
+                },
+                clob,
                 cash: cash.parse().map_err(|_| Error::Invalid("cash"))?,
                 token: token.into(),
                 tick: "0.01".into(),
@@ -622,8 +733,26 @@ pub fn run(args: Vec<String>) -> Result<String> {
         ("place", [addr, input]) => {
             let addr = network::address(addr)?;
             engine.place(
-                addr,
+                Transport::Mock(addr),
                 serde_json::from_slice(&read_input(Path::new(input))?)?,
+            )?;
+        }
+        ("place-clob", [config, input]) => {
+            let client = transport::client(Path::new(config))?;
+            engine.place(
+                Transport::Authenticated(&client),
+                serde_json::from_slice(&read_input(Path::new(input))?)?,
+            )?;
+        }
+        ("recover-clob", [config]) => {
+            let client = transport::client(Path::new(config))?;
+            engine.recover(Transport::Authenticated(&client))?;
+        }
+        ("cancel-clob", [config, id]) => {
+            let client = transport::client(Path::new(config))?;
+            engine.cancel(
+                Transport::Authenticated(&client),
+                id.parse().map_err(|_| Error::Invalid("id"))?,
             )?;
         }
         ("execution", [file]) => engine.import_execution(Path::new(file))?,
@@ -637,9 +766,9 @@ pub fn run(args: Vec<String>) -> Result<String> {
             tx,
             Path::new(config),
         )?,
-        ("recover", [addr]) => engine.recover(network::address(addr)?)?,
+        ("recover", [addr]) => engine.recover(Transport::Mock(network::address(addr)?))?,
         ("cancel", [addr, id]) => engine.cancel(
-            network::address(addr)?,
+            Transport::Mock(network::address(addr)?),
             id.parse().map_err(|_| Error::Invalid("id"))?,
         )?,
         ("release", [id, reason]) => {

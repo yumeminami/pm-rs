@@ -89,10 +89,22 @@ async fn check(data: Value, original: bool) -> Result<Vec<Value>, Box<dyn Error>
         let signable = SignableOrder::builder()
             .payload(payload)
             .order_type(OrderType::GTD)
+            .post_only(false)
+            .defer_exec(false)
             .build();
-        let signature = client.sign(&signer, signable).await?.signature.to_string();
+        let signed = client.sign(&signer, signable).await?;
+        let envelope = if decimal("salt") <= U256::from(u64::MAX) {
+            Some(serde_json::to_value(&signed)?)
+        } else {
+            assert!(
+                serde_json::to_value(&signed).is_err(),
+                "SDK must reject a salt beyond u64"
+            );
+            None
+        };
+        let signature = signed.signature.to_string();
         assert_eq!(signature, row["signature"], "{}", row["name"]);
-        results.push(json!({"name":row["name"],"order_digest":digest,"signature":signature}));
+        results.push(json!({"name":row["name"],"order_digest":digest,"signature":signature,"envelope":envelope}));
     }
     Ok(results)
 }
