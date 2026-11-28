@@ -11,7 +11,9 @@ extern crate alloc;
 
 use pm_types::{notional, Intent, Micros, Price, Qty, Side, TypesError};
 mod market;
+mod order;
 mod submission;
+pub use order::Order;
 pub use submission::{check_order_options, Submission, SubmissionError};
 pub mod sim;
 pub mod strategy;
@@ -31,12 +33,14 @@ pub enum OrderState {
     CancelInFlight,
     CancelUnknown,
     Released,
+    Rejected,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OrderEvent {
     PreparedCommitted,
     PlaceAccepted,
+    PlaceRejected,
     Adopted,
     Partial(Qty),
     Full(Qty),
@@ -60,6 +64,7 @@ pub fn apply(
         (Some(Matched), E::ExecutionReversed) => Canceled,
         (Some(state), E::ExecutionReversed) => state,
         (Some(Unknown), E::PlaceAccepted) => Ack,
+        (Some(Unknown), E::PlaceRejected) => Rejected,
         (Some(Unknown | UnknownHeld | CancelUnknown), E::Adopted) => Live,
         (None, E::Adopted) => return Err(TypesError::UnknownOrder),
         (_, E::Adopted | E::Inconclusive) => return Ok(state),

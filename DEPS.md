@@ -1,5 +1,15 @@
 # Release dependencies
 
+## Shared order lifecycle
+
+`pm-oms` now depends on the existing pure `pm-risk` and `pm-ledger` crates so one
+order can own lifecycle state and consume canonical financial transitions.
+These are two workspace edges in the lockfile, with no new third-party package
+or feature. The owner performs fixed-size copies and checked transitions without
+allocation, I/O, clock reads or threads. Keeping risk publicly mutable beside a
+separate order state was rejected because adapters could close funds without
+the corresponding OMS transition. See [design](docs/SHARED_ORDER_LIFECYCLE.md).
+
 ## Shared order risk
 
 `pm-risk` now consumes `pm-ledger`'s canonical execution transition as a normal

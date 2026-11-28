@@ -81,7 +81,7 @@ impl State {
         let mut cash = 0;
         let mut shares = 0;
         for o in self.orders.values() {
-            match o.risk.hold(pm_risk::Discovery::default())? {
+            match o.core.risk().hold(pm_risk::Discovery::default())? {
                 pm_risk::Hold::Cash(n) => cash = plus(cash, n.micros())?,
                 pm_risk::Hold::Shares(n) => shares = plus(shares, n.map_or(0, Qty::micros))?,
             }
@@ -169,8 +169,8 @@ impl State {
                 Settlement::Provisional,
                 Evidence::Direct,
             )?;
-            let risk = o.risk.projected(change)?;
-            require(risk.within_ceiling()?, "paper reserve exhausted")?;
+            let core = o.core.projected(change)?;
+            require(core.risk().within_ceiling()?, "paper reserve exhausted")?;
             self.ledger.observe_change(
                 instrument,
                 row.key()?,
@@ -178,7 +178,7 @@ impl State {
                 Settlement::Provisional,
                 Evidence::Direct,
             )?;
-            o.risk = risk;
+            o.core = core;
             row.status = settlement_name(change)?.into();
             self.executions.push(row);
         }
@@ -231,7 +231,7 @@ impl State {
             self.orders
                 .get_mut(&row.order)
                 .ok_or(Error::Invalid("paper settlement order"))?
-                .risk
+                .core
                 .observe_execution(change)?;
             row.status = settlement_name(change)?.into();
             if change.reversed() {

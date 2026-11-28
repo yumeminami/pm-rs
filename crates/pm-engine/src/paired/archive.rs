@@ -5,7 +5,7 @@ use super::{
     cycle::Tracked,
     plus,
     retention::Retirement,
-    state::{key, Event, Finality, Input, Phase, Row, State, EXECUTION_LIMIT},
+    state::{key, Event, Finality, Input, Row, State, EXECUTION_LIMIT},
 };
 use crate::{require, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -178,7 +178,7 @@ impl State {
         let waiting = self
             .orders
             .values()
-            .filter(|o| o.phase == Phase::Waiting)
+            .filter(|o| o.core.waiting())
             .map(|o| o.spec.id)
             .min()
             .unwrap_or(self.next_id);

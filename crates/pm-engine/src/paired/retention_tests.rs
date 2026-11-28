@@ -202,13 +202,13 @@ fn waiting_orders_pin_cutoff_but_live_orders_can_survive_below_it() {
     let r = s.retirement().unwrap();
     assert_eq!(r.through, waiting - 1);
     s.retire(&r).unwrap();
-    assert_eq!(s.orders[&live].phase, Phase::Live);
-    assert_eq!(s.orders[&waiting].phase, Phase::Waiting);
+    assert_eq!(s.orders[&live].phase(), Phase::Live);
+    assert_eq!(s.orders[&waiting].phase(), Phase::Waiting);
     assert_eq!(s.holds().unwrap(), 816_384);
     assert_eq!(s.next_id, 301);
     s.now += 250;
     s.arrive(waiting).unwrap();
-    assert_eq!(s.orders[&waiting].phase, Phase::Live);
+    assert_eq!(s.orders[&waiting].phase(), Phase::Live);
     s.finish(live, "old_live_cancel").unwrap();
     while s.orders.len() < 256 {
         terminal(&mut s);
@@ -216,7 +216,7 @@ fn waiting_orders_pin_cutoff_but_live_orders_can_survive_below_it() {
     let r = s.retirement().unwrap();
     s.retire(&r).unwrap();
     assert!(s.retired(live));
-    assert_eq!(s.orders[&waiting].phase, Phase::Live);
+    assert_eq!(s.orders[&waiting].phase(), Phase::Live);
 }
 
 #[test]

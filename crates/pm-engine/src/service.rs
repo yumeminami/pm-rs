@@ -98,7 +98,7 @@ impl Engine {
             .get(&id)
             .ok_or(Error::Invalid("unknown cancel order"))?;
         if !order.terminal()
-            && pm_oms::apply(Some(order.state), pm_oms::OrderEvent::CancelCommitted).is_ok()
+            && pm_oms::apply(Some(order.state()), pm_oms::OrderEvent::CancelCommitted).is_ok()
         {
             self.cancel(route, id)?;
         }
@@ -106,8 +106,9 @@ impl Engine {
     }
     fn poll_one(&mut self, route: Transport<'_>, last: &mut u64, uid: u32) -> Result<()> {
         let cancel_all = self.account.runtime.as_ref().is_some_and(|r| r.cancel_all);
-        let eligible =
-            |o: &&crate::model::Order| !o.terminal() || (!cancel_all && o.risk.needs_reconcile());
+        let eligible = |o: &&crate::model::Order| {
+            !o.terminal() || (!cancel_all && o.core.risk().needs_reconcile())
+        };
         let next = self
             .account
             .orders
@@ -232,7 +233,7 @@ impl Engine {
                         .account
                         .orders
                         .values()
-                        .any(|o| o.state == pm_oms::OrderState::UnknownHeld)
+                        .any(|o| o.state() == pm_oms::OrderState::UnknownHeld)
                 {
                     return error("account-placement-held");
                 }

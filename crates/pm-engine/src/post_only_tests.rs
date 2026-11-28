@@ -86,7 +86,7 @@ fn replay_binds_maker_instruction_even_though_signed_order_hash_is_unchanged() {
                     let mut replay = Engine::load(&dir.0).unwrap();
                     let order = &replay.account.orders[&2];
                     assert_eq!(order.input.post_only, committed);
-                    assert_eq!(order.state, pm_oms::OrderState::Unknown);
+                    assert_eq!(order.state(), pm_oms::OrderState::Unknown);
                     assert_eq!(replay.account.spendable().unwrap().0, 5_600_000);
                     append(&mut replay.writer, 2, &3u64).unwrap();
                     let proof = commit(&mut replay.writer).unwrap();

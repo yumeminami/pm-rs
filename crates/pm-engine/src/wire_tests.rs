@@ -85,7 +85,10 @@ fn identity_economics_and_status_mismatches_hold_risk() {
 fn terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity() {
     let (mut account, mut body) = fixture(2);
     let order = account.orders.get_mut(&1).unwrap();
-    order.risk.observe_matched(2_500_000).unwrap();
+    order
+        .core
+        .observe_state(order.state(), 2_500_000, false)
+        .unwrap();
     let key = pm_ledger::ExecutionKey::new(order.intent.id(), b"reversed-fixture").unwrap();
     let terms = pm_ledger::Execution::new(
         pm_types::Side::Buy,
@@ -109,7 +112,7 @@ fn terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity() {
                 pm_ledger::Evidence::Direct,
             )
             .unwrap();
-        order.risk.observe_execution(change).unwrap();
+        order.core.observe_execution(change).unwrap();
     }
     order
         .transition(pm_oms::OrderEvent::Canceled(

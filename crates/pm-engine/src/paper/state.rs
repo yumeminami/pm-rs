@@ -32,11 +32,23 @@ pub struct Order {
     pub receive_order: u64,
     pub arrival: u64,
     pub cancel_at: Option<u64>,
-    pub phase: String,
     pub reason: Option<String>,
-    pub risk: pm_risk::OrderRisk,
+    pub core: pm_oms::Order,
     pub maker_basis: i64,
     pub taker_basis: i64,
+}
+impl Order {
+    pub fn phase(&self) -> &'static str {
+        if self.core.state() == pm_oms::OrderState::Rejected {
+            "rejected"
+        } else if self.core.terminal() {
+            "finished"
+        } else if self.core.waiting() {
+            "pending"
+        } else {
+            "active"
+        }
+    }
 }
 impl Serialize for Order {
     fn serialize<S: serde::Serializer>(
@@ -44,7 +56,7 @@ impl Serialize for Order {
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let totals = self.risk.totals();
+        let totals = self.core.risk().totals();
         let gross = self
             .maker_basis
             .checked_add(self.taker_basis)
@@ -54,9 +66,12 @@ impl Serialize for Order {
         row.serialize_field("receive_order", &self.receive_order)?;
         row.serialize_field("arrival", &self.arrival)?;
         row.serialize_field("cancel_at", &self.cancel_at)?;
-        row.serialize_field("phase", &self.phase)?;
+        row.serialize_field("phase", &self.phase())?;
         row.serialize_field("reason", &self.reason)?;
-        row.serialize_field("cash_cap", &self.risk.ceiling().map_or(0, |n| n.micros()))?;
+        row.serialize_field(
+            "cash_cap",
+            &self.core.risk().ceiling().map_or(0, |n| n.micros()),
+        )?;
         row.serialize_field("gross_cash", &gross)?;
         row.serialize_field("shares", &totals.gross)?;
         row.serialize_field("maker_basis", &self.maker_basis)?;
@@ -133,13 +148,11 @@ impl State {
             .orders
             .get_mut(&id)
             .ok_or(Error::Invalid("paper unknown order"))?;
-        if o.phase == "pending" || o.phase == "active" {
-            o.phase = "finished".into();
+        if o.core.active() {
             o.reason = Some(reason.into());
             o.cancel_at = None;
         }
-        o.risk.close();
-        o.risk.reconciled();
+        o.core.cancel_confirmed()?;
         Ok(())
     }
     fn cancel_quotes(&mut self, reason: &str) -> Result<()> {
@@ -191,7 +204,7 @@ impl State {
             .orders
             .get_mut(&id)
             .ok_or(Error::Invalid("paper unknown order"))?;
-        if o.phase == "pending" || o.phase == "active" {
+        if o.core.active() {
             let at = at.max(o.arrival);
             o.cancel_at = Some(o.cancel_at.map_or(at, |old| old.min(at)));
         }
@@ -285,13 +298,14 @@ impl State {
         };
         let receive_order =
             u64::try_from(self.orders.len()).map_err(|_| Error::Invalid("paper order sequence"))?;
-        let mut risk = if intent.side() == pm_types::Side::Buy {
+        let risk = if intent.side() == pm_types::Side::Buy {
             pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(cap))?
         } else {
             pm_risk::OrderRisk::new(intent, pm_types::Micros::new(0), pm_types::Micros::new(0))?
         };
+        let mut core = pm_oms::Order::prepared(risk)?;
         if reason.is_some() {
-            risk.close();
+            core.observe_state(pm_oms::OrderState::Rejected, 0, true)?;
         }
         self.orders.insert(
             input.id,
@@ -300,14 +314,8 @@ impl State {
                 receive_order,
                 arrival: add(self.now, self.config.submit_latency_ms)?,
                 cancel_at: None,
-                phase: if reason.is_some() {
-                    "rejected"
-                } else {
-                    "pending"
-                }
-                .into(),
                 reason: reason.map(str::to_owned),
-                risk,
+                core,
                 maker_basis: 0,
                 taker_basis: 0,
             },
@@ -322,7 +330,7 @@ impl State {
         // Event kinds tie-break as expiry, place, cancel.
         let mut jobs = Vec::new();
         for (&id, o) in &self.orders {
-            if o.phase != "pending" && o.phase != "active" {
+            if !o.core.active() {
                 continue;
             }
             let expiry = if o.input.expiration == 0 {
@@ -337,7 +345,7 @@ impl State {
             if expiry <= self.now {
                 jobs.push((expiry, 0, o.receive_order, id));
             }
-            if o.phase == "pending" && o.arrival <= self.now {
+            if o.core.waiting() && o.arrival <= self.now {
                 jobs.push((o.arrival, 1, o.receive_order, id));
             }
             if let Some(t) = o.cancel_at {
@@ -349,7 +357,7 @@ impl State {
         jobs.sort();
         for (_, kind, _, id) in jobs {
             let o = self.orders.get(&id).ok_or(Error::Invalid("paper job"))?;
-            if o.phase != "pending" && o.phase != "active" {
+            if !o.core.active() {
                 continue;
             }
             if kind != 1 {
@@ -372,7 +380,8 @@ impl State {
                     self.orders
                         .get_mut(&id)
                         .ok_or(Error::Invalid("paper arrival"))?
-                        .phase = "active".into();
+                        .core
+                        .observe_state(pm_oms::OrderState::Live, 0, false)?;
                     self.book_fills(fills)?;
                 }
                 Err(e) => {
@@ -380,18 +389,15 @@ impl State {
                         .orders
                         .get_mut(&id)
                         .ok_or(Error::Invalid("paper reject"))?;
-                    o.phase = "rejected".into();
-                    o.risk.close();
+                    o.core
+                        .observe_state(pm_oms::OrderState::Rejected, 0, true)?;
                     o.reason = Some(format!("{e:?}"));
                 }
             }
         }
         self.sync_orders()?;
         if self.runtime.as_ref().is_some_and(|s| s.cancel_all)
-            && !self
-                .orders
-                .values()
-                .any(|o| o.phase == "pending" || o.phase == "active")
+            && !self.orders.values().any(|o| o.core.active())
         {
             self.control_state(
                 runtime::Action::CancelAllFinished,
@@ -403,15 +409,18 @@ impl State {
         self.settle()
     }
     pub fn sync_orders(&mut self) -> Result<()> {
-        for o in self.orders.values_mut().filter(|o| o.phase == "active") {
+        for o in self
+            .orders
+            .values_mut()
+            .filter(|o| o.core.active() && !o.core.waiting())
+        {
             let m = self
                 .matcher
                 .order(IntentId::new(o.input.id)?)
                 .ok_or(Error::Invalid("paper missing matcher order"))?;
+            o.core.observe_state(m.state, m.matched_shares, false)?;
             if !m.active() {
-                o.phase = "finished".into();
                 o.cancel_at = None;
-                o.risk.close();
             }
         }
         Ok(())

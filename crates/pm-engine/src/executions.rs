@@ -268,7 +268,7 @@ impl Account {
             outcome: "rejected".into(),
             fault: None,
             counters: order.executed(),
-            reconcile_needed: order.risk.needs_reconcile(),
+            reconcile_needed: order.core.risk().needs_reconcile(),
             void_order: false,
             alarm: false,
             receipt: raw.receipt.is_some(),
@@ -280,14 +280,15 @@ impl Account {
             let change = projection.map_err(legacy_execution_error)?;
             let ledger = change.ledger();
             let effect = change.effect();
-            let risk = order.risk.projected(change)?;
+            let core = order.core.projected(change)?;
+            let risk = core.risk();
             let counters = ExecutionStats::from(risk.totals());
             let reversed = change.reversed();
             let reconcile = risk.needs_reconcile();
             let (cash, shares) = self.available_after(
                 ledger.available_cash()?.micros(),
                 ledger.available_shares()?.micros(),
-                Some((order.input.id, risk)),
+                Some((order.input.id, *risk)),
             )?;
             let limit = if let Some(b) = order.intent.budget() {
                 b.cash_limit(pm_types::Qty::new(decision.input.quantity_micros)?)?
@@ -349,7 +350,8 @@ impl Account {
             .executions
             .projected(order.intent.instrument(), key, terms, reported, source)
             .map_err(legacy_execution_error)?;
-        let risk = order.risk.projected(change)?;
+        let core = order.core.projected(change)?;
+        let risk = core.risk();
         require(
             effect_name(change.effect()) == decision.outcome
                 && change.reversed() == decision.void_order
@@ -360,7 +362,7 @@ impl Account {
         self.executions
             .observe_change(order.intent.instrument(), key, terms, reported, source)
             .map_err(legacy_execution_error)?;
-        order.risk = risk;
+        order.core = core;
         order.receipt_source = Some(decision.receipt);
         if decision.receipt {
             let transaction = input
@@ -391,9 +393,6 @@ impl Account {
             {
                 self.alarm = true;
             }
-        }
-        if decision.void_order {
-            order.transition(pm_oms::OrderEvent::ExecutionReversed)?;
         }
         self.alarm |= decision.alarm;
         Ok(())

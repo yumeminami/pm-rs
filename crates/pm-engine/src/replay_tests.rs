@@ -326,7 +326,7 @@ fn authenticated_replay_rejects_unbound_responses_and_completes_bound_evidence()
     commit(&mut engine.writer).unwrap();
     drop(engine);
     let replay = Engine::load(&dir.0).unwrap();
-    assert_eq!(replay.account.orders[&1].state, pm_oms::OrderState::Ack);
+    assert_eq!(replay.account.orders[&1].state(), pm_oms::OrderState::Ack);
     let before = replay.account.summary(false).unwrap();
     drop(replay);
     assert_eq!(

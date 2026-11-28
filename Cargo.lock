@@ -637,6 +637,8 @@ name = "pm-oms"
 version = "0.1.0"
 dependencies = [
  "pm-clock",
+ "pm-ledger",
+ "pm-risk",
  "pm-types",
 ]
 

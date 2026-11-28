@@ -173,7 +173,7 @@ fn matched(text: &str) -> Result<i64> {
     }
 }
 fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
-    if order.terminal() && (order.version == 1 || !order.risk.needs_reconcile()) {
+    if order.terminal() && (order.version == 1 || !order.core.risk().needs_reconcile()) {
         return Ok(None);
     }
     if reply.method == "DELETE" {
@@ -239,7 +239,7 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
         matches!(observed.status.as_str(), "LIVE" | "MATCHED" | "CANCELED"),
         "invalid status",
     )?;
-    if order.version >= 2 && order.risk.needs_reconcile() && observed.status == "LIVE" {
+    if order.version >= 2 && order.core.risk().needs_reconcile() && observed.status == "LIVE" {
         require(
             amount >= order.matched().max(order.executed().gross)
                 && (!order.terminal()
@@ -284,7 +284,7 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
     let mut observation = Observation {
         response_seq: seq,
         id: reply.id,
-        state: format!("{:?}", order.state),
+        state: format!("{:?}", order.state()),
         matched: order.matched(),
         alarm: false,
         definitive: false,
@@ -293,9 +293,9 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
         e.map(|(event, amount)| {
             Ok((
                 if order.version >= 2 && order.terminal() {
-                    order.state
+                    order.state()
                 } else {
-                    pm_oms::apply(Some(order.state), event)?
+                    pm_oms::apply(Some(order.state()), event)?
                         .ok_or(Error::Invalid("missing state"))?
                 },
                 amount.max(order.matched()),

@@ -331,12 +331,20 @@ fn archive_record_and_context_cannot_omit_or_replace_derived_evidence() {
     blocked.rows[0].status = super::state::Finality::Provisional;
     assert_eq!(blocked.archive_candidate(), Some(2));
     blocked.rows[0].status = super::state::Finality::Final;
-    let order = blocked
+    let spec = blocked
         .orders
-        .values_mut()
+        .values()
         .find(|o| o.spec.market == 1)
-        .unwrap();
-    order.phase = super::state::Phase::Waiting;
+        .unwrap()
+        .spec
+        .clone();
+    let intent = blocked.intent(&spec).unwrap();
+    let order = blocked.orders.get_mut(&spec.id).unwrap();
+    let ceiling = order.core.risk().ceiling().unwrap();
+    // Adversarial archive fixture: a resident order is still awaiting delivery.
+    order.core =
+        pm_oms::Order::prepared(pm_risk::OrderRisk::cash_ceiling(intent, ceiling).unwrap())
+            .unwrap();
     assert_ne!(blocked.archive_candidate(), Some(1));
     for m in blocked.cycle.as_mut().unwrap().markets.values_mut() {
         m.payout = None;

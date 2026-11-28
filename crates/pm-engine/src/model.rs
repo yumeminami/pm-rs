@@ -138,10 +138,9 @@ pub struct Order {
     pub input: Input,
     pub intent: Intent,
     pub hash: [u8; 32],
-    pub state: OrderState,
+    pub core: pm_oms::Order,
     pub reservation: Option<Reservation>,
     pub version: u8,
-    pub risk: pm_risk::OrderRisk,
     pub receipt_source: Option<bool>,
     pub discovery: crate::discovery::DiscoveryState,
 }
@@ -159,23 +158,19 @@ impl From<pm_risk::ExecutionTotals> for ExecutionStats {
 }
 impl Order {
     pub fn terminal(&self) -> bool {
-        self.risk.is_closed()
+        self.core.terminal()
+    }
+    pub fn state(&self) -> OrderState {
+        self.core.state()
     }
     pub fn matched(&self) -> i64 {
-        self.risk.matched()
+        self.core.risk().matched()
     }
     pub fn executed(&self) -> ExecutionStats {
-        self.risk.totals().into()
+        self.core.risk().totals().into()
     }
     pub fn transition(&mut self, event: OrderEvent) -> Result<()> {
-        self.state =
-            pm_oms::apply(Some(self.state), event)?.ok_or(Error::Invalid("missing state"))?;
-        if matches!(
-            self.state,
-            OrderState::Matched | OrderState::Canceled | OrderState::Released
-        ) {
-            self.risk.close();
-        }
+        self.core.transition(event)?;
         Ok(())
     }
     pub fn held(&self) -> Hold {
@@ -193,7 +188,7 @@ impl Order {
         }
     }
     pub fn risk_hold(&self) -> Result<Hold> {
-        self.risk_hold_with(&self.risk)
+        self.risk_hold_with(self.core.risk())
     }
     pub fn risk_hold_with(&self, risk: &pm_risk::OrderRisk) -> Result<Hold> {
         if self.version == 1 {
@@ -398,15 +393,14 @@ impl Account {
                 prepared_request: None,
                 cancel_request: None,
                 identity: self.identity,
-                risk: pm_risk::OrderRisk::new(
+                core: pm_oms::Order::prepared(pm_risk::OrderRisk::new(
                     intent,
                     Micros::new(input.cash_fee_cap),
                     Micros::new(input.share_fee_cap),
-                )?,
+                )?)?,
                 input,
                 intent,
                 hash,
-                state: OrderState::Unknown,
                 reservation: (self.opening.version == 1).then_some(reservation),
                 version: self.opening.version,
                 receipt_source: None,
@@ -452,32 +446,31 @@ impl Account {
                 .ok_or(Error::Invalid("missing reservation"))?
                 .apply(spent)?;
             self.ledger = ledger;
-            order.risk.observe_matched(observation.matched)?;
         }
-        if self.opening.version >= 2 {
-            order.risk.observe_matched(observation.matched)?;
-        }
-        if observation.state != format!("{:?}", order.state) {
-            let event = match observation.state.as_str() {
-                "Ack" => OrderEvent::PlaceAccepted,
-                "Live" => OrderEvent::Adopted,
-                "PartiallyFilled" => OrderEvent::Partial(Qty::new(observation.matched)?),
-                "Matched" => OrderEvent::Full(Qty::new(observation.matched)?),
-                "Canceled" => OrderEvent::Canceled(Qty::new(observation.matched).ok()),
-                "CancelUnknown" => OrderEvent::CancelReplyLost,
+        let state = if observation.state == format!("{:?}", order.state()) {
+            order.state()
+        } else {
+            match observation.state.as_str() {
+                "Ack" => OrderState::Ack,
+                "Live" => OrderState::Live,
+                "PartiallyFilled" => OrderState::PartiallyFilled,
+                "Matched" => OrderState::Matched,
+                "Canceled" => OrderState::Canceled,
+                "CancelUnknown" => OrderState::CancelUnknown,
                 _ => return Err(Error::Invalid("observation state")),
-            };
-            order.transition(event)?;
-        }
+            }
+        };
+        order.core.observe_state(
+            state,
+            observation.matched,
+            observation.definitive && !observation.alarm,
+        )?;
         if order.terminal() {
             if let Some(reservation) = order.reservation.take() {
                 reservation
                     .release(pm_risk::ReleaseReason::Canceled)
                     .map_err(|_| Error::Invalid("release"))?;
             }
-        }
-        if observation.definitive && !observation.alarm {
-            order.risk.reconciled();
         }
         self.alarm |= observation.alarm;
         self.available()?;
@@ -492,11 +485,11 @@ impl Account {
             || self
                 .orders
                 .values()
-                .any(|order| order.state == OrderState::UnknownHeld);
+                .any(|order| order.state() == OrderState::UnknownHeld);
         let orders: Vec<_> = self.orders.values().map(|o| {
             let mut value = serde_json::json!({
-            "id": o.input.id, "hash": format!("0x{}", hex::encode(o.hash)), "state": format!("{:?}", o.state),
-            "matched_micros": o.matched(), "executed_micros":o.executed().gross,"net_filled_micros":o.executed().net,"needs_reconcile":o.risk.needs_reconcile(),
+            "id": o.input.id, "hash": format!("0x{}", hex::encode(o.hash)), "state": format!("{:?}", o.state()),
+            "matched_micros": o.matched(), "executed_micros":o.executed().gross,"net_filled_micros":o.executed().net,"needs_reconcile":o.core.risk().needs_reconcile(),
             "discovered_trades":o.discovery.trades.len(),"discovery_pending":o.discovery.pending(),"discovery_cursor":o.discovery.cursor,"discovery_error":o.discovery.error,
             "held": match o.risk_hold()? { Hold::Cash(n) => n.micros(), Hold::Shares(n) => n.map_or(0, Qty::micros) }
             });
@@ -630,9 +623,8 @@ impl Account {
     }
     pub fn financial_pending(&self) -> bool {
         self.opening.version >= 2
-            && self
-                .orders
-                .values()
-                .any(|o| o.risk.pending(pm_risk::Discovery::default()) || o.discovery.pending())
+            && self.orders.values().any(|o| {
+                o.core.risk().pending(pm_risk::Discovery::default()) || o.discovery.pending()
+            })
     }
 }

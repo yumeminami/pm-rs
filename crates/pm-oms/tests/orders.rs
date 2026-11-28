@@ -78,6 +78,7 @@ fn committed_evidence_matrix_including_inconclusive_404() {
         (Some(PartiallyFilled), resting(p)),
         (Some(Matched), terminal(m)),
         (Some(Canceled), terminal(c)),
+        (Some(Rejected), terminal(Ok(Some(Rejected)))),
         (
             Some(CancelInFlight),
             [err, err, i, i, m, c, c, i, err, err, x, err],
@@ -93,6 +94,32 @@ fn committed_evidence_matrix_including_inconclusive_404() {
         for (event, expected) in events.into_iter().zip(row) {
             assert_eq!(apply(state, event), expected, "{state:?} + {event:?}");
         }
+    }
+}
+
+#[test]
+fn rejection_requires_an_unaccepted_order() {
+    use S::*;
+    for state in [
+        None,
+        Some(Unknown),
+        Some(UnknownHeld),
+        Some(Ack),
+        Some(Live),
+        Some(PartiallyFilled),
+        Some(Matched),
+        Some(Canceled),
+        Some(CancelInFlight),
+        Some(CancelUnknown),
+        Some(Released),
+        Some(Rejected),
+    ] {
+        let expected = match state {
+            Some(Unknown) => Ok(Some(Rejected)),
+            Some(Released) => Ok(Some(Released)),
+            _ => Err(TypesError::InvalidTransition),
+        };
+        assert_eq!(apply(state, E::PlaceRejected), expected, "{state:?}");
     }
 }
 

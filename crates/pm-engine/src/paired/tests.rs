@@ -140,7 +140,7 @@ fn maker_submission_rejects_crossing_arrival_without_spending_shared_cash() {
         .unwrap();
     s.now = 1_000_250;
     s.arrive(1).unwrap();
-    assert_eq!(s.orders[&1].phase, Phase::Rejected);
+    assert_eq!(s.orders[&1].phase(), Phase::Rejected);
     assert_eq!(s.orders[&1].reason, "post_only_cross");
     assert!(s.rows.is_empty());
     assert_eq!(s.ledger.available_cash().unwrap(), cash);
@@ -168,10 +168,10 @@ fn paired_cash_is_reserved_in_source_order_and_queue_ids_survive_refresh() {
     assert_eq!(s.orders[&1].spec.leg, Leg::Up);
     assert_eq!(s.orders[&2].spec.leg, Leg::Down);
     apply(&mut s, 1_000_249, Input::Clock);
-    assert!(s.orders.values().all(|o| o.phase == Phase::Waiting));
+    assert!(s.orders.values().all(|o| o.phase() == Phase::Waiting));
     apply(&mut s, 1_000_250, Input::Clock);
     assert_eq!(s.orders.len(), 2);
-    assert!(s.orders.values().all(|o| o.phase == Phase::Live));
+    assert!(s.orders.values().all(|o| o.phase() == Phase::Live));
     assert_eq!(
         s.venue(1, Leg::Up)
             .unwrap()

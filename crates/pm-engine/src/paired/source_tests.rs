@@ -376,5 +376,5 @@ fn controls_are_bound_to_owner_session_and_stream_restart_pauses() {
     assert!(s.paused);
     assert!(!s.fresh(1));
     assert_eq!(s.sources.as_ref().unwrap().runtime.session, 2);
-    assert!(s.orders.values().all(|o| o.phase == Phase::Finished));
+    assert!(s.orders.values().all(|o| o.phase() == Phase::Finished));
 }

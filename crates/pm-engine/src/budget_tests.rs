@@ -307,7 +307,10 @@ fn budget_improved_fills_survive_each_durable_prefix_and_never_repost() {
         commit(&mut engine.writer).unwrap();
         drop(engine);
         engine = Engine::load(&dir.0).unwrap();
-        assert_eq!(engine.account.orders[&1].state, pm_oms::OrderState::Matched);
+        assert_eq!(
+            engine.account.orders[&1].state(),
+            pm_oms::OrderState::Matched
+        );
         assert!(!engine.account.alarm);
         assert_eq!(engine.account.available().unwrap(), (7_700_000, 0));
         assert!(engine.account.financial_pending());
@@ -345,7 +348,7 @@ fn budget_live_minimum_is_not_full_and_terminal_missing_receipts_keep_cash() {
         .record_reply(reply(&engine, "LIVE", "5.1162"))
         .unwrap();
     assert_eq!(
-        engine.account.orders[&1].state,
+        engine.account.orders[&1].state(),
         pm_oms::OrderState::PartiallyFilled
     );
     assert_eq!(engine.account.available().unwrap(), (7_700_000, 0));

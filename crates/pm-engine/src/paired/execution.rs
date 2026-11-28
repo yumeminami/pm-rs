@@ -5,8 +5,7 @@ use super::{
     config::Leg,
     plus, sim,
     state::{
-        cost, fee_unit, key, Finality, Kind, Order, Phase, Row, Spec, State, EXECUTION_LIMIT,
-        ORDER_LIMIT,
+        cost, fee_unit, key, Finality, Kind, Order, Row, Spec, State, EXECUTION_LIMIT, ORDER_LIMIT,
     },
 };
 use crate::{require, Error, Result};
@@ -79,11 +78,12 @@ impl State {
         self.orders.insert(
             id,
             Order {
-                remaining: spec.qty_micros,
                 spec,
-                phase: Phase::Waiting,
                 cancel_at: None,
-                risk: pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(cash_cap))?,
+                core: pm_oms::Order::prepared(pm_risk::OrderRisk::cash_ceiling(
+                    intent,
+                    pm_types::Micros::new(cash_cap),
+                )?)?,
                 reason: "reserved".into(),
             },
         );
@@ -120,8 +120,8 @@ impl State {
                     .orders
                     .get_mut(&id)
                     .ok_or(Error::Invalid("paired missing arrival"))?;
-                o.phase = Phase::Rejected;
-                o.risk.close();
+                o.core
+                    .observe_state(pm_oms::OrderState::Rejected, 0, true)?;
                 o.reason = "post_only_cross".into();
                 return Ok(());
             }
@@ -130,7 +130,8 @@ impl State {
         self.orders
             .get_mut(&id)
             .ok_or(Error::Invalid("paired missing arrival"))?
-            .phase = Phase::Live;
+            .core
+            .observe_state(pm_oms::OrderState::Live, 0, false)?;
         self.fills(spec.market, spec.leg, fills)?;
         self.sync()
     }
@@ -180,8 +181,8 @@ impl State {
                 Settlement::Provisional,
                 Evidence::Direct,
             )?;
-            let risk = o.risk.projected(change)?;
-            require(risk.within_ceiling()?, "paired fill reserve")?;
+            let core = o.core.projected(change)?;
+            require(core.risk().within_ceiling()?, "paired fill reserve")?;
             self.ledger.observe_change(
                 instrument,
                 row.key()?,
@@ -189,7 +190,7 @@ impl State {
                 Settlement::Provisional,
                 Evidence::Direct,
             )?;
-            o.risk = risk;
+            o.core = core;
             row.status = Finality::from_change(change)?;
             if !f.maker {
                 self.venue_mut(market, leg)?.taken = true;
@@ -208,15 +209,7 @@ impl State {
                 .get(&key(o.spec.market, o.spec.leg))
                 .ok_or(Error::Invalid("paired sync instrument"))?;
             if let Some(m) = v.matcher.order(IntentId::new(o.spec.id)?) {
-                o.remaining = m.remaining;
-                o.phase = if m.active() {
-                    Phase::Live
-                } else {
-                    Phase::Finished
-                };
-                if !m.active() {
-                    o.risk.close();
-                }
+                o.core.observe_state(m.state, m.matched_shares, false)?;
                 o.reason = format!("{:?}", m.state);
             }
         }
@@ -241,9 +234,7 @@ impl State {
             .orders
             .values()
             .filter(|o| {
-                o.phase == Phase::Waiting
-                    && o.spec.kind == Kind::Maker
-                    && o.spec.ready_ms <= self.now
+                o.core.waiting() && o.spec.kind == Kind::Maker && o.spec.ready_ms <= self.now
             })
             .map(|o| o.spec.id)
             .collect();

@@ -582,7 +582,7 @@ mod control_view_tests {
     use super::*;
     use crate::paired::{
         sources::{Bindings, PairedBinding},
-        state::{Finality, Input, Kind, Order, Phase, Spec},
+        state::{Finality, Input, Kind, Order, Spec},
     };
     #[test]
     fn maximum_history_and_control_ids_still_fit_the_socket_response_budget() {
@@ -632,8 +632,9 @@ mod control_view_tests {
                 expires_ms: 1_300_000,
             };
             let intent = owner.state.intent(&spec).unwrap();
-            let mut risk =
+            let risk =
                 pm_risk::OrderRisk::cash_ceiling(intent, pm_types::Micros::new(4_008_192)).unwrap();
+            let mut core = pm_oms::Order::prepared(risk).unwrap();
             let mut proof = pm_ledger::PortfolioBook::new(
                 pm_types::Micros::new(4_000_000),
                 &[(intent.instrument(), pm_types::Micros::new(0))],
@@ -658,16 +659,14 @@ mod control_view_tests {
                     pm_ledger::Evidence::Direct,
                 )
                 .unwrap();
-            risk.observe_execution(change).unwrap();
-            risk.close();
+            core.observe_execution(change).unwrap();
+            core.cancel_confirmed().unwrap();
             owner.state.orders.insert(
                 id,
                 Order {
                     spec,
-                    phase: Phase::Finished,
-                    remaining: 0,
                     cancel_at: None,
-                    risk,
+                    core,
                     reason: "source_or_operator_fence".into(),
                 },
             );

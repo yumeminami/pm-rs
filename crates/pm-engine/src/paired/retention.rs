@@ -1,7 +1,7 @@
 //! Bounded resident orders; immutable execution identities stay in the ledger.
 use super::{
     add, sim,
-    state::{Phase, State, ORDER_LIMIT},
+    state::{State, ORDER_LIMIT},
 };
 use crate::{require, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,7 @@ impl State {
         let waiting = self
             .orders
             .values()
-            .find(|o| o.phase == Phase::Waiting)
+            .find(|o| o.core.waiting())
             .map_or(self.next_id, |o| o.spec.id);
         let through = cut
             .max(self.retention.as_ref().map_or(0, |r| r.through))
@@ -62,7 +62,7 @@ impl State {
         let waiting = self
             .orders
             .values()
-            .filter(|o| o.phase == Phase::Waiting)
+            .filter(|o| o.core.waiting())
             .map(|o| o.spec.id)
             .min()
             .unwrap_or(self.next_id);
@@ -96,7 +96,7 @@ impl State {
                 && self
                     .orders
                     .range(..=r.through)
-                    .all(|(_, o)| o.phase != Phase::Waiting),
+                    .all(|(_, o)| !o.core.waiting()),
             "paired retirement identity/boundary",
         )?;
         let archived_orders = add(

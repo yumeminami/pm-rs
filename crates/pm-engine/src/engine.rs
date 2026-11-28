@@ -348,7 +348,7 @@ impl Engine {
             .account
             .orders
             .values()
-            .filter(|o| o.state == pm_oms::OrderState::CancelInFlight)
+            .filter(|o| o.state() == pm_oms::OrderState::CancelInFlight)
             .map(|o| o.input.id)
             .collect();
         for id in unfinished {
@@ -597,7 +597,7 @@ impl Engine {
                     .account
                     .orders
                     .values()
-                    .any(|o| o.state == pm_oms::OrderState::UnknownHeld),
+                    .any(|o| o.state() == pm_oms::OrderState::UnknownHeld),
             "placements held",
         )?;
         let reservation = self.account.reserve(&input)?;
@@ -724,7 +724,7 @@ impl Engine {
             .orders
             .get(&id)
             .ok_or(Error::Invalid("unknown intent"))?;
-        if order.terminal() && !order.risk.needs_reconcile() {
+        if order.terminal() && !order.core.risk().needs_reconcile() {
             return Ok(());
         }
         self.record_reply(transport.get(id, order.hash, self.authentication_timestamp()?)?)
@@ -737,7 +737,7 @@ impl Engine {
                 self.lookup(transport, id)?;
                 if self.account.orders.get(&id).is_some_and(|o| {
                     !matches!(
-                        o.state,
+                        o.state(),
                         pm_oms::OrderState::Unknown
                             | pm_oms::OrderState::UnknownHeld
                             | pm_oms::OrderState::Ack
@@ -750,7 +750,7 @@ impl Engine {
                 .account
                 .orders
                 .get(&id)
-                .is_some_and(|o| o.state == pm_oms::OrderState::Unknown)
+                .is_some_and(|o| o.state() == pm_oms::OrderState::Unknown)
             {
                 self.control(Control {
                     id,
@@ -771,7 +771,7 @@ impl Engine {
         if order.terminal() {
             return Ok(());
         }
-        pm_oms::apply(Some(order.state), pm_oms::OrderEvent::CancelCommitted)?;
+        pm_oms::apply(Some(order.state()), pm_oms::OrderEvent::CancelCommitted)?;
         let body = serde_json::to_vec(
             &serde_json::json!({ "orderID": format!("0x{}", hex::encode(order.hash)) }),
         )?;
@@ -1014,9 +1014,9 @@ pub fn run(args: Vec<String>) -> Result<String> {
                 .get(&id)
                 .ok_or(Error::Invalid("unknown intent"))?;
             require(!reason.trim().is_empty(), "missing release reason")?;
-            if order.state != pm_oms::OrderState::Released {
+            if order.state() != pm_oms::OrderState::Released {
                 require(
-                    order.state == pm_oms::OrderState::UnknownHeld,
+                    order.state() == pm_oms::OrderState::UnknownHeld,
                     "release requires UnknownHeld",
                 )?;
                 engine.control(Control {
