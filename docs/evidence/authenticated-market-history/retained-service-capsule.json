@@ -1,0 +1,9 @@
+{
+  "command": "auto-market-history",
+  "timeout_seconds": 60,
+  "account_bytes": 38887024,
+  "journal_sha256": "aa75b65276f4aec60b54e463405e64594d9dcc093c5a24fc441a4a4bd6607459",
+  "status": "passed",
+  "exit_code": 0,
+  "elapsed_seconds": 42.980688999872655
+}

@@ -95,6 +95,18 @@ impl Engine {
         }
         Ok(())
     }
+    pub(super) fn enable_market_history(&mut self) -> Result<()> {
+        self.enable_history()?;
+        if self
+            .account
+            .history
+            .as_ref()
+            .is_some_and(|h| !h.markets.enabled)
+        {
+            self.record_history(Event::EnableMarkets)?;
+        }
+        Ok(())
+    }
     pub(super) fn retire_history(&mut self) -> Result<()> {
         self.history.check()?;
         if let Some(history) = &self.account.history {
@@ -107,6 +119,7 @@ impl Engine {
             return Ok(());
         }
         self.retire_execution_history()?;
+        self.retire_market_history()?;
         if self.account.execution.orders().len() < 256 {
             return Ok(());
         }
@@ -124,6 +137,57 @@ impl Engine {
             self.record_history(event)?;
         }
         Ok(())
+    }
+    pub(super) fn retire_market_history(&mut self) -> Result<()> {
+        let Some(markets) = self.account.market_retirement_candidate() else {
+            return Ok(());
+        };
+        let tokens = self.account.retirement_tokens(&markets)?;
+        // Fixed work per quiet boundary. A group can drain over several turns;
+        // every removal has its own durable identity before registry retirement.
+        let orders: Vec<_> = self
+            .account
+            .execution
+            .orders()
+            .iter()
+            .filter(|(_, o)| tokens.contains(&o.intent.instrument()))
+            .take(32)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in orders {
+            self.record_history(self.history.retire_event(&self.account, id)?)?;
+        }
+        if self
+            .account
+            .execution
+            .orders()
+            .values()
+            .any(|o| tokens.contains(&o.intent.instrument()))
+        {
+            return Ok(());
+        }
+        let keys: Vec<_> = self
+            .account
+            .execution
+            .book()
+            .trades()
+            .filter(|(_, r)| tokens.contains(&r.instrument()))
+            .take(32)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in keys {
+            self.record_history(self.history.retire_execution_event(&self.account, key)?)?;
+        }
+        if self
+            .account
+            .execution
+            .book()
+            .trades()
+            .any(|(_, r)| tokens.contains(&r.instrument()))
+        {
+            return Ok(());
+        }
+        self.record_history(self.history.retire_markets_event(&self.account, &markets)?)
     }
     fn retire_execution_history(&mut self) -> Result<()> {
         if self.account.execution.book().len() < 2048 {

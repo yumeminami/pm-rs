@@ -1,0 +1,4 @@
+{"profile": "debug", "command": "info", "status": "passed", "elapsed_seconds": 49.1817, "exit_code": 0, "reference_exact": true, "journal_unchanged": true}
+{"profile": "debug", "command": "auto-resimulate", "status": "passed", "elapsed_seconds": 49.1199, "exit_code": 0, "reference_exact": true, "journal_unchanged": true}
+{"profile": "release", "command": "info", "status": "passed", "elapsed_seconds": 4.4653, "exit_code": 0, "reference_exact": true, "journal_unchanged": true}
+{"profile": "release", "command": "auto-resimulate", "status": "passed", "elapsed_seconds": 4.4085, "exit_code": 0, "reference_exact": true, "journal_unchanged": true}

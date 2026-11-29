@@ -1,0 +1,13 @@
+{
+  "profile": "debug",
+  "elapsed_seconds": 40.9517,
+  "exit_code": 0,
+  "markets": 132,
+  "total_instruments": 264,
+  "retired_instruments": 262,
+  "maximum_resident_instruments": 4,
+  "final_resident_instruments": 2,
+  "independent_cash_micros": 10462666,
+  "cash_fees_micros": 4000,
+  "offline_replay_and_resimulation": true
+}

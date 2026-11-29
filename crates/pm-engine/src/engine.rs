@@ -325,11 +325,23 @@ impl Engine {
                 13 => match parse::<ReconcileRecord>(p)? {
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::RedemptionWork(record) => a.apply_redemption_work(&record)?,
-                    ReconcileRecord::Redemption(record) => a.apply_redemption(&record)?,
+                    ReconcileRecord::Redemption(record) => {
+                        #[cfg(feature = "auto-strategy")]
+                        let cold = history.checked_cold_redemption(a, &record.evidence)?;
+                        #[cfg(not(feature = "auto-strategy"))]
+                        let cold = false;
+                        if cold {
+                            // Duplicate imports are not emitted by the owner. Reject
+                            // a forged journal decision instead of skipping its check.
+                            return Err(Error::Invalid("duplicate retired conversion record"));
+                        }
+                        a.apply_redemption(&record)?;
+                    }
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::History(record) => history.replay(a, &record)?,
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::Automation(record) => {
+                        history.check_market_admission(a, &record.event)?;
                         automation_predecessor = Some(a.replay_automation(
                             &record,
                             _resimulate,
@@ -698,10 +710,14 @@ impl Engine {
         }
         self.refresh_clock(false)?;
         #[cfg(feature = "auto-strategy")]
-        if self.account.history.is_some() {
+        if self.account.history.is_some()
+            && self.account.instrument_ids().any(|id| id == instrument)
+        {
             self.scan_history(instrument, &client)?;
             return self.settle_discovered(id, providers);
         }
+        // A retired asset has no resident scan scope. Keep discovery on this
+        // exact cold order; each committed page/receipt uses its closed lease.
         let expected = pm_venue::ExpectedOrder {
             hash,
             owner: credentials.owner(),

@@ -5,6 +5,7 @@ mod decoded;
 mod entry;
 mod execution_totals;
 mod executions;
+mod markets;
 mod pages;
 mod state;
 use crate::{history_store::Store, model::Account, require, Error, Result};
@@ -23,6 +24,11 @@ pub(crate) struct Record {
 #[serde(tag = "history", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Event {
     Enable,
+    EnableMarkets,
+    RetireMarkets {
+        markets: Vec<u64>,
+        digest: [u8; 32],
+    },
     Retire {
         id: u64,
         digest: [u8; 32],
@@ -47,7 +53,9 @@ pub(crate) enum Event {
 }
 impl Event {
     pub fn version(&self) -> u8 {
-        if matches!(self, Self::RetireExecution { .. }) {
+        if matches!(self, Self::EnableMarkets | Self::RetireMarkets { .. }) {
+            3
+        } else if matches!(self, Self::RetireExecution { .. }) {
             2
         } else {
             1
@@ -62,6 +70,7 @@ pub(crate) struct Cache {
 pub(crate) struct Lease {
     entry: Entry,
     hash: [u8; 32],
+    inventory: Option<(pm_types::InstrumentId, i64)>,
 }
 struct Update {
     old: Option<[u8; 32]>,
@@ -71,6 +80,7 @@ pub(crate) struct Plan {
     account: Account,
     updates: Vec<Update>,
     execution: Option<executions::Capsule>,
+    markets: Option<markets::Capsule>,
 }
 fn key_id(id: u64) -> [u8; 32] {
     pm_codec::sha256(&[b"authenticated-order-id-v1".as_slice(), &id.to_le_bytes()].concat())
@@ -116,7 +126,11 @@ impl Cache {
                 return Err(error);
             }
         };
-        Ok(Some(Lease { entry, hash }))
+        Ok(Some(Lease {
+            entry,
+            hash,
+            inventory: None,
+        }))
     }
     pub fn open(&mut self, account: &mut Account, id: u64) -> Result<Option<Lease>> {
         self.check()?;
@@ -124,15 +138,18 @@ impl Cache {
             return Ok(None);
         }
         require(account.history.is_some(), "unknown intent")?;
-        let lease = self
+        let mut lease = self
             .get(key_id(id))?
             .ok_or(Error::Invalid("unknown historical intent"))?;
         require(lease.entry.input.id == id, "historical key identity")?;
         self.store
             .check_append_capacity(&[key_id(id), key_hash(lease.entry.hash)], 1)?;
+        lease.inventory = self.open_inventory(account, lease.entry.input.intent()?.instrument())?;
+        self.poisoned = true;
         account
             .execution
             .attach_historical(lease.entry.restore(account)?)?;
+        self.poisoned = false;
         Ok(Some(lease))
     }
     pub fn close(&mut self, account: &mut Account, lease: Option<Lease>) -> Result<()> {
@@ -142,8 +159,10 @@ impl Cache {
         // Any failure after attachment prevents this owner from doing more work.
         self.poisoned = true;
         let order = account.execution.detach_historical(lease.entry.input.id)?;
-        if let Some(s) = &mut account.automation {
-            s.remember_budget_take(&order, lease.entry.strategy.as_ref())?;
+        if lease.inventory.is_none() {
+            if let Some(s) = &mut account.automation {
+                s.remember_budget_take(&order, lease.entry.strategy.as_ref())?;
+            }
         }
         let entry = Entry::capture(&order, lease.entry.strategy.clone())?;
         if entry != lease.entry {
@@ -160,6 +179,7 @@ impl Cache {
             )?;
             *state(account)? = next;
         }
+        self.close_inventory(account, lease.inventory)?;
         self.poisoned = false;
         Ok(())
     }
@@ -207,7 +227,7 @@ impl Cache {
             "history record version",
         )?;
         let mut next = account.automation_snapshot()?;
-        let (updates, execution) = self.preview(&mut next, &record.event)?;
+        let (updates, execution, markets) = self.preview(&mut next, &record.event)?;
         let keys: Vec<_> = updates
             .iter()
             .flat_map(|u| [key_id(u.entry.input.id), key_hash(u.entry.hash)])
@@ -233,10 +253,14 @@ impl Cache {
         if let Some(capsule) = &execution {
             self.prepare_execution(capsule)?;
         }
+        if let Some(capsule) = &markets {
+            self.prepare_markets(capsule)?;
+        }
         Ok(Plan {
             account: next,
             updates,
             execution,
+            markets,
         })
     }
     pub fn commit(&mut self, account: &mut Account, plan: Plan) -> Result<()> {
@@ -247,6 +271,10 @@ impl Cache {
         }
         if let Some(capsule) = plan.execution {
             let prepared = self.prepare_execution(&capsule)?;
+            self.store.publish(prepared)?;
+        }
+        if let Some(capsule) = plan.markets {
+            let prepared = self.prepare_markets(&capsule)?;
             self.store.publish(prepared)?;
         }
         *account = plan.account;
@@ -261,8 +289,26 @@ impl Cache {
         &mut self,
         account: &mut Account,
         event: &Event,
-    ) -> Result<(Vec<Update>, Option<executions::Capsule>)> {
+    ) -> Result<(
+        Vec<Update>,
+        Option<executions::Capsule>,
+        Option<markets::Capsule>,
+    )> {
         match event {
+            Event::EnableMarkets => {
+                require(
+                    !state(account)?.markets.enabled,
+                    "market history already enabled",
+                )?;
+                state(account)?.markets.enabled = true;
+            }
+            Event::RetireMarkets { markets, digest } => {
+                return Ok((
+                    Vec::new(),
+                    None,
+                    Some(self.preview_markets(account, markets, *digest)?),
+                ));
+            }
             Event::Enable => {
                 require(
                     account.history.is_none()
@@ -309,12 +355,13 @@ impl Cache {
                     s.remember_budget_take(&order, entry.strategy.as_ref())?;
                     s.retire_metadata(*id);
                 }
-                return Ok((vec![Update { old: None, entry }], None));
+                return Ok((vec![Update { old: None, entry }], None, None));
             }
             Event::RetireExecution { id, trade, digest } => {
                 return Ok((
                     Vec::new(),
                     Some(self.preview_execution(account, *id, trade, *digest)?),
+                    None,
                 ));
             }
             Event::Begin { token } => {
@@ -324,6 +371,7 @@ impl Cache {
                 scope.cursor = Some("MA==".into());
                 scope.scan_generation = scope.generation;
                 scope.error = None;
+                scope.scan_started_at = None;
             }
             Event::Fault {
                 token,
@@ -344,9 +392,9 @@ impl Cache {
                 scope.error = Some(message.clone());
             }
             Event::Page { generation, page } => {
-                return Ok((self.preview_page(account, *generation, page)?, None))
+                return Ok((self.preview_page(account, *generation, page)?, None, None))
             }
         }
-        Ok((Vec::new(), None))
+        Ok((Vec::new(), None, None))
     }
 }

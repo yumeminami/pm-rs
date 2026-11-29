@@ -144,13 +144,14 @@ impl Account {
         };
         #[cfg(feature = "auto-strategy")]
         if let Some(history) = &self.history {
-            if !history.executions.supports(block) {
+            if !history.executions.supports(block) || !history.markets.supports(block) {
                 return Ok(None);
             }
             let retired = history.executions.amounts(instrument);
             amounts.cash = amounts
                 .cash
                 .checked_add(retired.cash)
+                .and_then(|n| n.checked_add(history.markets.cash_micros))
                 .ok_or(TypesError::Overflow)?;
             amounts.shares = retired.shares;
         }
@@ -402,9 +403,9 @@ impl Account {
     ) -> Result<Amounts> {
         #[cfg(feature = "auto-strategy")]
         require(
-            self.history
-                .as_ref()
-                .is_none_or(|h| h.executions.supports_height(height)),
+            self.history.as_ref().is_none_or(|h| {
+                h.executions.supports_height(height) && h.markets.supports_height(height)
+            }),
             "balance cut predates retained executions",
         )?;
         self.resident_balance_debts_excluding(instrument, height, excluded)

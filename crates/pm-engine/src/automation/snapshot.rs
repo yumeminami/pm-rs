@@ -6,7 +6,9 @@ use crate::{
 impl Account {
     pub(crate) fn automation_snapshot(&self) -> Result<Self> {
         require(
-            self.opening.version == 6 && self.execution.orders().len() <= 512,
+            self.opening.version == 6
+                && self.execution.orders().len() <= 512
+                && self.historical_instrument.is_none(),
             "automation requires bounded portfolio account",
         )?;
         let execution = self.execution.snapshot_with(|o| {
@@ -27,6 +29,7 @@ impl Account {
             })
         })?;
         Ok(Self {
+            historical_instrument: None,
             automation: self.automation.clone(),
             history: self.history.clone(),
             primary: self.primary.clone(),

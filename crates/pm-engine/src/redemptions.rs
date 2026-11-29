@@ -86,11 +86,12 @@ impl Account {
         #[cfg(feature = "auto-strategy")]
         require(
             self.history.as_ref().is_none_or(|h| {
-                h.executions.supports(pm_venue::BalanceBlock {
+                let block = pm_venue::BalanceBlock {
                     height: checked.block_number,
                     hash: checked.block_hash,
                     timestamp: 0,
-                })
+                };
+                h.executions.supports(block) && h.markets.supports(block)
             }),
             "redemption predates retained execution cut",
         )?;
@@ -114,7 +115,26 @@ impl Account {
         }
         self.execution
             .preview_conversion(&positions, Micros::new(checked.cash_micros))?;
+        #[cfg(feature = "auto-strategy")]
+        self.redemption_scan_generations(&checked)?;
         Ok(checked)
+    }
+    #[cfg(feature = "auto-strategy")]
+    fn redemption_scan_generations(
+        &self,
+        checked: &ConfirmedRedemption,
+    ) -> Result<Vec<(InstrumentId, u64)>> {
+        let Some(history) = self.history.as_ref().filter(|h| h.markets.enabled) else {
+            return Ok(Vec::new());
+        };
+        checked
+            .positions
+            .iter()
+            .map(|p| {
+                let id = InstrumentId::new(p.instrument)?;
+                Ok((id, history.next_generation(id)?))
+            })
+            .collect()
     }
     fn redemption_positions(
         &self,
@@ -153,10 +173,20 @@ impl Account {
         {
             return Ok(());
         }
+        #[cfg(feature = "auto-strategy")]
+        let scans = self.redemption_scan_generations(&checked)?;
         self.execution.convert_inventory(
             &self.redemption_positions(&checked)?,
             Micros::new(checked.cash_micros),
         )?;
+        #[cfg(feature = "auto-strategy")]
+        if let Some(history) = &mut self.history {
+            // A head pass begun before conversion cannot qualify retirement.
+            // Enrollment versions this new invalidation without changing old replay.
+            for (id, generation) in scans {
+                history.signed(id, generation);
+            }
+        }
         self.redemptions.push(checked);
         Ok(())
     }

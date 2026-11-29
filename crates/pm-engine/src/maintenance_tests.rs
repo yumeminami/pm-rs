@@ -27,6 +27,7 @@ pub(super) fn maintenance(engine: &mut Engine) -> Maintenance {
             authorizations_ms: 100,
             discovery_ms: 100,
             receipt_ms: 100,
+            market_retirement: false,
         },
     )
     .unwrap()

@@ -115,6 +115,7 @@ pub struct PortfolioBook {
     inventories: BTreeMap<InstrumentId, Asset>,
     trades: BTreeMap<ExecutionKey, PortfolioTrade>,
     historical: Option<(ExecutionKey, PortfolioTrade)>,
+    historical_inventory: Option<(InstrumentId, Asset)>,
     redemptions: BTreeMap<InstrumentId, Closure>,
     instrument_capacity: usize,
     execution_capacity: usize,
@@ -146,6 +147,7 @@ impl PortfolioBook {
             inventories,
             trades: BTreeMap::new(),
             historical: None,
+            historical_inventory: None,
             redemptions: BTreeMap::new(),
             instrument_capacity,
             execution_capacity,
@@ -183,6 +185,12 @@ impl PortfolioBook {
             shares: *self
                 .inventories
                 .get(&instrument)
+                .or_else(|| {
+                    self.historical_inventory
+                        .as_ref()
+                        .filter(|(id, _)| *id == instrument)
+                        .map(|(_, asset)| asset)
+                })
                 .ok_or(PortfolioError::UnknownInstrument)?,
         })
     }
@@ -191,6 +199,9 @@ impl PortfolioBook {
     }
     pub fn closed(&self, instrument: InstrumentId) -> bool {
         self.redemptions.contains_key(&instrument)
+            || self
+                .historical_inventory
+                .is_some_and(|(id, _)| id == instrument)
     }
     pub fn converted(&self, instrument: InstrumentId) -> bool {
         matches!(self.redemptions.get(&instrument), Some(Closure::Converted))
@@ -217,9 +228,75 @@ impl PortfolioBook {
         self.historical.map(|(key, _)| key)
     }
     fn check_detached(&self) -> Result<()> {
-        if self.historical.is_some() {
+        if self.historical.is_some() || self.historical_inventory.is_some() {
             return Err(PortfolioError::HistoricalExecution);
         }
+        Ok(())
+    }
+    /// Remove only empty assets with no resident executions. The journal owner
+    /// must prove closure and retain identities; this never changes shared cash.
+    pub fn retire_empty(
+        &mut self,
+        instruments: &[InstrumentId],
+    ) -> Result<Vec<(InstrumentId, Micros)>> {
+        self.check_detached()?;
+        if instruments.is_empty() || instruments.len() > self.inventories.len() {
+            return Err(PortfolioError::UnknownInstrument);
+        }
+        let mut rows = Vec::new();
+        for &id in instruments {
+            if rows.iter().any(|(old, _)| *old == id) {
+                return Err(PortfolioError::DuplicateInstrument);
+            }
+            let shares = self.ledger(id)?.shares;
+            if shares.settled != 0
+                || shares.debit != 0
+                || shares.credit != 0
+                || self.trades.values().any(|row| row.instrument == id)
+            {
+                return Err(PortfolioError::Unsettled);
+            }
+            rows.push((id, Micros::new(shares.fees)));
+        }
+        for &id in instruments {
+            self.inventories.remove(&id);
+            self.redemptions.remove(&id);
+        }
+        Ok(rows)
+    }
+    pub fn inventory_attached(&self) -> Option<InstrumentId> {
+        self.historical_inventory.map(|(id, _)| id)
+    }
+    /// One journal-verified empty closed asset, excluded from resident capacity.
+    /// No qualification or new-execution authority accompanies this overlay.
+    pub fn attach_inventory(&mut self, instrument: InstrumentId, fees: Micros) -> Result<()> {
+        self.check_detached()?;
+        if self.inventories.contains_key(&instrument) || fees.micros() < 0 {
+            return Err(PortfolioError::DuplicateInstrument);
+        }
+        self.historical_inventory = Some((
+            instrument,
+            Asset {
+                fees: fees.micros(),
+                ..Asset::default()
+            },
+        ));
+        Ok(())
+    }
+    pub fn detach_inventory(&mut self, instrument: InstrumentId, fees: Micros) -> Result<()> {
+        if self.historical.is_some()
+            || self.historical_inventory
+                != Some((
+                    instrument,
+                    Asset {
+                        fees: fees.micros(),
+                        ..Asset::default()
+                    },
+                ))
+        {
+            return Err(PortfolioError::HistoricalExecution);
+        }
+        self.historical_inventory = None;
         Ok(())
     }
     /// Keep aggregate money/revision unchanged. The journal owner must retain
@@ -249,7 +326,13 @@ impl PortfolioBook {
         execution: Execution,
         state: Settlement,
     ) -> Result<()> {
-        self.check_detached()?;
+        if self.historical.is_some()
+            || self
+                .historical_inventory
+                .is_some_and(|(id, _)| id != instrument)
+        {
+            return Err(PortfolioError::HistoricalExecution);
+        }
         if self.trades.contains_key(&key) {
             return Err(PortfolioError::HistoricalExecution);
         }
@@ -449,7 +532,11 @@ impl PortfolioBook {
         reported: Settlement,
         evidence: Evidence,
     ) -> Result<ExecutionChange> {
-        if self.historical.is_some_and(|(id, _)| id != key) {
+        if self.historical.is_some_and(|(id, _)| id != key)
+            || self
+                .historical_inventory
+                .is_some_and(|(id, _)| id != instrument)
+        {
             return Err(PortfolioError::HistoricalExecution);
         }
         let mut row = if let Some(old) = self.trade(&key) {
@@ -461,7 +548,7 @@ impl PortfolioBook {
             }
             *old
         } else {
-            if self.redemptions.contains_key(&instrument) {
+            if self.closed(instrument) {
                 return Err(PortfolioError::ClosedInstrument);
             }
             if self.trades.len() >= self.execution_capacity {
@@ -531,7 +618,11 @@ impl PortfolioBook {
         let change = self.prepare(instrument, key, execution, reported, evidence)?;
         self.execution_revision = change.revision;
         self.cash = change.ledger.cash;
-        self.inventories.insert(instrument, change.ledger.shares);
+        if let Some((_, shares)) = &mut self.historical_inventory {
+            *shares = change.ledger.shares;
+        } else {
+            self.inventories.insert(instrument, change.ledger.shares);
+        }
         if let Some((_, row)) = &mut self.historical {
             // prepare admits only the attached key; terminal observation cannot
             // change its economic terms/state or any aggregate money.

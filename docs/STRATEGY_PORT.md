@@ -97,7 +97,8 @@ user's current running settings.
 The paired owner now implements [recorded effective revisions](PAIRED_PARAMETERS.md)
 with separate BTC/ETH profiles and shared total limits. Its pause/drain updates
 retain the same account and bind every later record to the effective fingerprint;
-deployment provenance and the shared live adapter remain unfinished.
+the [authenticated owner](AUTOMATION_PARAMETERS.md) uses the same document.
+Deployment provenance and parameter selection on forward inputs remain unfinished.
 
 ## Acceptance and current omissions
 
@@ -172,6 +173,10 @@ market windows and accounts for explicit paper payouts. [Settled-market archival
 preserves the account beyond the resident market/execution limits. [Effective parameter revisions](PAIRED_PARAMETERS.md)
 support independent BTC/ETH profiles within that account. The shared
 [maker submission contract](POST_ONLY_EXECUTION.md) preserves post-only through
-paper and authenticated order boundaries; the automatic shared live owner is
-still missing. Soak qualification, standalone package, calibration and live gates remain
-required. See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md).
+paper and authenticated order boundaries. The [automatic authenticated owner](AUTOMATION_SERVICE.md)
+now connects signed maker and explicit V3 cash-budget taker orders to that shared
+account, with receipt-backed conversion, cost release and optional closed-market
+retirement. Cash-budget paper execution, recorded real-input comparison, soak
+qualification, standalone package, calibration and live gates remain required.
+See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md) and the
+[current FVM target](FVM_IMPLEMENTATION.md).

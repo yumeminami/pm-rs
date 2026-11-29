@@ -1,0 +1,18 @@
+{
+  "captured_utc": "2026-11-29T11:33:43.536905+00:00",
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "python": "3.14.8",
+  "rust": "1.93.0",
+  "sdk": "polymarket-client==0.20.1",
+  "network": "loopback peers and offline pinned SDK; no live venue",
+  "os_build": "26B118",
+  "hardware_model": "Mac16,12",
+  "cpu": "Apple M4",
+  "memory_bytes": "17179869184",
+  "cpu_count": "10",
+  "sdk_environment": {
+    "python": "3.14.8",
+    "sdk": "0.20.1"
+  }
+}

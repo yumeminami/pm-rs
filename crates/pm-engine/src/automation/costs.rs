@@ -36,7 +36,7 @@ impl Account {
                 plus(sum, plus(e.gross_cash()?.micros(), e.cash_fee().micros())?)
             })
     }
-    pub(super) fn automation_open_cost(&self, instruments: &[InstrumentId]) -> Result<i64> {
+    pub(crate) fn automation_open_cost(&self, instruments: &[InstrumentId]) -> Result<i64> {
         let cost = self.automation_acquisition_cost(instruments)?;
         let released = self
             .automation_state()?

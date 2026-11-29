@@ -1,0 +1,397 @@
+{
+  "status": "passed",
+  "date_utc": "2026-11-29T12:02:34.422076+00:00",
+  "base_commit": "38ac79f038c4761a2c3079782248c6ac45cccb7c",
+  "code_patch_sha256": "48e8d898a3db5b85802eafe638925631e665452ab6d9372e7f6bb84aa3834214",
+  "source_files": {
+    "crates/pm-engine/src/account.rs": "6fa3e6ec0c8380b6c770066847c628c3c1f3fed067b4e5436f88da63cc26c420",
+    "crates/pm-engine/src/authenticated_market_history_tests.rs": "964af3840b54ae55a907f5d02e8ee42728fd3bc6687f5374c2f4d315f6edf93c",
+    "crates/pm-engine/src/authorizations.rs": "25dd59783741d106343fa63106e7e572400d65c72b18af64711018c28c6b3958",
+    "crates/pm-engine/src/automation/costs.rs": "2fd397217792de23a12e1be7a61495ea1726f45c07e0c31617ad3cbd3355d6e8",
+    "crates/pm-engine/src/automation/cycle.rs": "5a61ba733a41f0d63c36f3b6fc186ab97159312985741c353fb96dd226f0eee1",
+    "crates/pm-engine/src/automation/signals.rs": "15f9044b8d881d80d6fbcf72e3a158b50939214491b9bf2a82fd174d5986fcad",
+    "crates/pm-engine/src/automation/snapshot.rs": "ebf33c9d8eabe8ceeab04bee4ec91ebc37dd817e05417a0252beb73b3a70d8a4",
+    "crates/pm-engine/src/automation_commands.rs": "e5f62099b151c09609c804ab0725350fb4f7fc3bd9bb4a34739ec8a5b43b667a",
+    "crates/pm-engine/src/automation_tests.rs": "55cc04195283e537ccaceb0d48cee86c6c91c6efc9072ac1812b6e540a58352c",
+    "crates/pm-engine/src/balances.rs": "d8717ca80b28ae7f9826fc4c6400ad4ebc00f3cce43775bda38b9f885af94430",
+    "crates/pm-engine/src/engine.rs": "6f6d11811faf50325feedc85a1c457210708701d54988a6b9e86a08aae5ef251",
+    "crates/pm-engine/src/history/execution_totals.rs": "dd9d4813e4c80082e811010430ee2b4872f5e81434d54f3660ef46b440713b0e",
+    "crates/pm-engine/src/history/markets.rs": "ff0d3cdd710c8f4bc88be5892ff7b9cef092f44dbc258c3afee069b213094f69",
+    "crates/pm-engine/src/history/markets/eligibility.rs": "baec077906204747f8073299eaf6c6dfe15580ea501846a01a934f75a1d10026",
+    "crates/pm-engine/src/history/markets/leases.rs": "943c5d236e6e9a2f38d8ae54eb8704956fbd4601e0912169fd6045b6a3bf976d",
+    "crates/pm-engine/src/history/mod.rs": "e4b718205de7e42923e12a06183f8c50fbe1f4d5c988c269fe7512ab3b371f60",
+    "crates/pm-engine/src/history/pages.rs": "735ff2813157189156562b4391d98c506b834570625bdf5ad37a87140b80086e",
+    "crates/pm-engine/src/history/state.rs": "f7954ae404afa4555f103706ca92982d017960331cee9a23047d559844541326",
+    "crates/pm-engine/src/history_commands.rs": "54240dbc2db5f2dcf1679f4a802be9d51133d3e3edd8e8abbf5df0de3a8d6ac0",
+    "crates/pm-engine/src/instruments.rs": "de548f4c85f3b3fe96a29ca0e566aec747d0d5c05271c6d53eccec824196e1e5",
+    "crates/pm-engine/src/maintenance.rs": "ba5ce088a09bc674f16d5649c55147de26a81bbc3bdb7dd85d3b7f3861294db3",
+    "crates/pm-engine/src/maintenance_tests.rs": "ab1679856060ae9c467bf578eaa481faf4f9441bdf9c123ede44ac4e23f1f3d8",
+    "crates/pm-engine/src/model.rs": "ee6607e52556fbe89cd8bbdfc4f7e7ca1ad10e26aaea9c4f78f07939e3fe6834",
+    "crates/pm-engine/src/redemption_commands.rs": "44a081afae74de9104f05143e2f8a66c03136f6e238c6dfbc70f3138619bd08d",
+    "crates/pm-engine/src/redemption_work.rs": "bbcdffcb2e9b1239236ebc7ff71b291e11372429ba61a7a1bdf4e7dbee8e2c62",
+    "crates/pm-engine/src/redemptions.rs": "a66ac859ecdaed28323253bb1b633dcc553131dcc84ec75e09acf9893b216d7d",
+    "crates/pm-ledger/src/settlement/portfolio.rs": "4cf12bcc4c029caa45aa5f0b2983d825237a7a69de29501170ac822d144912d1",
+    "crates/pm-ledger/tests/inventory_history.rs": "eccbe39aa98c8e2c6d1bf3c1b66d3bc444d336fe60af6dad184e33464256623d",
+    "scripts/ci_market_history.sh": "ec899367359451f01a75ed2029776d285ee9f3298b3730b2420ad84c0809c2ee",
+    "scripts/smoke_automation_service.py": "b52c684f393cd7c542013178d3f9a8e9bf86c824cbb4ffffe202d93cf813c581",
+    "scripts/smoke_market_history.py": "125a581667f0efacc5c6d2ce5cad1f1adbde2e980ffa1fbc9ff1a961b77bd9ab"
+  },
+  "environment": {
+    "captured_utc": "2026-11-29T11:33:43.536905+00:00",
+    "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.14.8",
+    "rust": "1.93.0",
+    "sdk": "polymarket-client==0.20.1",
+    "network": "loopback peers and offline pinned SDK; no live venue",
+    "os_build": "26B118",
+    "hardware_model": "Mac16,12",
+    "cpu": "Apple M4",
+    "memory_bytes": "17179869184",
+    "cpu_count": "10",
+    "sdk_environment": {
+      "python": "3.14.8",
+      "sdk": "0.20.1"
+    }
+  },
+  "tests": {
+    "debug": {
+      "passed": 358,
+      "failed": 0,
+      "ignored": 11
+    },
+    "release": {
+      "passed": 358,
+      "failed": 0,
+      "ignored": 11
+    }
+  },
+  "clippy": [
+    "default all targets",
+    "auto-strategy all targets",
+    "paired-paper all targets",
+    "workspace all targets all features"
+  ],
+  "binaries": {
+    "debug": {
+      "pm-engine": "714a244ea11c868a2974e76dacc34bdceaf3c5a6f01652858c5dd1737c39731e",
+      "pm-ctl": "ff3110438a26560881fb5bb07dfead4420026186b2e8682a511ae9a7df6941c5",
+      "tests": "f7f9f68212a32c0958ebb7365d97cc479b48b3e2074d7b43f09a0ef914ba25bf"
+    },
+    "release": {
+      "pm-engine": "aee05e86bd327127e8ecc8897e33aeb027bc1bfb4bf333ffb4e7e57c7bf7f177",
+      "pm-ctl": "26a5821ab969fc5ffd32a8977168d33048928d16550edf7f9680a3d6fd4a83ff",
+      "tests": "85e6cc0b8f32ed8c0dc847a6ccd72c60f6fb386bdb00d0c02d6cf7183843edfc"
+    }
+  },
+  "full_suite_test_binaries": {
+    "debug": "c819f0b1c017db0d5140c3e2ed9bd63af88df862ec0a6af16ab143489905dce0",
+    "release": "c0a59b4377fa0d13a8ca74ef925c1d5bf7c093b07b9d23d92d42ca4409ebe0ef"
+  },
+  "test_fixture_revision": "Full suites passed before moving only ignored fixture sidecars into evidence/. Test executables rebuilt and workspace Clippy repeated; crash fixtures exercised afterward. Production binaries unchanged.",
+  "capacity": {
+    "debug": {
+      "profile": "debug",
+      "elapsed_seconds": 40.9517,
+      "exit_code": 0,
+      "markets": 132,
+      "total_instruments": 264,
+      "retired_instruments": 262,
+      "maximum_resident_instruments": 4,
+      "final_resident_instruments": 2,
+      "independent_cash_micros": 10462666,
+      "cash_fees_micros": 4000,
+      "offline_replay_and_resimulation": true
+    },
+    "release": {
+      "profile": "release",
+      "elapsed_seconds": 20.2428,
+      "exit_code": 0,
+      "markets": 132,
+      "total_instruments": 264,
+      "retired_instruments": 262,
+      "maximum_resident_instruments": 4,
+      "final_resident_instruments": 2,
+      "independent_cash_micros": 10462666,
+      "cash_fees_micros": 4000,
+      "offline_replay_and_resimulation": true
+    }
+  },
+  "capacity_test_binaries": {
+    "debug": "c819f0b1c017db0d5140c3e2ed9bd63af88df862ec0a6af16ab143489905dce0",
+    "release": "85e6cc0b8f32ed8c0dc847a6ccd72c60f6fb386bdb00d0c02d6cf7183843edfc"
+  },
+  "acceptance": {
+    "real_sigkill_per_profile": 5,
+    "retirement_commit_boundaries_per_profile": 2,
+    "service_sigkill_per_profile": 3,
+    "legacy_prefix_exact": true,
+    "offline_replay_and_resimulation_exact": true,
+    "service_signed_orders_per_profile": 10,
+    "independent_sdk": true,
+    "service_final_cash_micros": 10196000,
+    "service_cash_fees_micros": 4000,
+    "service_resident_instruments": {
+      "debug": 2,
+      "release": 4
+    },
+    "old_account_recovery": {
+      "status": "passed",
+      "account_bytes": 32011192,
+      "journal_sha256": "fc75c1b5af20b7f5db8d4884a43b95baee2cb3a97953de234f9a8d5576ae9b5a",
+      "reference_sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+      "timeout_seconds": 60,
+      "cache": "OS file cache warmed by input hash; journal-derived cache rebuilt by each owner",
+      "concurrent_builds_or_acceptance": false,
+      "runs": [
+        {
+          "profile": "debug",
+          "command": "info",
+          "status": "passed",
+          "elapsed_seconds": 49.1817,
+          "exit_code": 0,
+          "reference_exact": true,
+          "journal_unchanged": true
+        },
+        {
+          "profile": "debug",
+          "command": "auto-resimulate",
+          "status": "passed",
+          "elapsed_seconds": 49.1199,
+          "exit_code": 0,
+          "reference_exact": true,
+          "journal_unchanged": true
+        },
+        {
+          "profile": "release",
+          "command": "info",
+          "status": "passed",
+          "elapsed_seconds": 4.4653,
+          "exit_code": 0,
+          "reference_exact": true,
+          "journal_unchanged": true
+        },
+        {
+          "profile": "release",
+          "command": "auto-resimulate",
+          "status": "passed",
+          "elapsed_seconds": 4.4085,
+          "exit_code": 0,
+          "reference_exact": true,
+          "journal_unchanged": true
+        }
+      ]
+    }
+  },
+  "commands": [
+    "cargo fmt --all -- --check",
+    "cargo clippy -p pm-engine -p pm-ctl -p pm-ledger --all-targets [default / --features auto-strategy / --features paired-paper] --locked -- -D warnings",
+    "cargo test [--release] -p pm-ledger -p pm-engine -p pm-ctl --all-features --locked",
+    "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+    "frozen/tests --exact engine::automation_commands::tests::market_history_tests::market_history_crosses_original_instrument_capacity --ignored --nocapture --test-threads=1",
+    "python scripts/smoke_market_history.py --binary FROZEN_ENGINE --tests FROZEN_TESTS --legacy-binary FROZEN_38ac79f --output REPORT",
+    "python scripts/smoke_automation_service.py --cycle --redemption --cost-release --market-retirement --binary FROZEN_ENGINE --legacy-binary FROZEN_38ac79f --sdk-python PINNED_VENV/bin/python --output REPORT --retain-account NEW_DIRECTORY",
+    "frozen/pm-engine {info,auto-resimulate} CANONICAL_32011192_BYTE_ACCOUNT; 60-second subprocess deadline, exact reference JSON and unchanged journal hash",
+    "bash -n scripts/ci_auto.sh scripts/ci_market_history.sh; python scripts/check_design_comments.py; Python AST parsing"
+  ],
+  "artifacts": [
+    {
+      "path": "build-debug.log",
+      "sha256": "575391ca13cde88f5bcc9dcd73eb2969c6db8e245cfb1aa3d9948dbc5a30bff9",
+      "bytes": 152
+    },
+    {
+      "path": "build-release.log",
+      "sha256": "df32b13853d273e4d194b27918eb897670a3d3ba85b092b803e62d2252fdda90",
+      "bytes": 155
+    },
+    {
+      "path": "capacity-debug.json",
+      "sha256": "1af0620644dbc63c26a0f7e0822a18e6c7c41721fb04d023353356eb4253d90c",
+      "bytes": 331
+    },
+    {
+      "path": "capacity-debug.log",
+      "sha256": "7d9eed8779914b44fca9d1c5304f2d11a092a58ebc4408535ed6fd796cecd3ee",
+      "bytes": 237
+    },
+    {
+      "path": "capacity-release.json",
+      "sha256": "540eefef03bca6a31ec04a1553aeb0f13b22948069b4f04e4e88c2308bc82885",
+      "bytes": 333
+    },
+    {
+      "path": "capacity-release.log",
+      "sha256": "0f13f25aefecd0c946197f152b37a4dcf94165f8c6a2152918e924a55346e44b",
+      "bytes": 237
+    },
+    {
+      "path": "clippy-all.log",
+      "sha256": "339edbfa95289b2b316280173019a66f75e24e5d75200f5465e35f1b73b6ce3a",
+      "bytes": 152
+    },
+    {
+      "path": "clippy-auto-strategy.log",
+      "sha256": "f6afba5c0b08ac6c148327ba378d9be6e9f5028139bd1fcf4f55adc4057ace7f",
+      "bytes": 152
+    },
+    {
+      "path": "clippy-default.log",
+      "sha256": "6f584f679aa0702f85d64298f1bb16250f1df54a53975a0475b1da7d09ba0bee",
+      "bytes": 152
+    },
+    {
+      "path": "clippy-paired-paper.log",
+      "sha256": "fc9ca5137059f8f124185415dda6e0c1e261833af7c9b542323e350c81f44358",
+      "bytes": 152
+    },
+    {
+      "path": "crash-debug.json",
+      "sha256": "596852a19277db872ab75c9e067e82dd3ca8241ffa7d32214540391745e2c0a9",
+      "bytes": 1056
+    },
+    {
+      "path": "crash-release.json",
+      "sha256": "d182e6dc92312f4a474fdf853dce5462add768e0c8fa02cd9209a9cc3f9db86c",
+      "bytes": 1056
+    },
+    {
+      "path": "design-comments.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "environment.json",
+      "sha256": "42fbc0504f841a44e3166454f0dcf8a77140ca2e3db9896c40b2f92a71dd96eb",
+      "bytes": 482
+    },
+    {
+      "path": "failures/empty-summary.json",
+      "sha256": "64485d2a25957e6c252dee5a9bc7b58c711c9f681ffec20a0167b3b5975b17e0",
+      "bytes": 353,
+      "explanation": "An empty redemptions list is omitted by the existing summary contract; fix the fixture to read the optional field."
+    },
+    {
+      "path": "failures/empty-summary.log",
+      "sha256": "ff00c4cb9c67cf663b58e1cc24f27c94a141c5f64759f8178e6e0cc4641fb67c",
+      "bytes": 295,
+      "explanation": "An empty redemptions list is omitted by the existing summary contract; fix the fixture to read the optional field."
+    },
+    {
+      "path": "failures/journal-root.json",
+      "sha256": "6970119019e4aa8ec43dc8a01e2bca2caca44e5788fc378400284893d56b0e9a",
+      "bytes": 353,
+      "explanation": "Fixture auxiliary JSON was placed in the chain root; move into its evidence directory without widening journal validation."
+    },
+    {
+      "path": "failures/journal-root.log",
+      "sha256": "d7e5adef52d617d13c6502c3a7ae6723ab6b239edce38b1bc5a26eca093f21be",
+      "bytes": 553,
+      "explanation": "Fixture auxiliary JSON was placed in the chain root; move into its evidence directory without widening journal validation."
+    },
+    {
+      "path": "failures/measurement-parent-symlink.json",
+      "sha256": "4dec763152aaf7e310f29e0eb9bf80a421b1a47b75d7653e7672ec6585f17ec9",
+      "bytes": 264,
+      "explanation": "macOS /tmp is a symlink and was rejected as the stop root; canonicalize only the diagnostic account path without changing production checks."
+    },
+    {
+      "path": "failures/measurement-parent-symlink.stderr",
+      "sha256": "85086e65e88825bf526520301a86850d257cd7e14ffb0eae4ec4d053da0abee3",
+      "bytes": 52,
+      "explanation": "macOS /tmp is a symlink and was rejected as the stop root; canonicalize only the diagnostic account path without changing production checks."
+    },
+    {
+      "path": "failures/service-capsule-timeout.failure.json",
+      "sha256": "eb7bdb29538cb6dd95523a8801169841c821e8ae87ee0e50fc3c3e5da73b3921",
+      "bytes": 427,
+      "explanation": "New offline capsule query inherited a 20-second ordinary command timeout; classify it with the existing 60-second replay commands. Retained account query passed in 42.98 seconds; both complete services were rerun."
+    },
+    {
+      "path": "failures/service-capsule-timeout.log",
+      "sha256": "5e95d123de6e57fec47e80a64a600a42894a03ef45a55bb295330339ad7772b5",
+      "bytes": 2256,
+      "explanation": "New offline capsule query inherited a 20-second ordinary command timeout; classify it with the existing 60-second replay commands. Retained account query passed in 42.98 seconds; both complete services were rerun."
+    },
+    {
+      "path": "fixture-build-debug.log",
+      "sha256": "f4806080f988857b44397cdcf6cc197f6c537933c99645d5ee4eed20db347dac",
+      "bytes": 153
+    },
+    {
+      "path": "fixture-build-release.log",
+      "sha256": "680f54bd0d265720592916bd4dbdbe992efb66af21d313b38c8f4aa223b4b54b",
+      "bytes": 155
+    },
+    {
+      "path": "fixture-clippy-all.log",
+      "sha256": "360b43d86ff3617c307860b88a5966db6b7d4b39899bf85b3474bfe31a984344",
+      "bytes": 152
+    },
+    {
+      "path": "fixture-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "old-account-recovery.json",
+      "sha256": "ff76cb350e0d6b1d09a677faf84fa213de805a7999e2eb90618c9b126f75a1d2",
+      "bytes": 1271
+    },
+    {
+      "path": "old-account-recovery.log",
+      "sha256": "0c6df2d0dedcadd41f866512e2d59c7e409051d6762dcc28457143cf09a7c392",
+      "bytes": 648
+    },
+    {
+      "path": "retained-service-capsule.json",
+      "sha256": "82039c7adf6c2335bed7ffddd0d9372d544fb88434a60054883cf8d2321966b8",
+      "bytes": 262
+    },
+    {
+      "path": "service-debug.json",
+      "sha256": "c7754dff1ba018ce439e25d2f816e3d09a59338cce740036a21da3a58ec7723f",
+      "bytes": 2268
+    },
+    {
+      "path": "service-debug.log",
+      "sha256": "d6da836d7cc785ac515f4f18eb60c4ab1d9ef57a28319d215687020ef490888a",
+      "bytes": 2166
+    },
+    {
+      "path": "service-release.json",
+      "sha256": "f810b46085dd7bba9513df56779107af7d73b9db30a7b698eeb73df2a38140f9",
+      "bytes": 2281
+    },
+    {
+      "path": "service-release.log",
+      "sha256": "bf95d1e82bfb9b1f45ac17ad3829a1531db8908d9ac75766fa5ce0c387d95a47",
+      "bytes": 2217
+    },
+    {
+      "path": "test-debug.log",
+      "sha256": "7823b7a5fa4ff53d0819ed06fb128341c082c54eb4a31bac8fff79228ca4eeaf",
+      "bytes": 42144
+    },
+    {
+      "path": "test-release.log",
+      "sha256": "9529111023fb932e96866102e2509e1b8cfc11c12c78d341aa7d76961e5454ce",
+      "bytes": 42048
+    }
+  ],
+  "limits": [
+    "Durable explicit opt-in; this does not enroll old accounts automatically.",
+    "The 132-market capacity case has synthetic conversions in its first market; subsequent windows are empty. It is not a sustained trading benchmark.",
+    "Multi-market transitive grouping is an algorithm test, not a real multi-market conversion transaction acceptance.",
+    "Resident state is reclaimed; immutable journal and cold evidence grow. Checkpoints, bounded recovery time and sustained resource qualification remain open.",
+    "Unresolved/unverified work and unsupported conversion/execution routes intentionally hold capacity.",
+    "New CI wrapper components ran locally; the whole wrapper and Linux job were not run.",
+    "Nine pre-existing ignored fixtures were not all re-exercised independently.",
+    "No live venue, FVM behavioral replication, fill calibration, profitability, throughput or 72-hour qualification claim."
+  ]
+}

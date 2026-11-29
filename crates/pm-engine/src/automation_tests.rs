@@ -16,6 +16,8 @@ mod cycle_tests;
 mod digest_tests;
 #[path = "authenticated_history_tests.rs"]
 mod history_tests;
+#[path = "authenticated_market_history_tests.rs"]
+mod market_history_tests;
 #[path = "automation_parameter_tests.rs"]
 mod parameter_tests;
 #[path = "automation_redemption_tests.rs"]

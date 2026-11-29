@@ -29,7 +29,7 @@ pub enum Input {
         age_ms: u64,
     },
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Tracked {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolution: Option<pm_feeds::Resolution>,

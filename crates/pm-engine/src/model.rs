@@ -214,6 +214,8 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 
 pub struct Account {
     #[cfg(feature = "auto-strategy")]
+    pub historical_instrument: Option<crate::instruments::State>,
+    #[cfg(feature = "auto-strategy")]
     pub redemption_work: BTreeMap<u64, crate::redemption_work::Work>,
     #[cfg(feature = "auto-strategy")]
     pub redemption_balances: std::collections::BTreeSet<InstrumentId>,
@@ -299,6 +301,8 @@ impl Account {
         }
         Ok(Self {
             #[cfg(feature = "auto-strategy")]
+            historical_instrument: None,
+            #[cfg(feature = "auto-strategy")]
             automation: None,
             #[cfg(feature = "auto-strategy")]
             history: None,
@@ -330,10 +334,7 @@ impl Account {
         })
     }
     pub fn execution_ledger(&self) -> Result<SettlementLedger> {
-        Ok(self
-            .execution
-            .book()
-            .ledger(InstrumentId::from_decimal_str(&self.opening.token)?)?)
+        Ok(self.execution.book().ledger(self.primary.id)?)
     }
     pub fn available(&self) -> Result<(i64, i64)> {
         self.available_for(self.primary.id)

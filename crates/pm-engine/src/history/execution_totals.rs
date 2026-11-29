@@ -27,6 +27,13 @@ fn plus(a: i64, b: i64) -> Result<i64> {
         .ok_or(Error::Invalid("historical execution amount"))
 }
 impl Totals {
+    pub(super) fn asset_view(&self, id: InstrumentId) -> serde_json::Value {
+        serde_json::json!(self.assets.get(&id))
+    }
+    pub(super) fn retire_assets(&mut self, ids: &[InstrumentId]) {
+        self.assets.retain(|id, _| !ids.contains(id));
+        self.cuts.retain(|(id, _, _), _| !ids.contains(id));
+    }
     pub fn view(&self, resident: usize) -> serde_json::Value {
         let assets: Vec<_> = self
             .assets

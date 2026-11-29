@@ -29,9 +29,10 @@ stop the service. Existing synchronous authenticated calls can delay control
 until their bounded timeout; this change does not claim a latency guarantee.
 
 Static enrolled portfolios remain supported. [Automatic rollover](AUTOMATION_CYCLE.md)
-adds discovery and qualification in the same account. Order retirement,
-parameter deployment, full revival/quarantine,
-execution calibration, sustained operation and Linux remain in the full goal.
+adds discovery and qualification in the same account. Order/execution history,
+effective parameter updates and optional closed-market retirement reuse that owner.
+Full revival/quarantine, deployment, execution calibration, sustained operation and
+Linux remain in the full goal.
 V3 automatic budget FOK stays held under the existing share-limit profile.
 The explicit [cash-budget profile](AUTOMATION_BUDGET_TAKER.md) enables it through
 the same owner with nominal share targets and separately reserved fees.
@@ -97,7 +98,13 @@ are checked again after clock/metadata/signing work and before Prepared.
 The read worker and shared execution account book finalized receipts; public
 trade messages and DELETE acknowledgements cannot release or create money.
 The authenticated resident order limit remains 512; reaching it holds proposals.
-Long-run authenticated retirement/rotation remains necessary for unattended use.
+For automatic cycles, set `market_retirement: true` inside `maintenance` to enroll
+[closed-market retirement](AUTHENTICATED_MARKET_RETIREMENT.md). This durable opt-in
+reclaims resolved, reconciled empty assets and their completed strategy/outbox
+state. INFO reports cumulative market history and resident maintenance scope
+counts. `auto-market-history DIR MARKET_ID` reads the retained capsule offline;
+old order queries and duplicate receipts continue through the historical owner.
+Unresolved or unverified obligations still hold the fixed capacity.
 
 R12: this integration exceeds 400 net lines because persisted source validation,
 the running owner, source/Prepared race checks and independent protocol fixtures

@@ -120,15 +120,18 @@ and existing holds. That slice did not yet reclaim authenticated history.
 
 Resident limits remain 128 markets, 256 instruments and 512 orders. Subsequent
 authenticated history work reclaims terminal orders and verified executions;
-market/instrument retention is still incomplete. Reaching a resident limit holds new work.
-Old instruments continue to consume read-worker capacity. This is a bounded
-multi-window service, not evidence of indefinite unattended operation. Public
-resolution does not redeem shares or make pending capital spendable. A subsequent
+optional [market retirement](AUTHENTICATED_MARKET_RETIREMENT.md) now removes resolved,
+reconciled empty markets from the registry and maintenance schedules, retaining
+cold identities and shared cash. Reaching a limit with unresolved obligations still
+holds new work. Journal size and recovery duration need sustained measurements;
+this does not establish indefinite unattended operation. Public resolution does
+not redeem shares or make pending capital spendable. The
 [read-only receipt importer](AUTHENTICATED_REDEMPTION.md) supports complete external
-Router redemptions for PositionManager holdings; other routes and automatic
-request/result scheduling remain unfinished. Production
-placement remains unconditionally held; Linux qualification, long-run resource
-measurements, full quarantine/revival and redemption remain outstanding.
+Router redemptions for PositionManager holdings, with durable
+[request/result scheduling](AUTOMATION_REDEMPTION.md) and verified cost release.
+Additional required routes and actual external-tool integration remain open.
+Production qualification, Linux deployment, sustained resource measurements and
+full quarantine/revival remain outstanding.
 
 Existing paper histories retain their older execution assumptions for replay
 compatibility. Sharing the policy and account code does not establish realistic

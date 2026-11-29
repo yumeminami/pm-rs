@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "binary_sha256": "aee05e86bd327127e8ecc8897e33aeb027bc1bfb4bf333ffb4e7e57c7bf7f177",
+  "tests_sha256": "85e6cc0b8f32ed8c0dc847a6ccd72c60f6fb386bdb00d0c02d6cf7183843edfc",
+  "legacy_sha256": "62a4fc0caaf264b91eccb095712e23d9adf92b2577fb6b7d62f2ed3da160c3c9",
+  "real_sigkill": true,
+  "cases": [
+    {
+      "killed": "before-history-commit",
+      "recovered_retired_markets": 0,
+      "repeated_retirement_no_append": true,
+      "cold_fill_and_conversion_rechecked": true,
+      "primary_rotated": true,
+      "offline_resimulation_exact": true,
+      "journal_sha256": "2f8242ca067205aaf89d949020f17f92fe6d88e37dac44026df9b1ba53bb1299"
+    },
+    {
+      "killed": "after-history-commit",
+      "recovered_retired_markets": 1,
+      "repeated_retirement_no_append": true,
+      "cold_fill_and_conversion_rechecked": true,
+      "primary_rotated": true,
+      "offline_resimulation_exact": true,
+      "journal_sha256": "2f8242ca067205aaf89d949020f17f92fe6d88e37dac44026df9b1ba53bb1299"
+    }
+  ],
+  "prefix_compatible": true
+}

@@ -51,6 +51,10 @@ impl Account {
         Ok(id)
     }
     pub fn instrument(&self, id: InstrumentId) -> Result<&State> {
+        #[cfg(feature = "auto-strategy")]
+        if let Some(asset) = self.historical_instrument.as_ref().filter(|a| a.id == id) {
+            return Ok(asset);
+        }
         if id == self.primary.id {
             Ok(&self.primary)
         } else {
@@ -60,6 +64,10 @@ impl Account {
         }
     }
     pub fn instrument_mut(&mut self, id: InstrumentId) -> Result<&mut State> {
+        #[cfg(feature = "auto-strategy")]
+        if let Some(asset) = self.historical_instrument.as_mut().filter(|a| a.id == id) {
+            return Ok(asset);
+        }
         if id == self.primary.id {
             Ok(&mut self.primary)
         } else {

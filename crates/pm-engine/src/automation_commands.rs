@@ -8,6 +8,7 @@ use crate::automation::{Event, Input as Source};
 pub(in crate::engine) mod tests;
 impl Engine {
     pub(super) fn record_automation(&mut self, event: Event) -> Result<()> {
+        self.history.check_market_admission(&self.account, &event)?;
         let (next, record) = self.account.plan_automation(event)?;
         append(&mut self.writer, 13, &record)?;
         checkpoint("before-automation-commit")?;
@@ -69,6 +70,10 @@ impl Engine {
 }
 pub(super) fn run(engine: &mut Engine, command: &str, args: &[&str]) -> Result<String> {
     match (command, args) {
+        ("auto-market-history", [id]) => {
+            let id = id.parse().map_err(|_| Error::Invalid("historical market id"))?;
+            return Ok(serde_json::to_string(&engine.history.market_view(&engine.account, id)?)?);
+        },
         ("auto-parameters", []) => {
             return Ok(serde_json::to_string(&engine.account.automation
                 .as_ref().ok_or(Error::Invalid("automation not bound"))?

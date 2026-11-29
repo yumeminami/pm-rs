@@ -11,7 +11,7 @@ use crate::{
     },
     Error, Result,
 };
-use pm_types::{DepthBook, Price, Qty};
+use pm_types::{DepthBook, InstrumentId, Price, Qty};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -145,7 +145,7 @@ pub struct State {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cost_releases: Vec<super::CostRelease>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub(super) budget_taken: BTreeSet<[u8; 32]>,
+    pub(crate) budget_taken: BTreeSet<[u8; 32]>,
     pub(super) references: BTreeMap<Symbol, Reference>,
     pub(super) books: BTreeMap<u64, [Book; 2]>,
     pub(super) orders: BTreeMap<u64, Planned>,
@@ -189,6 +189,28 @@ impl State {
     pub(crate) fn retire_metadata(&mut self, id: u64) {
         self.orders.remove(&id);
     }
+    pub(crate) fn retire_markets(&mut self, ids: &[u64], tokens: &[InstrumentId]) -> Result<()> {
+        require(
+            self.orders.values().all(|o| !ids.contains(&o.spec.market)),
+            "market archive strategy order",
+        )?;
+        self.config.markets.retain(|m| !ids.contains(&m.id));
+        self.books.retain(|id, _| !ids.contains(id));
+        self.cycle
+            .as_mut()
+            .ok_or(Error::Invalid("market archive cycle"))?
+            .markets
+            .retain(|id, _| !ids.contains(id));
+        self.cost_releases
+            .retain(|r| !tokens.iter().any(|id| id.bytes() == r.instrument));
+        self.budget_taken
+            .retain(|r| !tokens.iter().any(|id| id.bytes() == *r));
+        self.decisions
+            .valuations
+            .retain(|v| !ids.contains(&v.market));
+        self.decisions.steps.retain(|v| !ids.contains(&v.market));
+        Ok(())
+    }
     pub fn view(&self) -> serde_json::Value {
         let mut view = serde_json::json!({"version":1,"sequence":self.sequence,"at_ms":self.now,"paused":self.paused,
             "next_id":self.next_id,"orders":self.orders.len(),"decisions":self.decisions,
@@ -214,7 +236,7 @@ impl State {
         }
         view
     }
-    pub(super) fn market(&self, id: u64) -> Result<&Market> {
+    pub(crate) fn market(&self, id: u64) -> Result<&Market> {
         self.config
             .markets
             .iter()

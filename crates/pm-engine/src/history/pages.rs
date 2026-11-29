@@ -78,7 +78,7 @@ fn merge(
 impl Cache {
     fn allocation_owner(
         &mut self,
-        account: &Account,
+        account: &mut Account,
         a: &TradeAllocation,
         page: &AssetPage,
     ) -> Result<Option<AllocationOwner>> {
@@ -97,11 +97,13 @@ impl Cache {
             lease.entry.hash == a.order_hash,
             "history hash index identity",
         )?;
-        Ok(Some(AllocationOwner::checked(
-            &lease.entry.restore(account)?,
-            a,
-            page,
-        )?))
+        let inventory = self.open_inventory(account, lease.entry.input.intent()?.instrument())?;
+        let result = lease
+            .entry
+            .restore(account)
+            .and_then(|o| AllocationOwner::checked(&o, a, page));
+        self.close_inventory(account, inventory)?;
+        Ok(Some(result?))
     }
     pub(super) fn preview_page(
         &mut self,
@@ -122,6 +124,7 @@ impl Cache {
                 && page.wallet == account.identity.maker,
             "history page credential scope",
         )?;
+        let track_time = state(account)?.markets.enabled;
         let scope = state(account)?
             .scopes
             .get(&token)
@@ -182,8 +185,20 @@ impl Cache {
             .ok_or(Error::Invalid("missing history scan"))?;
         scope.cursor = page.next_cursor.clone();
         scope.error = None;
+        if track_time {
+            if page.cursor == "MA==" {
+                scope.scan_started_at = Some(page.timestamp);
+            }
+            require(
+                scope.scan_started_at.is_some_and(|at| at <= page.timestamp),
+                "market history scan time",
+            )?;
+        }
         if scope.cursor.is_none() {
             scope.completed = Some(generation);
+            if track_time {
+                scope.completed_at = scope.scan_started_at;
+            }
         }
         Ok(updates)
     }

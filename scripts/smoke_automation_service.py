@@ -34,11 +34,13 @@ p.add_argument('--cycle',action='store_true',help='Discover and qualify new inst
 p.add_argument('--redemption',action='store_true',help='With --cycle, export durable work, report an external transaction and recover its receipt across SIGKILL')
 p.add_argument('--parameters',action='store_true',help='Update effective profiles in the paused funded account and verify changed signed sizes after resume')
 p.add_argument('--cost-release',action='store_true',help='With --redemption, verify next-window signed orders under a tight shared cost ceiling')
+p.add_argument('--market-retirement',action='store_true',help='With --cost-release, retire the closed market and verify bounded maintenance and cold history')
 p.add_argument('--retain-account',type=Path,help='Copy the stopped synthetic account before offline checks; destination must not exist')
 a = p.parse_args()
 if a.history and a.cycle: p.error('--history and --cycle are separate scenarios')
 if a.redemption and not a.cycle: p.error('--redemption requires --cycle')
 if a.cost_release and not a.redemption: p.error('--cost-release requires --redemption')
+if a.market_retirement and not a.cost_release: p.error('--market-retirement requires --cost-release')
 if a.parameters and (a.history or a.cycle): p.error('--parameters is a separate scenario')
 if a.retain_account and a.retain_account.exists(): p.error('--retain-account destination already exists')
 restart_copy = a.retain_account.with_name(a.retain_account.name+'-before-restart') if a.history and a.retain_account else None
@@ -247,7 +249,9 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         def server_bind(self):
             TCPServer.server_bind(self); self.server_name,self.server_port=self.server_address
     def invoke(binary,*args,refuse=None):
-        proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=60 if (a.cycle or a.history) and args[0] in ('info','auto-resimulate','sync-trades') else 20)
+        # All offline history commands first replay the same accumulated account.
+        replay_command=args[0] in ('info','auto-resimulate','sync-trades','auto-market-history')
+        proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=60 if (a.cycle or a.history) and replay_command else 20)
         assert not errors and not ws.errors,(errors,ws.errors)
         if refuse:
             expected=(refuse,) if isinstance(refuse,str) else refuse
@@ -331,6 +335,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             service['strategy_sources']['markets']=[]
             service['strategy_sources']['cycle']=dict(gamma_origin=origins[0],data_origin=origins[0],market_endpoint=ws_origin+'/ws/market',
                 quote_delay_s=0,quote_cutoff_s=20,settlement_delay_ms=1000)
+        if a.market_retirement: service['maintenance']['market_retirement']=True
         (work/'service.json').write_text(json.dumps(service))
         if a.cycle:
             source_file=work/'sources.json'; source_file.write_text(json.dumps(service['strategy_sources']))
@@ -443,7 +448,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             before_kill=wait(lambda s: counts['post']==6)
             a.output.with_suffix('.before-kill.json').write_text(json.dumps(dict(counts=counts,state=before_kill),indent=2))
             process.kill(); assert process.wait(5)==-9
-            if a.redemption:
+            if a.redemption and not a.market_retirement:
                 assert invoke(a.legacy_binary.resolve(),'info',work/'account')==run('info'), 'pre-redemption reader compatibility'
             before_posts=counts['post']; session=2; cancel_confirmed=False; process=start_service()
             state=wait(lambda s: s['strategy_stream']['startup_queries_remaining']==0 and counts['delete']==6)
@@ -464,6 +469,8 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             settled_at=int(time.time())
             for o in list(orders.values())[-2:]: o['filled']=True; o['match_time']=int(time.time())
             state=wait(lambda s: s['cash_micros']==9_196_000 and not s['financial_pending'] and all(o['held']==0 for o in s['orders']))
+            filled_ids={o['id'] for o in state['orders'] if o['hash'] in set(list(orders)[-2:])}
+            assert len(filled_ids)==2
             assert counts['post']==8 and counts['sdk']==8 and state['cash_fees_micros']==4000
             assert {v['token']:v['inventory_micros'] for v in state['instruments']}=={t:(1_000_000 if t in tokens else 0) for t in (tokens+cycle_tokens(start+300) if a.cycle else tokens)}
             if a.parameters:
@@ -544,8 +551,9 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                     redemption_height=102+(int(time.time())-settled_at)//2
                     while int(time.time())<int(block(redemption_height)['timestamp'],16): time.sleep(.05)
                     redemption_ready=True
-                    state=wait(lambda s: s['cash_micros']==final_cash and s['redemption_work'][0]['status']=='confirmed',timeout=30)
-                    assert len(state['redemptions'])==1 and all(v['inventory_micros']==0 for v in state['instruments'])
+                    retired=lambda s: s.get('history',{}).get('markets',{}).get('markets',0)==1
+                    state=wait(lambda s: s['cash_micros']==final_cash and (retired(s) or any(w['status']=='confirmed' for w in s.get('redemption_work',[]))),timeout=30)
+                    assert len(state.get('redemptions',[]))==(0 if retired(state) else 1) and all(v['inventory_micros']==0 for v in state['instruments'])
                     # A balance read may see the external transaction before the
                     # receipt lane. Resume any discrepancy latch explicitly.
                     wait(lambda s: all(v['balances']['healthy_reads']>=2 for v in s['instruments']))
@@ -556,16 +564,35 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                     redemption_report=dict(request_id=redemption_key,reported_transaction=redemption_tx,credit_micros=1_000_000,
                         result_retried=True,stale_session_refused=True,changed_transaction_refused=True,
                         pending_survived_sigkill=True,no_pending_reexport=True,receipt_unavailable_did_not_credit=True,
-                        pre_work_reader_compatible=True,verified_conversion_exactly_once=True)
+                        pre_work_reader_compatible=not a.market_retirement,verified_conversion_exactly_once=True)
                     if a.cost_release:
-                        state=wait(lambda s: len(s['automation'].get('released_strategy_costs',[]))==2)
-                        released=state['automation']['released_strategy_costs']
-                        assert {str(int.from_bytes(bytes(r['instrument']),'big')) for r in released}==set(tokens)
-                        assert sum(r['cost_micros'] for r in released)==804_000
-                        assert all(r['transaction']==list(bytes.fromhex(redemption_tx[2:])) for r in released)
+                        state=wait(lambda s: retired(s) or len(s['automation'].get('released_strategy_costs',[]))==2)
+                        if not retired(state):
+                            released=state['automation']['released_strategy_costs']
+                            assert {str(int.from_bytes(bytes(r['instrument']),'big')) for r in released}==set(tokens)
+                            assert sum(r['cost_micros'] for r in released)==804_000
+                            assert all(r['transaction']==list(bytes.fromhex(redemption_tx[2:])) for r in released)
                         redemption_report['strategy_cost_release']=dict(shared_limit_micros=1_000_000,
                             released_micros=804_000,instruments=2,remaining_before_release_micros=196_000,
                             minimum_next_quote_cost_micros=400_000)
+                    if a.market_retirement:
+                        state=wait(retired,timeout=30)
+                        assert not state.get('redemptions',[]) and not state.get('redemption_work',[])
+                        assert not state['automation'].get('released_strategy_costs',[])
+                        assert all(t not in {i['token'] for i in state['instruments']} for t in tokens)
+                        resident=len(state['instruments'])
+                        scopes=state['maintenance']['market_retirement']
+                        assert all(n==resident for n in scopes.values()),scopes
+                        assert len(state['history']['scopes'])==resident
+                        redemption_report['market_retirement']=dict(retired_markets=1,resident_instruments=resident,
+                            scheduler_scopes=scopes,shared_cash_preserved=True,completed_work_removed=True)
+                        process.kill(); assert process.wait(5)==-9
+                        session+=1; process=start_service()
+                        state=wait(lambda s: s['strategy_stream']['startup_queries_remaining']==0 and s['maintenance']['scan_coverage_fresh'])
+                        assert retired(state) and state['cash_micros']==final_cash and counts['post']==8
+                        assert state['runtime']['paused'] and state['automation']['paused']
+                        assert all(t not in {i['token'] for i in state['instruments']} for t in tokens)
+                        redemption_report['market_retirement']['restart_kept_primary_and_cash_without_resend']=True
                 command('resume','fixture-next-window')
                 state=wait(lambda s: counts['post']>=10,timeout=30)
                 assert counts['post']==10 and counts['sdk']==10 and state['cash_micros']==final_cash
@@ -582,6 +609,18 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         shutdown_output,shutdown_error=process.communicate(timeout=5)
         assert process.returncode==0,shutdown_error
         assert json.loads(shutdown_output)['cash_micros']==final_cash
+        if a.market_retirement:
+            capsule=run('auto-market-history',1)
+            assert sum(r['cost_micros'] for r in capsule['cost_releases'])==804_000
+            assert capsule['redemptions'][0]['cash_micros']==1_000_000 and len(capsule['assets'])==2
+            assert capsule['work'][0]['key']==list(bytes.fromhex(redemption_key))
+            for oid in sorted(filled_ids):
+                # A cold order still reaches the authenticated GET/trade/receipt
+                # path; this command never signs a new order.
+                synced=run('sync-trades',oid,clob,providers)
+                assert synced['cash_micros']==final_cash and synced['cash_fees_micros']==4000
+            redemption_report['market_retirement']['cold_cli_sync_replays']=True
+            redemption_report['market_retirement']['cold_cli_order_ids']=sorted(filled_ids)
         if a.history:
             synced=run('sync-trades',historical_id,clob,providers)
             assert synced['cash_micros']==9_196_000 and synced['cash_fees_micros']==4000

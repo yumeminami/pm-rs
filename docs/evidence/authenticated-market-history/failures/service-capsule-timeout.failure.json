@@ -1,0 +1,13 @@
+{
+  "error": "TimeoutExpired(['/private/tmp/pm-rs-market-history-validation/debug/pm-engine', 'auto-market-history', '/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-auto-service-2ejtde3t/account', '1'], 20)",
+  "counts": {
+    "post": 10,
+    "get": 51,
+    "delete": 9,
+    "receipts": 14,
+    "sdk": 10,
+    "pages": 2891,
+    "redemption_reads": 10
+  },
+  "state_error": "ValueError('I/O operation on closed file.')"
+}

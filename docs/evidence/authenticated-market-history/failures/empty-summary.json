@@ -1,0 +1,9 @@
+{
+  "status": "failed",
+  "binary_sha256": "714a244ea11c868a2974e76dacc34bdceaf3c5a6f01652858c5dd1737c39731e",
+  "tests_sha256": "f7f9f68212a32c0958ebb7365d97cc479b48b3e2074d7b43f09a0ef914ba25bf",
+  "legacy_sha256": "07805a0b24ee530d0b2c39cfb050aee8af9f8871ff6c997c6797ee5c89b30edb",
+  "real_sigkill": true,
+  "cases": [],
+  "prefix_compatible": true
+}

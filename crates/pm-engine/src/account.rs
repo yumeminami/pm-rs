@@ -190,7 +190,9 @@ impl<Data: Context> ExecutionAccount<Data> {
     #[cfg(feature = "auto-strategy")]
     pub fn snapshot_with(&self, copy: impl Fn(&Data) -> Result<Data>) -> Result<Self> {
         require(
-            self.historical.attached.is_none() && self.ledger.historical_attached().is_none(),
+            self.historical.attached.is_none()
+                && self.ledger.historical_attached().is_none()
+                && self.ledger.inventory_attached().is_none(),
             "historical context still attached",
         )?;
         let orders = self
@@ -256,6 +258,39 @@ impl<Data: Context> ExecutionAccount<Data> {
     #[cfg(feature = "auto-strategy")]
     pub fn detach_execution(&mut self, key: &ExecutionKey) -> Result<pm_ledger::PortfolioTrade> {
         Ok(self.ledger.detach_terminal(key)?)
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn retire_instruments(&mut self, ids: &[InstrumentId]) -> Result<()> {
+        require(
+            self.historical.attached.is_none()
+                && !self.historical_pending()
+                && self
+                    .orders
+                    .values()
+                    .all(|o| !ids.contains(&o.core.risk().intent().instrument()))
+                && ids
+                    .iter()
+                    .all(|id| !self.historical.shares.contains_key(id)),
+            "instrument retirement has order work",
+        )?;
+        self.ledger.retire_empty(ids)?;
+        Ok(())
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn attach_inventory(&mut self, id: InstrumentId, fees: i64) -> Result<()> {
+        require(
+            self.historical.attached.is_none(),
+            "historical order still attached",
+        )?;
+        Ok(self.ledger.attach_inventory(id, Micros::new(fees))?)
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn detach_inventory(&mut self, id: InstrumentId, fees: i64) -> Result<()> {
+        require(
+            self.historical.attached.is_none(),
+            "historical order still attached",
+        )?;
+        Ok(self.ledger.detach_inventory(id, Micros::new(fees))?)
     }
     pub fn orders(&self) -> &BTreeMap<u64, Record<Data>> {
         &self.orders

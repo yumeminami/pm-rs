@@ -28,7 +28,12 @@ exact money, fees and historical receipt identity. Local Debug and Release each
 pass a 4,128-receipt scenario with pending-work SIGKILL recovery and exact offline
 replay under the unchanged 60-second deadline. Debug recovery has little margin.
 [Execution retention evidence and remaining limits](docs/evidence/recovery-history-pages/README.md).
-Instrument retention, sustained operation and live qualification remain open.
+Automatic cycles can now opt into closed-market retirement. Resolved, reconciled
+empty markets leave the instrument registry and maintenance schedules while shared
+cash, fees and cold identities remain. Old order queries continue through a closed
+asset context. [Enrollment and contract](docs/AUTHENTICATED_MARKET_RETIREMENT.md),
+[capacity and recovery evidence](docs/evidence/authenticated-market-history/README.md).
+Bounded recovery duration, sustained operation and live qualification remain open.
 External Router redemption receipts can now convert complete authenticated
 PositionManager holdings into exact cash in the same account. Two bound RPC
 providers must agree on finalized events and matching asset movements; cash
@@ -52,6 +57,10 @@ inventory and historical fees remain; resumed orders use the recorded effective
 profiles. Debug and Release service fixtures each verify changed signed size and
 restart recovery. [Parameter workflow](docs/AUTOMATION_PARAMETERS.md) and
 [local evidence](docs/evidence/automation-parameters/README.md).
+The explicit [V3 cash-budget taker profile](docs/AUTOMATION_BUDGET_TAKER.md) connects
+automatic FOK orders with independent cash/fee limits and nominal share targets.
+Price improvement can exceed the share target; actual fills govern subsequent
+inventory and cost. Paired paper integration and independent fill calibration remain open.
 [FVM implementation scope and remaining work](docs/FVM_IMPLEMENTATION.md).
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.
@@ -95,8 +104,9 @@ rotates over their qualifications. [Portfolio initialization and commands](docs/
 The `auto-strategy` service now connects reference prices and both public books
 to the same policy and authenticated account, with durable decisions and bounded
 automatic dispatch. Discovery-driven bootstrap and bounded authenticated
-market rollover now use this same account. Full evidence-gated revival/quarantine,
-retirement and sustained operation still need integration.
+market rollover now use this same account. Optional closed-market history reclaims
+qualified completed windows. Full evidence-gated revival/quarantine and sustained
+operation still need integration.
 [Automatic market rollover](docs/AUTOMATION_CYCLE.md).
 [Recovery cost and compatibility evidence](docs/evidence/automation-recovery/README.md).
 Authenticated disk recovery now reads one frame at a time and streams whole-file

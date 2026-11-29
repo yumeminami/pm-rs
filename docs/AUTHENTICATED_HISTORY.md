@@ -1,5 +1,10 @@
 # Authenticated order history
 
+Optional [closed-market retirement](AUTHENTICATED_MARKET_RETIREMENT.md) extends
+this store with version-3 enrollment/retirement records. Its single closed asset
+overlay allows these same order and execution leases to outlive the resident
+registry; it restores no balance or authorization freshness.
+
 Design before implementation; base `92f0e29`.
 
 ## Required behavior

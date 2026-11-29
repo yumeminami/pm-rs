@@ -45,7 +45,7 @@ pub(crate) struct Submission {
     pub uid: u32,
     pub approval: String,
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Work {
     pub key: [u8; 32],
     pub request: Request,

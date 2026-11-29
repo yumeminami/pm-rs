@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_market_history.py", line 81, in <module>
+    before = run(a.binary, 'info', reference)
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_market_history.py", line 35, in run
+    assert result.returncode == 0, (args, result.stdout, result.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (('info', PosixPath('/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-market-history-crash-w7dlnc7f/reference')), '', 'Segments(Invalid("unknown chain entry"))\n')

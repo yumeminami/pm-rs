@@ -294,6 +294,9 @@ impl Account {
         let debts = self.resident_balance_debts_excluding(instrument, block.height, excluded)?;
         #[cfg(feature = "auto-strategy")]
         if let Some(history) = &self.history {
+            if !history.markets.supports(block) {
+                return Ok(None);
+            }
             let Some(old) = history.executions.authorization_debts(instrument, block) else {
                 return Ok(None);
             };

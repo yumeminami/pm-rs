@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_market_history.py", line 87, in <module>
+    assert len(state['instruments']) == 2 and not state['redemptions']
+                                                  ~~~~~^^^^^^^^^^^^^^^
+KeyError: 'redemptions'

@@ -2,11 +2,15 @@
 //! Durable cursor state is not process-local scan freshness or send authority.
 use crate::{model::Order, require, Error, Result};
 use pm_types::InstrumentId;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Scope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan_started_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<u64>,
     pub generation: u64,
     pub scan_generation: u64,
     pub completed: Option<u64>,
@@ -15,6 +19,7 @@ pub(crate) struct Scope {
 }
 #[derive(Clone, Default)]
 pub(crate) struct State {
+    pub markets: super::markets::Totals,
     pub executions: super::execution_totals::Totals,
     pub retired: u64,
     pub revision: u64,
@@ -44,6 +49,9 @@ impl State {
                 "executions".into(),
                 self.executions.view(resident_executions),
             );
+        }
+        if self.markets.enabled {
+            view.insert("markets".into(), serde_json::json!(&self.markets));
         }
         serde_json::Value::Object(view)
     }

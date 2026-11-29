@@ -1,0 +1,47 @@
+{
+  "status": "passed",
+  "account_bytes": 32011192,
+  "journal_sha256": "fc75c1b5af20b7f5db8d4884a43b95baee2cb3a97953de234f9a8d5576ae9b5a",
+  "reference_sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+  "timeout_seconds": 60,
+  "cache": "OS file cache warmed by input hash; journal-derived cache rebuilt by each owner",
+  "concurrent_builds_or_acceptance": false,
+  "runs": [
+    {
+      "profile": "debug",
+      "command": "info",
+      "status": "passed",
+      "elapsed_seconds": 49.1817,
+      "exit_code": 0,
+      "reference_exact": true,
+      "journal_unchanged": true
+    },
+    {
+      "profile": "debug",
+      "command": "auto-resimulate",
+      "status": "passed",
+      "elapsed_seconds": 49.1199,
+      "exit_code": 0,
+      "reference_exact": true,
+      "journal_unchanged": true
+    },
+    {
+      "profile": "release",
+      "command": "info",
+      "status": "passed",
+      "elapsed_seconds": 4.4653,
+      "exit_code": 0,
+      "reference_exact": true,
+      "journal_unchanged": true
+    },
+    {
+      "profile": "release",
+      "command": "auto-resimulate",
+      "status": "passed",
+      "elapsed_seconds": 4.4085,
+      "exit_code": 0,
+      "reference_exact": true,
+      "journal_unchanged": true
+    }
+  ]
+}

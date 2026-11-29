@@ -19,6 +19,13 @@ impl Engine {
         self.record_redemption(pm_venue::fetch_receipt(&providers.providers, tx)?)
     }
     pub(super) fn record_redemption(&mut self, evidence: pm_venue::ReceiptEvidence) -> Result<()> {
+        #[cfg(feature = "auto-strategy")]
+        if self
+            .history
+            .checked_cold_redemption(&self.account, &evidence)?
+        {
+            return Ok(());
+        }
         let record = self.account.redemption_record(evidence)?;
         if self
             .account

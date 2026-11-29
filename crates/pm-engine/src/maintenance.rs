@@ -22,6 +22,8 @@ mod tests;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Config {
+    #[serde(default)]
+    market_retirement: bool,
     version: u8,
     providers: [String; 2],
     balances_ms: u64,
@@ -102,6 +104,16 @@ impl Maintenance {
                 && (100..=30_000).contains(&config.discovery_ms),
             "maintenance intervals/version",
         )?;
+        #[cfg(feature = "auto-strategy")]
+        require(
+            !config.market_retirement || engine.account.automation.is_some(),
+            "market retirement requires automatic owner",
+        )?;
+        #[cfg(not(feature = "auto-strategy"))]
+        require(
+            !config.market_retirement,
+            "market retirement requires automatic owner",
+        )?;
         require(
             engine.account.opening.version >= 4
                 && engine
@@ -172,7 +184,11 @@ impl Maintenance {
         let now = Instant::now();
         #[cfg(feature = "auto-strategy")]
         if engine.account.automation.is_some() {
-            engine.enable_history()?;
+            if config.market_retirement {
+                engine.enable_market_history()?;
+            } else {
+                engine.enable_history()?;
+            }
         }
         Ok(Self {
             #[cfg(feature = "auto-strategy")]
@@ -245,6 +261,19 @@ impl Maintenance {
                     fields.insert(
                         "retired_orders".into(),
                         serde_json::json!(account.execution.historical_orders()),
+                    );
+                }
+            }
+            if account.history.as_ref().is_some_and(|h| h.markets.enabled) {
+                if let Some(fields) = view.as_object_mut() {
+                    fields.insert(
+                        "market_retirement".into(),
+                        serde_json::json!({
+                            "balance_scopes": self.balances_due.len(),
+                            "authorization_scopes": self.authorizations_due.len(),
+                            "trade_scopes": self.asset_scans.len(),
+                            "resident_instruments": account.instrument_ids().count(),
+                        }),
                     );
                 }
             }
@@ -556,7 +585,22 @@ impl Maintenance {
             return Ok(());
         }
         #[cfg(feature = "auto-strategy")]
-        engine.retire_history()?;
+        {
+            engine.retire_history()?;
+            self.balances_due
+                .retain(|id, _| engine.account.instrument(*id).is_ok());
+            self.authorizations_due
+                .retain(|id, _| engine.account.instrument(*id).is_ok());
+            self.asset_scans
+                .retain(|id, _| engine.account.instrument(*id).is_ok());
+            self.redemption_faults.retain(|key, _| {
+                engine
+                    .account
+                    .redemption_work
+                    .values()
+                    .any(|w| w.key == *key)
+            });
+        }
         for _ in 0..self.lanes.len() {
             let lane = self
                 .lanes
