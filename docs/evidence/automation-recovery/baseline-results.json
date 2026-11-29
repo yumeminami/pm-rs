@@ -1,0 +1,42 @@
+[
+  {
+    "label": "debug",
+    "command": "info",
+    "seconds": 72.33298766706139,
+    "returncode": 0,
+    "timeout": false,
+    "journal_unchanged": true,
+    "binary_sha256": "ef757438df6e4e05e160d43c66987dfafcf7ea1eda2d9a35a6891a0b6cae091c",
+    "output_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+  },
+  {
+    "label": "debug",
+    "command": "auto-resimulate",
+    "seconds": 142.00578537513502,
+    "returncode": 0,
+    "timeout": false,
+    "journal_unchanged": true,
+    "binary_sha256": "ef757438df6e4e05e160d43c66987dfafcf7ea1eda2d9a35a6891a0b6cae091c",
+    "output_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+  },
+  {
+    "label": "release",
+    "command": "info",
+    "seconds": 4.548880500020459,
+    "returncode": 0,
+    "timeout": false,
+    "journal_unchanged": true,
+    "binary_sha256": "1821496ac657f815d0e5ff708d74151e128bd7a952a77f9f1623548ade744c63",
+    "output_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+  },
+  {
+    "label": "release",
+    "command": "auto-resimulate",
+    "seconds": 8.549915416864678,
+    "returncode": 0,
+    "timeout": false,
+    "journal_unchanged": true,
+    "binary_sha256": "1821496ac657f815d0e5ff708d74151e128bd7a952a77f9f1623548ade744c63",
+    "output_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+  }
+]

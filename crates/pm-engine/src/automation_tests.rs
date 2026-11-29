@@ -247,7 +247,7 @@ fn invalid_input_or_decision_changes_never_publish_a_partial_preview() {
     };
     assert!(e.account.plan_automation(bad).is_err());
     assert_eq!(e.account.automation_digest().unwrap(), before);
-    let (_, mut record) = e
+    let (_, record) = e
         .account
         .plan_automation(Event {
             sequence,
@@ -255,9 +255,102 @@ fn invalid_input_or_decision_changes_never_publish_a_partial_preview() {
             input: Source::Resume,
         })
         .unwrap();
-    record.after = [0; 32];
-    assert!(e.account.apply_automation(&record, false).is_err());
+    for bad in 0..6 {
+        let mut damaged = record.clone();
+        match bad {
+            0 => damaged.automation_version = 2,
+            1 => damaged.before = [0; 32],
+            2 => damaged.after = [0; 32],
+            3 => damaged.decisions.valuations[0].reason = "x".repeat(65),
+            4 => damaged.decisions.valuations[0].market = 999,
+            _ => damaged.decisions.steps[0].reason = "x".repeat(129),
+        }
+        for resimulate in [false, true] {
+            assert!(e.account.apply_automation(&damaged, resimulate).is_err());
+            assert_eq!(e.account.automation_digest().unwrap(), before);
+        }
+    }
+}
+
+#[test]
+fn resimulation_checks_policy_even_when_a_different_record_has_valid_digests() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, false);
+    let before = e.account.automation_digest().unwrap();
+    let (mut next, mut record) = e
+        .account
+        .plan_automation(Event {
+            sequence: e.account.automation.as_ref().unwrap().sequence + 1,
+            at_ms: 1_000_000,
+            input: Source::Clock,
+        })
+        .unwrap();
+    // A bounded, well-formed recorded decision may still differ from policy.
+    record.decisions.valuations[0].reason = "different-policy-output".into();
+    next.automation.as_mut().unwrap().decisions = record.decisions.clone();
+    record.after = next.automation_digest().unwrap();
+    assert!(e.account.apply_automation(&record, true).is_err());
     assert_eq!(e.account.automation_digest().unwrap(), before);
+    e.account.apply_automation(&record, false).unwrap();
+    assert_eq!(e.account.automation_digest().unwrap(), record.after);
+}
+
+#[test]
+fn recovery_drops_the_verified_predecessor_across_other_record_kinds() {
+    let (dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, false);
+    e.runtime_control(
+        crate::runtime_control::Action::Start,
+        0,
+        "recovery-test",
+        "test session",
+    )
+    .unwrap();
+    e.automation_event(
+        e.account.automation.as_ref().unwrap().now + 1,
+        Source::Clock,
+    )
+    .unwrap();
+    let expected = e.account.automation_digest().unwrap();
+    drop(e);
+    for resimulate in [false, true] {
+        let recovered = Engine::load_mode(&dir.0, resimulate).unwrap();
+        assert_eq!(recovered.account.automation_digest().unwrap(), expected);
+    }
+}
+
+#[test]
+fn adjacent_replay_still_rejects_a_false_predecessor_without_publishing() {
+    for resimulate in [false, true] {
+        let (_dir, mut e) = super::super::tests::portfolio::ready();
+        seed(&mut e, false);
+        let mut predecessor = None;
+        for i in 0..2 {
+            let (_, mut record) = e
+                .account
+                .plan_automation(Event {
+                    sequence: e.account.automation.as_ref().unwrap().sequence + 1,
+                    at_ms: 1_000_000,
+                    input: Source::Clock,
+                })
+                .unwrap();
+            if i == 0 {
+                predecessor = Some(
+                    e.account
+                        .replay_automation(&record, resimulate, None)
+                        .unwrap(),
+                );
+            } else {
+                let before = e.account.automation_digest().unwrap();
+                record.before = [0; 32];
+                assert!(e
+                    .account
+                    .replay_automation(&record, resimulate, predecessor.take())
+                    .is_err());
+                assert_eq!(e.account.automation_digest().unwrap(), before);
+            }
+        }
+    }
 }
 
 #[test]

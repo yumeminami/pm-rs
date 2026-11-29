@@ -121,13 +121,14 @@ impl Sources {
             "binding":b.binding,"link":b.link,"fenced":b.fenced,
             "book":b.tracker.summary()?,"state_sha256":hex::encode(b.tracker.state_digest()?)
         }))).collect::<Result<Vec<_>>>()?;
-        Ok(
-            serde_json::json!({"session":self.session,"bindings":self.bindings,
+        let mut view = serde_json::json!({"session":self.session,"bindings":self.bindings,
             "reference_link":self.reference_link,"reference_sequence":self.reference_sequence,
             "reference_fenced":self.reference_fenced,"reference_ready":self.reference.ready(),
-            "reference_state":hex::encode(self.reference.state_bytes().map_err(|_|Error::Invalid("automation reference state"))?),
-            "books":books}),
-        )
+            "reference_state":hex::encode(self.reference.state_bytes().map_err(|_|Error::Invalid("automation reference state"))?)});
+        view.as_object_mut()
+            .ok_or(Error::Invalid("automation source summary object"))?
+            .insert("books".into(), serde_json::Value::Array(books));
+        Ok(view)
     }
     pub(super) fn fence(&mut self) {
         self.reference_link.online = false;

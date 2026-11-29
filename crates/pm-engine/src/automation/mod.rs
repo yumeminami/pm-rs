@@ -23,61 +23,74 @@ pub struct Record {
     pub before: [u8; 32],
     pub after: [u8; 32],
 }
+/// One verified result, usable only for the immediately next automation record
+/// on the same account. The recovery loop drops it for every other frame kind.
+pub(crate) struct VerifiedPredecessor {
+    after: [u8; 32],
+}
 impl Account {
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
+        self.plan_automation_before(event, self.automation_digest()?)
+    }
+    fn plan_automation_before(&self, event: Event, before: [u8; 32]) -> Result<(Self, Record)> {
         let mut next = self.automation_snapshot()?;
         next.ingest_automation(&event)?;
         let decisions = strategy_runtime::decide(&mut next)?;
+        next.validate_automation_decisions(&decisions)?;
         next.automation_mut()?.decisions = decisions.clone();
         let record = Record {
             automation_version: 1,
             event,
             decisions,
-            before: self.automation_digest()?,
+            before,
             after: next.automation_digest()?,
         };
         Ok((next, record))
     }
     /// Recovery applies concrete operations; resimulation is opt-in and pure.
     pub fn apply_automation(&mut self, record: &Record, resimulate: bool) -> Result<()> {
+        let before = self.automation_digest()?;
+        self.apply_automation_before(record, resimulate, before)
+    }
+    pub fn replay_automation(
+        &mut self,
+        record: &Record,
+        resimulate: bool,
+        predecessor: Option<VerifiedPredecessor>,
+    ) -> Result<VerifiedPredecessor> {
+        match predecessor {
+            Some(verified) => self.apply_automation_before(record, resimulate, verified.after)?,
+            None => self.apply_automation(record, resimulate)?,
+        }
+        Ok(VerifiedPredecessor {
+            after: record.after,
+        })
+    }
+    fn apply_automation_before(
+        &mut self,
+        record: &Record,
+        resimulate: bool,
+        before: [u8; 32],
+    ) -> Result<()> {
         require(
-            record.automation_version == 1 && record.before == self.automation_digest()?,
+            record.automation_version == 1 && record.before == before,
             "automation record predecessor",
         )?;
         if resimulate {
-            let (_, expected) = self.plan_automation(record.event.clone())?;
+            let (next, expected) = self.plan_automation_before(record.event.clone(), before)?;
             require(
                 expected == *record,
                 "automation policy resimulation differs",
             )?;
+            // The planner already applied these exact operations on a data-only
+            // preview and checked both digests. Publish it only after equality.
+            *self = next;
+            return Ok(());
         }
         let mut next = self.automation_snapshot()?;
         next.ingest_automation(&record.event)?;
-        let state = next.automation_state()?;
-        require(
-            record.decisions.valuations.len() == state.config.markets.len()
-                && record.decisions.steps.len() <= 512,
-            "automation decision bounds",
-        )?;
-        for (market, v) in state
-            .config
-            .markets
-            .iter()
-            .zip(&record.decisions.valuations)
-        {
-            require(
-                market.id == v.market
-                    && v.reason.len() <= 64
-                    && v.fair_value_ppt
-                        .is_none_or(|p| (0..=1_000_000_000_000).contains(&p)),
-                "automation valuation identity",
-            )?;
-        }
+        next.validate_automation_decisions(&record.decisions)?;
         for step in &record.decisions.steps {
-            require(
-                step.reason.len() <= 128 && step.operations.len() <= 4,
-                "automation step bounds",
-            )?;
             for op in &step.operations {
                 next.apply(step.market, step.leg, op)?;
             }
@@ -88,6 +101,30 @@ impl Account {
             "automation record result",
         )?;
         *self = next;
+        Ok(())
+    }
+    fn validate_automation_decisions(&self, decisions: &Decisions) -> Result<()> {
+        let state = self.automation_state()?;
+        require(
+            decisions.valuations.len() == state.config.markets.len()
+                && decisions.steps.len() <= 512,
+            "automation decision bounds",
+        )?;
+        for (market, v) in state.config.markets.iter().zip(&decisions.valuations) {
+            require(
+                market.id == v.market
+                    && v.reason.len() <= 64
+                    && v.fair_value_ppt
+                        .is_none_or(|p| (0..=1_000_000_000_000).contains(&p)),
+                "automation valuation identity",
+            )?;
+        }
+        for step in &decisions.steps {
+            require(
+                step.reason.len() <= 128 && step.operations.len() <= 4,
+                "automation step bounds",
+            )?;
+        }
         Ok(())
     }
 }

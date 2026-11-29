@@ -1,0 +1,229 @@
+{
+  "base": "4fc0f7bd39ec9b7027a40be6ebe646546b8bd02b",
+  "source_patch_sha256": "d5e9cfdf2124bfedcef964225b3e2e1d22d1f38d2e3c294114102ece2c5de0a3",
+  "source_scope": [
+    "crates",
+    "scripts",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml"
+  ],
+  "debug_engine_sha256": "2f07b6c7ffd80f77aedf6ae9bf3db9ca4e60a95d1022c45334ddeaaff9ff1b27",
+  "release_engine_sha256": "854a1276da308735a50026e4338065944a417276e2f4cbe874b3d5f522f4714a",
+  "host": {
+    "model": "Apple M4 / Mac16,12",
+    "memory_bytes": 17179869184,
+    "os": "macOS 27.2 ARM64",
+    "rustc": "1.93.0 (254b59607 2026-01-19)",
+    "cargo": "1.93.0 (083ac5135 2025-12-15)",
+    "python": "3.14; measurement helper also checked with 3.9.6"
+  },
+  "baseline_debug_engine_sha256": "ef757438df6e4e05e160d43c66987dfafcf7ea1eda2d9a35a6891a0b6cae091c",
+  "baseline_release_engine_sha256": "1821496ac657f815d0e5ff708d74151e128bd7a952a77f9f1623548ade744c63",
+  "validation": {
+    "debug_engine_tests": 74,
+    "release_engine_tests": 154,
+    "all_features_clippy": true,
+    "minimal_auto_clippy": true,
+    "default_ci": true,
+    "default_ci_pass_occurrences": 556,
+    "default_ci_ignored_occurrences": 2,
+    "debug_full_cycle": true,
+    "previous_reader_new_journal": true,
+    "same_corpus_exact_outputs": true,
+    "all_measured_journals_unchanged": true,
+    "intentional_watchdog_rejection": true,
+    "production_placement": false,
+    "linux": false,
+    "soak": false
+  },
+  "commands": [
+    "cargo test -p pm-engine --all-features --locked --lib engine::",
+    "cargo test --release -p pm-engine --all-features --locked --lib",
+    "cargo clippy -p pm-engine --all-features --all-targets --locked -- -D warnings",
+    "cargo clippy -p pm-engine --features auto-strategy --all-targets --locked -- -D warnings",
+    "scripts/ci.sh",
+    "cargo build -p pm-engine -p pm-ctl --all-features --locked",
+    "cargo build --release -p pm-engine -p pm-ctl --all-features --locked",
+    "python3 scripts/measure_automation_recovery.py --binary BINARY --account CORPUS --reference reference-info.json --output NEW_DIRECTORY",
+    "python3 scripts/smoke_automation_service.py --cycle --binary /tmp/pm-rs-recovery-debug/pm-engine --legacy-binary /tmp/pm-rs-auto-service-debug/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --retain-account /tmp/pm-rs-recovery-debug/cycle-account --output /tmp/pm-rs-recovery-profile/debug-cycle.json"
+  ],
+  "default_ci_raw_sha256": "eaecf90fcb86d24b76846698b9bc42d7689961563bc973ff8f49ae0c133c433d",
+  "default_ci_log_normalization": "Trailing whitespace and blank EOF removed; raw SHA-256 retained.",
+  "test_logs_raw_sha256": {
+    "debug-tests.log": "501f7c45d0b27805bf73037a6368f260da70edf2aca4b382dcaac869be422f3f",
+    "release-tests.log": "609d20e0644464d344effff4c374b6e1515e5ac3b0a246d47dfa8c70728a81a8"
+  },
+  "test_log_normalization": "Trailing whitespace and blank EOF removed; raw SHA-256 retained.",
+  "limits": [
+    "One warm run per profile/command; small Debug deadline margin, not a recovery-time bound.",
+    "Authenticated journal still reads whole history into memory.",
+    "No authenticated order/market retirement, Linux, soak, live qualification or execution calibration."
+  ],
+  "artifacts": {
+    "README.md": {
+      "bytes": 6020,
+      "sha256": "5a4f9d2818cec839c1deabb1aa53d901f8d1074eacd38c66a6eba5e5d03abd8f"
+    },
+    "all-features-clippy.log": {
+      "bytes": 152,
+      "sha256": "4688c5b394fecb98d3d43108b3ad64fab4633b76e2730016ca45da8ff34a8248"
+    },
+    "baseline-cycle.json": {
+      "bytes": 871,
+      "sha256": "b128c8d76fa0f576854756066b83f167a27242fa5cfa13e91565e6f96e160f72"
+    },
+    "baseline-cycle.log": {
+      "bytes": 990,
+      "sha256": "2b0697b9ed9df0e384435dbb07771fcf0e458ce1f7a4576ec3bcbbdfbdab8e89"
+    },
+    "baseline-debug-info.time": {
+      "bytes": 777,
+      "sha256": "d14701eb7a46b067256f12060b8b1ba1b21fc7fa35b0b7a9e7c462b278a5e96d"
+    },
+    "baseline-debug-resimulate.time": {
+      "bytes": 777,
+      "sha256": "a0fcbb4d6b74e799218772defba13adcd8ab32280d68d0b33665cee58802a98e"
+    },
+    "baseline-release-info.time": {
+      "bytes": 777,
+      "sha256": "2ed062cb557e3c4b8687b94565c1732a65dff759d9c4a263358f49aaab189888"
+    },
+    "baseline-release-resimulate.time": {
+      "bytes": 777,
+      "sha256": "989520438a1a37d7c782b9076f489018ddb7c56e1aa3c0c9275d7f9ac476208d"
+    },
+    "baseline-results.json": {
+      "bytes": 1386,
+      "sha256": "cc392832734039210bd44c4dffd9bd405a3c3fbdb5ab9e480170b04f7a9a24ce"
+    },
+    "baseline-sample.txt.gz": {
+      "bytes": 270525,
+      "sha256": "2bf184aab1c5b6dabbc74400ea902a07599dcffd5db8f793d93c0a4610d57e96"
+    },
+    "copy-only-results.json": {
+      "bytes": 1029,
+      "sha256": "e0e39cfb1d0bc9401be23d93c29b928ea678f65dde43a41e52770540fdf3733a"
+    },
+    "corpus.json": {
+      "bytes": 1072,
+      "sha256": "bb2585b82ce2f08af387c55959ff6b108d660e3ca6b36f399ca17c64c0fb520f"
+    },
+    "corpus.pmj.gz": {
+      "bytes": 2521895,
+      "sha256": "802a2a0df914f37fc95308870dc7c74d5d0bf3103327d52d1f79f2a6264e785f"
+    },
+    "debug-build.log": {
+      "bytes": 152,
+      "sha256": "cb868e4997af27f0ab0c5d9b398e8e0b5a5594e78676d1f5f025f1833208aab4"
+    },
+    "debug-cycle.json": {
+      "bytes": 871,
+      "sha256": "647e5b7f0f75e5556dff40a50f165ec359a8d012006ccacf491522da88fa9284"
+    },
+    "debug-cycle.log": {
+      "bytes": 994,
+      "sha256": "122412ae93695b629ac0f8201bc5d63c6027fe359b90ab2cfe5c536be986c6fd"
+    },
+    "debug-info.time": {
+      "bytes": 777,
+      "sha256": "ac99bfb40ee4675233ded2238036d07580d000b8e7de928aaa7ab84efdb6043f"
+    },
+    "debug-resimulate.time": {
+      "bytes": 777,
+      "sha256": "8258abc351524fb701d9d8a2cc96011d767e48dbd72f404844e2458254a5f4de"
+    },
+    "debug-results.json": {
+      "bytes": 1028,
+      "sha256": "d33a8196c63900e9ecedaf6581eb8a0632f927955e42d5e834c5592be9e8a65d"
+    },
+    "debug-tests.log": {
+      "bytes": 8393,
+      "sha256": "73bacba65f7a1525ad7ef52f079ebed59c41aadcd295d344dc82889d300dbbcb"
+    },
+    "default-ci.log": {
+      "bytes": 139190,
+      "sha256": "a774dfbd31958246415e3d55c8d7d3ff886a60e7389ba827a7efb4b2fd02a897"
+    },
+    "minimal-auto-clippy.log": {
+      "bytes": 152,
+      "sha256": "f05955aa659253c8d59da94dc91948a003b7c4f861ef42f1affdeb5fcf55f040"
+    },
+    "new-cycle-corpus.json": {
+      "bytes": 135,
+      "sha256": "c760b2b1422165da773f5b6b8905d089e911726c2706e40c19da151bccb9aeaf"
+    },
+    "new-cycle-info.json": {
+      "bytes": 24375,
+      "sha256": "7320347bb0ac0fe3201f6617d9277a979024b678e57c95c0298121c387ceeae7"
+    },
+    "new-cycle.pmj.gz": {
+      "bytes": 2137944,
+      "sha256": "3d4708bfa52c8f4234cf724b4a367385d185c572d3b4b07f4891357e29f28467"
+    },
+    "previous-reader.json": {
+      "bytes": 1020,
+      "sha256": "a64dad210c0e2fa57b57dfd3f45265848e244e59f024b3b03893416dd61922d4"
+    },
+    "reference-info.json": {
+      "bytes": 24214,
+      "sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+    },
+    "release-build.log": {
+      "bytes": 155,
+      "sha256": "b90f302fcf0c89d7beb3aecacefdfba6ad1e025464be76a6ab022b3a089c0db3"
+    },
+    "release-info.time": {
+      "bytes": 777,
+      "sha256": "3f27a0cce7c5b43728f054d121066fda022b81ca1fefe86f40e8ac2291d09c24"
+    },
+    "release-resimulate.time": {
+      "bytes": 777,
+      "sha256": "0c3b9e21ac6080daa8a0f93143945e12fb6e524f800c0502831bd716f54252f9"
+    },
+    "release-results.json": {
+      "bytes": 1028,
+      "sha256": "53af07abc492306c1e690d54b70d792582bfe7a6e5e67dedf41ac877fca19761"
+    },
+    "release-tests.log": {
+      "bytes": 16341,
+      "sha256": "4c359efe3bc4f89d22388be6e1630730340e2cd1be32853870c141191ae82156"
+    },
+    "reproduce-build.log": {
+      "bytes": 146,
+      "sha256": "a9958408bdaaa9d3e89e3e130c99e5971fdf0cfc149026486518c2c9e7e64aab"
+    },
+    "reproduced.json": {
+      "bytes": 191,
+      "sha256": "dc4e40e58f42c5d1149b6d728a2dd7ff54cd26c2bf1bdbd29e95c61d9c8f177f"
+    },
+    "runtime-clock-test-failure.log": {
+      "bytes": 9047,
+      "sha256": "65619fe5bbefc8aebbfe7b0bfa9e0b5c923da03a36fcbbabcba87e67e022617f"
+    },
+    "typed-early-sample.txt.gz": {
+      "bytes": 260113,
+      "sha256": "0e10629aab3355250f26de86efadfcf4c0178c561666673e6812256760006466"
+    },
+    "typed-late-sample.txt.gz": {
+      "bytes": 249050,
+      "sha256": "320034ef7a2b7a443440399486a1e051170f90c9f6c91d78ef385b7d7efeb196"
+    },
+    "typed-ordering-failure.log": {
+      "bytes": 12560,
+      "sha256": "0e8732536b650186b9d2cab15a307f8f3cb2d76b65b5600a7a21fcd45fac6094"
+    },
+    "typed-sampled.log": {
+      "bytes": 174,
+      "sha256": "585acdc22de98c9510d2bf0969038cd766e7d2668542a07cfa6faf7656a69369"
+    },
+    "typed-timeout.json": {
+      "bytes": 739,
+      "sha256": "2db43ddbf5f9107c4b7674b957d895bec1881a2160754b6f5592c86ecc23ab38"
+    },
+    "watchdog-check.json": {
+      "bytes": 870,
+      "sha256": "89306ef448422c9e0b2a9088be0fc5a053f0002ed020f7445b68da7633296a75"
+    }
+  }
+}

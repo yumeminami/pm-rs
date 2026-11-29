@@ -113,31 +113,63 @@ pub fn read(path: &Path) -> Result<Vec<Config>> {
     )?;
     Ok(file.instruments)
 }
+// Field order preserves the old sorted JSON map used by automation digests.
+#[derive(Serialize)]
+pub struct View {
+    authorizations: Option<serde_json::Value>,
+    available_cash_micros: i64,
+    available_shares_micros: i64,
+    balances: Option<serde_json::Value>,
+    pub held: Option<String>,
+    inventory_micros: i64,
+    ledger_available_cash_micros: i64,
+    ledger_available_shares_micros: i64,
+    market: Option<serde_json::Value>,
+    settled_shares_micros: i64,
+    share_fees_micros: i64,
+    tick_pips: u32,
+    token: String,
+}
 impl Account {
-    pub fn portfolio_view(&self) -> Result<Vec<serde_json::Value>> {
-        self.instrument_ids().map(|id| {
-            let asset = self.instrument(id)?;
-            let mut token = [0u8; 78];
-            let token = id.write_decimal(&mut token)?;
-            let ledger = self.execution.book().ledger(id)?;
-            let (cash, shares) = self.available_for(id)?;
-            let spendable = self.spendable_for(id);
-            let (funds, held) = match spendable {
-                Ok(funds) => (funds, None),
-                Err(error) => ((0,0), Some(error.to_string())),
-            };
-            Ok(serde_json::json!({
-                "token": token, "tick_pips": asset.tick.pips(),
-                "inventory_micros": ledger.inventory()?.micros(),
-                "settled_shares_micros": ledger.settled_shares().micros(),
-                "share_fees_micros": ledger.share_fees().micros(),
-                "ledger_available_cash_micros": cash, "ledger_available_shares_micros": shares,
-                "available_cash_micros": funds.0, "available_shares_micros": funds.1,
-                "held": held,
-                "balances": asset.balances.as_ref().map(|b| b.view()),
-                "authorizations": if asset.authorizations.is_some() {Some(self.authorization_summary_for(id)?)} else {None},
-                "market": asset.market.as_ref().map(|m| m.view(self.market_ready_for(id).unwrap_or(false))),
-            }))
-        }).collect()
+    pub fn portfolio_view(&self) -> Result<Vec<View>> {
+        self.instrument_ids()
+            .map(|id| {
+                let asset = self.instrument(id)?;
+                let mut token = [0u8; 78];
+                let token = id.write_decimal(&mut token)?.to_owned();
+                let ledger = self.execution.book().ledger(id)?;
+                let (cash, shares) = self.available_for(id)?;
+                let (funds, held) = match self.spendable_for(id) {
+                    Ok(funds) => (funds, None),
+                    Err(error) => ((0, 0), Some(error.to_string())),
+                };
+                Ok(View {
+                    authorizations: if asset.authorizations.is_some() {
+                        Some(self.authorization_summary_for(id)?)
+                    } else {
+                        None
+                    },
+                    available_cash_micros: funds.0,
+                    available_shares_micros: funds.1,
+                    balances: asset
+                        .balances
+                        .as_ref()
+                        .map(|b| serde_json::to_value(b.view()))
+                        .transpose()?,
+                    held,
+                    inventory_micros: ledger.inventory()?.micros(),
+                    ledger_available_cash_micros: cash,
+                    ledger_available_shares_micros: shares,
+                    market: asset
+                        .market
+                        .as_ref()
+                        .map(|m| m.view(self.market_ready_for(id).unwrap_or(false))),
+                    settled_shares_micros: ledger.settled_shares().micros(),
+                    share_fees_micros: ledger.share_fees().micros(),
+                    tick_pips: asset.tick.pips(),
+                    token,
+                })
+            })
+            .collect()
     }
 }

@@ -56,7 +56,9 @@ to the same policy and authenticated account, with durable decisions and bounded
 automatic dispatch. Discovery-driven bootstrap and bounded authenticated
 market rollover now use this same account. Full evidence-gated revival/quarantine,
 retirement and sustained operation still need integration.
-[Automatic market rollover](docs/AUTOMATION_CYCLE.md). [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
+[Automatic market rollover](docs/AUTOMATION_CYCLE.md).
+[Recovery cost and compatibility evidence](docs/evidence/automation-recovery/README.md).
+[Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
 [shared order risk](docs/SHARED_ORDER_RISK.md) and
 [shared order lifecycle](docs/SHARED_ORDER_LIFECYCLE.md), and
 [shared account transactions](docs/SHARED_EXECUTION_ACCOUNT.md).

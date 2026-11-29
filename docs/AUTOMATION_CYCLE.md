@@ -108,10 +108,12 @@ new-instrument enrollment and a real five-minute boundary. It checks that
 next-window orders preserve the previous window's cash/inventory and that all
 history resimulates offline without keys or network. See the retained evidence
 under `docs/evidence/automation-cycle/` for actual outcomes and hashes. Release
-passed the complete scenario. Debug reached the offline INFO step after rollover
-and shutdown, then exceeded its 60-second replay deadline; it is not a passing
-full-cycle result. Recovery cost and log growth still require measurement and
-remediation, not a larger acceptance timeout.
+passed the complete scenario. The original Debug run exceeded its 60-second
+offline INFO deadline. The subsequent [recovery work](AUTOMATION_RECOVERY.md)
+retained and profiled a 37 MB corpus, reduced redundant digest/summary work, and
+passed a fresh complete Debug cycle under the same deadline. Its old-corpus
+Debug timing margin is small; log growth and bounded recovery still require
+work. See [measurements and limitations](evidence/automation-recovery/README.md).
 
 Resident limits remain 128 markets, 256 instruments and 512 orders, with no
 authenticated archive/retirement path yet. Reaching a limit holds new work.

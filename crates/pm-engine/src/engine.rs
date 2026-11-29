@@ -165,7 +165,13 @@ impl Engine {
         let mut responses: BTreeMap<u64, Reply> = BTreeMap::new();
         let mut imports: BTreeMap<u64, RawExecution> = BTreeMap::new();
         let mut reserved = None;
+        #[cfg(feature = "auto-strategy")]
+        let mut automation_predecessor = None;
         while !tail.is_empty() {
+            // Only adjacent automation records can reuse a checked state hash.
+            // Taking before any branch also invalidates it on skipped records.
+            #[cfg(feature = "auto-strategy")]
+            let predecessor = automation_predecessor.take();
             let frame =
                 pm_codec::decode_at(tail, 0).map_err(|_| Error::Invalid("journal frame"))?;
             tail = tail
@@ -239,7 +245,8 @@ impl Engine {
                 13 => match parse::<ReconcileRecord>(p)? {
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::Automation(record) => {
-                        a.apply_automation(&record, _resimulate)?
+                        automation_predecessor =
+                            Some(a.replay_automation(&record, _resimulate, predecessor)?);
                     }
                     #[cfg(feature = "market-stream")]
                     ReconcileRecord::BookFeed(record) => a.apply_book_feed(&record)?,

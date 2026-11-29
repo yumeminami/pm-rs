@@ -12,6 +12,7 @@ import hmac
 import json
 import os
 import selectors
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -29,7 +30,9 @@ p.add_argument('--legacy-binary',type=Path,required=True)
 p.add_argument('--sdk-python',type=Path,required=True)
 p.add_argument('--output',type=Path,required=True)
 p.add_argument('--cycle',action='store_true',help='Discover and qualify new instruments, then cross a real 5-minute boundary')
+p.add_argument('--retain-account',type=Path,help='Copy the stopped synthetic account before offline checks; destination must not exist')
 a = p.parse_args()
+if a.retain_account and a.retain_account.exists(): p.error('--retain-account destination already exists')
 root = Path(__file__).resolve().parents[1]
 row = next(r for r in json.loads((root/'docs/evidence/signing/portfolio_vectors.json').read_text())['rows']
            if r['mode']=='eoa' and r['kind']=='portfolio')
@@ -345,6 +348,10 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
         command('cancel-all'); wait(lambda s: not s['runtime']['cancel_all'])
         command('shutdown','fixture complete'); assert process.wait(5)==0,process.stderr.read()
+        if a.retain_account:
+            shutil.copytree(work/'account',a.retain_account)
+            retained=[f for f in a.retain_account.rglob('*') if f.is_file()]
+            print(json.dumps(dict(retained_account=str(a.retain_account),files=len(retained),bytes=sum(f.stat().st_size for f in retained))),flush=True)
         final=run('info')
         key.unlink(); api.unlink(); reference_key.unlink(); clob.unlink()
         before=[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
