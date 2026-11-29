@@ -20,10 +20,13 @@ import time
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--binary', type=Path, default=Path('target/release/pm-engine'))
 p.add_argument('--legacy-binary', type=Path)
+p.add_argument('--cross-read', action='store_true', help='Require the legacy binary to read the final fact chain')
 p.add_argument('--output', type=Path)
 p.add_argument('--long', action='store_true')
 p.add_argument('--crash', action='store_true')
 args = p.parse_args()
+if args.cross_read and not args.legacy_binary:
+    p.error('--cross-read requires --legacy-binary')
 engine = args.binary.resolve()
 repo = Path(__file__).resolve().parents[1]
 
@@ -131,6 +134,10 @@ with tempfile.TemporaryDirectory(prefix='pm-paired-log-') as temporary:
     assert invoke('paired-apply',journal,prefix)==final
     assert files(journal)==before and before[sealed_name]==sealed_hash
     assert invoke('paired-resim',journal)['state_sha256']==final['state_sha256']
+    if args.cross_read:
+        assert invoke('paired-info',journal,binary=legacy)==final
+        assert invoke('paired-resim',journal,binary=legacy)['state_sha256']==final['state_sha256']
+        assert files(journal)==before
     sizes={f.name:f.stat().st_size for f in journal.glob('*.pmj')}
     assert len(sizes)==final['journal']['segments']
     assert sum(sizes.values())==final['journal']['bytes']
@@ -140,6 +147,8 @@ with tempfile.TemporaryDirectory(prefix='pm-paired-log-') as temporary:
                   segment_sizes=sizes,
                   input_retry_verified=True,sealed_bytes_unchanged=True,recovery_resimulation_identical=True,
                   legacy_prefix=bool(args.legacy_binary),killed_after_payout=args.crash)
+    if args.cross_read:
+        report['old_reader_fact_chain_compatible'] = True
 report['elapsed_s']=round(time.monotonic()-begin,3)
 if args.output: args.output.write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
 print(json.dumps(report,sort_keys=True))

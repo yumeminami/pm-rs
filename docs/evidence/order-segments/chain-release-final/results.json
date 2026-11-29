@@ -1,0 +1,99 @@
+{
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "timeout_seconds": 60,
+  "cache": "warm filesystem; no concurrent builds or profilers",
+  "binary_sha256": "baa86fc493d2ed0e460a57f731afc0bf377b8067533f0b2e5097ebed08175324",
+  "previous_sha256": "e96c1bc7139b5ef77ca6cdc8620b8293f660e33c67a166f88c4d5cdfca8204cd",
+  "reference_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8",
+  "source_files": {
+    "seg-00000000000000000001.pmj": "1e9c1be1ca0c9252f407947ef5007618cf0fb3884175d46a2071958e2d324781"
+  },
+  "runs": [
+    {
+      "label": "seal",
+      "command": "journal-rotate",
+      "seconds": 3.444275834,
+      "returncode": 0,
+      "timeout": false,
+      "stdout_sha256": "766a7659e4f7dcb8a0800681fb379cff5975fe486143816ac2ef4c2e542dd85e",
+      "matches_reference": null
+    },
+    {
+      "label": "info",
+      "command": "info",
+      "seconds": 3.503210792,
+      "returncode": 0,
+      "timeout": false,
+      "stdout_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8",
+      "matches_reference": true
+    },
+    {
+      "label": "resimulate",
+      "command": "auto-resimulate",
+      "seconds": 3.510660875000001,
+      "returncode": 0,
+      "timeout": false,
+      "stdout_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8",
+      "matches_reference": true
+    },
+    {
+      "label": "old-reader",
+      "command": "info",
+      "seconds": 0.02394241700000066,
+      "returncode": 1,
+      "timeout": false,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "matches_reference": null
+    },
+    {
+      "label": "repair",
+      "command": "info",
+      "seconds": 3.498646291,
+      "returncode": 0,
+      "timeout": false,
+      "stdout_sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b",
+      "matches_reference": null
+    },
+    {
+      "label": "held-seal",
+      "command": "journal-rotate",
+      "seconds": 3.4997029999999985,
+      "returncode": 0,
+      "timeout": false,
+      "stdout_sha256": "ce9dd66d5c7a88d074aa4b9f9d8c57c57664efb3fe7ee06bf562e9f994a14215",
+      "matches_reference": null
+    },
+    {
+      "label": "held-reopen",
+      "command": "journal-info",
+      "seconds": 3.4508146659999994,
+      "returncode": 0,
+      "timeout": false,
+      "stdout_sha256": "ce9dd66d5c7a88d074aa4b9f9d8c57c57664efb3fe7ee06bf562e9f994a14215",
+      "matches_reference": null
+    },
+    {
+      "label": "held-resimulate",
+      "command": "auto-resimulate",
+      "seconds": 3.500671125,
+      "returncode": 0,
+      "timeout": false,
+      "stdout_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8",
+      "matches_reference": true
+    }
+  ],
+  "sealed_replay_identical": true,
+  "old_reader_refused_without_mutation": true,
+  "active_repair_exact_backup": true,
+  "hold_survived_rotation": true,
+  "final_files": {
+    "backup/seg-00000000000000000002.pmj.cut-179.1": "cdc753c44c5a4ef5315b194209a37892dea2c545aea499a7c397fd5f289221bb",
+    "backup/seg-00000000000000000002.pmj.cut-179.1.inventory": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "backup/seg-00000000000000000002.pmj.cut-179.1.note": "4d681bb9bef32acc3e58f577305678b3a5cca83996ac86790026b4579c0658a3",
+    "order-chain.manifest": "fbe9eb7bdca356854000f09d847a705e4432b9bae50718f27827f72fe32bef66",
+    "seg-00000000000000000001.pmj": "1e9c1be1ca0c9252f407947ef5007618cf0fb3884175d46a2071958e2d324781",
+    "seg-00000000000000000002.pmj": "ba0115d57e74db554eb462681922a4a4cd2007ab4c095ba38119d40010e86bb7",
+    "seg-00000000000000000003.pmj": "9fd13b3f08ced9b2e40ced7ab3e2b098bf914bcc567021b138aeb5872e80c839"
+  },
+  "source_unchanged": true
+}

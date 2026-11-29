@@ -17,10 +17,11 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{BufReader, Read},
+    io::Read,
     path::{Path, PathBuf},
 };
 
+#[cfg(test)]
 const SEGMENT: &str = "seg-00000000000000000001.pmj";
 
 #[path = "authorization_commands.rs"]
@@ -138,7 +139,7 @@ impl Engine {
         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
         let account = Account::new(opening.clone())?;
         fs::create_dir_all(dir)?;
-        let (mut writer, _) = Writer::open_live(dir, 1, LiveBound::Fresh)?;
+        let (mut writer, _) = Writer::open_segmented_live(dir, 1, LiveBound::Fresh)?;
         append(&mut writer, 515, &opening)?;
         commit(&mut writer)?;
         Ok(Self {
@@ -157,11 +158,8 @@ impl Engine {
     }
     fn load_mode(dir: &Path, _resimulate: bool) -> Result<Self> {
         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
-        let (writer, report) = Writer::open_live(dir, 1, LiveBound::KnownOnDisk)?;
-        let mut reader = pm_journal::FrameReader::new(BufReader::with_capacity(
-            64 * 1024,
-            fs::File::open(dir.join(SEGMENT))?,
-        ));
+        let (writer, report) = Writer::open_segmented_live(dir, 1, LiveBound::KnownOnDisk)?;
+        let mut reader = pm_journal::FrameReader::new(writer.journal_reader()?);
         let mut account: Option<Account> = None;
         let mut intents: BTreeMap<u64, Input> = BTreeMap::new();
         let mut responses: BTreeMap<u64, Reply> = BTreeMap::new();
@@ -342,6 +340,7 @@ impl Engine {
                 _ => return Err(Error::Invalid("unsupported engine record")),
             }
         }
+        drop(reader);
         let mut engine = Self {
             service_active: false,
             stop,
@@ -1020,7 +1019,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -1139,6 +1138,18 @@ pub fn run(args: Vec<String>) -> Result<String> {
     match (command, rest.as_slice()) {
         ("serve", [config]) => return service::serve(engine, Path::new(config)),
         ("info", []) => {}
+        ("journal-info" | "journal-rotate", []) => {
+            if command == "journal-rotate" {
+                engine.writer.rotate_segment()?;
+            }
+            return Ok(serde_json::json!({
+                "version": 1,
+                "segments": engine.writer.journal_segments(),
+                "bytes": engine.writer.journal_bytes()?,
+                "placement_hold": engine.placement_hold,
+            })
+            .to_string());
+        }
         ("check-clock", []) => engine.refresh_clock(true)?,
         ("check-market", [config]) => engine.check_market(Path::new(config))?,
         ("check-market", [token, config]) => engine.check_market_for(

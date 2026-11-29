@@ -1,0 +1,2 @@
+{"command": "info", "seconds": 3.3309437500000003, "timeout": false, "returncode": 0, "journal_unchanged": true, "stdout_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8", "matches_reference": true}
+{"command": "auto-resimulate", "seconds": 3.3889566250000005, "timeout": false, "returncode": 0, "journal_unchanged": true, "stdout_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8", "matches_reference": true}

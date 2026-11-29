@@ -3,7 +3,7 @@
 //! Publish with hard_link without an exists() check so a final name is never replaced.
 //! On AlreadyExists, reuse a backup only for a regular file with one link and matching length and SHA-256.
 //! Re-read and verify the backup before publishing the note. Call set_len only after both are durable.
-use crate::open::{Cut, CutKind, OpenError, GENESIS};
+use crate::open::{Cut, CutKind, OpenError};
 use crate::{OperatorAck, PlacementHold};
 use std::{
     fs::{self, File},
@@ -11,7 +11,7 @@ use std::{
     os::unix::fs::MetadataExt,
     path::Path,
 };
-mod stream;
+pub(crate) mod stream;
 
 pub(super) fn hex(hash: [u8; 32]) -> String {
     hash.map(|b| format!("{b:02x}")).concat()
@@ -79,7 +79,7 @@ pub(super) fn cut(
     len: u64,
     note: &str,
 ) -> Result<(File, Cut), OpenError> {
-    cut_from(dir, &mut Cursor::new(bytes), kind, at, len, note)
+    cut_from(dir, 0, &mut Cursor::new(bytes), kind, at, len, note)
 }
 pub(super) fn cut_file(
     dir: &Path,
@@ -88,9 +88,21 @@ pub(super) fn cut_file(
     len: u64,
     note: &str,
 ) -> Result<(File, Cut), OpenError> {
+    cut_segment(dir, 0, kind, at, len, note)
+}
+pub(crate) fn cut_segment(
+    dir: &Path,
+    segment: usize,
+    kind: CutKind,
+    at: u64,
+    len: u64,
+    note: &str,
+) -> Result<(File, Cut), OpenError> {
+    let name = crate::open::segment_name(segment).ok_or(OpenError::Io(ErrorKind::InvalidData))?;
     cut_from(
         dir,
-        &mut File::open(dir.join(GENESIS))?,
+        segment,
+        &mut File::open(dir.join(name))?,
         kind,
         at,
         len,
@@ -99,12 +111,15 @@ pub(super) fn cut_file(
 }
 fn cut_from(
     dir: &Path,
+    segment: usize,
     source: &mut (impl Read + Seek),
     kind: CutKind,
     at: u64,
     len: u64,
     note: &str,
 ) -> Result<(File, Cut), OpenError> {
+    let name = crate::open::segment_name(segment)
+        .ok_or(OpenError::BackupFailed(ErrorKind::InvalidData))?;
     let folder = dir.join("backup");
     match fs::create_dir(&folder) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
@@ -118,7 +133,7 @@ fn cut_from(
     let auto = note.starts_with("auto:\t");
     let mut generation = 1u64;
     let root = loop {
-        let path = folder.join(format!("{GENESIS}.cut-{at}.{generation}"));
+        let path = folder.join(format!("{name}.cut-{at}.{generation}"));
         if !auto
             || !path
                 .with_added_extension("release")
@@ -195,7 +210,7 @@ fn cut_from(
     }
     let file = File::options()
         .append(true)
-        .open(dir.join(GENESIS))
+        .open(dir.join(&name))
         .map_err(failed)?;
     file.set_len(at)
         .and_then(|_| file.sync_data())
@@ -209,7 +224,7 @@ fn cut_from(
         file,
         Cut {
             kind,
-            segment: 0,
+            segment,
             at,
             len,
             backup,
@@ -251,7 +266,13 @@ pub fn query_placement_hold(dir: &Path) -> Result<Option<PlacementHold>, OpenErr
         let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
-        if !name.starts_with(&format!("{GENESIS}.cut-")) || !name.ends_with(".note") {
+        let Some(segment) = name
+            .split_once(".cut-")
+            .and_then(|(base, _)| crate::open::segment_index(base))
+        else {
+            continue;
+        };
+        if !name.ends_with(".note") {
             continue;
         }
         let backup = path.with_extension("");
@@ -303,11 +324,14 @@ pub fn query_placement_hold(dir: &Path) -> Result<Option<PlacementHold>, OpenErr
         if fields.next().is_some() {
             return Err(INVALID);
         }
-        if current.as_ref().is_none_or(|hold| at > hold.cut.at) {
+        if current
+            .as_ref()
+            .is_none_or(|hold| (segment, at) > (hold.cut.segment, hold.cut.at))
+        {
             current = Some(PlacementHold {
                 cut: Cut {
                     kind,
-                    segment: 0,
+                    segment,
                     at,
                     len,
                     backup,

@@ -11,6 +11,68 @@
 use super::*;
 use crate::common;
 use std::io::Write;
+const MANIFEST: &str = "fact-chain.manifest";
+
+#[test]
+fn order_rotation_overflow_and_capacity_fail_before_publication() {
+    for last in [u64::MAX - 1, u64::MAX] {
+        let dir = common::dir(&format!("order-sequence-bound-{last}"));
+        let (mut w, _) = Writer::open_segmented_live(&dir.0, 7, LiveBound::Fresh).unwrap();
+        let original = fs::read(dir.0.join(segment_name(0).unwrap())).unwrap();
+        // Force arithmetic limits without creating an impossible-sized history.
+        w.last_seq = last;
+        w.end = SEGMENT_LIMIT;
+        assert_eq!(w.append(6, 0, 0, b"new"), Err(JournalError::SeqExhausted));
+        assert!(w.round.is_empty() && !w.poisoned);
+        assert!(!dir.0.join(Mode::Orders.manifest()).exists());
+        assert_eq!(
+            fs::read(dir.0.join(segment_name(0).unwrap())).unwrap(),
+            original
+        );
+    }
+    let dir = common::dir("order-segment-capacity");
+    let (mut w, _) = Writer::open_segmented_live(&dir.0, 7, LiveBound::Fresh).unwrap();
+    w.chain.as_mut().unwrap().seals.resize(
+        SEGMENT_COUNT - 1,
+        Seal {
+            bytes: 1,
+            last_seq: 1,
+            hash: [0; 32],
+        },
+    );
+    w.end = SEGMENT_LIMIT;
+    assert_eq!(
+        w.append(6, 0, 0, b"new"),
+        Err(JournalError::Segment("segment capacity"))
+    );
+    assert!(w.round.is_empty() && !w.poisoned);
+    assert!(!dir.0.join(Mode::Orders.manifest()).exists());
+}
+
+#[test]
+fn failed_order_publication_poisons_every_typed_append_and_commit() {
+    let dir = common::dir("order-publication-poison");
+    let (mut w, _) = Writer::open_segmented_live(&dir.0, 7, LiveBound::Fresh).unwrap();
+    fs::create_dir(
+        dir.0
+            .join(Mode::Orders.manifest())
+            .with_added_extension("tmp"),
+    )
+    .unwrap();
+    assert!(w.rotate_segment().is_err());
+    let (prepared, reservation) = crate::writer::fixtures::prepared(1);
+    assert_eq!(
+        w.append_prepared(0, 0, prepared, &reservation).err(),
+        Some(JournalError::Poisoned)
+    );
+    let cancel = crate::Cancel::new(crate::Target::OrderHash([1; 32]), None).unwrap();
+    assert_eq!(
+        w.append_cancel(0, 0, cancel).err(),
+        Some(JournalError::Poisoned)
+    );
+    assert_eq!(w.commit().err(), Some(JournalError::Poisoned));
+    assert!(w.journal_reader().is_err());
+}
 
 fn fresh(tag: &str) -> (common::Dir, SegmentedWriter) {
     let dir = common::dir(tag);
@@ -196,17 +258,20 @@ fn canonical_manifest_detects_byte_changes_and_noncanonical_rows() {
         last_seq: 3,
         hash: [7; 32],
     };
-    let bytes = format::manifest(std::slice::from_ref(&seal)).unwrap();
-    assert_eq!(format::parse_manifest(&bytes).unwrap(), vec![seal]);
+    let bytes = format::manifest(std::slice::from_ref(&seal), Mode::Fact).unwrap();
+    assert_eq!(
+        format::parse_manifest(&bytes, Mode::Fact).unwrap(),
+        vec![seal]
+    );
     for offset in 0..bytes.len() {
         let mut bad = bytes.clone();
         bad[offset] ^= 1;
-        assert!(format::parse_manifest(&bad).is_err());
+        assert!(format::parse_manifest(&bad, Mode::Fact).is_err());
     }
     let body = "PMJ-FACT-CHAIN\t1\n0200\t3\t".to_owned() + &"07".repeat(32) + "\n";
     let text = format!(
         "{body}sha256\t{}\n",
         crate::records::hex(&pm_codec::sha256(body.as_bytes()))
     );
-    assert!(format::parse_manifest(text.as_bytes()).is_err());
+    assert!(format::parse_manifest(text.as_bytes(), Mode::Fact).is_err());
 }

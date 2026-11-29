@@ -148,7 +148,7 @@ pub(crate) fn initialize(
     // Writer::Fresh rejects an existing account; no mutable state was published yet.
     stop.check()?;
     fs::create_dir_all(dir)?;
-    let (mut writer, _) = Writer::open_live(dir, 1, LiveBound::Fresh)?;
+    let (mut writer, _) = Writer::open_segmented_live(dir, 1, LiveBound::Fresh)?;
     append(&mut writer, 515, &opening)?;
     for record in records {
         append(&mut writer, 13, &record)?;

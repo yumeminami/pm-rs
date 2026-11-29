@@ -60,7 +60,14 @@ retirement and sustained operation still need integration.
 [Recovery cost and compatibility evidence](docs/evidence/automation-recovery/README.md).
 Authenticated disk recovery now reads one frame at a time and streams whole-file
 repair backups; held-order inventory upgrades read only the bounded cut suffix.
-Account state, disk usage and total replay time still need retention work.
+Authenticated order logs now rotate before a new buffered round would exhaust
+a 64 MiB segment. Typed send authority, global order identities and placement
+holds survive rotation and recovery. Offline `journal-info` and `journal-rotate`
+inspect or seal the chain. Clean legacy reads keep their original files; once
+a chain is published, older single-file binaries refuse it.
+Account state, total disk usage and replay time still need retention work.
+[Order-log format, recovery and operational limits](docs/AUTHENTICATED_LOG_SEGMENTS.md).
+[Compatibility evidence and open Debug recovery gates](docs/evidence/order-segments/README.md).
 [Recovery memory, repair compatibility and remaining limits](docs/evidence/streaming-recovery/README.md).
 [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
 [shared order risk](docs/SHARED_ORDER_RISK.md) and

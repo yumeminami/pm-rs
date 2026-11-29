@@ -1,7 +1,6 @@
 //! Immutable inventories are scoped to the backup that supplied the Prepared.
 //! A definitive receipt is published only after the OMS has adopted the order.
 use crate::backup::{hex, publish};
-use crate::open::GENESIS;
 use crate::{decode_prepared, OpenError, Prepared};
 use pm_codec::{decode_at, HEADER_LEN};
 use pm_types::IntentId;
@@ -146,7 +145,8 @@ fn evidence(dir: &Path) -> Result<Vec<Evidence>, OpenError> {
         let Some(name) = root
             .file_name()
             .and_then(|n| n.to_str())
-            .and_then(|n| n.strip_prefix(&format!("{GENESIS}.cut-")))
+            .and_then(|n| n.split_once(".cut-"))
+            .and_then(|(base, suffix)| crate::open::segment_index(base).map(|_| suffix))
         else {
             continue;
         };

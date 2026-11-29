@@ -55,6 +55,10 @@ impl<R: Read> FrameReader<R> {
     pub(crate) fn into_inner(self) -> R {
         self.input
     }
+    /// Internal chain scanner hashes this only after a successful frame read.
+    pub(crate) fn frame_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
     /// EOF is clean only at a frame boundary. After an error, all calls refuse.
     pub fn next_record(&mut self) -> Result<Option<RecordView<'_>>, FrameReadError> {
         if self.failed {

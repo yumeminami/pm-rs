@@ -1,0 +1,20 @@
+{
+  "debug": {
+    "sha256": {
+      "pm-engine": "f10775f526d2ae11b60e44ef54ecd46d8fd55d9332e790c12c90cb876cd59405",
+      "pm-ctl": "ea42749f97c49c84852851e2e478e1a2380993877155cea151a4631dbd78e39f",
+      "pm-mock-exchange": "873dac6184bdcda88c50809e034d312c807e723186364431a20d8b654a9cc3ce"
+    },
+    "matched": true,
+    "frozen_directory": "/tmp/pm-rs-order-segments-debug"
+  },
+  "release": {
+    "sha256": {
+      "pm-engine": "baa86fc493d2ed0e460a57f731afc0bf377b8067533f0b2e5097ebed08175324",
+      "pm-ctl": "8ce95c3721a5c7bf23f3428bb72123136190af4f5e5344f68afbbc46732cfeb7",
+      "pm-mock-exchange": "3d641cbd64c4d4ddfda39957dce904d57dbcc150d4a0962660ae710820b68a2d"
+    },
+    "matched": true,
+    "frozen_directory": "/tmp/pm-rs-order-segments-release"
+  }
+}

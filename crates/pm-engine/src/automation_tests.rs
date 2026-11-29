@@ -306,11 +306,13 @@ fn recovery_drops_the_verified_predecessor_across_other_record_kinds() {
         "test session",
     )
     .unwrap();
+    e.writer.rotate_segment().unwrap();
     e.automation_event(
         e.account.automation.as_ref().unwrap().now + 1,
         Source::Clock,
     )
     .unwrap();
+    e.writer.rotate_segment().unwrap();
     let expected = e.account.automation_digest().unwrap();
     drop(e);
     for resimulate in [false, true] {

@@ -1,7 +1,7 @@
 //! Hash and copy complete backup evidence without retaining its prefix in RAM.
 use std::io::{self, ErrorKind, Read, Seek, Write};
 
-pub(super) fn transfer(
+pub(crate) fn transfer(
     source: &mut (impl Read + Seek),
     target: &mut impl Write,
 ) -> io::Result<(u64, [u8; 32])> {
@@ -106,6 +106,7 @@ mod tests {
         };
         let result = crate::backup::cut_from(
             &dir.0,
+            0,
             &mut source,
             crate::CutKind::Torn,
             at,

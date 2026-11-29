@@ -15,6 +15,19 @@ use std::path::{Path, PathBuf};
 pub(crate) const GENESIS: &str = "seg-00000000000000000001.pmj";
 const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
 
+pub(crate) fn segment_name(index: usize) -> Option<String> {
+    Some(format!("seg-{:020}.pmj", index.checked_add(1)?))
+}
+pub(crate) fn segment_index(name: &str) -> Option<usize> {
+    let ordinal: usize = name
+        .strip_prefix("seg-")?
+        .strip_suffix(".pmj")?
+        .parse()
+        .ok()?;
+    let index = ordinal.checked_sub(1)?;
+    (segment_name(index)?.as_str() == name).then_some(index)
+}
+
 /// Known uses the in-process RecordedSync. Slice A specifies an argument-free
 /// KnownOnDisk bound for clean cross-process reopen.
 ///
@@ -487,7 +500,7 @@ pub(crate) fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult 
 }
 // A Short PMJ1 candidate fits within one frame. A larger suffix can only be
 // an oversized zero tail or durable damage; scanning it needs no growing buffer.
-fn file_tail(
+pub(crate) fn file_tail(
     file: &mut File,
     at: u64,
     len: u64,

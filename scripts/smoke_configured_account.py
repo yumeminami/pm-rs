@@ -27,6 +27,10 @@ parser.add_argument("--balances", action="store_true", help="Also exercise final
 parser.add_argument("--authorizations", action="store_true", help="Also check the fixed ERC-1271 challenge and finite exchange/adapter allowances")
 parser.add_argument("--session-key", action="store_true", help="Exercise format 5 with an independently signed session-key oracle")
 parser.add_argument("--clock", action="store_true", help="Qualify public server time and use fresh leases for authenticated commands")
+parser.add_argument("--binary", type=Path, help="Engine binary (defaults to target/release/pm-engine)")
+parser.add_argument("--mock-binary", type=Path, help="Independent mock binary")
+parser.add_argument("--segments", action="store_true", help="Seal between authenticated placement, recovery, cancellation and settlement")
+parser.add_argument("--previous-binary", type=Path, help="Check clean legacy parity and refusal of published order chains")
 options = parser.parse_args()
 AUTH, BALANCES = options.authenticated, options.balances
 AUTHORIZATIONS = options.authorizations
@@ -40,10 +44,14 @@ if SESSION and not AUTHORIZATIONS:
     parser.error("--session-key requires --authenticated --balances --authorizations")
 if CLOCK and not AUTH:
     parser.error("--clock requires --authenticated")
+if options.segments and not AUTH:
+    parser.error("--segments requires --authenticated")
+if options.previous_binary and not options.segments:
+    parser.error("--previous-binary requires --segments")
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = ROOT / "target/release/pm-engine"
-MOCK = ROOT / "target/release/pm-mock-exchange"
+ENGINE = options.binary.resolve() if options.binary else ROOT / "target/release/pm-engine"
+MOCK = options.mock_binary.resolve() if options.mock_binary else ROOT / "target/release/pm-mock-exchange"
 vectors = json.loads((ROOT / "docs/evidence/signing/identity_vectors.json").read_text())
 vector = next(v for v in vectors["orders"] if v["name"] == "ordinary_neg_buy")
 identity = dict(protocol_version=2, chain_id=137, exchange=vector["exchange"],
@@ -87,6 +95,25 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
             reply = subprocess.run(command + list(args), capture_output=True, text=True,
                 check=True, timeout=10, env=env)
             return json.loads(reply.stdout)
+
+        seals = []
+
+        def journal_hashes():
+            return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in (work / "journal").iterdir() if p.is_file() and p.name != "LOCK"}
+
+        def seal():
+            if not options.segments:
+                return
+            before, hashes = run("info"), journal_hashes()
+            view = run("journal-rotate")
+            after = journal_hashes()
+            assert all(after[name] == digest for name, digest in hashes.items()
+                       if name.endswith(".pmj"))
+            assert view["segments"] == len(list((work / "journal").glob("*.pmj")))
+            assert view["bytes"] == sum(p.stat().st_size for p in (work / "journal").glob("*.pmj"))
+            assert run("info") == before
+            seals.append(view)
 
         counts = dict(auth=0, rpc=0, balances=0, authorizations=0, clock=0)
         counts_lock = threading.Lock()
@@ -279,6 +306,10 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         account_file.write_text(json.dumps(identity))
         opened = run("init-clob", "10000000", "1234", str(account_file), str(work / "clob.json")) if AUTH else run("init-account", "10000000", "1234", str(account_file))
         assert opened["account"] == identity and opened["accounting_version"] == account_version
+        if options.previous_binary:
+            old = subprocess.run([str(options.previous_binary.resolve()), "info", str(work / "journal")],
+                                 capture_output=True, text=True, check=True, timeout=10)
+            assert json.loads(old.stdout) == opened
         if CLOCK:
             # Public time qualification must not need either credential file.
             key_file.unlink()
@@ -310,14 +341,18 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         order = json.loads((ROOT / "examples/loopback-buy.json").read_text())
         order["cash_fee_cap"] = 100000
         (work / "input.json").write_text(json.dumps(order))
+        seal()
         placed = run("place-clob" if AUTH else "place", str(work / "input.json"))
         if AUTHORIZATIONS:
             assert placed["available_cash_micros"] == 700000
             permission_budgets["after_prepared"] = placed["available_cash_micros"]
         key_file.unlink()
         account_file.unlink()
+        seal()
         run("recover-clob" if AUTH else "recover")
+        seal()
         progress = run("cancel-clob" if AUTH else "cancel", "1")
+        seal()
         order_hash = progress["orders"][0]["hash"]
         if SESSION:
             assert order_hash == next(v["order_digest"] for v in session_vectors["rows"] if v["name"] == "release_smoke")
@@ -380,7 +415,14 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
             worker.join(timeout=3)
         servers.clear()
         assert run("info") == booked
-        segment = (work / "journal/seg-00000000000000000001.pmj").read_bytes()
+        seal()
+        if options.previous_binary:
+            before = journal_hashes()
+            old = subprocess.run([str(options.previous_binary.resolve()), "info", str(work / "journal")],
+                                 capture_output=True, text=True, timeout=10)
+            assert old.returncode != 0 and not old.stdout
+            assert journal_hashes() == before
+        segment = b"".join(p.read_bytes() for p in sorted((work / "journal").glob("*.pmj")))
         canaries = [credentials[f] for f in ("api_key", "api_secret", "passphrase")]
         canaries += [key[2:], str(key_dir)] + signatures
         canaries += [value.removeprefix("0x") for value in signatures]
@@ -389,7 +431,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
         posts = sum(line.startswith("ATTEMPT\tPOST\t/order\t") for line in (work / "venue-log").read_text().splitlines())
         assert posts == 1
         assert not AUTH or (order_calls.count("POST") == 1 and order_calls.count("DELETE") == 1 and order_calls.count("GET") >= 1)
-        result = dict(accounting_version=account_version, signature_type=3, exchange="neg-risk", default_release=True,
+        result = dict(accounting_version=account_version, signature_type=3, exchange="neg-risk", default_release=options.binary is None,
             python_hmac_verified=True, authenticated_order_calls=len(order_calls), auth_reads=counts["auth"], rpc_reads=counts["rpc"], cash_micros=7970000,
             inventory_micros=5000000, fees_micros=30000, posts=posts, offline_replay_identical=True,
             balance_reads=counts["balances"], balance_gate_exercised=BALANCES,
@@ -405,6 +447,14 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
             result.update(public_clock_reads=counts["clock"], clock_gate_exercised=True,
                           corrected_authentication_time=True, clock_qualification_without_credentials=True,
                           binary_sha256=hashlib.sha256(ENGINE.read_bytes()).hexdigest())
+        if options.segments:
+            assert len(seals) == 5 and seals[-1]["segments"] == 6
+            result.update(seals=seals, segmented_money_replay_identical=True,
+                          legacy_parity_and_chain_refusal=bool(options.previous_binary),
+                          binary_sha256=hashlib.sha256(ENGINE.read_bytes()).hexdigest(),
+                          previous_sha256=hashlib.sha256(options.previous_binary.read_bytes()).hexdigest()
+                          if options.previous_binary else None,
+                          journal_hashes=journal_hashes())
         print(json.dumps(result))
     finally:
         for server, worker in servers:

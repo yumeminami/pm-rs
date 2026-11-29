@@ -15,6 +15,8 @@ pub(super) mod balance_replay;
 mod budget;
 #[path = "clock_replay_tests.rs"]
 mod clock_replay;
+#[path = "journal_segment_tests.rs"]
+mod journal_segments;
 #[path = "market_replay_tests.rs"]
 mod market_replay;
 #[path = "post_only_tests.rs"]

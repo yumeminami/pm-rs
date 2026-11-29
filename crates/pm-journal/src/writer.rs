@@ -11,7 +11,7 @@ use std::io::{self, ErrorKind, Write};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 mod segmented;
-pub use segmented::{SegmentError, SegmentedWriter};
+pub use segmented::{OrderRead, SegmentError, SegmentedWriter};
 
 static IDS: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub enum JournalError {
     Reservation,
     PayloadTooBig,
     SeqExhausted,
+    Segment(&'static str),
 }
 #[derive(Debug)]
 pub struct Committed {
@@ -101,6 +102,7 @@ pub struct Writer {
     end: u64,
     synced: RecordedSync,
     poisoned: bool,
+    chain: Option<segmented::Chain>,
 }
 use JournalError::*;
 type Result<T> = std::result::Result<T, JournalError>;
@@ -127,6 +129,7 @@ impl Writer {
             end: offset,
             synced: RecordedSync { segment: 0, offset },
             poisoned: false,
+            chain: None,
         }
     }
     pub(crate) fn id(&self) -> WriterId {
@@ -209,13 +212,25 @@ impl Writer {
         mono_ns: u64,
         payload: &[u8],
     ) -> Result<u64> {
-        let seq = self.last_seq.checked_add(1).ok_or(SeqExhausted)?;
-        let header = header(self.run_id, seq, kind, utc_ns, mono_ns);
+        let mut seq = self.last_seq.checked_add(1).ok_or(SeqExhausted)?;
+        let fields = header(self.run_id, seq, kind, utc_ns, mono_ns);
         let mut frame = Vec::new();
-        encode_record(&header, payload, &mut frame).map_err(|_| PayloadTooBig)?;
+        encode_record(&fields, payload, &mut frame).map_err(|_| PayloadTooBig)?;
         let limit = usize::try_from(MAX_ROUND_BYTES).unwrap_or(usize::MAX);
         if self.round.len().saturating_add(frame.len()) > limit {
             return Err(RoundFull);
+        }
+        // Validate the complete candidate before rotation can consume a sequence
+        // or publish a file. An entire buffered money round stays in one segment.
+        if self.rotate_for_frame(frame.len())? {
+            seq = self.last_seq.checked_add(1).ok_or(SeqExhausted)?;
+            frame.clear();
+            encode_record(
+                &header(self.run_id, seq, kind, utc_ns, mono_ns),
+                payload,
+                &mut frame,
+            )
+            .map_err(|_| PayloadTooBig)?;
         }
         self.round.extend(frame);
         self.last_seq = seq;

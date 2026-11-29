@@ -1,0 +1,2584 @@
+diff --git a/crates/pm-engine/src/automation_bootstrap.rs b/crates/pm-engine/src/automation_bootstrap.rs
+index 0562b3f..49ef0ec 100644
+--- a/crates/pm-engine/src/automation_bootstrap.rs
++++ b/crates/pm-engine/src/automation_bootstrap.rs
+@@ -148,7 +148,7 @@ pub(crate) fn initialize(
+     // Writer::Fresh rejects an existing account; no mutable state was published yet.
+     stop.check()?;
+     fs::create_dir_all(dir)?;
+-    let (mut writer, _) = Writer::open_live(dir, 1, LiveBound::Fresh)?;
++    let (mut writer, _) = Writer::open_segmented_live(dir, 1, LiveBound::Fresh)?;
+     append(&mut writer, 515, &opening)?;
+     for record in records {
+         append(&mut writer, 13, &record)?;
+diff --git a/crates/pm-engine/src/automation_tests.rs b/crates/pm-engine/src/automation_tests.rs
+index 312cd46..f9a921c 100644
+--- a/crates/pm-engine/src/automation_tests.rs
++++ b/crates/pm-engine/src/automation_tests.rs
+@@ -306,11 +306,13 @@ fn recovery_drops_the_verified_predecessor_across_other_record_kinds() {
+         "test session",
+     )
+     .unwrap();
++    e.writer.rotate_segment().unwrap();
+     e.automation_event(
+         e.account.automation.as_ref().unwrap().now + 1,
+         Source::Clock,
+     )
+     .unwrap();
++    e.writer.rotate_segment().unwrap();
+     let expected = e.account.automation_digest().unwrap();
+     drop(e);
+     for resimulate in [false, true] {
+diff --git a/crates/pm-engine/src/engine.rs b/crates/pm-engine/src/engine.rs
+index d3621e1..73c0377 100644
+--- a/crates/pm-engine/src/engine.rs
++++ b/crates/pm-engine/src/engine.rs
+@@ -17,10 +17,11 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
+ use std::{
+     collections::BTreeMap,
+     fs,
+-    io::{BufReader, Read},
++    io::Read,
+     path::{Path, PathBuf},
+ };
+ 
++#[cfg(test)]
+ const SEGMENT: &str = "seg-00000000000000000001.pmj";
+ 
+ #[path = "authorization_commands.rs"]
+@@ -138,7 +139,7 @@ impl Engine {
+         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
+         let account = Account::new(opening.clone())?;
+         fs::create_dir_all(dir)?;
+-        let (mut writer, _) = Writer::open_live(dir, 1, LiveBound::Fresh)?;
++        let (mut writer, _) = Writer::open_segmented_live(dir, 1, LiveBound::Fresh)?;
+         append(&mut writer, 515, &opening)?;
+         commit(&mut writer)?;
+         Ok(Self {
+@@ -157,11 +158,8 @@ impl Engine {
+     }
+     fn load_mode(dir: &Path, _resimulate: bool) -> Result<Self> {
+         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
+-        let (writer, report) = Writer::open_live(dir, 1, LiveBound::KnownOnDisk)?;
+-        let mut reader = pm_journal::FrameReader::new(BufReader::with_capacity(
+-            64 * 1024,
+-            fs::File::open(dir.join(SEGMENT))?,
+-        ));
++        let (writer, report) = Writer::open_segmented_live(dir, 1, LiveBound::KnownOnDisk)?;
++        let mut reader = pm_journal::FrameReader::new(writer.journal_reader()?);
+         let mut account: Option<Account> = None;
+         let mut intents: BTreeMap<u64, Input> = BTreeMap::new();
+         let mut responses: BTreeMap<u64, Reply> = BTreeMap::new();
+@@ -342,6 +340,7 @@ impl Engine {
+                 _ => return Err(Error::Invalid("unsupported engine record")),
+             }
+         }
++        drop(reader);
+         let mut engine = Self {
+             service_active: false,
+             stop,
+@@ -1020,7 +1019,7 @@ impl Engine {
+ }
+ 
+ pub fn run(args: Vec<String>) -> Result<String> {
+-    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
++    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+     let mut args = args.iter().map(String::as_str);
+     let command = args.next().ok_or(Error::Invalid(usage))?;
+     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
+@@ -1139,6 +1138,18 @@ pub fn run(args: Vec<String>) -> Result<String> {
+     match (command, rest.as_slice()) {
+         ("serve", [config]) => return service::serve(engine, Path::new(config)),
+         ("info", []) => {}
++        ("journal-info" | "journal-rotate", []) => {
++            if command == "journal-rotate" {
++                engine.writer.rotate_segment()?;
++            }
++            return Ok(serde_json::json!({
++                "version": 1,
++                "segments": engine.writer.journal_segments(),
++                "bytes": engine.writer.journal_bytes()?,
++                "placement_hold": engine.placement_hold,
++            })
++            .to_string());
++        }
+         ("check-clock", []) => engine.refresh_clock(true)?,
+         ("check-market", [config]) => engine.check_market(Path::new(config))?,
+         ("check-market", [token, config]) => engine.check_market_for(
+diff --git a/crates/pm-engine/src/journal_segment_tests.rs b/crates/pm-engine/src/journal_segment_tests.rs
+new file mode 100644
+index 0000000..9e13077
+--- /dev/null
++++ b/crates/pm-engine/src/journal_segment_tests.rs
+@@ -0,0 +1,95 @@
++//! Storage boundaries preserve request bindings, pending evidence and money.
++use super::*;
++
++#[test]
++fn private_response_in_sealed_segment_is_completed_once_without_send_authority() {
++    let (dir, mut engine, reply) = private_prepared();
++    engine.writer.rotate_segment().unwrap();
++    append(&mut engine.writer, 4, &reply).unwrap();
++    commit(&mut engine.writer).unwrap();
++    engine.writer.rotate_segment().unwrap();
++    drop(engine);
++    let mut replay = Engine::load(&dir.0).unwrap();
++    assert_eq!(replay.writer.journal_segments(), 3);
++    assert_eq!(
++        replay.account.execution.orders()[&1].state(),
++        pm_oms::OrderState::Ack
++    );
++    assert_eq!(replay.account.spendable().unwrap().0, 7_800_000);
++    let expected = replay.account.summary(false).unwrap();
++    replay.writer.rotate_segment().unwrap();
++    drop(replay);
++    let before = journal_files(&dir);
++    let mut replay = Engine::load(&dir.0).unwrap();
++    assert_eq!(replay.account.summary(false).unwrap(), expected);
++    assert_eq!(journal_files(&dir), before);
++    // Even a new durable application record cannot release a historical POST.
++    append(&mut replay.writer, 2, &2u64).unwrap();
++    let proof = commit(&mut replay.writer).unwrap();
++    assert!(replay
++        .writer
++        .outbox::<PlaceOrder>()
++        .release(&proof)
++        .unwrap()
++        .is_empty());
++}
++
++#[test]
++fn interrupted_execution_in_old_segment_books_money_once() {
++    let (dir, mut engine, hash) = prepared(2);
++    engine.writer.rotate_segment().unwrap();
++    append(&mut engine.writer, 13, &raw(hash)).unwrap();
++    commit(&mut engine.writer).unwrap();
++    engine.writer.rotate_segment().unwrap();
++    drop(engine);
++    let replay = Engine::load(&dir.0).unwrap();
++    let expected = replay.account.summary(false).unwrap();
++    let value: serde_json::Value = serde_json::from_str(&expected).unwrap();
++    assert_eq!(value["cash_micros"], 8_000_000);
++    assert_eq!(value["inventory_micros"], 5_000_000);
++    drop(replay);
++    let before = journal_files(&dir);
++    assert_eq!(
++        Engine::load(&dir.0)
++            .unwrap()
++            .account
++            .summary(false)
++            .unwrap(),
++        expected
++    );
++    assert_eq!(journal_files(&dir), before);
++}
++
++#[test]
++fn damage_later_in_chain_cannot_publish_interrupted_decisions() {
++    let (dir, mut engine, reply) = private_prepared();
++    append(&mut engine.writer, 4, &reply).unwrap();
++    commit(&mut engine.writer).unwrap();
++    engine.writer.rotate_segment().unwrap();
++    engine
++        .writer
++        .append(6, 0, 0, b"invalid engine payload")
++        .unwrap();
++    commit(&mut engine.writer).unwrap();
++    drop(engine);
++    let before = journal_files(&dir);
++    assert!(Engine::load(&dir.0).is_err());
++    assert_eq!(journal_files(&dir), before);
++}
++
++fn journal_files(dir: &Directory) -> Vec<(PathBuf, Vec<u8>)> {
++    let mut result: Vec<_> = fs::read_dir(&dir.0)
++        .unwrap()
++        .map(|entry| entry.unwrap().path())
++        .filter(|path| {
++            path.extension()
++                .is_some_and(|ext| ext == "pmj" || ext == "manifest")
++        })
++        .map(|path| {
++            let bytes = fs::read(&path).unwrap();
++            (path, bytes)
++        })
++        .collect();
++    result.sort();
++    result
++}
+diff --git a/crates/pm-engine/src/replay_tests.rs b/crates/pm-engine/src/replay_tests.rs
+index 1652fb5..cdee424 100644
+--- a/crates/pm-engine/src/replay_tests.rs
++++ b/crates/pm-engine/src/replay_tests.rs
+@@ -15,6 +15,8 @@ pub(super) mod balance_replay;
+ mod budget;
+ #[path = "clock_replay_tests.rs"]
+ mod clock_replay;
++#[path = "journal_segment_tests.rs"]
++mod journal_segments;
+ #[path = "market_replay_tests.rs"]
+ mod market_replay;
+ #[path = "post_only_tests.rs"]
+diff --git a/crates/pm-journal/src/backup.rs b/crates/pm-journal/src/backup.rs
+index 2a4a2ad..81be719 100644
+--- a/crates/pm-journal/src/backup.rs
++++ b/crates/pm-journal/src/backup.rs
+@@ -3,7 +3,7 @@
+ //! Publish with hard_link without an exists() check so a final name is never replaced.
+ //! On AlreadyExists, reuse a backup only for a regular file with one link and matching length and SHA-256.
+ //! Re-read and verify the backup before publishing the note. Call set_len only after both are durable.
+-use crate::open::{Cut, CutKind, OpenError, GENESIS};
++use crate::open::{Cut, CutKind, OpenError};
+ use crate::{OperatorAck, PlacementHold};
+ use std::{
+     fs::{self, File},
+@@ -11,7 +11,7 @@ use std::{
+     os::unix::fs::MetadataExt,
+     path::Path,
+ };
+-mod stream;
++pub(crate) mod stream;
+ 
+ pub(super) fn hex(hash: [u8; 32]) -> String {
+     hash.map(|b| format!("{b:02x}")).concat()
+@@ -79,7 +79,7 @@ pub(super) fn cut(
+     len: u64,
+     note: &str,
+ ) -> Result<(File, Cut), OpenError> {
+-    cut_from(dir, &mut Cursor::new(bytes), kind, at, len, note)
++    cut_from(dir, 0, &mut Cursor::new(bytes), kind, at, len, note)
+ }
+ pub(super) fn cut_file(
+     dir: &Path,
+@@ -88,9 +88,21 @@ pub(super) fn cut_file(
+     len: u64,
+     note: &str,
+ ) -> Result<(File, Cut), OpenError> {
++    cut_segment(dir, 0, kind, at, len, note)
++}
++pub(crate) fn cut_segment(
++    dir: &Path,
++    segment: usize,
++    kind: CutKind,
++    at: u64,
++    len: u64,
++    note: &str,
++) -> Result<(File, Cut), OpenError> {
++    let name = crate::open::segment_name(segment).ok_or(OpenError::Io(ErrorKind::InvalidData))?;
+     cut_from(
+         dir,
+-        &mut File::open(dir.join(GENESIS))?,
++        segment,
++        &mut File::open(dir.join(name))?,
+         kind,
+         at,
+         len,
+@@ -99,12 +111,15 @@ pub(super) fn cut_file(
+ }
+ fn cut_from(
+     dir: &Path,
++    segment: usize,
+     source: &mut (impl Read + Seek),
+     kind: CutKind,
+     at: u64,
+     len: u64,
+     note: &str,
+ ) -> Result<(File, Cut), OpenError> {
++    let name = crate::open::segment_name(segment)
++        .ok_or(OpenError::BackupFailed(ErrorKind::InvalidData))?;
+     let folder = dir.join("backup");
+     match fs::create_dir(&folder) {
+         Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+@@ -118,7 +133,7 @@ fn cut_from(
+     let auto = note.starts_with("auto:\t");
+     let mut generation = 1u64;
+     let root = loop {
+-        let path = folder.join(format!("{GENESIS}.cut-{at}.{generation}"));
++        let path = folder.join(format!("{name}.cut-{at}.{generation}"));
+         if !auto
+             || !path
+                 .with_added_extension("release")
+@@ -195,7 +210,7 @@ fn cut_from(
+     }
+     let file = File::options()
+         .append(true)
+-        .open(dir.join(GENESIS))
++        .open(dir.join(&name))
+         .map_err(failed)?;
+     file.set_len(at)
+         .and_then(|_| file.sync_data())
+@@ -209,7 +224,7 @@ fn cut_from(
+         file,
+         Cut {
+             kind,
+-            segment: 0,
++            segment,
+             at,
+             len,
+             backup,
+@@ -251,7 +266,13 @@ pub fn query_placement_hold(dir: &Path) -> Result<Option<PlacementHold>, OpenErr
+         let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+             continue;
+         };
+-        if !name.starts_with(&format!("{GENESIS}.cut-")) || !name.ends_with(".note") {
++        let Some(segment) = name
++            .split_once(".cut-")
++            .and_then(|(base, _)| crate::open::segment_index(base))
++        else {
++            continue;
++        };
++        if !name.ends_with(".note") {
+             continue;
+         }
+         let backup = path.with_extension("");
+@@ -303,11 +324,14 @@ pub fn query_placement_hold(dir: &Path) -> Result<Option<PlacementHold>, OpenErr
+         if fields.next().is_some() {
+             return Err(INVALID);
+         }
+-        if current.as_ref().is_none_or(|hold| at > hold.cut.at) {
++        if current
++            .as_ref()
++            .is_none_or(|hold| (segment, at) > (hold.cut.segment, hold.cut.at))
++        {
+             current = Some(PlacementHold {
+                 cut: Cut {
+                     kind,
+-                    segment: 0,
++                    segment,
+                     at,
+                     len,
+                     backup,
+diff --git a/crates/pm-journal/src/backup/stream.rs b/crates/pm-journal/src/backup/stream.rs
+index 1a37b0d..dfe9ffe 100644
+--- a/crates/pm-journal/src/backup/stream.rs
++++ b/crates/pm-journal/src/backup/stream.rs
+@@ -1,7 +1,7 @@
+ //! Hash and copy complete backup evidence without retaining its prefix in RAM.
+ use std::io::{self, ErrorKind, Read, Seek, Write};
+ 
+-pub(super) fn transfer(
++pub(crate) fn transfer(
+     source: &mut (impl Read + Seek),
+     target: &mut impl Write,
+ ) -> io::Result<(u64, [u8; 32])> {
+@@ -106,6 +106,7 @@ mod tests {
+         };
+         let result = crate::backup::cut_from(
+             &dir.0,
++            0,
+             &mut source,
+             crate::CutKind::Torn,
+             at,
+diff --git a/crates/pm-journal/src/held.rs b/crates/pm-journal/src/held.rs
+index 76be338..dcc2522 100644
+--- a/crates/pm-journal/src/held.rs
++++ b/crates/pm-journal/src/held.rs
+@@ -1,7 +1,6 @@
+ //! Immutable inventories are scoped to the backup that supplied the Prepared.
+ //! A definitive receipt is published only after the OMS has adopted the order.
+ use crate::backup::{hex, publish};
+-use crate::open::GENESIS;
+ use crate::{decode_prepared, OpenError, Prepared};
+ use pm_codec::{decode_at, HEADER_LEN};
+ use pm_types::IntentId;
+@@ -146,7 +145,8 @@ fn evidence(dir: &Path) -> Result<Vec<Evidence>, OpenError> {
+         let Some(name) = root
+             .file_name()
+             .and_then(|n| n.to_str())
+-            .and_then(|n| n.strip_prefix(&format!("{GENESIS}.cut-")))
++            .and_then(|n| n.split_once(".cut-"))
++            .and_then(|(base, suffix)| crate::open::segment_index(base).map(|_| suffix))
+         else {
+             continue;
+         };
+diff --git a/crates/pm-journal/src/lib.rs b/crates/pm-journal/src/lib.rs
+index 5add0cc..d9d46ef 100644
+--- a/crates/pm-journal/src/lib.rs
++++ b/crates/pm-journal/src/lib.rs
+@@ -13,7 +13,8 @@
+ //! Live open cannot express an unknown bound or a fabricated durable point L.
+ //! KnownOnDisk backs up eligible short or zero EOF suffixes before cutting.
+ //! An auto-cut holds placements until a durable operator release.
+-//! The live-order Writer refuses multiple segments or a non-genesis segment.
++//! The original open_live API refuses multiple segments or a non-genesis segment.
++//! open_segmented_live opts typed order logging into a separately verified chain.
+ //! SegmentedWriter is an opt-in fact-only log; it cannot issue send permits.
+ //! A poisoned writer issues no further I/O.
+ 
+@@ -46,7 +47,8 @@ pub use open::{
+     Cut, CutKind, DroppedTorn, LiveBound, OpenError, OpenReport, OperatorAck, PlacementHold,
+ };
+ pub use writer::{
+-    Committed, JournalError, RecordedSync, SegmentError, SegmentedWriter, Writer, WriterId,
++    Committed, JournalError, OrderRead, RecordedSync, SegmentError, SegmentedWriter, Writer,
++    WriterId,
+ };
+ #[cfg(test)]
+ #[path = "../tests/common/mod.rs"]
+diff --git a/crates/pm-journal/src/open.rs b/crates/pm-journal/src/open.rs
+index d4ff5e5..b1dae18 100644
+--- a/crates/pm-journal/src/open.rs
++++ b/crates/pm-journal/src/open.rs
+@@ -15,6 +15,19 @@ use std::path::{Path, PathBuf};
+ pub(crate) const GENESIS: &str = "seg-00000000000000000001.pmj";
+ const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
+ 
++pub(crate) fn segment_name(index: usize) -> Option<String> {
++    Some(format!("seg-{:020}.pmj", index.checked_add(1)?))
++}
++pub(crate) fn segment_index(name: &str) -> Option<usize> {
++    let ordinal: usize = name
++        .strip_prefix("seg-")?
++        .strip_suffix(".pmj")?
++        .parse()
++        .ok()?;
++    let index = ordinal.checked_sub(1)?;
++    (segment_name(index)?.as_str() == name).then_some(index)
++}
++
+ /// Known uses the in-process RecordedSync. Slice A specifies an argument-free
+ /// KnownOnDisk bound for clean cross-process reopen.
+ ///
+@@ -487,7 +500,7 @@ pub(crate) fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult
+ }
+ // A Short PMJ1 candidate fits within one frame. A larger suffix can only be
+ // an oversized zero tail or durable damage; scanning it needs no growing buffer.
+-fn file_tail(
++pub(crate) fn file_tail(
+     file: &mut File,
+     at: u64,
+     len: u64,
+diff --git a/crates/pm-journal/src/reader.rs b/crates/pm-journal/src/reader.rs
+index 690d53c..d71d024 100644
+--- a/crates/pm-journal/src/reader.rs
++++ b/crates/pm-journal/src/reader.rs
+@@ -55,6 +55,10 @@ impl<R: Read> FrameReader<R> {
+     pub(crate) fn into_inner(self) -> R {
+         self.input
+     }
++    /// Internal chain scanner hashes this only after a successful frame read.
++    pub(crate) fn frame_bytes(&self) -> &[u8] {
++        &self.bytes
++    }
+     /// EOF is clean only at a frame boundary. After an error, all calls refuse.
+     pub fn next_record(&mut self) -> Result<Option<RecordView<'_>>, FrameReadError> {
+         if self.failed {
+diff --git a/crates/pm-journal/src/writer.rs b/crates/pm-journal/src/writer.rs
+index 5405b8b..984c945 100644
+--- a/crates/pm-journal/src/writer.rs
++++ b/crates/pm-journal/src/writer.rs
+@@ -11,7 +11,7 @@ use std::io::{self, ErrorKind, Write};
+ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+ 
+ mod segmented;
+-pub use segmented::{SegmentError, SegmentedWriter};
++pub use segmented::{OrderRead, SegmentError, SegmentedWriter};
+ 
+ static IDS: AtomicU64 = AtomicU64::new(1);
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -30,6 +30,7 @@ pub enum JournalError {
+     Reservation,
+     PayloadTooBig,
+     SeqExhausted,
++    Segment(&'static str),
+ }
+ #[derive(Debug)]
+ pub struct Committed {
+@@ -101,6 +102,7 @@ pub struct Writer {
+     end: u64,
+     synced: RecordedSync,
+     poisoned: bool,
++    chain: Option<segmented::Chain>,
+ }
+ use JournalError::*;
+ type Result<T> = std::result::Result<T, JournalError>;
+@@ -127,6 +129,7 @@ impl Writer {
+             end: offset,
+             synced: RecordedSync { segment: 0, offset },
+             poisoned: false,
++            chain: None,
+         }
+     }
+     pub(crate) fn id(&self) -> WriterId {
+@@ -209,14 +212,26 @@ impl Writer {
+         mono_ns: u64,
+         payload: &[u8],
+     ) -> Result<u64> {
+-        let seq = self.last_seq.checked_add(1).ok_or(SeqExhausted)?;
+-        let header = header(self.run_id, seq, kind, utc_ns, mono_ns);
++        let mut seq = self.last_seq.checked_add(1).ok_or(SeqExhausted)?;
++        let fields = header(self.run_id, seq, kind, utc_ns, mono_ns);
+         let mut frame = Vec::new();
+-        encode_record(&header, payload, &mut frame).map_err(|_| PayloadTooBig)?;
++        encode_record(&fields, payload, &mut frame).map_err(|_| PayloadTooBig)?;
+         let limit = usize::try_from(MAX_ROUND_BYTES).unwrap_or(usize::MAX);
+         if self.round.len().saturating_add(frame.len()) > limit {
+             return Err(RoundFull);
+         }
++        // Validate the complete candidate before rotation can consume a sequence
++        // or publish a file. An entire buffered money round stays in one segment.
++        if self.rotate_for_frame(frame.len())? {
++            seq = self.last_seq.checked_add(1).ok_or(SeqExhausted)?;
++            frame.clear();
++            encode_record(
++                &header(self.run_id, seq, kind, utc_ns, mono_ns),
++                payload,
++                &mut frame,
++            )
++            .map_err(|_| PayloadTooBig)?;
++        }
+         self.round.extend(frame);
+         self.last_seq = seq;
+         self.needs_sync |= !matches!(class, Class::Diagnostic);
+diff --git a/crates/pm-journal/src/writer/segmented.rs b/crates/pm-journal/src/writer/segmented.rs
+index e7fd0de..263f7c8 100644
+--- a/crates/pm-journal/src/writer/segmented.rs
++++ b/crates/pm-journal/src/writer/segmented.rs
+@@ -1,5 +1,5 @@
+-//! Fact-only rotation holds the same directory lock through manifest publication.
+-//! A failed publication poisons the inner writer before any new input is visible.
++//! One writer owns chain publication, buffered rounds and outbox identity.
++//! Fact-only callers retain their restricted wrapper and separate manifest.
+ use super::{header, Committed, JournalError, RecordedSync, Writer};
+ use crate::{LiveBound, OpenError, OpenReport};
+ use std::{
+@@ -8,13 +8,54 @@ use std::{
+     path::{Path, PathBuf},
+ };
+ mod format;
++mod read;
+ mod recover;
+-use format::{read_file, segment_name, start, Seal, MANIFEST};
++mod scan;
++use format::{read_file, segment_name, start, Seal};
++pub use read::OrderRead;
+ #[cfg(test)]
+ mod tests;
+ 
+ const SEGMENT_LIMIT: u64 = 64 * 1024 * 1024;
+ const SEGMENT_COUNT: usize = 4096;
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Mode {
++    Fact,
++    Orders,
++}
++impl Mode {
++    fn manifest(self) -> &'static str {
++        match self {
++            Self::Fact => "fact-chain.manifest",
++            Self::Orders => "order-chain.manifest",
++        }
++    }
++    fn prefix(self) -> &'static str {
++        match self {
++            Self::Fact => "PMJ-FACT-CHAIN\t1\n",
++            Self::Orders => "PMJ-ORDER-CHAIN\t1\n",
++        }
++    }
++    fn file_limit(self, index: usize) -> u64 {
++        // Retain an oversized legacy first file; rotate before its next new round.
++        if self == Self::Orders && index == 0 {
++            u64::MAX
++        } else {
++            SEGMENT_LIMIT
++        }
++    }
++    fn record(self, kind: u16) -> Result<()> {
++        if self == Self::Fact {
++            fact(kind)
++        } else if matches!(kind, crate::kinds::PREPARED | crate::kinds::CANCEL) {
++            Ok(())
++        } else {
++            crate::kinds::append_class(kind)
++                .map(|_| ())
++                .map_err(Into::into)
++        }
++    }
++}
+ #[derive(Debug, PartialEq, Eq)]
+ pub enum SegmentError {
+     Open(OpenError),
+@@ -61,44 +102,21 @@ fn fact(kind: u16) -> Result<()> {
+     )
+ }
+ 
+-/// Bounded segments for durable facts. Deliberately has no Prepared, Cancel,
+-/// Outbox or SendPermit methods. It is not a replacement for the live writer.
+-pub struct SegmentedWriter {
+-    writer: Writer,
++pub(super) struct Chain {
+     dir: PathBuf,
+     seals: Vec<Seal>,
++    mode: Mode,
+ }
+-impl SegmentedWriter {
+-    pub fn open(dir: &Path, run_id: u32, bound: LiveBound) -> Result<(Self, OpenReport)> {
+-        match bound {
+-            LiveBound::Fresh => {
+-                let (writer, report) = Writer::open_live(dir, run_id, LiveBound::Fresh)?;
+-                Ok((
+-                    Self {
+-                        writer,
+-                        dir: dir.into(),
+-                        seals: Vec::new(),
+-                    },
+-                    report,
+-                ))
+-            }
+-            LiveBound::KnownOnDisk => recover::open(dir, run_id),
+-            LiveBound::Known(_) => Err(SegmentError::Invalid("fact log requires disk validation")),
+-        }
+-    }
+-    pub fn segment_count(&self) -> usize {
++impl Chain {
++    fn count(&self) -> usize {
+         self.seals.len().saturating_add(1)
+     }
+-    pub fn byte_len(&self) -> Result<u64> {
+-        self.seals.iter().try_fold(self.writer.end, |n, seal| {
+-            n.checked_add(seal.bytes)
+-                .ok_or(SegmentError::Invalid("log length overflow"))
+-        })
+-    }
+-    /// Index is zero-based. The writer retains directory ownership during reads.
+-    pub fn read_segment(&self, index: usize) -> Result<Vec<u8>> {
+-        require(index < self.segment_count(), "segment index")?;
+-        let bytes = read_file(&self.dir.join(segment_name(index)?), SEGMENT_LIMIT)?;
++    fn read_segment(&self, index: usize) -> Result<Vec<u8>> {
++        require(index < self.count(), "segment index")?;
++        let bytes = read_file(
++            &self.dir.join(segment_name(index)?),
++            self.mode.file_limit(index),
++        )?;
+         if let Some(seal) = self.seals.get(index) {
+             require(
+                 u64::try_from(bytes.len()).ok() == Some(seal.bytes)
+@@ -108,62 +126,29 @@ impl SegmentedWriter {
+         }
+         Ok(bytes)
+     }
+-    /// Commit exactly one non-private fact. Rotation never splits a frame.
+-    pub fn commit(
+-        &mut self,
+-        kind: u16,
+-        utc_ns: u64,
+-        mono_ns: u64,
+-        payload: &[u8],
+-    ) -> Result<Committed> {
+-        self.writer.synced_point()?;
+-        fact(kind)?;
+-        let size = u64::try_from(payload.len()).map_err(|_| JournalError::PayloadTooBig)?;
+-        require(
+-            size <= u64::from(pm_codec::MAX_PAYLOAD),
+-            "fact payload bound",
+-        )?;
+-        let frame = size.checked_add(44).ok_or(JournalError::PayloadTooBig)?;
+-        let end = self
+-            .writer
+-            .end
+-            .checked_add(frame)
+-            .ok_or(JournalError::SeqExhausted)?;
+-        if end > SEGMENT_LIMIT {
+-            self.rotate()?;
+-        }
+-        self.writer.append(kind, utc_ns, mono_ns, payload)?;
+-        self.writer
+-            .commit()?
+-            .ok_or(SegmentError::Invalid("fact not synced"))
+-    }
+-    /// Seal at an explicit owner boundary, even before the byte limit. Only a
+-    /// new SegmentStart is committed; application state is unchanged.
+-    pub fn rotate(&mut self) -> Result<()> {
+-        self.writer.synced_point()?;
+-        require(self.writer.round.is_empty(), "buffered rotation")?;
+-        require(self.segment_count() < SEGMENT_COUNT, "segment capacity")?;
+-        self.writer.poisoned = true;
+-        self.writer.file.sync_data()?;
++    fn rotate(&mut self, writer: &mut Writer) -> Result<()> {
++        writer.synced_point()?;
++        require(writer.round.is_empty(), "buffered rotation")?;
++        require(self.count() < SEGMENT_COUNT, "segment capacity")?;
++        writer.poisoned = true;
++        writer.file.sync_data()?;
+         crash_after("old-sync")?;
+-        let bytes = self.read_segment(self.seals.len())?;
+-        require(
+-            u64::try_from(bytes.len()).ok() == Some(self.writer.end),
+-            "active length changed",
++        let (bytes, hash) = format::fingerprint(
++            &self.dir.join(segment_name(self.seals.len())?),
++            self.mode.file_limit(self.seals.len()),
+         )?;
++        require(bytes == writer.end, "active length changed")?;
+         let seal = Seal {
+-            bytes: self.writer.end,
+-            last_seq: self.writer.last_seq,
+-            hash: pm_codec::sha256(&bytes),
++            bytes,
++            last_seq: writer.last_seq,
++            hash,
+         };
+-        drop(bytes);
+-        let seq = self
+-            .writer
++        let seq = writer
+             .last_seq
+             .checked_add(1)
+             .ok_or(JournalError::SeqExhausted)?;
+-        let first = start(self.writer.run_id, seq, seal.hash)?;
+-        let target = self.dir.join(segment_name(self.segment_count())?);
++        let first = start(writer.run_id, seq, seal.hash)?;
++        let target = self.dir.join(segment_name(self.count())?);
+         let tmp = target.with_added_extension("tmp");
+         let mut file = File::create_new(&tmp)?;
+         file.write_all(&first)?;
+@@ -174,26 +159,183 @@ impl SegmentedWriter {
+         crash_after("segment-link")?;
+         fs::remove_file(tmp)?;
+         self.seals.push(seal);
+-        publish_manifest(&self.dir, &self.seals)?;
++        publish_manifest(&self.dir, &self.seals, self.mode)?;
+         let end = u64::try_from(first.len())
+             .map_err(|_| SegmentError::Invalid("segment start length"))?;
+-        self.writer.file = File::options().append(true).open(target)?;
+-        self.writer.last_seq = seq;
+-        self.writer.synced_seq = seq;
+-        self.writer.end = end;
+-        self.writer.synced = RecordedSync {
++        writer.file = File::options().append(true).open(target)?;
++        writer.last_seq = seq;
++        writer.synced_seq = seq;
++        writer.end = end;
++        writer.synced = RecordedSync {
+             segment: self.seals.len(),
+             offset: end,
+         };
+-        self.writer.poisoned = false;
++        writer.poisoned = false;
+         Ok(())
+     }
+ }
+-fn publish_manifest(dir: &Path, seals: &[Seal]) -> Result<()> {
+-    let path = dir.join(MANIFEST);
++fn open(dir: &Path, run_id: u32, bound: LiveBound, mode: Mode) -> Result<(Writer, OpenReport)> {
++    match bound {
++        LiveBound::Fresh => {
++            let (mut writer, report) = Writer::open_live(dir, run_id, LiveBound::Fresh)?;
++            writer.chain = Some(Chain {
++                dir: dir.into(),
++                seals: Vec::new(),
++                mode,
++            });
++            Ok((writer, report))
++        }
++        LiveBound::KnownOnDisk => recover::open(dir, run_id, mode),
++        LiveBound::Known(_) => Err(SegmentError::Invalid(match mode {
++            Mode::Fact => "fact log requires disk validation",
++            Mode::Orders => "order log requires disk validation",
++        })),
++    }
++}
++impl Writer {
++    /// Typed order logging with bounded new segments. Reopen validates complete
++    /// history and returns empty outbox queues; it never recreates a send permit.
++    pub fn open_segmented_live(
++        dir: &Path,
++        run_id: u32,
++        bound: LiveBound,
++    ) -> Result<(Self, OpenReport)> {
++        open(dir, run_id, bound, Mode::Orders)
++    }
++    pub fn journal_segments(&self) -> usize {
++        self.chain.as_ref().map_or(1, Chain::count)
++    }
++    pub fn journal_bytes(&self) -> Result<u64> {
++        match &self.chain {
++            None => Ok(self.end),
++            Some(chain) => chain.seals.iter().try_fold(self.end, |n, seal| {
++                n.checked_add(seal.bytes)
++                    .ok_or(SegmentError::Invalid("log length overflow"))
++            }),
++        }
++    }
++    /// Explicit empty-round seal; only an internal SegmentStart is committed.
++    pub fn rotate_segment(&mut self) -> Result<()> {
++        self.synced_point()?;
++        let mut chain = self
++            .chain
++            .take()
++            .ok_or(SegmentError::Invalid("writer has no chain"))?;
++        let result = chain.rotate(self);
++        self.chain = Some(chain);
++        result
++    }
++    /// The immutable borrow prevents appends/rotation for the lifetime of replay.
++    /// ```compile_fail,E0502
++    /// use std::io::Read;
++    /// fn rotate_during_replay(writer: &mut pm_journal::Writer) {
++    ///     let mut reader = writer.journal_reader().unwrap();
++    ///     writer.rotate_segment().unwrap();
++    ///     reader.read(&mut [0; 1]).unwrap();
++    /// }
++    /// ```
++    pub fn journal_reader(&self) -> Result<OrderRead<'_>> {
++        self.synced_point()?;
++        require(
++            self.round.is_empty() && self.end == self.synced.offset,
++            "uncommitted journal read",
++        )?;
++        let chain = self
++            .chain
++            .as_ref()
++            .ok_or(SegmentError::Invalid("writer has no chain"))?;
++        require(
++            chain.mode == Mode::Orders,
++            "order reader requires order chain",
++        )?;
++        Ok(OrderRead::new(chain, self.end))
++    }
++    pub(super) fn rotate_for_frame(
++        &mut self,
++        frame_bytes: usize,
++    ) -> std::result::Result<bool, JournalError> {
++        let Some(chain) = &self.chain else {
++            return Ok(false);
++        };
++        if !self.round.is_empty() {
++            return Ok(false);
++        }
++        let rotate = match chain.mode {
++            Mode::Orders => self.end > SEGMENT_LIMIT.saturating_sub(pm_codec::MAX_ROUND_BYTES),
++            Mode::Fact => {
++                self.end
++                    .checked_add(
++                        u64::try_from(frame_bytes).map_err(|_| JournalError::PayloadTooBig)?,
++                    )
++                    .ok_or(JournalError::SeqExhausted)?
++                    > SEGMENT_LIMIT
++            }
++        };
++        if rotate {
++            self.last_seq
++                .checked_add(2)
++                .ok_or(JournalError::SeqExhausted)?;
++            self.rotate_segment().map_err(|error| match error {
++                SegmentError::Journal(error) => error,
++                SegmentError::Io(kind) => JournalError::Io(kind),
++                SegmentError::Invalid(reason) => JournalError::Segment(reason),
++                SegmentError::Open(_) => JournalError::Segment("segment publication"),
++            })?;
++        }
++        Ok(rotate)
++    }
++}
++
++/// Bounded segments for durable facts. No Prepared, Cancel, Outbox or SendPermit
++/// methods are exposed, and its manifest cannot be opened as an order chain.
++pub struct SegmentedWriter {
++    writer: Writer,
++}
++impl SegmentedWriter {
++    pub fn open(dir: &Path, run_id: u32, bound: LiveBound) -> Result<(Self, OpenReport)> {
++        let (writer, report) = open(dir, run_id, bound, Mode::Fact)?;
++        Ok((Self { writer }, report))
++    }
++    pub fn segment_count(&self) -> usize {
++        self.writer.journal_segments()
++    }
++    pub fn byte_len(&self) -> Result<u64> {
++        self.writer.journal_bytes()
++    }
++    pub fn read_segment(&self, index: usize) -> Result<Vec<u8>> {
++        self.writer
++            .chain
++            .as_ref()
++            .ok_or(SegmentError::Invalid("missing fact chain"))?
++            .read_segment(index)
++    }
++    pub fn commit(
++        &mut self,
++        kind: u16,
++        utc_ns: u64,
++        mono_ns: u64,
++        payload: &[u8],
++    ) -> Result<Committed> {
++        self.writer.synced_point()?;
++        fact(kind)?;
++        require(
++            u64::try_from(payload.len()).is_ok_and(|n| n <= u64::from(pm_codec::MAX_PAYLOAD)),
++            "fact payload bound",
++        )?;
++        self.writer.append(kind, utc_ns, mono_ns, payload)?;
++        self.writer
++            .commit()?
++            .ok_or(SegmentError::Invalid("fact not synced"))
++    }
++    pub fn rotate(&mut self) -> Result<()> {
++        self.writer.rotate_segment()
++    }
++}
++fn publish_manifest(dir: &Path, seals: &[Seal], mode: Mode) -> Result<()> {
++    let path = dir.join(mode.manifest());
+     let tmp = path.with_added_extension("tmp");
+     let mut file = File::create_new(&tmp)?;
+-    file.write_all(&format::manifest(seals)?)?;
++    file.write_all(&format::manifest(seals, mode)?)?;
+     file.sync_data()?;
+     crash_after("manifest-sync")?;
+     fs::rename(tmp, path)?;
+diff --git a/crates/pm-journal/src/writer/segmented/format.rs b/crates/pm-journal/src/writer/segmented/format.rs
+index f754d22..cafeadb 100644
+--- a/crates/pm-journal/src/writer/segmented/format.rs
++++ b/crates/pm-journal/src/writer/segmented/format.rs
+@@ -1,8 +1,10 @@
+ //! Canonical bounded chain metadata. SHA covers the complete manifest prefix.
+-use super::{header, require, Result, SegmentError, SEGMENT_COUNT, SEGMENT_LIMIT};
+-use std::{fs, io::Read, path::Path};
+-pub(super) const MANIFEST: &str = "fact-chain.manifest";
+-const PREFIX: &str = "PMJ-FACT-CHAIN\t1\n";
++use super::{header, require, Mode, Result, SegmentError, SEGMENT_COUNT};
++use std::{
++    fs,
++    io::{self, Read},
++    path::Path,
++};
+ pub(super) const MANIFEST_LIMIT: u64 = 1 << 20;
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub(super) struct Seal {
+@@ -11,10 +13,14 @@ pub(super) struct Seal {
+     pub hash: [u8; 32],
+ }
+ pub(super) fn segment_name(index: usize) -> Result<String> {
+-    let ordinal = index
+-        .checked_add(1)
+-        .ok_or(SegmentError::Invalid("segment ordinal"))?;
+-    Ok(format!("seg-{ordinal:020}.pmj"))
++    crate::open::segment_name(index).ok_or(SegmentError::Invalid("segment ordinal"))
++}
++pub(super) fn fingerprint(path: &Path, limit: u64) -> Result<(u64, [u8; 32])> {
++    let m = fs::symlink_metadata(path)?;
++    require(m.is_file() && m.len() <= limit, "segment file type/size")?;
++    let result = crate::backup::stream::transfer(&mut fs::File::open(path)?, &mut io::sink())?;
++    require(result.0 == m.len(), "segment length changed while hashing")?;
++    Ok(result)
+ }
+ pub(super) fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>> {
+     let m = fs::symlink_metadata(path)?;
+@@ -45,12 +51,12 @@ pub(super) fn start(run: u32, seq: u64, previous: [u8; 32]) -> Result<Vec<u8>> {
+     .map_err(|_| SegmentError::Invalid("segment start frame"))?;
+     Ok(bytes)
+ }
+-pub(super) fn manifest(seals: &[Seal]) -> Result<Vec<u8>> {
++pub(super) fn manifest(seals: &[Seal], mode: Mode) -> Result<Vec<u8>> {
+     require(
+         !seals.is_empty() && seals.len() < SEGMENT_COUNT,
+         "manifest count",
+     )?;
+-    let mut body = PREFIX.to_owned();
++    let mut body = mode.prefix().to_owned();
+     for seal in seals {
+         body.push_str(&format!(
+             "{}\t{}\t{}\n",
+@@ -63,7 +69,7 @@ pub(super) fn manifest(seals: &[Seal]) -> Result<Vec<u8>> {
+     body.push_str(&format!("sha256\t{digest}\n"));
+     Ok(body.into_bytes())
+ }
+-pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Vec<Seal>> {
++pub(super) fn parse_manifest(bytes: &[u8], mode: Mode) -> Result<Vec<Seal>> {
+     let invalid = || SegmentError::Invalid("manifest format/hash");
+     let s = std::str::from_utf8(bytes).map_err(|_| invalid())?;
+     let (prefix, hash) = s
+@@ -74,7 +80,7 @@ pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Vec<Seal>> {
+         crate::records::digest(hash).map_err(|_| invalid())? == pm_codec::sha256(prefix.as_bytes()),
+         "manifest checksum",
+     )?;
+-    let rows = prefix.strip_prefix(PREFIX).ok_or_else(invalid)?;
++    let rows = prefix.strip_prefix(mode.prefix()).ok_or_else(invalid)?;
+     let mut seals = Vec::new();
+     let mut previous = 0;
+     for row in rows.lines() {
+@@ -88,7 +94,10 @@ pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Vec<Seal>> {
+         let last_seq = crate::records::decimal(next()?).map_err(|_| invalid())?;
+         let hash = crate::records::digest(next()?).map_err(|_| invalid())?;
+         require(
+-            fields.next().is_none() && bytes > 0 && bytes <= SEGMENT_LIMIT && last_seq > previous,
++            fields.next().is_none()
++                && bytes > 0
++                && bytes <= mode.file_limit(seals.len())
++                && last_seq > previous,
+             "manifest row",
+         )?;
+         previous = last_seq;
+@@ -98,10 +107,11 @@ pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Vec<Seal>> {
+             hash,
+         });
+     }
+-    require(manifest(&seals)? == bytes, "manifest canonical form")?;
++    require(manifest(&seals, mode)? == bytes, "manifest canonical form")?;
+     Ok(seals)
+ }
+ /// Check exact link bytes, frame CRCs, schemas and sequences. Never repairs bytes.
++#[cfg(test)]
+ pub(super) fn inspect(bytes: &[u8], run: u32, prior: Option<&Seal>) -> Result<Seal> {
+     let mut seq = prior.map_or(0, |s| s.last_seq);
+     let first_seq = seq
+diff --git a/crates/pm-journal/src/writer/segmented/read.rs b/crates/pm-journal/src/writer/segmented/read.rs
+new file mode 100644
+index 0000000..411d236
+--- /dev/null
++++ b/crates/pm-journal/src/writer/segmented/read.rs
+@@ -0,0 +1,103 @@
++//! Replay opens one file at a time while borrowing the writer's chain ownership.
++//! A sealed hash mismatch is reported before advancing to the next segment.
++use super::{format::segment_name, Chain};
++use std::{
++    fs::{self, File},
++    io::{self, BufReader, ErrorKind, Read},
++};
++
++pub struct OrderRead<'a> {
++    chain: &'a Chain,
++    active_len: u64,
++    index: usize,
++    current: Option<BufReader<File>>,
++    bytes: u64,
++    hash: pm_codec::Sha256State,
++    failed: bool,
++}
++impl<'a> OrderRead<'a> {
++    pub(super) fn new(chain: &'a Chain, active_len: u64) -> Self {
++        Self {
++            chain,
++            active_len,
++            index: 0,
++            current: None,
++            bytes: 0,
++            hash: pm_codec::Sha256State::default(),
++            failed: false,
++        }
++    }
++    fn expected(&self) -> u64 {
++        self.chain
++            .seals
++            .get(self.index)
++            .map_or(self.active_len, |seal| seal.bytes)
++    }
++    fn next(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        if out.is_empty() {
++            return Ok(0);
++        }
++        loop {
++            if self.index >= self.chain.count() {
++                return Ok(0);
++            }
++            if self.current.is_none() {
++                let name = segment_name(self.index).map_err(|_| ErrorKind::InvalidData)?;
++                let path = self.chain.dir.join(name);
++                let metadata = fs::symlink_metadata(&path)?;
++                if !metadata.is_file() || metadata.len() != self.expected() {
++                    return Err(ErrorKind::InvalidData.into());
++                }
++                self.current = Some(BufReader::with_capacity(64 * 1024, File::open(path)?));
++                self.bytes = 0;
++                self.hash = pm_codec::Sha256State::default();
++            }
++            let n = self
++                .current
++                .as_mut()
++                .ok_or(ErrorKind::InvalidData)?
++                .read(out)?;
++            if n != 0 {
++                self.bytes = self
++                    .bytes
++                    .checked_add(u64::try_from(n).map_err(|_| ErrorKind::InvalidData)?)
++                    .ok_or(ErrorKind::InvalidData)?;
++                if self.bytes > self.expected() {
++                    return Err(ErrorKind::InvalidData.into());
++                }
++                if self.chain.seals.get(self.index).is_some() {
++                    self.hash
++                        .update(out.get(..n).ok_or(ErrorKind::InvalidData)?)
++                        .map_err(|_| ErrorKind::InvalidData)?;
++                }
++                return Ok(n);
++            }
++            if self.bytes != self.expected()
++                || self
++                    .chain
++                    .seals
++                    .get(self.index)
++                    .is_some_and(|seal| seal.hash != self.hash.digest())
++            {
++                return Err(ErrorKind::InvalidData.into());
++            }
++            self.current = None;
++            self.index = self.index.checked_add(1).ok_or(ErrorKind::InvalidData)?;
++        }
++    }
++}
++impl Read for OrderRead<'_> {
++    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++        if self.failed {
++            return Err(ErrorKind::InvalidData.into());
++        }
++        let result = self.next(out);
++        if result
++            .as_ref()
++            .is_err_and(|error| error.kind() != ErrorKind::Interrupted)
++        {
++            self.failed = true;
++        }
++        result
++    }
++}
+diff --git a/crates/pm-journal/src/writer/segmented/recover.rs b/crates/pm-journal/src/writer/segmented/recover.rs
+index c62a7b0..ac1686b 100644
+--- a/crates/pm-journal/src/writer/segmented/recover.rs
++++ b/crates/pm-journal/src/writer/segmented/recover.rs
+@@ -1,9 +1,9 @@
+ //! Validate every published byte before adopting an empty, linked orphan header.
+-//! Multi-segment damage is preserved; only the legacy single-file opener repairs.
++//! Only a published order-chain active tail may be cut after all seals validate.
+ use super::{
+-    format::*, require, Result, SegmentError, SegmentedWriter, SEGMENT_COUNT, SEGMENT_LIMIT,
++    format::*, require, scan::ScanState, Chain, Mode, Result, SegmentError, SEGMENT_COUNT,
+ };
+-use crate::{OpenReport, Writer};
++use crate::{DroppedTorn, OpenError, OpenReport, Writer};
+ use std::{
+     fs::{self, File},
+     path::{Path, PathBuf},
+@@ -14,7 +14,7 @@ struct Inventory {
+     temps: Vec<PathBuf>,
+     manifest: bool,
+ }
+-fn inventory(dir: &Path) -> Result<Inventory> {
++fn inventory(dir: &Path, mode: Mode) -> Result<Inventory> {
+     let mut v = Inventory {
+         finals: Vec::new(),
+         temps: Vec::new(),
+@@ -33,12 +33,12 @@ fn inventory(dir: &Path) -> Result<Inventory> {
+             continue;
+         }
+         require(ty.is_file(), "nonregular chain entry")?;
+-        if name == MANIFEST {
++        if name == mode.manifest() {
+             v.manifest = true;
+             continue;
+         }
+         let base = name.strip_suffix(".tmp").unwrap_or(name);
+-        if base != MANIFEST {
++        if base != mode.manifest() {
+             let n: usize = base
+                 .strip_prefix("seg-")
+                 .and_then(|s| s.strip_suffix(".pmj"))
+@@ -69,7 +69,7 @@ fn inventory(dir: &Path) -> Result<Inventory> {
+     require(!v.finals.is_empty(), "missing chain genesis")?;
+     for path in &v.temps {
+         require(
+-            *path == dir.join(MANIFEST).with_added_extension("tmp")
++            *path == dir.join(mode.manifest()).with_added_extension("tmp")
+                 || *path
+                     == dir
+                         .join(segment_name(v.finals.len())?)
+@@ -92,35 +92,34 @@ fn clean_temps(dir: &Path, paths: &[PathBuf]) -> Result<()> {
+     }
+     Ok(())
+ }
+-pub(super) fn open(dir: &Path, run_id: u32) -> Result<(SegmentedWriter, OpenReport)> {
++pub(super) fn open(dir: &Path, run_id: u32, mode: Mode) -> Result<(Writer, OpenReport)> {
+     let lock = crate::open::lock(dir)?;
+-    let v = inventory(dir)?;
++    let v = inventory(dir, mode)?;
+     if !v.manifest && v.finals.len() == 1 {
+         // Directory ownership excludes cooperating appends; bound the legacy
+         // opener without allocating another whole-file preflight buffer.
+         let metadata = fs::symlink_metadata(dir.join(segment_name(0)?))?;
+         require(
+-            metadata.is_file() && metadata.len() <= SEGMENT_LIMIT,
++            metadata.is_file() && metadata.len() <= mode.file_limit(0),
+             "legacy segment file type/size",
+         )?;
+         clean_temps(dir, &v.temps)?;
+-        let (writer, report) = crate::open::reopen_on_disk(dir, lock, run_id)?;
+-        inspect(
+-            &read_file(&dir.join(segment_name(0)?), SEGMENT_LIMIT)?,
+-            run_id,
+-            None,
+-        )?;
+-        return Ok((
+-            SegmentedWriter {
+-                writer,
+-                dir: dir.into(),
+-                seals: Vec::new(),
+-            },
+-            report,
+-        ));
++        let (mut writer, report) = crate::open::reopen_on_disk(dir, lock, run_id)?;
++        if mode == Mode::Fact {
++            ScanState::new(mode, run_id).file(&dir.join(segment_name(0)?), 0, false)?;
++        }
++        writer.chain = Some(Chain {
++            dir: dir.into(),
++            seals: Vec::new(),
++            mode,
++        });
++        return Ok((writer, report));
+     }
+     let mut seals = if v.manifest {
+-        parse_manifest(&read_file(&dir.join(MANIFEST), MANIFEST_LIMIT)?)?
++        parse_manifest(
++            &read_file(&dir.join(mode.manifest()), MANIFEST_LIMIT)?,
++            mode,
++        )?
+     } else {
+         Vec::new()
+     };
+@@ -130,41 +129,69 @@ pub(super) fn open(dir: &Path, run_id: u32) -> Result<(SegmentedWriter, OpenRepo
+         "manifest segment count",
+     )?;
+     let orphan = v.finals.len() > expected;
+-    let mut prior = None;
++    let mut state = ScanState::new(mode, run_id);
+     let mut active = None;
++    let mut tail = None;
+     for (index, path) in v.finals.iter().enumerate() {
+-        let bytes = read_file(path, SEGMENT_LIMIT)?;
+-        let observed = inspect(&bytes, run_id, prior.as_ref())?;
++        let previous = state.prior.clone();
++        let repair = mode == Mode::Orders && !orphan && index == seals.len();
++        let scanned = state.file(path, index, repair)?;
++        let observed = scanned.seal;
+         if let Some(seal) = seals.get(index) {
+             require(&observed == seal, "sealed segment changed")?;
+         } else if index == expected && orphan {
+-            let previous = prior
++            let previous = previous
+                 .as_ref()
+                 .ok_or(SegmentError::Invalid("orphan predecessor"))?;
+             let seq = previous
+                 .last_seq
+                 .checked_add(1)
+                 .ok_or(SegmentError::Invalid("orphan sequence"))?;
+-            require(
+-                bytes == start(run_id, seq, previous.hash)?,
+-                "orphan contains facts",
+-            )?;
++            require(observed.last_seq == seq, "orphan contains facts")?;
+             seals.push(previous.clone());
+         }
+         active = Some(observed.clone());
+-        prior = Some(observed);
++        tail = scanned.tail;
++    }
++    if let Some(error) = state.payload_error {
++        return Err(OpenError::Io(error).into());
+     }
+     // Do not clear a legacy recovery hold merely by changing storage format.
+-    let placement_hold = crate::query_placement_hold(dir)?;
+-    require(placement_hold.is_none(), "chain recovery hold")?;
++    if mode == Mode::Fact {
++        require(
++            crate::query_placement_hold(dir)?.is_none(),
++            "chain recovery hold",
++        )?;
++    }
+     clean_temps(dir, &v.temps)?;
+     if orphan {
+-        super::publish_manifest(dir, &seals)?;
++        super::publish_manifest(dir, &seals, mode)?;
+     }
+     let active = active.ok_or(SegmentError::Invalid("missing active segment"))?;
+-    let file = File::options()
+-        .append(true)
+-        .open(dir.join(segment_name(seals.len())?))?;
++    let (file, new_cut, dropped_torn) = if let Some((kind, len)) = tail {
++        let note = format!(
++            "auto:\tP1 offset={} len={len} kind={kind:?} last_seq={}",
++            active.bytes, active.last_seq
++        );
++        let (file, cut) =
++            crate::backup::cut_segment(dir, seals.len(), kind, active.bytes, len, &note)?;
++        (
++            file,
++            Some(cut),
++            Some(DroppedTorn {
++                at: active.bytes,
++                len,
++            }),
++        )
++    } else {
++        (
++            File::options()
++                .append(true)
++                .open(dir.join(segment_name(seals.len())?))?,
++            None,
++            None,
++        )
++    };
+     file.sync_data()?;
+     File::open(dir)?.sync_all()?;
+     let mut writer = Writer::new(
+@@ -173,21 +200,38 @@ pub(super) fn open(dir: &Path, run_id: u32) -> Result<(SegmentedWriter, OpenRepo
+         run_id,
+         active.last_seq,
+         active.bytes,
+-        Default::default(),
++        state.prepared,
+     );
++    let placement_hold = crate::query_placement_hold(dir)?;
++    if mode == Mode::Orders {
++        crate::held::extend_index(dir, &mut writer.index)?;
++    }
++    if let Some((cut, last_seq)) =
++        new_cut
++            .as_ref()
++            .map(|cut| (cut, active.last_seq))
++            .or_else(|| {
++                placement_hold
++                    .as_ref()
++                    .map(|hold| (&hold.cut, hold.last_seq))
++            })
++    {
++        eprintln!(
++            "pm-journal: P1 auto-cut segment={} offset={} len={} kind={:?} last_seq={last_seq}",
++            cut.segment, cut.at, cut.len, cut.kind
++        );
++    }
+     writer.synced.segment = seals.len();
+     let report = OpenReport {
+-        placement_hold: None,
+-        dropped_torn: None,
+-        cut: None,
++        cut: new_cut.or_else(|| placement_hold.as_ref().map(|hold| hold.cut.clone())),
++        placement_hold,
++        dropped_torn,
+         last_seq: Some(active.last_seq),
+     };
+-    Ok((
+-        SegmentedWriter {
+-            writer,
+-            dir: dir.into(),
+-            seals,
+-        },
+-        report,
+-    ))
++    writer.chain = Some(Chain {
++        dir: dir.into(),
++        seals,
++        mode,
++    });
++    Ok((writer, report))
+ }
+diff --git a/crates/pm-journal/src/writer/segmented/scan.rs b/crates/pm-journal/src/writer/segmented/scan.rs
+new file mode 100644
+index 0000000..0c8de96
+--- /dev/null
++++ b/crates/pm-journal/src/writer/segmented/scan.rs
+@@ -0,0 +1,122 @@
++//! Validate a chain by frames, retaining only global Prepared identities and the
++//! previous seal. Payload failures cannot hide later framing or sealed-hash damage.
++use super::{
++    format::{start, Seal},
++    require, Mode, Result, SegmentError,
++};
++use crate::{records::PreparedIndex, CutKind, FrameReadError, FrameReader, OpenError};
++use std::{
++    fs::{self, File},
++    io::{BufReader, ErrorKind},
++    path::Path,
++};
++
++pub(super) struct ScanState {
++    mode: Mode,
++    run: u32,
++    pub(super) prior: Option<Seal>,
++    pub(super) prepared: PreparedIndex,
++    pub(super) payload_error: Option<ErrorKind>,
++}
++pub(super) struct Scanned {
++    pub(super) seal: Seal,
++    pub(super) tail: Option<(CutKind, u64)>,
++}
++impl ScanState {
++    pub(super) fn new(mode: Mode, run: u32) -> Self {
++        Self {
++            mode,
++            run,
++            prior: None,
++            prepared: PreparedIndex::default(),
++            payload_error: None,
++        }
++    }
++    pub(super) fn file(&mut self, path: &Path, index: usize, repair: bool) -> Result<Scanned> {
++        let metadata = fs::symlink_metadata(path)?;
++        require(
++            metadata.is_file() && metadata.len() <= self.mode.file_limit(index),
++            "segment file type/size",
++        )?;
++        let mut reader = FrameReader::new(BufReader::with_capacity(64 * 1024, File::open(path)?));
++        let mut seq = self
++            .prior
++            .as_ref()
++            .map_or(0, |s| s.last_seq)
++            .checked_add(1)
++            .ok_or(SegmentError::Invalid("sequence exhausted"))?;
++        let first = reader
++            .next_record()
++            .map_err(read_error)?
++            .ok_or(SegmentError::Invalid("missing segment start"))?;
++        let run = if self.mode == Mode::Orders {
++            first.header.run_id
++        } else {
++            self.run
++        };
++        let expected = start(run, seq, self.prior.as_ref().map_or([0; 32], |s| s.hash))?;
++        require(
++            reader.frame_bytes() == expected,
++            "segment start/link mismatch",
++        )?;
++        let mut hash = pm_codec::Sha256State::default();
++        hash.update(reader.frame_bytes())
++            .map_err(|_| SegmentError::Invalid("segment hash length"))?;
++        let (bytes, tail) = loop {
++            let at = reader.offset();
++            match reader.next_record() {
++                Ok(None) => {
++                    require(at == metadata.len(), "segment length changed during scan")?;
++                    break (at, None);
++                }
++                Ok(Some(frame)) => {
++                    seq = seq
++                        .checked_add(1)
++                        .ok_or(SegmentError::Invalid("sequence exhausted"))?;
++                    require(
++                        frame.header.seq == seq
++                            && frame.header.schema_ver == 1
++                            && (self.mode == Mode::Orders || frame.header.run_id == self.run),
++                        "segment sequence/schema",
++                    )?;
++                    self.mode.record(frame.header.kind)?;
++                    if self.mode == Mode::Orders && self.payload_error.is_none() {
++                        self.payload_error = self.prepared.observe(frame).err();
++                    }
++                    hash.update(reader.frame_bytes())
++                        .map_err(|_| SegmentError::Invalid("segment hash length"))?;
++                }
++                Err(FrameReadError::Frame(error)) if repair => {
++                    let len = metadata
++                        .len()
++                        .checked_sub(at)
++                        .ok_or(SegmentError::Invalid("segment tail length"))?;
++                    let mut file = reader.into_inner().into_inner();
++                    let kind =
++                        crate::open::file_tail(&mut file, at, len, error)?.map_err(|reason| {
++                            OpenError::Refused {
++                                segment: index,
++                                offset: at,
++                                reason,
++                            }
++                        })?;
++                    break (at, Some((kind, len)));
++                }
++                Err(error) => return Err(read_error(error)),
++            }
++        };
++        let seal = Seal {
++            bytes,
++            last_seq: seq,
++            hash: hash.digest(),
++        };
++        self.prior = Some(seal.clone());
++        Ok(Scanned { seal, tail })
++    }
++}
++fn read_error(error: FrameReadError) -> SegmentError {
++    match error {
++        FrameReadError::Io(kind) => SegmentError::Io(kind),
++        _ => SegmentError::Invalid("segment frame damage"),
++    }
++}
+diff --git a/crates/pm-journal/src/writer/segmented/tests.rs b/crates/pm-journal/src/writer/segmented/tests.rs
+index f6236e8..d3fd106 100644
+--- a/crates/pm-journal/src/writer/segmented/tests.rs
++++ b/crates/pm-journal/src/writer/segmented/tests.rs
+@@ -11,6 +11,68 @@
+ use super::*;
+ use crate::common;
+ use std::io::Write;
++const MANIFEST: &str = "fact-chain.manifest";
++
++#[test]
++fn order_rotation_overflow_and_capacity_fail_before_publication() {
++    for last in [u64::MAX - 1, u64::MAX] {
++        let dir = common::dir(&format!("order-sequence-bound-{last}"));
++        let (mut w, _) = Writer::open_segmented_live(&dir.0, 7, LiveBound::Fresh).unwrap();
++        let original = fs::read(dir.0.join(segment_name(0).unwrap())).unwrap();
++        // Force arithmetic limits without creating an impossible-sized history.
++        w.last_seq = last;
++        w.end = SEGMENT_LIMIT;
++        assert_eq!(w.append(6, 0, 0, b"new"), Err(JournalError::SeqExhausted));
++        assert!(w.round.is_empty() && !w.poisoned);
++        assert!(!dir.0.join(Mode::Orders.manifest()).exists());
++        assert_eq!(
++            fs::read(dir.0.join(segment_name(0).unwrap())).unwrap(),
++            original
++        );
++    }
++    let dir = common::dir("order-segment-capacity");
++    let (mut w, _) = Writer::open_segmented_live(&dir.0, 7, LiveBound::Fresh).unwrap();
++    w.chain.as_mut().unwrap().seals.resize(
++        SEGMENT_COUNT - 1,
++        Seal {
++            bytes: 1,
++            last_seq: 1,
++            hash: [0; 32],
++        },
++    );
++    w.end = SEGMENT_LIMIT;
++    assert_eq!(
++        w.append(6, 0, 0, b"new"),
++        Err(JournalError::Segment("segment capacity"))
++    );
++    assert!(w.round.is_empty() && !w.poisoned);
++    assert!(!dir.0.join(Mode::Orders.manifest()).exists());
++}
++
++#[test]
++fn failed_order_publication_poisons_every_typed_append_and_commit() {
++    let dir = common::dir("order-publication-poison");
++    let (mut w, _) = Writer::open_segmented_live(&dir.0, 7, LiveBound::Fresh).unwrap();
++    fs::create_dir(
++        dir.0
++            .join(Mode::Orders.manifest())
++            .with_added_extension("tmp"),
++    )
++    .unwrap();
++    assert!(w.rotate_segment().is_err());
++    let (prepared, reservation) = crate::writer::fixtures::prepared(1);
++    assert_eq!(
++        w.append_prepared(0, 0, prepared, &reservation).err(),
++        Some(JournalError::Poisoned)
++    );
++    let cancel = crate::Cancel::new(crate::Target::OrderHash([1; 32]), None).unwrap();
++    assert_eq!(
++        w.append_cancel(0, 0, cancel).err(),
++        Some(JournalError::Poisoned)
++    );
++    assert_eq!(w.commit().err(), Some(JournalError::Poisoned));
++    assert!(w.journal_reader().is_err());
++}
+ 
+ fn fresh(tag: &str) -> (common::Dir, SegmentedWriter) {
+     let dir = common::dir(tag);
+@@ -196,17 +258,20 @@ fn canonical_manifest_detects_byte_changes_and_noncanonical_rows() {
+         last_seq: 3,
+         hash: [7; 32],
+     };
+-    let bytes = format::manifest(std::slice::from_ref(&seal)).unwrap();
+-    assert_eq!(format::parse_manifest(&bytes).unwrap(), vec![seal]);
++    let bytes = format::manifest(std::slice::from_ref(&seal), Mode::Fact).unwrap();
++    assert_eq!(
++        format::parse_manifest(&bytes, Mode::Fact).unwrap(),
++        vec![seal]
++    );
+     for offset in 0..bytes.len() {
+         let mut bad = bytes.clone();
+         bad[offset] ^= 1;
+-        assert!(format::parse_manifest(&bad).is_err());
++        assert!(format::parse_manifest(&bad, Mode::Fact).is_err());
+     }
+     let body = "PMJ-FACT-CHAIN\t1\n0200\t3\t".to_owned() + &"07".repeat(32) + "\n";
+     let text = format!(
+         "{body}sha256\t{}\n",
+         crate::records::hex(&pm_codec::sha256(body.as_bytes()))
+     );
+-    assert!(format::parse_manifest(text.as_bytes()).is_err());
++    assert!(format::parse_manifest(text.as_bytes(), Mode::Fact).is_err());
+ }
+diff --git a/crates/pm-journal/tests/order_segments.rs b/crates/pm-journal/tests/order_segments.rs
+new file mode 100644
+index 0000000..85e489a
+--- /dev/null
++++ b/crates/pm-journal/tests/order_segments.rs
+@@ -0,0 +1,279 @@
++//! Order chains retain typed authority, global identity and repair evidence.
++#![allow(
++    clippy::unwrap_used,
++    clippy::disallowed_macros,
++    clippy::disallowed_methods,
++    clippy::indexing_slicing,
++    clippy::arithmetic_side_effects,
++    clippy::panic
++)]
++use pm_codec::{encode_record, sha256, HeaderFields};
++use pm_journal::{
++    self, Cancel, FrameReader, JournalError as J, LiveBound, Prepared, PrivatePrepared,
++    SegmentError, Target, Writer,
++};
++use pm_types::{CancelOrder, OrderType, PlaceOrder};
++use std::{fs, io::Write, path::PathBuf};
++#[path = "order_segments/boundaries.rs"]
++mod boundaries;
++#[allow(dead_code)]
++mod common;
++#[path = "order_segments/corruption.rs"]
++mod corruption;
++#[allow(dead_code)]
++#[path = "common/prepared.rs"]
++mod fixtures;
++
++fn segment(d: &common::Dir, index: usize) -> PathBuf {
++    d.0.join(format!("seg-{:020}.pmj", index + 1))
++}
++fn fresh(tag: &str) -> (common::Dir, Writer) {
++    let d = common::dir(tag);
++    let w = Writer::open_segmented_live(&d.0, 7, LiveBound::Fresh)
++        .unwrap()
++        .0;
++    (d, w)
++}
++fn reopen(d: &common::Dir) -> Writer {
++    Writer::open_segmented_live(&d.0, 8, LiveBound::KnownOnDisk)
++        .unwrap()
++        .0
++}
++fn public(w: &mut Writer, id: u64) -> Result<pm_journal::Pending<PlaceOrder>, J> {
++    let (p, r) = fixtures::prepared(id);
++    w.append_prepared(0, 0, p, &r)
++}
++fn private(w: &mut Writer, id: u64, hash: [u8; 32]) -> Result<pm_journal::Pending<PlaceOrder>, J> {
++    let i = fixtures::intent(id, OrderType::Fok, 0);
++    let r = fixtures::reservation(i);
++    let p = PrivatePrepared::from_intent(
++        i,
++        &r,
++        fixtures::signed(OrderType::Fok, 0),
++        hash,
++        sha256(&fixtures::bytes(fixtures::SIG)),
++    )
++    .unwrap();
++    w.append_private_prepared(0, 0, p, &r)
++}
++fn rows(w: &Writer) -> Vec<(u64, u16, Vec<u8>)> {
++    let mut reader = FrameReader::new(w.journal_reader().unwrap());
++    let mut rows = Vec::new();
++    while let Some(record) = reader.next_record().unwrap() {
++        assert_eq!(record.header.seq, u64::try_from(rows.len()).unwrap() + 1);
++        rows.push((
++            record.header.seq,
++            record.header.kind,
++            record.payload.to_vec(),
++        ));
++    }
++    rows
++}
++fn snapshot(d: &common::Dir) -> Vec<(PathBuf, Vec<u8>)> {
++    let mut stack = vec![d.0.clone()];
++    let mut result = Vec::new();
++    while let Some(dir) = stack.pop() {
++        for entry in fs::read_dir(dir).unwrap() {
++            let entry = entry.unwrap();
++            if entry.file_name() == "LOCK" {
++                continue;
++            }
++            if entry.file_type().unwrap().is_dir() {
++                stack.push(entry.path());
++            } else {
++                let bytes = if entry.file_type().unwrap().is_symlink() {
++                    fs::read_link(entry.path())
++                        .unwrap()
++                        .as_os_str()
++                        .as_encoded_bytes()
++                        .to_vec()
++                } else {
++                    fs::read(entry.path()).unwrap()
++                };
++                result.push((entry.path().strip_prefix(&d.0).unwrap().into(), bytes));
++            }
++        }
++    }
++    result.sort();
++    result
++}
++fn frame(seq: u64, kind: u16, payload: &[u8]) -> Vec<u8> {
++    let mut bytes = Vec::new();
++    encode_record(
++        &HeaderFields {
++            seq,
++            kind,
++            schema_ver: 1,
++            run_id: 7,
++            utc_ns: 0,
++            mono_ns: 0,
++        },
++        payload,
++        &mut bytes,
++    )
++    .unwrap();
++    bytes
++}
++fn tail(d: &common::Dir, index: usize, bytes: &[u8]) {
++    let mut f = fs::File::options()
++        .append(true)
++        .open(segment(d, index))
++        .unwrap();
++    f.write_all(bytes).unwrap();
++    f.sync_all().unwrap();
++}
++
++#[test]
++fn rotation_preserves_issuer_but_never_expands_a_commit_proof() {
++    let (d, mut w) = fresh("orders-authority");
++    let mut places = w.outbox::<PlaceOrder>();
++    let mut cancels = w.outbox::<CancelOrder>();
++    places.queue(public(&mut w, 1).unwrap()).unwrap();
++    let old = w.commit().unwrap().unwrap();
++    w.rotate_segment().unwrap();
++    assert!(w.commit().unwrap().is_none()); // SegmentStart is not application authority.
++    places.queue(private(&mut w, 2, [2; 32]).unwrap()).unwrap();
++    let cancel_bytes = br#"{"orderID":"fixture"}"#.to_vec();
++    let cancel = Cancel::new(
++        Target::OrderHash(sha256(&1u64.to_be_bytes())),
++        Some(cancel_bytes.clone()),
++    )
++    .unwrap();
++    cancels
++        .queue(w.append_cancel(0, 0, cancel).unwrap())
++        .unwrap();
++    assert!(w.rotate_segment().is_err());
++    assert!(w.journal_reader().is_err());
++    let first = places.release(&old).unwrap();
++    assert_eq!(first.len(), 1);
++    assert_eq!(
++        first.into_iter().next().unwrap().into_request().3,
++        fixtures::signed(OrderType::Fok, 0)
++    );
++    assert!(places.release(&old).unwrap().is_empty());
++    assert!(cancels.release(&old).unwrap().is_empty());
++    let (_other, mut foreign) = fresh("orders-wrong-issuer");
++    foreign.append(6, 0, 0, b"foreign").unwrap();
++    assert_eq!(
++        places.release(&foreign.commit().unwrap().unwrap()).err(),
++        Some(pm_journal::ReleaseError::WrongWriter)
++    );
++    assert_eq!(
++        places.queue(public(&mut foreign, 3).unwrap()),
++        Err(pm_journal::QueueError::WrongWriter)
++    );
++    let proof = w.commit().unwrap().unwrap();
++    assert_eq!((proof.first_seq(), proof.last_seq()), (4, 5));
++    assert_eq!(
++        places
++            .release(&proof)
++            .unwrap()
++            .into_iter()
++            .next()
++            .unwrap()
++            .into_request()
++            .3,
++        fixtures::signed(OrderType::Fok, 0)
++    );
++    assert_eq!(
++        cancels
++            .release(&proof)
++            .unwrap()
++            .into_iter()
++            .next()
++            .unwrap()
++            .into_request()
++            .3,
++        cancel_bytes
++    );
++    assert!(places.release(&proof).unwrap().is_empty());
++    assert!(cancels.release(&proof).unwrap().is_empty());
++    let before = rows(&w);
++    let receipt = pm_journal::decode_prepared_receipt(&before[3].2).unwrap();
++    assert_eq!(
++        receipt.request_sha256(),
++        &sha256(&fixtures::signed(OrderType::Fok, 0))
++    );
++    assert!(!String::from_utf8_lossy(&before[3].2).contains(fixtures::SIG));
++    w.rotate_segment().unwrap();
++    places.queue(public(&mut w, 4).unwrap()).unwrap(); // Lost, uncommitted process-local work.
++    drop(w);
++    let mut w = reopen(&d);
++    assert_eq!(rows(&w)[..before.len()], before);
++    assert_eq!(public(&mut w, 1).err(), Some(J::DuplicateIntent));
++    assert_eq!(private(&mut w, 2, [9; 32]).err(), Some(J::DuplicateIntent));
++    assert_eq!(private(&mut w, 5, [2; 32]).err(), Some(J::DuplicateHash));
++    let pending = public(&mut w, 4).unwrap();
++    let mut recovered = w.outbox::<PlaceOrder>();
++    let proof = w.commit().unwrap().unwrap();
++    assert!(recovered.release(&proof).unwrap().is_empty());
++    recovered.queue(pending).unwrap();
++    assert_eq!(recovered.release(&proof).unwrap().len(), 1);
++    assert!(places.release(&proof).is_err());
++    w.rotate_segment().unwrap(); // Reopened with a different run ID.
++    drop(w);
++    assert_eq!(reopen(&d).journal_segments(), 4);
++}
++
++#[test]
++fn cut_in_second_segment_retains_backup_identity_and_hold_after_rotation() {
++    let (d, mut w) = fresh("orders-cut-held");
++    public(&mut w, 1).unwrap();
++    w.commit().unwrap();
++    w.rotate_segment().unwrap();
++    let kept = fs::read(segment(&d, 1)).unwrap();
++    public(&mut w, 2).unwrap();
++    w.commit().unwrap();
++    drop(w);
++    let first = fs::read(segment(&d, 0)).unwrap();
++    let manifest = fs::read(d.0.join("order-chain.manifest")).unwrap();
++    let mut damaged = fs::read(segment(&d, 1)).unwrap();
++    let len = damaged.len() - kept.len() - pm_codec::HEADER_LEN;
++    damaged[kept.len() + 4..kept.len() + 8]
++        .copy_from_slice(&(u32::try_from(len).unwrap() + 50).to_le_bytes());
++    fs::write(segment(&d, 1), &damaged).unwrap();
++    let (mut w, report) = Writer::open_segmented_live(&d.0, 8, LiveBound::KnownOnDisk).unwrap();
++    let cut = report.cut.unwrap();
++    assert_eq!(
++        (cut.segment, cut.at, cut.len),
++        (
++            1,
++            u64::try_from(kept.len()).unwrap(),
++            u64::try_from(damaged.len() - kept.len()).unwrap()
++        )
++    );
++    assert_eq!(fs::read(&cut.backup).unwrap(), damaged);
++    assert_eq!(cut.backup_sha256, sha256(&damaged));
++    assert_eq!(fs::read(segment(&d, 0)).unwrap(), first);
++    assert_eq!(fs::read(segment(&d, 1)).unwrap(), kept);
++    assert_eq!(
++        fs::read(d.0.join("order-chain.manifest")).unwrap(),
++        manifest
++    );
++    assert!(report.placement_hold.is_some());
++    assert_eq!(public(&mut w, 2).err(), Some(J::DuplicateIntent));
++    assert_eq!(
++        private(&mut w, 3, sha256(&2u64.to_be_bytes())).err(),
++        Some(J::DuplicateHash)
++    );
++    w.rotate_segment().unwrap();
++    w.append(6, 0, 0, b"reconciliation remains usable").unwrap();
++    let proof = w.commit().unwrap().unwrap();
++    assert!(w.outbox::<PlaceOrder>().release(&proof).unwrap().is_empty());
++    drop(w);
++    let mut w = reopen(&d);
++    assert_eq!(
++        pm_journal::query_placement_hold(&d.0).unwrap().unwrap().cut,
++        cut
++    );
++    assert_eq!(public(&mut w, 2).err(), Some(J::DuplicateIntent));
++    drop(w);
++    // A later cut has a smaller offset, but must be the reported latest hold.
++    tail(&d, 2, b"PMJ1");
++    let (w, report) = Writer::open_segmented_live(&d.0, 9, LiveBound::KnownOnDisk).unwrap();
++    assert_eq!(report.placement_hold.unwrap().cut.segment, 2);
++    drop(w);
++    let mut w = reopen(&d);
++    assert_eq!(public(&mut w, 2).err(), Some(J::DuplicateIntent));
++    assert_eq!(fs::read(&cut.backup).unwrap(), damaged);
++}
+diff --git a/crates/pm-journal/tests/order_segments/boundaries.rs b/crates/pm-journal/tests/order_segments/boundaries.rs
+new file mode 100644
+index 0000000..970911e
+--- /dev/null
++++ b/crates/pm-journal/tests/order_segments/boundaries.rs
+@@ -0,0 +1,77 @@
++//! Actual 64 MiB files exercise reservation before an entire 4 MiB round.
++use super::*;
++const MIB: u64 = 1 << 20;
++fn fill(w: &mut Writer, target: u64) {
++    while w.journal_bytes().unwrap() < target {
++        let left = target - w.journal_bytes().unwrap();
++        let frame_len = left.min(MIB);
++        assert!(frame_len >= u64::try_from(pm_codec::HEADER_LEN).unwrap());
++        let payload = vec![0xab; usize::try_from(frame_len).unwrap() - pm_codec::HEADER_LEN];
++        w.append(13, 0, 0, &payload).unwrap();
++        w.commit().unwrap().unwrap();
++    }
++}
++#[test]
++fn real_capacity_keeps_whole_round_and_validates_before_rotation() {
++    let (d, mut w) = fresh("orders-real-capacity");
++    public(&mut w, 1).unwrap();
++    w.commit().unwrap().unwrap();
++    fill(&mut w, 60 * MIB);
++    let before = w.journal_bytes().unwrap();
++    let payload = vec![1; usize::try_from(MIB).unwrap() - pm_codec::HEADER_LEN];
++    let seq = w.append(13, 0, 0, &payload).unwrap();
++    for _ in 0..3 {
++        w.append(13, 0, 0, &payload).unwrap();
++    }
++    assert_eq!(w.append(13, 0, 0, b"x"), Err(J::RoundFull));
++    assert!(w.rotate_segment().is_err());
++    assert_eq!(w.journal_segments(), 1);
++    assert_eq!(fs::metadata(segment(&d, 0)).unwrap().len(), before);
++    let commit = w.commit().unwrap().unwrap();
++    assert_eq!((commit.first_seq(), commit.last_seq()), (seq, seq + 3));
++    assert_eq!(fs::metadata(segment(&d, 0)).unwrap().len(), 64 * MIB);
++    assert_eq!(w.append(3, 0, 0, b"bypass"), Err(J::WrongKind));
++    assert_eq!(
++        w.append(13, 0, 0, &vec![0; usize::try_from(MIB).unwrap() + 1]),
++        Err(J::PayloadTooBig)
++    );
++    assert_eq!(w.journal_segments(), 1);
++    assert!(!d.0.join("order-chain.manifest").exists());
++    assert_eq!(public(&mut w, 1).err(), Some(J::DuplicateIntent));
++    assert_eq!(w.journal_segments(), 1);
++    let mut outbox = w.outbox::<PlaceOrder>();
++    let pending = public(&mut w, 2).unwrap();
++    assert_eq!(pending.seq(), commit.last_seq() + 2);
++    assert_eq!(w.journal_segments(), 2);
++    outbox.queue(pending).unwrap();
++    assert!(outbox.release(&commit).unwrap().is_empty());
++    let proof = w.commit().unwrap().unwrap();
++    assert_eq!(outbox.release(&proof).unwrap().len(), 1);
++    let first_hash = sha256(&fs::read(segment(&d, 0)).unwrap());
++    drop(w);
++    let mut w = reopen(&d);
++    assert_eq!(w.journal_segments(), 2);
++    assert_eq!(public(&mut w, 1).err(), Some(J::DuplicateIntent));
++    assert_eq!(public(&mut w, 2).err(), Some(J::DuplicateIntent));
++    assert_eq!(sha256(&fs::read(segment(&d, 0)).unwrap()), first_hash);
++}
++
++#[test]
++fn oversized_legacy_first_file_is_preserved_and_rotated_on_next_round() {
++    let (d, mut w) = common::fresh("orders-legacy-oversize");
++    fill(&mut w, 65 * MIB);
++    drop(w);
++    let original = sha256(&fs::read(segment(&d, 0)).unwrap());
++    let w = reopen(&d);
++    assert_eq!(w.journal_segments(), 1);
++    assert!(!d.0.join("order-chain.manifest").exists());
++    drop(w); // Read-only open did not migrate.
++    let mut w = reopen(&d);
++    public(&mut w, 1).unwrap();
++    w.commit().unwrap().unwrap();
++    assert_eq!(w.journal_segments(), 2);
++    assert_eq!(fs::metadata(segment(&d, 0)).unwrap().len(), 65 * MIB);
++    drop(w);
++    assert_eq!(reopen(&d).journal_segments(), 2);
++    assert_eq!(sha256(&fs::read(segment(&d, 0)).unwrap()), original);
++}
+diff --git a/crates/pm-journal/tests/order_segments/corruption.rs b/crates/pm-journal/tests/order_segments/corruption.rs
+new file mode 100644
+index 0000000..e2e8798
+--- /dev/null
++++ b/crates/pm-journal/tests/order_segments/corruption.rs
+@@ -0,0 +1,164 @@
++//! Rejection must leave malformed histories intact; replay checks sealed hashes.
++use super::*;
++use std::io::{ErrorKind, Read};
++
++#[test]
++fn corrupted_chains_are_refused_without_cut_or_manifest_changes() {
++    for fault in [
++        "sealed-truncate",
++        "sealed-crc",
++        "active-crc",
++        "seq-gap",
++        "hidden-frame",
++        "missing",
++        "extra",
++        "symlink",
++        "wrong-manifest",
++        "bad-manifest",
++        "bad-link",
++        "payload",
++        "duplicate-id",
++        "cancel",
++    ] {
++        let (d, mut w) = fresh(&format!("orders-corrupt-{fault}"));
++        public(&mut w, 1).unwrap();
++        w.commit().unwrap();
++        let payload = rows(&w)[1].2.clone();
++        w.rotate_segment().unwrap();
++        w.append(6, 0, 0, b"active").unwrap();
++        w.commit().unwrap();
++        drop(w);
++        match fault {
++            "sealed-truncate" => fs::File::options()
++                .write(true)
++                .open(segment(&d, 0))
++                .unwrap()
++                .set_len(50)
++                .unwrap(),
++            "sealed-crc" | "active-crc" => {
++                let index = usize::from(fault == "active-crc");
++                let mut bytes = fs::read(segment(&d, index)).unwrap();
++                *bytes.last_mut().unwrap() ^= 1;
++                fs::write(segment(&d, index), bytes).unwrap();
++            }
++            "seq-gap" => tail(&d, 1, &frame(6, 6, b"gap")),
++            "hidden-frame" => {
++                tail(&d, 1, b"PMJ1garbage");
++                tail(&d, 1, &frame(6, 6, b"hidden"));
++            }
++            "missing" => fs::remove_file(segment(&d, 0)).unwrap(),
++            "extra" => fs::write(segment(&d, 2), b"invalid orphan").unwrap(),
++            "symlink" => {
++                fs::remove_file(segment(&d, 1)).unwrap();
++                std::os::unix::fs::symlink(segment(&d, 0), segment(&d, 1)).unwrap();
++            }
++            "wrong-manifest" => fs::rename(
++                d.0.join("order-chain.manifest"),
++                d.0.join("fact-chain.manifest"),
++            )
++            .unwrap(),
++            "bad-manifest" => tail_manifest(&d),
++            "bad-link" => {
++                let bytes = fs::read(segment(&d, 1)).unwrap();
++                let first = pm_codec::decode_at(&bytes, 0).unwrap();
++                let mut payload = first.payload.to_vec();
++                *payload.last_mut().unwrap() = if *payload.last().unwrap() == b'0' {
++                    b'1'
++                } else {
++                    b'0'
++                };
++                let mut changed = frame(3, 1024, &payload);
++                changed.extend_from_slice(&bytes[first.total_len()..]);
++                fs::write(segment(&d, 1), changed).unwrap();
++            }
++            "payload" => {
++                tail(&d, 1, &frame(5, 3, b"intent_id=oops"));
++                tail(&d, 1, b"PMJ1");
++            }
++            "duplicate-id" => tail(&d, 1, &frame(5, 3, &payload)),
++            "cancel" => tail(&d, 1, &frame(5, 8, b"invalid")),
++            _ => panic!("unknown fault"),
++        }
++        let before = snapshot(&d);
++        assert!(
++            Writer::open_segmented_live(&d.0, 7, LiveBound::KnownOnDisk).is_err(),
++            "{fault}"
++        );
++        assert_eq!(snapshot(&d), before, "{fault}");
++    }
++}
++fn tail_manifest(d: &common::Dir) {
++    fs::OpenOptions::new()
++        .append(true)
++        .open(d.0.join("order-chain.manifest"))
++        .unwrap()
++        .write_all(b"extra")
++        .unwrap();
++}
++
++#[test]
++fn orphan_with_facts_or_a_torn_predecessor_is_not_adopted() {
++    for fault in ["facts", "predecessor"] {
++        let (d, mut w) = fresh(&format!("orders-orphan-{fault}"));
++        w.append(6, 0, 0, b"one").unwrap();
++        w.commit().unwrap();
++        w.rotate_segment().unwrap();
++        if fault == "facts" {
++            w.append(6, 0, 0, b"unpublished").unwrap();
++            w.commit().unwrap();
++        }
++        drop(w);
++        fs::remove_file(d.0.join("order-chain.manifest")).unwrap();
++        if fault == "predecessor" {
++            tail(&d, 0, b"PMJ1");
++        }
++        let before = snapshot(&d);
++        assert!(Writer::open_segmented_live(&d.0, 7, LiveBound::KnownOnDisk).is_err());
++        assert_eq!(snapshot(&d), before);
++    }
++}
++
++#[test]
++fn replay_rechecks_sealed_hash_and_poisoned_reader_cannot_resume() {
++    let (d, mut w) = fresh("orders-reader-hash");
++    w.append(6, 0, 0, b"old").unwrap();
++    w.commit().unwrap();
++    w.rotate_segment().unwrap();
++    let mut reader = w.journal_reader().unwrap();
++    let mut bytes = fs::read(segment(&d, 0)).unwrap();
++    let first = pm_codec::decode_at(&bytes, 0).unwrap().total_len();
++    // Same length, sequence and valid CRC; only the sealed SHA reveals this change.
++    bytes.truncate(first);
++    bytes.extend(frame(2, 6, b"new"));
++    fs::write(segment(&d, 0), bytes).unwrap();
++    assert_eq!(
++        reader.read_to_end(&mut Vec::new()).unwrap_err().kind(),
++        ErrorKind::InvalidData
++    );
++    assert_eq!(
++        reader.read(&mut [0; 1]).unwrap_err().kind(),
++        ErrorKind::InvalidData
++    );
++}
++
++#[test]
++fn order_fact_and_legacy_openers_do_not_cross_published_formats() {
++    let (d, mut w) = fresh("orders-format-isolation");
++    w.rotate_segment().unwrap();
++    drop(w);
++    let before = snapshot(&d);
++    assert!(Writer::open_live(&d.0, 7, LiveBound::KnownOnDisk).is_err());
++    assert!(pm_journal::SegmentedWriter::open(&d.0, 7, LiveBound::KnownOnDisk).is_err());
++    assert_eq!(snapshot(&d), before);
++    let d = common::dir("facts-format-isolation");
++    let (mut w, _) = pm_journal::SegmentedWriter::open(&d.0, 7, LiveBound::Fresh).unwrap();
++    w.rotate().unwrap();
++    drop(w);
++    let before = snapshot(&d);
++    assert!(Writer::open_segmented_live(&d.0, 7, LiveBound::KnownOnDisk).is_err());
++    assert_eq!(snapshot(&d), before);
++    assert!(matches!(
++        Writer::open_segmented_live(&d.0, 7, LiveBound::Fresh),
++        Err(SegmentError::Open(_))
++    ));
++}
+diff --git a/crates/pm-journal/tests/order_segments_kill.rs b/crates/pm-journal/tests/order_segments_kill.rs
+new file mode 100644
+index 0000000..1c46d93
+--- /dev/null
++++ b/crates/pm-journal/tests/order_segments_kill.rs
+@@ -0,0 +1,151 @@
++//! Kill a separate owner at each order-chain publication/repair durability boundary.
++#![cfg(feature = "test-crash-hook")]
++#![allow(
++    clippy::unwrap_used,
++    clippy::disallowed_macros,
++    clippy::disallowed_methods,
++    clippy::disallowed_types,
++    clippy::indexing_slicing,
++    clippy::arithmetic_side_effects,
++    clippy::panic
++)]
++use pm_journal::{self, LiveBound, Prepared, Writer};
++use pm_types::PlaceOrder;
++use std::{
++    fs,
++    io::Write,
++    os::unix::process::ExitStatusExt,
++    path::Path,
++    process::Command,
++    time::{Duration, Instant},
++};
++#[allow(dead_code)]
++mod common;
++#[allow(dead_code)]
++#[path = "common/prepared.rs"]
++mod fixtures;
++
++fn prepared(w: &mut Writer, id: u64) -> pm_journal::Pending<PlaceOrder> {
++    let (p, r) = fixtures::prepared(id);
++    w.append_prepared(0, 0, p, &r).unwrap()
++}
++fn kill_at(dir: &Path, hook: &str, stage: &str) {
++    let mut child = Command::new(std::env::current_exe().unwrap())
++        .args(["--exact", "order_chain_crash_child", "--nocapture"])
++        .env("PM_ORDER_CHAIN_TEST_DIR", dir)
++        .env(hook, stage)
++        .spawn()
++        .unwrap();
++    let deadline = Instant::now() + Duration::from_secs(30);
++    let status = loop {
++        if let Some(status) = child.try_wait().unwrap() {
++            break status;
++        }
++        if Instant::now() > deadline {
++            child.kill().unwrap();
++            child.wait().unwrap();
++            panic!("{stage} timeout");
++        }
++        std::thread::sleep(Duration::from_millis(10));
++    };
++    assert_eq!(status.signal(), Some(9), "{stage}");
++}
++#[test]
++fn order_chain_crash_child() {
++    let Some(dir) = std::env::var_os("PM_ORDER_CHAIN_TEST_DIR") else {
++        return;
++    };
++    let (mut w, _) =
++        Writer::open_segmented_live(Path::new(&dir), 9, LiveBound::KnownOnDisk).unwrap();
++    let mut outbox = w.outbox::<PlaceOrder>();
++    outbox.queue(prepared(&mut w, 10)).unwrap();
++    w.commit().unwrap().unwrap();
++    // The committed request is deliberately not sent before the owner dies.
++    w.rotate_segment().unwrap();
++    panic!("expected crash hook");
++}
++#[test]
++fn killed_publications_retain_all_prepared_identities_without_reissuing_permits() {
++    for prior in [false, true] {
++        for stage in [
++            "old-sync",
++            "segment-sync",
++            "segment-link",
++            "manifest-sync",
++            "manifest-rename",
++            "manifest-directory-sync",
++        ] {
++            let d = common::dir(&format!("orders-kill-{prior}-{stage}"));
++            let (mut w, _) = Writer::open_segmented_live(&d.0, 7, LiveBound::Fresh).unwrap();
++            prepared(&mut w, 1);
++            w.commit().unwrap();
++            if prior {
++                w.rotate_segment().unwrap();
++            }
++            drop(w);
++            kill_at(&d.0, "PM_JOURNAL_TEST_CHAIN_CRASH_AFTER", stage);
++            let (mut w, report) =
++                Writer::open_segmented_live(&d.0, 10, LiveBound::KnownOnDisk).unwrap();
++            assert!(report.placement_hold.is_none());
++            for id in [1, 10] {
++                let (p, r) = fixtures::prepared(id);
++                assert_eq!(
++                    w.append_prepared(0, 0, p, &r).err(),
++                    Some(pm_journal::JournalError::DuplicateIntent)
++                );
++            }
++            let mut reader = pm_journal::FrameReader::new(w.journal_reader().unwrap());
++            let mut ids = Vec::new();
++            let mut seq = 0;
++            while let Some(row) = reader.next_record().unwrap() {
++                seq += 1;
++                assert_eq!(row.header.seq, seq);
++                if row.header.kind == 3 {
++                    ids.push(
++                        pm_journal::decode_prepared(row.payload)
++                            .unwrap()
++                            .intent_id()
++                            .get(),
++                    );
++                }
++            }
++            assert_eq!(ids, [1, 10]);
++            drop(reader);
++            w.append(6, 0, 0, b"new owner").unwrap();
++            let proof = w.commit().unwrap().unwrap();
++            assert!(w.outbox::<PlaceOrder>().release(&proof).unwrap().is_empty());
++            w.rotate_segment().unwrap();
++            drop(w);
++            assert!(Writer::open_segmented_live(&d.0, 11, LiveBound::KnownOnDisk).is_ok());
++        }
++    }
++    for stage in ["backup", "note", "truncate"] {
++        let d = common::dir(&format!("orders-cut-kill-{stage}"));
++        let (mut w, _) = Writer::open_segmented_live(&d.0, 7, LiveBound::Fresh).unwrap();
++        prepared(&mut w, 1);
++        w.commit().unwrap();
++        w.rotate_segment().unwrap();
++        prepared(&mut w, 2);
++        w.commit().unwrap();
++        drop(w);
++        let path = d.0.join("seg-00000000000000000002.pmj");
++        let good = fs::read(&path).unwrap();
++        fs::OpenOptions::new()
++            .append(true)
++            .open(&path)
++            .unwrap()
++            .write_all(b"PMJ1")
++            .unwrap();
++        let damaged = fs::read(&path).unwrap();
++        kill_at(&d.0, "PM_JOURNAL_TEST_CRASH_AFTER", stage);
++        let (mut w, report) =
++            Writer::open_segmented_live(&d.0, 10, LiveBound::KnownOnDisk).unwrap();
++        let cut = report.placement_hold.unwrap().cut;
++        assert_eq!(cut.segment, 1);
++        assert_eq!(fs::read(cut.backup).unwrap(), damaged);
++        assert_eq!(fs::read(path).unwrap(), good);
++        w.append(6, 0, 0, b"reconcile").unwrap();
++        let proof = w.commit().unwrap().unwrap();
++        assert!(w.outbox::<PlaceOrder>().release(&proof).unwrap().is_empty());
++    }
++}
+diff --git a/scripts/measure_order_segments.py b/scripts/measure_order_segments.py
+new file mode 100644
+index 0000000..bc7b323
+--- /dev/null
++++ b/scripts/measure_order_segments.py
+@@ -0,0 +1,119 @@
++#!/usr/bin/env python3
++"""Seal a copied stopped account; verify replay, old-reader refusal and held repair.
++
++Use the same exact INFO reference and 60-second deadline as unsegmented recovery.
++No credentials, live peers, history rewrites or source-account changes are used.
++"""
++import argparse
++import hashlib
++import json
++import os
++import platform
++import shutil
++import signal
++import subprocess
++import tempfile
++import time
++from pathlib import Path
++
++
++def digest(path):
++    value = hashlib.sha256()
++    with path.open('rb') as source:
++        while block := source.read(65536):
++            value.update(block)
++    return value.hexdigest()
++
++
++def files(path):
++    return {str(p.relative_to(path)): digest(p) for p in sorted(path.rglob('*'))
++            if p.is_file() and p.name != 'LOCK'}
++
++
++p = argparse.ArgumentParser(description=__doc__)
++for name in ['binary', 'previous-binary', 'account', 'reference', 'output']:
++    p.add_argument('--' + name, type=Path, required=True)
++a = p.parse_args()
++if a.output.exists():
++    p.error('output directory must be new')
++before = files(a.account)
++expected = a.reference.read_bytes()
++a.output.mkdir(parents=True)
++report = dict(platform=platform.platform(), timeout_seconds=60,
++              cache='warm filesystem; no concurrent builds or profilers',
++              binary_sha256=digest(a.binary), previous_sha256=digest(a.previous_binary),
++              reference_sha256=digest(a.reference), source_files=before, runs=[])
++
++
++def save():
++    (a.output / 'results.json').write_text(json.dumps(report, indent=2) + '\n')
++
++
++def run(label, command, binary=None, success=True, exact=False):
++    binary = binary or a.binary
++    args = [str(binary.resolve()), command, str(account)]
++    if Path('/usr/bin/time').exists():
++        args = ['/usr/bin/time', '-l' if platform.system() == 'Darwin' else '-v',
++                '-o', str(a.output / (label + '.time')), *args]
++    stdout, stderr = a.output / (label + '.json'), a.output / (label + '.stderr')
++    with stdout.open('wb') as out, stderr.open('wb') as err:
++        start = time.perf_counter()
++        child = subprocess.Popen(args, stdout=out, stderr=err, start_new_session=True)
++        timed_out = False
++        try:
++            child.wait(timeout=60)
++        except subprocess.TimeoutExpired:
++            timed_out = True
++        finally:
++            if child.poll() is None:
++                os.killpg(child.pid, signal.SIGKILL)
++                child.wait()
++        elapsed = time.perf_counter() - start
++    row = dict(label=label, command=command, seconds=elapsed, returncode=child.returncode,
++               timeout=timed_out, stdout_sha256=digest(stdout))
++    row['matches_reference'] = stdout.read_bytes() == expected if exact else None
++    report['runs'].append(row)
++    save()
++    print(json.dumps(row), flush=True)
++    if timed_out or ((child.returncode == 0) != success) or (exact and not row['matches_reference']):
++        raise SystemExit('command failed, exceeded deadline, or changed semantic output')
++    return json.loads(stdout.read_bytes()) if success else None
++
++
++with tempfile.TemporaryDirectory(prefix='pm-order-segments-') as directory:
++    account = Path(directory) / 'account'
++    shutil.copytree(a.account, account)
++    stats = run('seal', 'journal-rotate')
++    assert stats['segments'] == 2 and not stats['placement_hold']
++    chain = files(account)
++    assert all(chain[name] == value for name, value in before.items())
++    run('info', 'info', exact=True)
++    run('resimulate', 'auto-resimulate', exact=True)
++    assert files(account) == chain
++    run('old-reader', 'info', binary=a.previous_binary, success=False)
++    assert files(account) == chain
++    active = account / 'seg-00000000000000000002.pmj'
++    intact = active.read_bytes()
++    with active.open('ab') as out:
++        out.write(b'PMJ1')
++    damaged = active.read_bytes()
++    repaired = run('repair', 'info')
++    assert repaired['placement_hold']
++    repaired['placement_hold'] = False
++    assert repaired == json.loads(expected)
++    assert active.read_bytes() == intact
++    backups = list((account / 'backup').glob('*.cut-*'))
++    assert any(p.read_bytes() == damaged for p in backups if p.is_file())
++    stats = run('held-seal', 'journal-rotate')
++    assert stats['segments'] == 3 and stats['placement_hold']
++    stats = run('held-reopen', 'journal-info')
++    assert stats['segments'] == 3 and stats['placement_hold']
++    run('held-resimulate', 'auto-resimulate', exact=True)
++    final_files = files(account)
++    assert all(final_files[name] == value for name, value in before.items())
++    report.update(sealed_replay_identical=True, old_reader_refused_without_mutation=True,
++                  active_repair_exact_backup=True, hold_survived_rotation=True,
++                  final_files=final_files)
++assert files(a.account) == before
++report['source_unchanged'] = True
++save()
+diff --git a/scripts/smoke_configured_account.py b/scripts/smoke_configured_account.py
+index acd7cbb..cce63cc 100644
+--- a/scripts/smoke_configured_account.py
++++ b/scripts/smoke_configured_account.py
+@@ -27,6 +27,10 @@ parser.add_argument("--balances", action="store_true", help="Also exercise final
+ parser.add_argument("--authorizations", action="store_true", help="Also check the fixed ERC-1271 challenge and finite exchange/adapter allowances")
+ parser.add_argument("--session-key", action="store_true", help="Exercise format 5 with an independently signed session-key oracle")
+ parser.add_argument("--clock", action="store_true", help="Qualify public server time and use fresh leases for authenticated commands")
++parser.add_argument("--binary", type=Path, help="Engine binary (defaults to target/release/pm-engine)")
++parser.add_argument("--mock-binary", type=Path, help="Independent mock binary")
++parser.add_argument("--segments", action="store_true", help="Seal between authenticated placement, recovery, cancellation and settlement")
++parser.add_argument("--previous-binary", type=Path, help="Check clean legacy parity and refusal of published order chains")
+ options = parser.parse_args()
+ AUTH, BALANCES = options.authenticated, options.balances
+ AUTHORIZATIONS = options.authorizations
+@@ -40,10 +44,14 @@ if SESSION and not AUTHORIZATIONS:
+     parser.error("--session-key requires --authenticated --balances --authorizations")
+ if CLOCK and not AUTH:
+     parser.error("--clock requires --authenticated")
++if options.segments and not AUTH:
++    parser.error("--segments requires --authenticated")
++if options.previous_binary and not options.segments:
++    parser.error("--previous-binary requires --segments")
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-ENGINE = ROOT / "target/release/pm-engine"
+-MOCK = ROOT / "target/release/pm-mock-exchange"
++ENGINE = options.binary.resolve() if options.binary else ROOT / "target/release/pm-engine"
++MOCK = options.mock_binary.resolve() if options.mock_binary else ROOT / "target/release/pm-mock-exchange"
+ vectors = json.loads((ROOT / "docs/evidence/signing/identity_vectors.json").read_text())
+ vector = next(v for v in vectors["orders"] if v["name"] == "ordinary_neg_buy")
+ identity = dict(protocol_version=2, chain_id=137, exchange=vector["exchange"],
+@@ -88,6 +96,25 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
+                 check=True, timeout=10, env=env)
+             return json.loads(reply.stdout)
+ 
++        seals = []
++
++        def journal_hashes():
++            return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
++                    for p in (work / "journal").iterdir() if p.is_file() and p.name != "LOCK"}
++
++        def seal():
++            if not options.segments:
++                return
++            before, hashes = run("info"), journal_hashes()
++            view = run("journal-rotate")
++            after = journal_hashes()
++            assert all(after[name] == digest for name, digest in hashes.items()
++                       if name.endswith(".pmj"))
++            assert view["segments"] == len(list((work / "journal").glob("*.pmj")))
++            assert view["bytes"] == sum(p.stat().st_size for p in (work / "journal").glob("*.pmj"))
++            assert run("info") == before
++            seals.append(view)
++
+         counts = dict(auth=0, rpc=0, balances=0, authorizations=0, clock=0)
+         counts_lock = threading.Lock()
+         order_calls, signatures = [], []
+@@ -279,6 +306,10 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
+         account_file.write_text(json.dumps(identity))
+         opened = run("init-clob", "10000000", "1234", str(account_file), str(work / "clob.json")) if AUTH else run("init-account", "10000000", "1234", str(account_file))
+         assert opened["account"] == identity and opened["accounting_version"] == account_version
++        if options.previous_binary:
++            old = subprocess.run([str(options.previous_binary.resolve()), "info", str(work / "journal")],
++                                 capture_output=True, text=True, check=True, timeout=10)
++            assert json.loads(old.stdout) == opened
+         if CLOCK:
+             # Public time qualification must not need either credential file.
+             key_file.unlink()
+@@ -310,14 +341,18 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
+         order = json.loads((ROOT / "examples/loopback-buy.json").read_text())
+         order["cash_fee_cap"] = 100000
+         (work / "input.json").write_text(json.dumps(order))
++        seal()
+         placed = run("place-clob" if AUTH else "place", str(work / "input.json"))
+         if AUTHORIZATIONS:
+             assert placed["available_cash_micros"] == 700000
+             permission_budgets["after_prepared"] = placed["available_cash_micros"]
+         key_file.unlink()
+         account_file.unlink()
++        seal()
+         run("recover-clob" if AUTH else "recover")
++        seal()
+         progress = run("cancel-clob" if AUTH else "cancel", "1")
++        seal()
+         order_hash = progress["orders"][0]["hash"]
+         if SESSION:
+             assert order_hash == next(v["order_digest"] for v in session_vectors["rows"] if v["name"] == "release_smoke")
+@@ -380,7 +415,14 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
+             worker.join(timeout=3)
+         servers.clear()
+         assert run("info") == booked
+-        segment = (work / "journal/seg-00000000000000000001.pmj").read_bytes()
++        seal()
++        if options.previous_binary:
++            before = journal_hashes()
++            old = subprocess.run([str(options.previous_binary.resolve()), "info", str(work / "journal")],
++                                 capture_output=True, text=True, timeout=10)
++            assert old.returncode != 0 and not old.stdout
++            assert journal_hashes() == before
++        segment = b"".join(p.read_bytes() for p in sorted((work / "journal").glob("*.pmj")))
+         canaries = [credentials[f] for f in ("api_key", "api_secret", "passphrase")]
+         canaries += [key[2:], str(key_dir)] + signatures
+         canaries += [value.removeprefix("0x") for value in signatures]
+@@ -389,7 +431,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
+         posts = sum(line.startswith("ATTEMPT\tPOST\t/order\t") for line in (work / "venue-log").read_text().splitlines())
+         assert posts == 1
+         assert not AUTH or (order_calls.count("POST") == 1 and order_calls.count("DELETE") == 1 and order_calls.count("GET") >= 1)
+-        result = dict(accounting_version=account_version, signature_type=3, exchange="neg-risk", default_release=True,
++        result = dict(accounting_version=account_version, signature_type=3, exchange="neg-risk", default_release=options.binary is None,
+             python_hmac_verified=True, authenticated_order_calls=len(order_calls), auth_reads=counts["auth"], rpc_reads=counts["rpc"], cash_micros=7970000,
+             inventory_micros=5000000, fees_micros=30000, posts=posts, offline_replay_identical=True,
+             balance_reads=counts["balances"], balance_gate_exercised=BALANCES,
+@@ -405,6 +447,14 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-account-smoke-") as directory:
+             result.update(public_clock_reads=counts["clock"], clock_gate_exercised=True,
+                           corrected_authentication_time=True, clock_qualification_without_credentials=True,
+                           binary_sha256=hashlib.sha256(ENGINE.read_bytes()).hexdigest())
++        if options.segments:
++            assert len(seals) == 5 and seals[-1]["segments"] == 6
++            result.update(seals=seals, segmented_money_replay_identical=True,
++                          legacy_parity_and_chain_refusal=bool(options.previous_binary),
++                          binary_sha256=hashlib.sha256(ENGINE.read_bytes()).hexdigest(),
++                          previous_sha256=hashlib.sha256(options.previous_binary.read_bytes()).hexdigest()
++                          if options.previous_binary else None,
++                          journal_hashes=journal_hashes())
+         print(json.dumps(result))
+     finally:
+         for server, worker in servers:
+diff --git a/scripts/smoke_paired_log.py b/scripts/smoke_paired_log.py
+index 975ab42..8185499 100644
+--- a/scripts/smoke_paired_log.py
++++ b/scripts/smoke_paired_log.py
+@@ -20,10 +20,13 @@ import time
+ p = argparse.ArgumentParser(description=__doc__)
+ p.add_argument('--binary', type=Path, default=Path('target/release/pm-engine'))
+ p.add_argument('--legacy-binary', type=Path)
++p.add_argument('--cross-read', action='store_true', help='Require the legacy binary to read the final fact chain')
+ p.add_argument('--output', type=Path)
+ p.add_argument('--long', action='store_true')
+ p.add_argument('--crash', action='store_true')
+ args = p.parse_args()
++if args.cross_read and not args.legacy_binary:
++    p.error('--cross-read requires --legacy-binary')
+ engine = args.binary.resolve()
+ repo = Path(__file__).resolve().parents[1]
+ 
+@@ -131,6 +134,10 @@ with tempfile.TemporaryDirectory(prefix='pm-paired-log-') as temporary:
+     assert invoke('paired-apply',journal,prefix)==final
+     assert files(journal)==before and before[sealed_name]==sealed_hash
+     assert invoke('paired-resim',journal)['state_sha256']==final['state_sha256']
++    if args.cross_read:
++        assert invoke('paired-info',journal,binary=legacy)==final
++        assert invoke('paired-resim',journal,binary=legacy)['state_sha256']==final['state_sha256']
++        assert files(journal)==before
+     sizes={f.name:f.stat().st_size for f in journal.glob('*.pmj')}
+     assert len(sizes)==final['journal']['segments']
+     assert sum(sizes.values())==final['journal']['bytes']
+@@ -140,6 +147,8 @@ with tempfile.TemporaryDirectory(prefix='pm-paired-log-') as temporary:
+                   segment_sizes=sizes,
+                   input_retry_verified=True,sealed_bytes_unchanged=True,recovery_resimulation_identical=True,
+                   legacy_prefix=bool(args.legacy_binary),killed_after_payout=args.crash)
++    if args.cross_read:
++        report['old_reader_fact_chain_compatible'] = True
+ report['elapsed_s']=round(time.monotonic()-begin,3)
+ if args.output: args.output.write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
+ print(json.dumps(report,sort_keys=True))

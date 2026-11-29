@@ -1,9 +1,9 @@
 //! Validate every published byte before adopting an empty, linked orphan header.
-//! Multi-segment damage is preserved; only the legacy single-file opener repairs.
+//! Only a published order-chain active tail may be cut after all seals validate.
 use super::{
-    format::*, require, Result, SegmentError, SegmentedWriter, SEGMENT_COUNT, SEGMENT_LIMIT,
+    format::*, require, scan::ScanState, Chain, Mode, Result, SegmentError, SEGMENT_COUNT,
 };
-use crate::{OpenReport, Writer};
+use crate::{DroppedTorn, OpenError, OpenReport, Writer};
 use std::{
     fs::{self, File},
     path::{Path, PathBuf},
@@ -14,7 +14,7 @@ struct Inventory {
     temps: Vec<PathBuf>,
     manifest: bool,
 }
-fn inventory(dir: &Path) -> Result<Inventory> {
+fn inventory(dir: &Path, mode: Mode) -> Result<Inventory> {
     let mut v = Inventory {
         finals: Vec::new(),
         temps: Vec::new(),
@@ -33,12 +33,12 @@ fn inventory(dir: &Path) -> Result<Inventory> {
             continue;
         }
         require(ty.is_file(), "nonregular chain entry")?;
-        if name == MANIFEST {
+        if name == mode.manifest() {
             v.manifest = true;
             continue;
         }
         let base = name.strip_suffix(".tmp").unwrap_or(name);
-        if base != MANIFEST {
+        if base != mode.manifest() {
             let n: usize = base
                 .strip_prefix("seg-")
                 .and_then(|s| s.strip_suffix(".pmj"))
@@ -69,7 +69,7 @@ fn inventory(dir: &Path) -> Result<Inventory> {
     require(!v.finals.is_empty(), "missing chain genesis")?;
     for path in &v.temps {
         require(
-            *path == dir.join(MANIFEST).with_added_extension("tmp")
+            *path == dir.join(mode.manifest()).with_added_extension("tmp")
                 || *path
                     == dir
                         .join(segment_name(v.finals.len())?)
@@ -92,35 +92,34 @@ fn clean_temps(dir: &Path, paths: &[PathBuf]) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn open(dir: &Path, run_id: u32) -> Result<(SegmentedWriter, OpenReport)> {
+pub(super) fn open(dir: &Path, run_id: u32, mode: Mode) -> Result<(Writer, OpenReport)> {
     let lock = crate::open::lock(dir)?;
-    let v = inventory(dir)?;
+    let v = inventory(dir, mode)?;
     if !v.manifest && v.finals.len() == 1 {
         // Directory ownership excludes cooperating appends; bound the legacy
         // opener without allocating another whole-file preflight buffer.
         let metadata = fs::symlink_metadata(dir.join(segment_name(0)?))?;
         require(
-            metadata.is_file() && metadata.len() <= SEGMENT_LIMIT,
+            metadata.is_file() && metadata.len() <= mode.file_limit(0),
             "legacy segment file type/size",
         )?;
         clean_temps(dir, &v.temps)?;
-        let (writer, report) = crate::open::reopen_on_disk(dir, lock, run_id)?;
-        inspect(
-            &read_file(&dir.join(segment_name(0)?), SEGMENT_LIMIT)?,
-            run_id,
-            None,
-        )?;
-        return Ok((
-            SegmentedWriter {
-                writer,
-                dir: dir.into(),
-                seals: Vec::new(),
-            },
-            report,
-        ));
+        let (mut writer, report) = crate::open::reopen_on_disk(dir, lock, run_id)?;
+        if mode == Mode::Fact {
+            ScanState::new(mode, run_id).file(&dir.join(segment_name(0)?), 0, false)?;
+        }
+        writer.chain = Some(Chain {
+            dir: dir.into(),
+            seals: Vec::new(),
+            mode,
+        });
+        return Ok((writer, report));
     }
     let mut seals = if v.manifest {
-        parse_manifest(&read_file(&dir.join(MANIFEST), MANIFEST_LIMIT)?)?
+        parse_manifest(
+            &read_file(&dir.join(mode.manifest()), MANIFEST_LIMIT)?,
+            mode,
+        )?
     } else {
         Vec::new()
     };
@@ -130,41 +129,69 @@ pub(super) fn open(dir: &Path, run_id: u32) -> Result<(SegmentedWriter, OpenRepo
         "manifest segment count",
     )?;
     let orphan = v.finals.len() > expected;
-    let mut prior = None;
+    let mut state = ScanState::new(mode, run_id);
     let mut active = None;
+    let mut tail = None;
     for (index, path) in v.finals.iter().enumerate() {
-        let bytes = read_file(path, SEGMENT_LIMIT)?;
-        let observed = inspect(&bytes, run_id, prior.as_ref())?;
+        let previous = state.prior.clone();
+        let repair = mode == Mode::Orders && !orphan && index == seals.len();
+        let scanned = state.file(path, index, repair)?;
+        let observed = scanned.seal;
         if let Some(seal) = seals.get(index) {
             require(&observed == seal, "sealed segment changed")?;
         } else if index == expected && orphan {
-            let previous = prior
+            let previous = previous
                 .as_ref()
                 .ok_or(SegmentError::Invalid("orphan predecessor"))?;
             let seq = previous
                 .last_seq
                 .checked_add(1)
                 .ok_or(SegmentError::Invalid("orphan sequence"))?;
-            require(
-                bytes == start(run_id, seq, previous.hash)?,
-                "orphan contains facts",
-            )?;
+            require(observed.last_seq == seq, "orphan contains facts")?;
             seals.push(previous.clone());
         }
         active = Some(observed.clone());
-        prior = Some(observed);
+        tail = scanned.tail;
+    }
+    if let Some(error) = state.payload_error {
+        return Err(OpenError::Io(error).into());
     }
     // Do not clear a legacy recovery hold merely by changing storage format.
-    let placement_hold = crate::query_placement_hold(dir)?;
-    require(placement_hold.is_none(), "chain recovery hold")?;
+    if mode == Mode::Fact {
+        require(
+            crate::query_placement_hold(dir)?.is_none(),
+            "chain recovery hold",
+        )?;
+    }
     clean_temps(dir, &v.temps)?;
     if orphan {
-        super::publish_manifest(dir, &seals)?;
+        super::publish_manifest(dir, &seals, mode)?;
     }
     let active = active.ok_or(SegmentError::Invalid("missing active segment"))?;
-    let file = File::options()
-        .append(true)
-        .open(dir.join(segment_name(seals.len())?))?;
+    let (file, new_cut, dropped_torn) = if let Some((kind, len)) = tail {
+        let note = format!(
+            "auto:\tP1 offset={} len={len} kind={kind:?} last_seq={}",
+            active.bytes, active.last_seq
+        );
+        let (file, cut) =
+            crate::backup::cut_segment(dir, seals.len(), kind, active.bytes, len, &note)?;
+        (
+            file,
+            Some(cut),
+            Some(DroppedTorn {
+                at: active.bytes,
+                len,
+            }),
+        )
+    } else {
+        (
+            File::options()
+                .append(true)
+                .open(dir.join(segment_name(seals.len())?))?,
+            None,
+            None,
+        )
+    };
     file.sync_data()?;
     File::open(dir)?.sync_all()?;
     let mut writer = Writer::new(
@@ -173,21 +200,38 @@ pub(super) fn open(dir: &Path, run_id: u32) -> Result<(SegmentedWriter, OpenRepo
         run_id,
         active.last_seq,
         active.bytes,
-        Default::default(),
+        state.prepared,
     );
+    let placement_hold = crate::query_placement_hold(dir)?;
+    if mode == Mode::Orders {
+        crate::held::extend_index(dir, &mut writer.index)?;
+    }
+    if let Some((cut, last_seq)) =
+        new_cut
+            .as_ref()
+            .map(|cut| (cut, active.last_seq))
+            .or_else(|| {
+                placement_hold
+                    .as_ref()
+                    .map(|hold| (&hold.cut, hold.last_seq))
+            })
+    {
+        eprintln!(
+            "pm-journal: P1 auto-cut segment={} offset={} len={} kind={:?} last_seq={last_seq}",
+            cut.segment, cut.at, cut.len, cut.kind
+        );
+    }
     writer.synced.segment = seals.len();
     let report = OpenReport {
-        placement_hold: None,
-        dropped_torn: None,
-        cut: None,
+        cut: new_cut.or_else(|| placement_hold.as_ref().map(|hold| hold.cut.clone())),
+        placement_hold,
+        dropped_torn,
         last_seq: Some(active.last_seq),
     };
-    Ok((
-        SegmentedWriter {
-            writer,
-            dir: dir.into(),
-            seals,
-        },
-        report,
-    ))
+    writer.chain = Some(Chain {
+        dir: dir.into(),
+        seals,
+        mode,
+    });
+    Ok((writer, report))
 }
