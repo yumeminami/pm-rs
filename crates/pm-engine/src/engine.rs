@@ -43,6 +43,8 @@ mod maintenance;
 mod market_commands;
 #[path = "market_raw.rs"]
 mod market_raw;
+#[path = "redemption_commands.rs"]
+mod redemption_commands;
 #[path = "service.rs"]
 mod service;
 #[cfg(feature = "market-stream")]
@@ -89,6 +91,7 @@ enum ReconcileRecord {
     Authorization(Box<crate::authorizations::Record>),
     Balance(Box<BalanceRecord>),
     Execution(RawExecution),
+    Redemption(Box<crate::redemptions::Record>),
 }
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -313,6 +316,7 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    ReconcileRecord::Redemption(record) => a.apply_redemption(&record)?,
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::History(record) => history.replay(a, &record)?,
                     #[cfg(feature = "auto-strategy")]
@@ -1183,7 +1187,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
@@ -1387,6 +1391,9 @@ pub fn run(args: Vec<String>) -> Result<String> {
             tx,
             Path::new(config),
         )?,
+        ("redeem-receipt", [tx, providers]) => {
+            engine.import_redemption(tx, Path::new(providers))?
+        }
         ("recover", [addr]) => engine.recover(Transport::Mock(network::address(addr)?))?,
         ("cancel", [addr, id]) => engine.cancel(
             Transport::Mock(network::address(addr)?),

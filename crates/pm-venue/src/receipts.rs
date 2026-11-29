@@ -106,21 +106,21 @@ pub(crate) struct Receipt {
     pub block_hash: String,
     pub block_number: String,
     status: String,
-    logs: Vec<Log>,
+    pub(crate) logs: Vec<Log>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Log {
-    address: String,
-    topics: Vec<String>,
-    data: String,
+pub(crate) struct Log {
+    pub(crate) address: String,
+    pub(crate) topics: Vec<String>,
+    pub(crate) data: String,
     block_hash: String,
     block_number: String,
     transaction_hash: String,
-    log_index: String,
+    pub(crate) log_index: String,
     removed: bool,
 }
-fn word(data: &[u8], index: usize) -> Result<[u8; 32]> {
+pub(crate) fn word(data: &[u8], index: usize) -> Result<[u8; 32]> {
     let start = index.checked_mul(32).ok_or(Error::Field("ABI index"))?;
     let end = start.checked_add(32).ok_or(Error::Field("ABI index"))?;
     data.get(start..end)
@@ -141,7 +141,7 @@ pub(crate) fn integer(word: [u8; 32]) -> Result<i64> {
         .map_err(|_| Error::Field("ABI amount"))?;
     i64::try_from(u64::from_be_bytes(low)).map_err(|_| Error::Field("ABI amount overflow"))
 }
-fn address(topic: &str) -> Result<[u8; 20]> {
+pub(crate) fn address(topic: &str) -> Result<[u8; 20]> {
     let value = bytes::<32>(topic)?;
     require(
         value
@@ -203,11 +203,10 @@ fn terms(log: &Log, expected: &ExpectedReceipt) -> Result<(i64, i64, i64, [u8; 2
     Ok((cash, shares, fee, counterparty))
 }
 
-fn normalize(
+pub(crate) fn checked_receipt(
     reading: &ReceiptReading,
     tx: [u8; 32],
-    expected: &ExpectedReceipt,
-) -> Result<ConfirmedReceipt> {
+) -> Result<(Receipt, u64, [u8; 32])> {
     let chain: String = response(&reading.chain, 1, 4096)?;
     require(quantity(&chain)? == 137, "chain id")?;
     let receipt: Receipt = response(&reading.receipt, 2, RECEIPT_LIMIT)?;
@@ -233,6 +232,28 @@ fn normalize(
         "receipt finality",
     )?;
     require(receipt.logs.len() <= 1024, "receipt log bound")?;
+    let mut indices = BTreeSet::new();
+    for log in &receipt.logs {
+        require(
+            indices.insert(quantity(&log.log_index)?),
+            "duplicate receipt log index",
+        )?;
+        require(
+            !log.removed
+                && bytes::<32>(&log.transaction_hash)? == tx
+                && bytes::<32>(&log.block_hash)? == block_hash
+                && quantity(&log.block_number)? == block,
+            "receipt log identity",
+        )?;
+    }
+    Ok((receipt, block, block_hash))
+}
+fn normalize(
+    reading: &ReceiptReading,
+    tx: [u8; 32],
+    expected: &ExpectedReceipt,
+) -> Result<ConfirmedReceipt> {
+    let (receipt, block, block_hash) = checked_receipt(reading, tx)?;
     let mut result = ConfirmedReceipt {
         transaction: tx,
         block_hash,
@@ -243,17 +264,8 @@ fn normalize(
         log_indices: Vec::new(),
         allocations: Vec::new(),
     };
-    let mut indices = BTreeSet::new();
     for log in receipt.logs {
         let index = quantity(&log.log_index)?;
-        require(indices.insert(index), "duplicate receipt log index")?;
-        require(
-            !log.removed
-                && bytes::<32>(&log.transaction_hash)? == tx
-                && bytes::<32>(&log.block_hash)? == block_hash
-                && quantity(&log.block_number)? == block,
-            "receipt log identity",
-        )?;
         if bytes::<20>(&log.address)? != expected.exchange
             || log.topics.first().map(String::as_str) != Some(ORDER_FILLED_TOPIC)
         {

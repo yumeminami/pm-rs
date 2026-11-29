@@ -116,13 +116,17 @@ Debug timing margin is small; log growth and total recovery time still require
 work. See [measurements and limitations](evidence/automation-recovery/README.md).
 The subsequent [streaming recovery change](AUTHENTICATED_STREAMING_RECOVERY.md)
 bounds raw-frame and automatic-repair buffers. It preserves the complete history
-and existing holds; authenticated rotation and retirement remain unfinished.
+and existing holds. That slice did not yet reclaim authenticated history.
 
-Resident limits remain 128 markets, 256 instruments and 512 orders, with no
-authenticated archive/retirement path yet. Reaching a limit holds new work.
+Resident limits remain 128 markets, 256 instruments and 512 orders. Subsequent
+authenticated history work reclaims terminal orders and verified executions;
+market/instrument retention is still incomplete. Reaching a resident limit holds new work.
 Old instruments continue to consume read-worker capacity. This is a bounded
 multi-window service, not evidence of indefinite unattended operation. Public
-resolution does not redeem shares or make pending capital spendable. Production
+resolution does not redeem shares or make pending capital spendable. A subsequent
+[read-only receipt importer](AUTHENTICATED_REDEMPTION.md) supports complete external
+Router redemptions for PositionManager holdings; other routes and automatic
+request/result scheduling remain unfinished. Production
 placement remains unconditionally held; Linux qualification, long-run resource
 measurements, full quarantine/revival and redemption remain outstanding.
 

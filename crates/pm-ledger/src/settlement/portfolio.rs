@@ -40,6 +40,11 @@ pub struct Redemption {
     pub shares_micros: i64,
     pub cash_micros: i64,
 }
+#[derive(Clone, Copy)]
+enum Closure {
+    Payout(Redemption),
+    Converted,
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PortfolioTrade {
     instrument: InstrumentId,
@@ -110,7 +115,7 @@ pub struct PortfolioBook {
     inventories: BTreeMap<InstrumentId, Asset>,
     trades: BTreeMap<ExecutionKey, PortfolioTrade>,
     historical: Option<(ExecutionKey, PortfolioTrade)>,
-    redemptions: BTreeMap<InstrumentId, Redemption>,
+    redemptions: BTreeMap<InstrumentId, Closure>,
     instrument_capacity: usize,
     execution_capacity: usize,
 }
@@ -183,6 +188,12 @@ impl PortfolioBook {
     }
     pub fn instruments(&self) -> impl Iterator<Item = InstrumentId> + '_ {
         self.inventories.keys().copied()
+    }
+    pub fn closed(&self, instrument: InstrumentId) -> bool {
+        self.redemptions.contains_key(&instrument)
+    }
+    pub fn converted(&self, instrument: InstrumentId) -> bool {
+        matches!(self.redemptions.get(&instrument), Some(Closure::Converted))
     }
     pub fn trade(&self, key: &ExecutionKey) -> Option<&PortfolioTrade> {
         self.trades.get(key).or_else(|| {
@@ -284,7 +295,9 @@ impl PortfolioBook {
                 .inventories
                 .get(&id)
                 .ok_or(PortfolioError::UnknownInstrument)?;
-            let redemption = self.redemptions.get(&id).ok_or(PortfolioError::Unsettled)?;
+            let Some(Closure::Payout(redemption)) = self.redemptions.get(&id) else {
+                return Err(PortfolioError::Unsettled);
+            };
             if shares.settled != 0 || shares.debit != 0 || shares.credit != 0 {
                 return Err(PortfolioError::Unsettled);
             }
@@ -319,6 +332,9 @@ impl PortfolioBook {
     pub fn redeem(&mut self, instrument: InstrumentId, payout: Micros) -> Result<Redemption> {
         self.check_detached()?;
         if let Some(old) = self.redemptions.get(&instrument) {
+            let Closure::Payout(old) = old else {
+                return Err(PortfolioError::ClosedInstrument);
+            };
             return if old.payout_micros == payout.micros() {
                 Ok(*old)
             } else {
@@ -360,8 +376,70 @@ impl PortfolioBook {
         shares.settled = 0;
         self.cash = cash;
         self.inventories.insert(instrument, shares);
-        self.redemptions.insert(instrument, row);
+        self.redemptions.insert(instrument, Closure::Payout(row));
         Ok(row)
+    }
+    /// Convert complete terminal inventories into an exact total cash amount.
+    /// The journal owner supplies verified authority and durable retry identity.
+    /// Cash need not imply a representable fixed-point per-share payout rate.
+    pub fn convert_inventory(
+        &mut self,
+        inventories: &[(InstrumentId, Micros)],
+        proceeds: Micros,
+    ) -> Result<()> {
+        self.check_detached()?;
+        if inventories.is_empty() || inventories.len() > self.inventories.len() {
+            return Err(PortfolioError::UnknownInstrument);
+        }
+        let mut total = 0i128;
+        for (index, &(id, expected)) in inventories.iter().enumerate() {
+            if inventories
+                .iter()
+                .take(index)
+                .any(|(other, _)| *other == id)
+            {
+                return Err(PortfolioError::DuplicateInstrument);
+            }
+            if self.closed(id) {
+                return Err(PortfolioError::ClosedInstrument);
+            }
+            let shares = self.ledger(id)?.shares;
+            if expected.micros() <= 0
+                || shares.settled != expected.micros()
+                || shares.debit != 0
+                || shares.credit != 0
+                || self.trades.values().any(|r| {
+                    r.instrument == id
+                        && !matches!(
+                            r.trade.state(),
+                            Some(Settlement::Final | Settlement::Reversed)
+                        )
+                })
+            {
+                return Err(PortfolioError::Unsettled);
+            }
+            total = total
+                .checked_add(i128::from(expected.micros()))
+                .ok_or(TypesError::Overflow)?;
+        }
+        if proceeds.micros() < 0 || i128::from(proceeds.micros()) > total {
+            return Err(TypesError::OutOfRange.into());
+        }
+        let mut cash = self.cash;
+        cash.settled = cash
+            .settled
+            .checked_add(proceeds.micros())
+            .ok_or(TypesError::Overflow)?;
+        cash.exposure()?;
+        // No validation remains after this point: all assets publish together.
+        self.cash = cash;
+        for &(id, _) in inventories {
+            if let Some(shares) = self.inventories.get_mut(&id) {
+                shares.settled = 0;
+            }
+            self.redemptions.insert(id, Closure::Converted);
+        }
+        Ok(())
     }
     fn prepare(
         &self,

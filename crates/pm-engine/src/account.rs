@@ -360,6 +360,10 @@ impl<Data: Context> ExecutionAccount<Data> {
             "historical context still attached",
         )?;
         let intent = order.core.risk().intent();
+        require(
+            !self.ledger.converted(intent.instrument()),
+            "converted instrument cannot own new orders",
+        )?;
         let id = intent.id().get();
         require(
             id > self.retired_through && !self.orders.contains_key(&id),
@@ -577,6 +581,49 @@ impl<Data: Context> ExecutionAccount<Data> {
     #[cfg(any(feature = "paired-paper", test))]
     pub fn redeem(&mut self, instrument: InstrumentId, payout: Micros) -> Result<Redemption> {
         Ok(self.ledger.redeem(instrument, payout)?)
+    }
+    fn conversion(
+        &self,
+        inventories: &[(InstrumentId, Micros)],
+        proceeds: Micros,
+    ) -> Result<PortfolioBook> {
+        require(
+            self.historical.attached.is_none() && !self.historical_pending(),
+            "conversion crosses historical work",
+        )?;
+        for order in self.orders.values().filter(|o| {
+            inventories
+                .iter()
+                .any(|(id, _)| *id == o.core.risk().intent().instrument())
+        }) {
+            require(
+                order.terminal() && !order.pending() && order.data.legacy_hold().is_none(),
+                "conversion has unfinished orders",
+            )?;
+            let empty = match order.hold()? {
+                Hold::Cash(n) => n.micros() == 0,
+                Hold::Shares(n) => n.is_none(),
+            };
+            require(empty, "conversion has order reservations")?;
+        }
+        let mut next = self.ledger.clone();
+        next.convert_inventory(inventories, proceeds)?;
+        Ok(next)
+    }
+    pub fn preview_conversion(
+        &self,
+        inventories: &[(InstrumentId, Micros)],
+        proceeds: Micros,
+    ) -> Result<()> {
+        self.conversion(inventories, proceeds).map(|_| ())
+    }
+    pub fn convert_inventory(
+        &mut self,
+        inventories: &[(InstrumentId, Micros)],
+        proceeds: Micros,
+    ) -> Result<()> {
+        self.ledger = self.conversion(inventories, proceeds)?;
+        Ok(())
     }
     #[cfg(any(feature = "paired-paper", test))]
     pub fn retire_redeemed(&mut self, instruments: &[InstrumentId]) -> Result<PortfolioArchive> {

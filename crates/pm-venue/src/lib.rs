@@ -36,7 +36,11 @@ pub use clock_stream::ClockStream as DispatchStream;
 mod http;
 mod protocol;
 mod receipts;
+mod redemptions;
 pub use protocol::{PositionLedger, EXCHANGE_V3, POSITION_MANAGER};
+pub use redemptions::{
+    verify_redemption, ConfirmedRedemption, ConvertedPosition, ExpectedRedemption,
+};
 mod rpc;
 pub use balances::{
     verify_balances, BalanceBinding, BalanceBlock, BalanceEvidence, BalanceOutcome, BalanceRpc,

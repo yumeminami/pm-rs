@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "scenario": "external-router-redemption",
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "binary_sha256": "096fc3f3cd74563614a14ed369ab71dfb0934a26fe0ae3ee0db6f2cfad53ec2e",
+  "seed_sha256": "cd006dea6a9967f90d334aa6a9c56608c9c6d70d865e0796a1cf3dd8306c9a53",
+  "legacy_sha256": "b15458b17ccc5059318b5c139d1768647441471ef97ba21246be17445cf8793a",
+  "production_qualified": false,
+  "legacy_prefix_accepted": true,
+  "cases": [
+    {
+      "case": "normal",
+      "recovered_cash_micros": 10418666,
+      "final_cash_micros": 10418666,
+      "journal_sha256": "054de4183dad6d21f6c7e27812f260e8d4a257f0992180934e21898c96cc3ffc",
+      "elapsed_s": 0.293,
+      "duplicate_unchanged": true,
+      "conflicting_anchor_rejected": true,
+      "offline_replay_equal": true,
+      "legacy_refused_new_record": true
+    },
+    {
+      "case": "before",
+      "recovered_cash_micros": 6752000,
+      "final_cash_micros": 10418666,
+      "journal_sha256": "054de4183dad6d21f6c7e27812f260e8d4a257f0992180934e21898c96cc3ffc",
+      "elapsed_s": 0.329,
+      "duplicate_unchanged": true,
+      "conflicting_anchor_rejected": true,
+      "offline_replay_equal": true,
+      "legacy_refused_new_record": true
+    },
+    {
+      "case": "after",
+      "recovered_cash_micros": 10418666,
+      "final_cash_micros": 10418666,
+      "journal_sha256": "054de4183dad6d21f6c7e27812f260e8d4a257f0992180934e21898c96cc3ffc",
+      "elapsed_s": 0.252,
+      "duplicate_unchanged": true,
+      "conflicting_anchor_rejected": true,
+      "offline_replay_equal": true,
+      "legacy_refused_new_record": true
+    }
+  ],
+  "status": "passed",
+  "rpc_reads": 80,
+  "submitted_transactions": 0,
+  "venue_order_requests": 0,
+  "rpc_errors": []
+}

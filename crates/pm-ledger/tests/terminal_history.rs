@@ -220,6 +220,10 @@ fn only_terminal_history_can_attach_and_it_cannot_authorize_other_mutations() {
         Err(PortfolioError::HistoricalExecution)
     );
     assert_eq!(
+        book.convert_inventory(&[(token("1"), Micros::new(1))], Micros::new(1)),
+        Err(PortfolioError::HistoricalExecution)
+    );
+    assert_eq!(
         book.detach_terminal(&key(2)),
         Err(PortfolioError::HistoricalExecution)
     );

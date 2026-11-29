@@ -227,6 +227,7 @@ pub struct Account {
     pub execution: crate::account::ExecutionAccount<OrderData>,
     pub alarm: bool,
     pub receipt_anchors: BTreeMap<pm_ledger::ExecutionKey, crate::balances::Anchor>,
+    pub redemptions: Vec<pm_venue::ConfirmedRedemption>,
 }
 impl Account {
     pub fn new(opening: Opening) -> Result<Self> {
@@ -317,6 +318,7 @@ impl Account {
             opening,
             alarm: false,
             receipt_anchors: BTreeMap::new(),
+            redemptions: Vec::new(),
         })
     }
     pub fn execution_ledger(&self) -> Result<SettlementLedger> {
@@ -396,6 +398,10 @@ impl Account {
             "legacy account does not support fee caps",
         )?;
         let asset = self.instrument(intent.instrument())?;
+        require(
+            !self.execution.book().closed(intent.instrument()),
+            "converted instrument cannot be traded",
+        )?;
         let tick = match &asset.market {
             Some(m) => m.meta()?.tick,
             None => asset.tick,

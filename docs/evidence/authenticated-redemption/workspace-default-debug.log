@@ -1,0 +1,1095 @@
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+   Compiling pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.43s
+     Running unittests src/lib.rs (target/debug/deps/pm_clock-629679df6b317576)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/intervals.rs (target/debug/deps/intervals-50f49a790960ad38)
+
+running 3 tests
+test deadline_uses_upper_bound_and_uncertainty_including_boundary ... ok
+test invalid_samples_age_steps_and_overflow_fail_closed ... ok
+test quantization_and_arbitrary_delay_split_always_contain_actual_time ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_codec-9267d61c7cafb2bd)
+
+running 2 tests
+test sha256::tests::excessive_bit_length_is_atomic ... ok
+test sha256::tests::incremental_boundaries_and_forked_states_match_whole_input ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/classify.rs (target/debug/deps/classify-ac96a1dc80490c57)
+
+running 23 tests
+test clean_end_before_durable_end_refused ... ok
+test damage_before_final_segment ... ok
+test damage_in_later_segment_reports_its_segment ... ok
+test decode_at_buffer_end_is_clean ... ok
+test durable_damage_before_later_valid_record ... ok
+test empty_segments ... ok
+test fresh_bound ... ok
+test group_commit_half_written ... ok
+test later_valid_record_in_non_adjacent_segment ... ok
+test magic_inside_payload ... ok
+test nonzero_overlong_tail_refused ... ok
+test seq_gap_before_durable_damage ... ok
+test sequence_bounds ... ok
+test shortened_durable_segment_not_hidden_by_later_segment ... ok
+test torn_limit_is_exact ... ok
+test torn_tail_before_durable_end_refused ... ok
+test truncate_earlier_record_every_offset ... ok
+test truncate_last_record_every_offset ... ok
+test two_fsynced_records_zeroed ... ok
+test unknown_bound_zero_tail_unproven ... ok
+test valid_frame_seq_gap_at_eof_refused ... ok
+test zero_tail_after_last_fsynced ... ok
+test zero_tail_longer_than_round_refused ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.01s
+
+     Running tests/classify_matrix.rs (target/debug/deps/classify_matrix-6ca92634ea6f7ab8)
+
+running 1 test
+test byte_flip_matrix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/classify_reference.rs (target/debug/deps/classify_reference-88130f27648122ef)
+
+running 1 test
+test reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+
+     Running tests/codec.rs (target/debug/deps/codec-480731edc0b2f241)
+
+running 10 tests
+test crc32c_known_vector ... ok
+test crc32c_table_vs_bitwise ... ok
+test crc_covers_len_field ... ok
+test declared_length_without_payload ... ok
+test empty_golden_and_corruption ... ok
+test flip_each_len_byte_bad_crc ... ok
+test frame_differential_vs_reference ... ok
+test golden_corruption_and_truncation ... ok
+test header_round_trip_and_offset_golden ... ok
+test len_over_1_mib_rejected ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.87s
+
+     Running tests/frame_harness.rs (target/debug/deps/frame_harness-914ffab68ca04412)
+
+running 4 tests
+test chain_walk ... ok
+test encode_matches_reference_and_boundaries ... ok
+test exhaustive_prefix_bitflip_len_and_offsets ... ok
+test random_differential_full ... ignored, opt-in 600k-decode random loop; run with --ignored
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.96s
+
+     Running tests/sha256.rs (target/debug/deps/sha256-c6c23f279a020bed)
+
+running 1 test
+test sha256_nist_vectors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_ctl-2213651c1f0d9082)
+
+running 1 test
+test paired_control_bounds_preserve_raw_documents_and_require_mutation_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/pm_ctl-2ba3f9e3164fc318)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-c1396774fe3db6f1)
+
+running 86 tests
+test account::tests::admission_checks_identity_capacity_and_unmodified_preparation ... ok
+test account::tests::cash_is_global_but_share_reservations_and_discovery_are_scoped ... ok
+test account::tests::commit_reprojects_after_an_intervening_execution ... ok
+test account::tests::duplicate_finality_and_reversal_keep_order_and_money_coupled ... ok
+test account::tests::historical_late_debt_uses_shared_funds_without_consuming_resident_capacity ... ok
+test account::tests::matched_or_discovery_debt_prevents_retirement_and_archive_waits_for_owner ... ok
+test account::tests::overflow_in_ledger_or_order_counters_is_atomic ... ok
+test account::tests::rejection_or_changed_execution_cannot_publish_either_half ... ok
+test account::tests::retirement_retains_active_orders_and_only_accepts_known_late_executions ... ok
+test account::tests::wide_reserve_sum_keeps_representable_negative_truth ... ok
+test engine::maintenance::tests::batches::batch_membership_is_bounded_and_interleaved_assets_and_cursors_are_fair ... ok
+test engine::maintenance::tests::batches::canceled_orders_still_discover_late_fills_after_an_empty_shared_scan ... ok
+test engine::maintenance::tests::batches::changed_result_membership_scope_or_shared_response_rejects_before_first_page ... ok
+test engine::maintenance::tests::batches::cyclic_member_stays_stale_while_other_order_finishes_its_scan ... ok
+test engine::maintenance::tests::batches::failed_and_delayed_reads_invalidate_every_member_and_do_not_refresh_age ... ok
+test engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage ... ok
+test engine::maintenance::tests::batches::one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations ... ok
+test engine::maintenance::tests::batches::order_added_during_shared_read_has_no_borrowed_freshness ... ok
+test engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order ... ok
+test engine::maintenance::tests::new_process_has_no_fresh_scan_authority_and_coverage_expires ... ok
+test engine::maintenance::tests::portfolio_balance_lane_rotates_over_due_instruments ... ok
+test engine::maintenance::tests::replayed_unfinished_scan_requires_a_new_head_pass_before_placement ... ok
+test engine::maintenance::tests::scheduler_delay_cannot_turn_old_evidence_into_fresh_funds ... ok
+test engine::service::tests::expired_request_is_rejected_before_any_journal_mutation ... ok
+test engine::service::tests::replay_rejects_forged_runtime_state_and_false_cancel_completion ... ok
+test engine::service::tests::service_restart_is_paused_and_one_shot_cannot_bypass_durable_management ... ok
+test engine::tests::authenticated_replay_rejects_unbound_responses_and_completes_bound_evidence ... ok
+test engine::tests::authorization_replay::authorization_golden_records_replay_without_keys_clock_or_rpc ... ok
+test engine::tests::authorization_replay::begin_clears_success_and_a_round_cannot_be_reused ... ok
+test engine::tests::authorization_replay::changed_balance_block_failed_rpc_and_clock_rollback_hold_immediately ... ok
+test engine::tests::authorization_replay::finite_allowance_accounts_for_existing_orders_and_expiry_is_durable ... ok
+test engine::tests::authorization_replay::pending_execution_debits_consume_allowance_and_credits_cannot_replenish_it ... ok
+test engine::tests::authorization_replay::replay_rejects_rewritten_gate_context_and_unknown_fields ... ok
+test engine::tests::authorization_replay::session_mode_binds_account_format_policy_and_replayed_authorizations ... ok
+test engine::tests::authorization_replay::unavailable_challenge_is_generation_bound_durable_and_requires_a_new_begin ... ok
+test engine::tests::balance_replay::balance_v1_golden_records_fold_without_network_or_current_clock ... ok
+test engine::tests::balance_replay::clock_rollback_is_durable_and_does_not_advance_sample ... ok
+test engine::tests::balance_replay::immutable_account_rejects_another_ledgers_provider_binding ... ok
+test engine::tests::balance_replay::over_budget_rounds_remain_durable_faults_even_after_scheduler_suspend ... ok
+test engine::tests::balance_replay::prolonged_pause_survives_replay_and_requires_recorded_operator_reference ... ok
+test engine::tests::balance_replay::provisional_income_is_not_funds_and_unanchored_final_execution_holds_immediately ... ok
+test engine::tests::balance_replay::replay_recomputes_balance_decision_and_rejects_record_substitution ... ok
+test engine::tests::budget::budget_arithmetic_matches_unmodified_sdk_and_rejects_unrepresentable_contracts ... ok
+test engine::tests::budget::budget_improved_fills_survive_each_durable_prefix_and_never_repost ... ok
+test engine::tests::budget::budget_input_is_explicit_protocol_bound_and_legacy_serialization_is_unchanged ... ok
+test engine::tests::budget::budget_live_minimum_is_not_full_and_terminal_missing_receipts_keep_cash ... ok
+test engine::tests::budget::budget_market_minimum_tick_and_journal_reservation_bind_the_same_contract ... ok
+test engine::tests::budget::budget_overspend_fees_and_price_breaches_book_money_then_alarm ... ok
+test engine::tests::budget::budget_replay_rejects_missing_or_forged_gross_cash ... ok
+test engine::tests::budget::budget_reversal_restores_hold_until_definitive_cancellation ... ok
+test engine::tests::clock_replay::begin_invalidates_old_success_and_reused_rounds_cannot_reopen ... ok
+test engine::tests::clock_replay::changed_context_policy_projection_or_decision_is_not_valid_replay ... ok
+test engine::tests::clock_replay::golden_clock_decisions_replay_but_never_restore_a_runtime_lease ... ok
+test engine::tests::journal_segments::damage_later_in_chain_cannot_publish_interrupted_decisions ... ok
+test engine::tests::journal_segments::interrupted_execution_in_old_segment_books_money_once ... ok
+test engine::tests::journal_segments::private_response_in_sealed_segment_is_completed_once_without_send_authority ... ok
+test engine::tests::malformed_receipt_metadata_cannot_commit_execution_money ... ok
+test engine::tests::market_replay::beginning_a_new_clock_round_cannot_reuse_qualified_metadata ... ok
+test engine::tests::market_replay::independent_market_decisions_and_every_prefix_replay_without_runtime_authority ... ok
+test engine::tests::market_replay::position_metadata_requires_v3_identity_and_replays_with_its_raw_evidence ... ok
+test engine::tests::market_replay::replay_rejects_forged_decisions_normalization_and_wrong_clock_points ... ok
+test engine::tests::old_serialized_fields_and_limit_price_facts_replay_without_migration ... ok
+test engine::tests::portfolio::evidence_and_decision_scopes_cannot_cross_instruments ... ok
+test engine::tests::portfolio::portfolio_initialization_and_record_versions_are_bounded ... ok
+test engine::tests::portfolio::qualification_is_independent_and_reconstructs_from_explicit_scope ... ok
+test engine::tests::portfolio::receipt_block_cuts_sum_all_cash_but_only_the_selected_inventory ... ok
+test engine::tests::portfolio::sell_reserves_cannot_borrow_another_instruments_inventory ... ok
+test engine::tests::portfolio::shared_allowance_revocation_survives_a_different_tokens_old_read_and_refresh_begin ... ok
+test engine::tests::portfolio::shared_cash_qualification_observed_on_one_token_constrains_the_other ... ok
+test engine::tests::portfolio::shared_operator_revocation_blocks_another_tokens_inventory ... ok
+test engine::tests::portfolio::two_instruments_spend_one_cash_and_allowance_pool ... ok
+test engine::tests::post_only::post_only_changes_request_but_not_eip712_economics_or_signature ... ok
+test engine::tests::post_only::replay_binds_maker_instruction_even_though_signed_order_hash_is_unchanged ... ok
+test engine::tests::receipt_raw_bytes_are_bound_to_the_generated_execution_during_replay ... ok
+test engine::tests::redemptions::changed_proof_and_forged_decision_cannot_publish ... ok
+test engine::tests::redemptions::generate_redemption_seed ... ignored, independent process fixture supplies directory and loopback providers
+test engine::tests::redemptions::redemption_reuses_cash_after_fresh_balances_and_replays_exactly ... ok
+test engine::tests::redemptions::unsettled_orders_wrong_providers_and_partial_conversion_are_held ... ok
+test engine::tests::replay_refuses_missing_identity_and_identity_injection_into_legacy_versions ... ok
+test engine::tests::replay_rejects_forged_missing_or_duplicate_execution_decisions ... ok
+test engine::tests::typed_authenticated_edge_rejects_mutated_requests_before_opening_socket ... ok
+test wire::tests::authenticated_envelope_matches_official_sdk_serialization ... ok
+test wire::tests::identity_economics_and_status_mismatches_hold_risk ... ok
+test wire::tests::missing_fractional_fill_rounds_risk_up_without_inventing_collateral ... ok
+test wire::tests::terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity ... ok
+test wire::tests::v3_wire_matches_sdk_and_rejects_mixed_identity_or_collateral_budget_buys ... ok
+
+test result: ok. 85 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 25.40s
+
+     Running unittests src/main.rs (target/debug/deps/pm_engine-122dda77d139d3ba)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/validation.rs (target/debug/deps/validation-8c766a99c97288da)
+
+running 1 test
+test invalid_input_and_remote_hosts_do_not_modify_journal ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/vectors.rs (target/debug/deps/vectors-a34bc5c91aaedd21)
+
+running 8 tests
+test both_hmac_messages_match_python_exactly ... ok
+test eoa_verification_rejects_noncanonical_and_invalid_material ... ok
+test every_original_v2_digest_and_signature_matches_python ... ok
+test full_wallet_signatures_and_both_digests_match_python_for_both_exchanges ... ok
+test session::every_session_byte_is_bound_and_downgrades_are_rejected ... ok
+test session::session_signatures_match_official_sdk_for_orders_and_zero_amount_challenges ... ok
+test v3::v3_digests_signatures_and_challenges_match_sdk_and_reject_domain_confusion ... ok
+test wallet_verification_binds_every_wrapper_byte_and_account_field ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_feeds-fd51bd18634491ce)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/book.rs (target/debug/deps/book-af03e6b6052ae3dc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/http.rs (target/debug/deps/http-0aec6d22438d2786)
+
+running 5 tests
+test lifecycle_connect_cannot_supply_plaintext_results_redirect_or_wait_without_bound ... ok
+test only_fixed_gamma_or_numeric_loopback_origins_and_canonical_ids_are_allowed ... ok
+test public_get_preserves_bounded_raw_and_projection_without_credentials ... ok
+test schema_http_redirect_and_body_faults_cannot_be_success ... ok
+test silent_peer_is_bounded_by_the_whole_call_deadline ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.45s
+
+     Running tests/lifecycle.rs (target/debug/deps/lifecycle-e197d20b35331dc9)
+
+running 8 tests
+test captured_public_discovery_response_matches_the_live_parser_contract ... ok
+test captured_public_result_binds_to_the_original_discovery_without_inventing_fields ... ok
+test condition_result_has_explicit_units_and_preserves_outcome_order ... ok
+test discovery_requires_exact_window_and_respects_metadata_token_order ... ok
+test lifecycle_origins_and_paths_are_fixed_and_credential_free ... ok
+test lifecycle_proxy_requires_an_explicit_numeric_loopback_and_public_tls_origins ... ok
+test malformed_or_ambiguous_terminal_results_never_produce_payouts ... ok
+test optional_type_needs_bound_standard_binary_metadata_and_preserves_legacy_behavior ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/market.rs (target/debug/deps/market-223a33f13a342e84)
+
+running 6 tests
+test arbitrary_bytes_are_bounded_errors_without_panics ... ok
+test array_shapes_can_mix_and_outcome_order_never_reverses_the_selected_instrument ... ok
+test exact_numeric_lexemes_dates_and_duplicate_keys_are_checked ... ok
+test identifiers_follow_version_even_when_both_fields_are_present ... ok
+test missing_null_empty_unknown_or_ambiguous_fields_never_default_to_valid_rules ... ok
+test public_samples_preserve_the_version_route_and_closed_time_precision ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/reference.rs (target/debug/deps/reference-d165074c7cb6a17f)
+
+running 4 tests
+test empty_snapshots_are_barriers_not_invented_prices_and_control_text_is_not_retained ... ok
+test exact_decimal_prices_round_once_with_ties_even_and_no_float_fallback ... ok
+test interleaved_symbols_share_channel_sequence_and_have_separate_snapshot_barriers ... ok
+test provider_fallback_ack_binding_data_drops_and_causality_fence_connections ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_journal-667a65259d9d9828)
+
+running 24 tests
+test backup::stream::tests::failed_or_zero_write_never_completes_the_copy ... ok
+test backup::stream::tests::multi_chunk_hash_and_copy_match_whole_file ... ok
+test backup::stream::tests::source_changed_during_copy_never_publishes_or_truncates ... ok
+test open::stream_tests::streaming_matches_reference_at_every_final_frame_cut_and_mutation ... ok
+test open::stream_tests::streaming_preserves_payload_error_precedence_and_hidden_frame_refusal ... ok
+test open::stream_tests::streaming_preserves_private_prepared_uniqueness ... ok
+test open::tests::cut_zero_backs_up_whole_segment ... ok
+test reader::tests::bad_crc_does_not_skip_to_a_later_valid_record ... ok
+test reader::tests::every_incomplete_boundary_refuses_and_poison_is_terminal ... ok
+test reader::tests::io_errors_are_not_eof_or_repairable_torn_frames ... ok
+test reader::tests::malicious_length_or_magic_never_allocates_or_reads_payload ... ok
+test reader::tests::maximum_payload_and_repeated_frames_bound_the_reused_allocation ... ok
+test reader::tests::short_interrupted_reads_match_slice_decoder ... ok
+test writer::segmented::tests::canonical_manifest_detects_byte_changes_and_noncanonical_rows ... ok
+test writer::segmented::tests::corrupt_missing_and_foreign_chain_bytes_are_preserved_and_refused ... ok
+test writer::segmented::tests::failed_order_publication_poisons_every_typed_append_and_commit ... ok
+test writer::segmented::tests::legacy_migration_preserves_bytes_and_reopens_consecutive_chain ... ok
+test writer::segmented::tests::only_an_empty_exactly_linked_orphan_can_be_adopted ... ok
+test writer::segmented::tests::order_rotation_overflow_and_capacity_fail_before_publication ... ok
+test writer::segmented::tests::rejected_kinds_and_failed_publication_cannot_continue_writing ... ok
+test writer::tests::failed_io_poisons_typed_appends ... ok
+test writer::tests::failed_io_poisons_writer ... ok
+test writer::tests::known_offset_boundary_refuses_past_end ... ok
+test writer::tests::seq_exhausted_at_u64_max ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.40s
+
+     Running tests/cut.rs (target/debug/deps/cut-cbc78a2e1acd748c)
+
+running 7 tests
+test open_cut_backup_alias_refused ... ok
+test open_cut_backup_link_eexist_verified ... ok
+test open_cut_backup_matches_original ... ok
+test open_cut_backup_verified_before_truncate ... ok
+test open_cut_replaces_stale_publish_tmp ... ok
+test open_cut_writer_appends_after_cut ... ok
+test open_note_mismatch_names_sidecar ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+
+     Running tests/journal.rs (target/debug/deps/journal-40f24350877837d1)
+
+running 61 tests
+test append_failure_consumes_no_seq ... ok
+test application_evidence_directory_does_not_change_journal_replay ... ok
+test c07_synced_length_flip ... ok
+test c11_page_boundary_tears ... ok
+test disk_exact_zero_limit ... ok
+test disk_suffix_pins ... ok
+test held_prepared_requires_reconciliation ... ok
+test kind_table_boundaries ... ok
+test known_cleans_segment_temporaries_before_tail_refusal ... ok
+test known_on_disk_drops_partial_frame ... ok
+test known_on_disk_refuses_crc_and_missing_segment ... ok
+test known_on_disk_refuses_short_or_zero_region_before_valid_frame ... ok
+test known_refused_passthrough_seqgap_tailtoolong ... ok
+test known_without_segment_refuses_durable_damage ... ok
+test largest_hold_releases_first_and_checks_release_hash ... ok
+test open_discards_orphan_segment_tmp ... ok
+test open_fresh_refuses_nonempty_dir ... ok
+test open_genesis_payload_run_id_mismatch ... ok
+test open_lone_nongenesis_segment_refused ... ok
+test open_p9a_refuses_tail_untouched ... ok
+test open_refuses_multi_segment_until_chain ... ok
+test open_refuses_symlinked_lock ... ok
+test open_segment_tmp_link_window ... ok
+test open_unknown_entry_refused ... ok
+test open_unknown_entry_refused_impostors ... ok
+test operator_ack_rejects_blank_note ... ok
+test partial_prepared_is_not_inventoried ... ok
+test placement_hold_survives_until_release ... ok
+test second_tear_groups_immutable_evidence ... ok
+test synced_point_after_reopen_is_clean_end ... ok
+test synced_point_only_after_sync ... ok
+test typed_append::append_cancel_round_trips_target_and_request ... ok
+test typed_append::append_prepared_persists_signed_bytes_and_separate_fields ... ok
+test typed_append::append_prepared_rejects_duplicate_intent ... ok
+test typed_append::cancel_rejects_malformed_targets_and_fields ... ok
+test typed_append::duplicate_durable_intent_refuses_reopen ... ok
+test typed_append::duplicate_hash_refused_across_intents_and_reopen ... ok
+test typed_append::envelope_pairs_scheme_with_whole_signature_length_and_digest ... ok
+test typed_append::generic_append_still_rejects_prepared_and_cancel ... ok
+test typed_append::invalid_prepared_refuses_acknowledged_cut ... ok
+test typed_append::malformed_durable_cancel_refuses_reopen ... ok
+test typed_append::malformed_durable_prepared_refuses_reopen ... ok
+test typed_append::order_type_boundaries_survive_reopen ... ok
+test typed_append::permit_requires_live_reservation ... ok
+test typed_append::permits_require_their_durable_round ... ok
+test typed_append::post_only_receipt_requires_canonical_version_flag_and_compatible_lifetime ... ok
+test typed_append::post_only_receipt_survives_reopen_without_reissuing_authority ... ok
+test typed_append::prepared_fields_must_match_signed_bytes ... ok
+test typed_append::private_prepared_persists_only_receipt_and_releases_exact_bytes_once ... ok
+test typed_append::private_receipt_rejects_ambiguous_or_unbounded_fields ... ok
+test typed_append::release_wrong_writer_refused ... ok
+test typed_append::reopen_decodes_without_issuing_permits ... ok
+test typed_append::reopen_recovers_every_prepared_intent ... ok
+test typed_append::replay_decodes_typed_owned_prepared_and_cancel ... ok
+test typed_append::round_full_leaves_intent_available ... ok
+test typed_append::token_and_signature_digest_must_match_the_reserved_request ... ok
+test typed_append::typed_append_malformed_consumes_no_seq ... ok
+test writer_lock_refuses_second_open ... ok
+test zero_in_middle_refuses ... ok
+test zero_tail_at_eof_recovers ... ok
+test zero_then_valid_refuses ... ok
+
+test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.31s
+
+     Running tests/order_segments.rs (target/debug/deps/order_segments-3001b7b4c63a7cc4)
+
+running 8 tests
+test boundaries::oversized_legacy_first_file_is_preserved_and_rotated_on_next_round ... ok
+test boundaries::real_capacity_keeps_whole_round_and_validates_before_rotation ... ok
+test corruption::corrupted_chains_are_refused_without_cut_or_manifest_changes ... ok
+test corruption::order_fact_and_legacy_openers_do_not_cross_published_formats ... ok
+test corruption::orphan_with_facts_or_a_torn_predecessor_is_not_adopted ... ok
+test corruption::replay_rechecks_sealed_hash_and_poisoned_reader_cannot_resume ... ok
+test cut_in_second_segment_retains_backup_identity_and_hold_after_rotation ... ok
+test rotation_preserves_issuer_but_never_expands_a_commit_proof ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.18s
+
+     Running tests/order_segments_kill.rs (target/debug/deps/order_segments_kill-0d46348fdcbccbb0)
+
+running 2 tests
+test killed_publications_retain_all_prepared_identities_without_reissuing_permits ...
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+ok
+test order_chain_crash_child ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.33s
+
+     Running tests/process.rs (target/debug/deps/process-c88fe01e192329d9)
+
+running 2 tests
+test known_on_disk_lock_held_by_live_process_refused ...
+running 1 test
+ok
+test known_on_disk_second_process_reopens_and_appends ...
+running 1 test
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/segmented_kill.rs (target/debug/deps/segmented_kill-38157c2f983cb2d5)
+
+running 2 tests
+test killed_rotations_recover_without_losing_or_duplicating_facts ...
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+ok
+test rotation_crash_child ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+
+     Running tests/stop.rs (target/debug/deps/stop-5a261e1c390608c2)
+
+running 5 tests
+test actual_write_guard_excludes_publication_and_releases_on_drop ... ok
+test clear_generation_written_before_unlink_is_safe_after_interruption ... ok
+test corrupted_files_and_replaced_roots_fail_closed ... ok
+test failed_audit_cannot_prevent_stop_or_allow_clear ... ok
+test latch_survives_reopen_and_clear_invalidates_every_old_fence ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/torn_kill.rs (target/debug/deps/torn_kill-10d05c71f4e280c1)
+
+running 7 tests
+test child_check ... ok
+test child_writer ... ok
+test crash_between_auto_cut_steps ... ok
+test kill_full_matrix ... ignored
+test kill_smoke ... ok
+test placement_hold_survives_sigkill_after_truncate ... ok
+test second_tear_crash_keeps_original_hold ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.20s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_ledger-cd1e643f737b75ca)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/conversion.rs (target/debug/deps/conversion-afd3dd57ce9de920)
+
+running 3 tests
+test every_rejected_batch_is_atomic ... ok
+test exact_cash_need_not_have_a_representable_rate ... ok
+test pending_inventory_and_cash_overflow_hold_the_entire_conversion ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_change.rs (target/debug/deps/execution_change-88bf8e975b6d6698)
+
+running 4 tests
+test a_preview_cannot_overwrite_an_intervening_instruments_cash ... ok
+test arithmetic_failure_in_inventory_does_not_publish_cash_or_identity ... ok
+test claimed_stream_finality_never_replaces_the_canonical_state ... ok
+test reversal_is_an_edge_even_when_it_is_the_first_observation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_identity.rs (target/debug/deps/execution_identity-79cf3a55b726626c)
+
+running 3 tests
+test capacity_retains_terminal_tombstones_and_still_allows_known_updates ... ok
+test full_identity_deduplicates_and_changed_economics_cannot_replace_a_fill ... ok
+test rejected_keys_are_not_truncated_and_failed_booking_keeps_the_slot_free ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ledger.rs (target/debug/deps/ledger-94a4d8e7cf3e30c2)
+
+running 3 tests
+test buy_then_sell_restores_opening_balances ... ok
+test five_decimal_fill_at_exact_cash_boundary ... ok
+test overflow_preserves_both_balances ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/portfolio.rs (target/debug/deps/portfolio-68672fa162b9b005)
+
+running 12 tests
+test a_payout_does_not_unlock_another_instruments_provisional_debit ... ok
+test either_instrument_sees_the_same_cash_and_provisional_credits_cannot_fund_orders ... ok
+test execution_identity_cannot_change_instrument_or_economic_terms ... ok
+test overflow_changes_neither_cash_nor_inventory_nor_identity ... ok
+test redemption_overflow_and_inventory_deficits_leave_both_assets_unchanged ... ok
+test redemption_requires_finality_is_terminal_and_credits_exactly_once ... ok
+test retired_inventory_exports_terminal_fees_and_preserves_other_holds ... ok
+test retirement_refuses_unpaid_mixed_duplicate_and_unknown_sets_atomically ... ok
+test split_payout_rounds_down_and_zero_payout_burns_losing_inventory ... ok
+test stream_finality_does_not_make_cash_spendable_and_conflicting_finality_is_atomic ... ok
+test unknown_instruments_and_capacity_exhaustion_do_not_create_rows ... ok
+test verified_deficits_are_shared_and_a_discarded_clone_cannot_mutate_the_owner ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/settlement.rs (target/debug/deps/settlement-e1b490e9ce83b546)
+
+running 8 tests
+test first_stream_failure_keeps_exposure_until_direct_confirmation_or_reversal ... ok
+test invalid_fees_and_amount_overflow_are_rejected ... ok
+test overflow_does_not_partly_book_cash_or_change_trade_state ... ok
+test provisional_buy_cannot_fund_a_sell_and_fees_are_explicit ... ok
+test provisional_sell_cannot_fund_a_buy_and_reversal_returns_all_assets ... ok
+test reordering_independent_settlements_preserves_balances ... ok
+test the_first_direct_terminal_wins_and_conflicting_evidence_is_an_error ... ok
+test verified_deficits_remain_visible_instead_of_discarding_the_trade ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/terminal_history.rs (target/debug/deps/terminal_history-931712a86a7de3d8)
+
+running 3 tests
+test exact_key_bytes_are_recoverable_without_truncation ... ok
+test only_terminal_history_can_attach_and_it_cannot_authorize_other_mutations ... ok
+test terminal_retry_matrix_matches_resident_book_at_capacity ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_mock_exchange-f93d848ad8dd0823)
+
+running 3 tests
+test hash::tests::golden_hashes_and_unsigned_expiration ... ok
+test hash::tests::swapping_maker_and_signer_changes_digest ... ok
+test numbers::tests::uint256_limits_and_fractional_prices ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/bin/pm-mock-exchange.rs (target/debug/deps/pm_mock_exchange-6995ec62da93c976)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/held.rs (target/debug/deps/held-3fe379a387f21fa2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/knobs.rs (target/debug/deps/knobs-a4891f5028556668)
+
+running 10 tests
+test drop_reply ... ok
+test fill_during_cancel ... ok
+test get_null ... ok
+test hold_until ... ok
+test invalid_status ... ok
+test list_lag ... ok
+test partial_fill_during_cancel ... ok
+test s5c ... ok
+test s5d ... response write failed: Io(Os { code: 54, kind: ConnectionReset, message: "Connection reset by peer" })
+ok
+test user_scoped_404 ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.69s
+
+     Running tests/venue.rs (target/debug/deps/venue-d8cd967d75ef8f85)
+
+running 17 tests
+test acknowledged_posts_survive_sigkill ... ok
+test book_and_posts_ignore_intent ... ok
+test durable_order_lifecycle_and_request_log ... ok
+test failed_attempt_prevents_post ... ok
+test failed_outcome_append_prevents_acknowledgement ... ok
+test framed_requests_reload_and_failed_snapshot ... ok
+test idle_client_expires ... ok
+test init_refuses_corrupt_snapshot ... ok
+test market_uses_condition_id_when_omitted_and_preserves_explicit_value ... ok
+test official_buy_outcome_at_status_line ... ok
+test sell_economics_and_envelope_survive_restart ... ok
+test short_body_expires ... ok
+test snapshot_error_exits_after_500 ... Io(Os { code: 13, kind: PermissionDenied, message: "Permission denied" })
+ok
+test snapshot_rejects_corruption_and_lost_state ... ok
+test state_has_one_serving_process ... ok
+test trickling_headers_cannot_extend_the_deadline ... ok
+test zero_timeout_refuses_startup ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.61s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_oms-483ae650aa685386)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/market.rs (target/debug/deps/market-724cb5c25605e772)
+
+running 3 tests
+test fast_and_slow_host_clocks_cannot_send_past_the_real_deadline ... ok
+test market_flags_ticks_quantities_identity_and_expiration_are_binding ... ok
+test send_deadlines_use_upper_bound_and_full_width_for_every_order_kind ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/order_owner.rs (target/debug/deps/order_owner-7680e4a5b867b6e1)
+
+running 6 tests
+test cancel_reply_and_missing_execution_share_one_financial_lifecycle ... ok
+test canonical_reversal_updates_state_and_risk_together_once ... ok
+test every_reachable_order_state_has_the_same_financial_terminality ... ok
+test historical_restore_requires_terminal_closed_state_and_keeps_debt ... ok
+test invalid_observations_cannot_partly_advance_progress_or_close_risk ... ok
+test preparation_cannot_reset_progress_and_rejection_cannot_follow_acceptance ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/orders.rs (target/debug/deps/orders-3f14d9437bbda8e1)
+
+running 7 tests
+test committed_evidence_matrix_including_inconclusive_404 ... ok
+test raw_zero_price_cannot_supply_signing_amounts ... ok
+test rejection_requires_an_unaccepted_order ... ok
+test replay_journaled_reconcile_answers_never_err ... ok
+test reversed_execution_never_reopens_an_order ... ok
+test signing_rejects_off_grid_size ... ok
+test v2_order_amounts_match_public_fixture_fields ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/sim.rs (target/debug/deps/sim-98ad556869688790)
+
+running 11 tests
+test buy_budget_spends_cash_and_does_not_stop_at_signed_minimum_shares ... ok
+test delayed_prints_cannot_fill_orders_created_after_the_print ... ok
+test external_arrivals_join_behind_existing_order_and_a_print_is_shared ... ok
+test fok_is_atomic_and_shadow_depth_never_refills_on_repeated_quotes ... ok
+test incompatible_post_only_orders_fail_before_any_matcher_mutation ... ok
+test invalid_inputs_and_capacity_fail_without_mutating_existing_state ... ok
+test maker_price_priority_self_cross_and_gap_do_not_revive_orders ... ok
+test retirement_cannot_free_live_capacity_or_reuse_skipped_ids_after_gap ... ok
+test retiring_over_a_thousand_orders_preserves_queue_and_consumed_depth ... ok
+test shared_submission_preserves_maker_intent_when_book_moves_before_arrival ... ok
+test unknown_depth_cancellations_do_not_advance_conservative_queue ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/strategy.rs (target/debug/deps/strategy-666dc71280a7d300)
+
+running 3 tests
+test bounds_missing_history_future_points_and_unknown_shapes_fail_without_defaults ... ok
+test symmetric_probability_shrink_and_uniform_scaling_preserve_meaning ... ok
+test tiny_returns_do_not_lose_digits_to_log_cancellation_or_price_multiplication ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/strategy_policy.rs (target/debug/deps/strategy_policy-72d24aaf11003408)
+
+running 8 tests
+test both_outcomes_reserve_capacity_and_cancels_release_only_when_effective ... ok
+test duplicate_or_wrong_market_reservation_cannot_be_excluded ... ok
+test fractional_reservation_cost_does_not_create_capacity ... ok
+test mature_taker_consumes_its_hold_but_requires_causal_fresh_depth_and_never_fills ... ok
+test realized_gains_do_not_expand_cash_and_orphan_costs_and_losses_count ... ok
+test replacement_keeps_old_hold_and_does_not_reuse_its_queue ... ok
+test same_price_preserves_identity_but_source_self_reservation_can_force_cancel ... ok
+test sequential_up_then_down_cannot_each_spend_the_same_capacity ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_reconcile-4f5f25788c85d86d)
+
+running 6 tests
+test tests::explained_large_move_and_integer_extremes ... ok
+test tests::failure_breaks_recovery_and_stale_sample_cannot_qualify ... ok
+test tests::identity_height_units_and_clock_fail_closed ... ok
+test tests::mismatch_holds_on_second_and_needs_two_clean_readings ... ok
+test tests::outage_119_121_601_and_operator_resume ... ok
+test tests::unanchored_ledger_holds_immediately_and_debits_cap_funds ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_risk-7f5f8f0e053cea45)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/order.rs (target/debug/deps/order-5d2d95cd0db20852)
+
+running 8 tests
+test a_cash_ceiling_keeps_rounding_allowance_and_exposes_exhaustion ... ok
+test collateral_budget_and_discovery_hold_the_unspent_cash_until_evidence_is_complete ... ok
+test first_seen_reversal_keeps_gross_fees_without_creating_net_progress ... ok
+test historical_checkpoint_preserves_revision_debt_and_rejects_invalid_totals ... ok
+test sells_reserve_unfilled_shares_and_the_remaining_share_fee ... ok
+test signed_deltas_recover_the_original_gross_terms_even_at_zero_net_and_integer_bounds ... ok
+test terminal_order_retains_missing_money_and_reversal_requires_direct_reconciliation ... ok
+test wrong_identity_and_overflow_leave_risk_and_uncommitted_money_unchanged ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/reservation.rs (target/debug/deps/reservation-438480d8b39c4423)
+
+running 7 tests
+test booked_buy_fills_spend_the_same_collateral_from_the_reservation ... ok
+test fully_spent_sell_releases_no_shares_on_match ... ok
+test matched_residual_preserves_reservation_for_return ... ok
+test off_grid_buy_is_rejected ... ok
+test sell_holds_and_returns_shares ... ok
+test spend_then_release_outstanding_hold_once ... ok
+test validated_intent_and_exact_notional_required ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_sign-8076dea9d79d4560)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_types-f16e6c57b70488ff)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/book.rs (target/debug/deps/book-4e7bd4e16b16aadf)
+
+running 3 tests
+test aggregate_updates_delete_and_replace_in_received_order ... ok
+test deterministic_stream_matches_a_slow_level_vector_reference ... ok
+test invalid_batches_and_snapshots_leave_the_previous_book_unchanged ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/types.rs (target/debug/deps/types-d46c18d117a9ff24)
+
+running 8 tests
+test instrument_id_decimal_round_trip ... ok
+test intent_new_rejects_zero_and_bad_expiration ... ok
+test notional_checks_range_and_precision ... ok
+test notional_demo_values_exact ... ok
+test order_key_and_ids_reject_zero ... ok
+test pre_sign_price_must_match_market_tick ... ok
+test price_qty_decimal_round_trip ... ok
+test price_qty_reject_invalid_decimal ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_venue-9829b25a2d35642b)
+
+running 31 tests
+test authorization::tests::approvals_are_directional_and_negative_risk_needs_adapter_too ... ok
+test authorization::tests::peer_disagreement_absence_and_wrong_chain_fail_closed ... ok
+test authorization::tests::proof_context_provider_and_shape_substitution_are_journal_errors ... ok
+test authorization::tests::session_policy_cannot_reuse_owner_authority_and_signs_the_official_challenge ... ok
+test authorization::tests::v3_authorizations_require_the_matching_position_ledger_policy ... ok
+test authorization::tests::wallet_rejection_empty_code_and_noncanonical_boolean_never_qualify ... ok
+test authorization::tests::zero_amount_challenges_match_official_python_client_and_never_accept_an_order ... ok
+test authorization_rpc::tests::fixed_calldata_uses_maker_selected_exchange_and_canonical_hash ... ok
+test authorization_rpc::tests::response_selection_rejects_ids_width_and_code_encoding_without_echoing_errors ... ok
+test balances::tests::archived_public_blocks_exceed_4kb_and_fit_selected_bound ... ok
+test balances::tests::balance_evidence_cannot_cross_ledgers_or_erase_its_version ... ok
+test balances::tests::fixed_abi_and_canonical_pin ... ok
+test balances::tests::independent_heads_use_lower_canonical_height ... ok
+test balances::tests::structural_evidence_substitution_rejected ... ok
+test balances::tests::unsigned_word_bounds_and_error_projection ... ok
+test balances::tests::wrong_chain_missing_peer_and_balance_disagreement_are_faults ... ok
+test http::time_dispatch_tests::expired_lease_blocks_ciphertext_already_buffered_by_tls ... ok
+test http::time_dispatch_tests::expires_after_enqueue_guard_still_sends_zero_bytes_at_driver_write ... ok
+test http::time_dispatch_tests::expires_after_initial_guard_connects_but_sends_zero_http_bytes ... ok
+test http::time_dispatch_tests::market_cutoff_after_enqueue_blocks_bytes_while_clock_is_still_fresh ... ok
+test http::time_dispatch_tests::stale_before_connect_never_opens_socket ... ok
+test http::time_dispatch_tests::stop_rechecks_a_pending_plain_write_and_does_not_hold_lock_across_pending ... ok
+test market_order::tests::another_signed_order_cannot_borrow_a_valid_market_policy ... ok
+test market_order::tests::venue_rejects_expired_or_closed_orders_without_an_engine_policy_check ... ok
+test order_wire::tests::projection_validates_known_fields_discards_unknowns_and_hashes_owner ... ok
+test order_wire::v3_tests::explicit_budget_proof_must_match_signed_amounts_and_unsigned_kind ... ok
+test order_wire::v3_tests::signed_v3_buy_cannot_change_to_collateral_target_or_mismatched_domain ... ok
+test redemptions::tests::exact_fractional_batch_and_log_order ... ok
+test redemptions::tests::malformed_or_unrelated_movements_never_credit ... ok
+test redemptions::tests::negative_risk_module_and_provider_disagreement ... ok
+test redemptions::tests::transfer_batch_offsets_and_zero_payouts ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests/asset_discovery.rs (target/debug/deps/asset_discovery-56f23d34af4df6b2)
+
+running 2 tests
+test asset_read_preserves_wrong_identity_for_owner_rejection_and_redacts_credentials ... ok
+test repeated_allocation_and_overlarge_or_malformed_pages_are_rejected ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/discovery.rs (target/debug/deps/discovery-9623799d0464c0c0)
+
+running 2 tests
+test credentials_never_follow_redirects_or_escape_the_bound_origin_and_errors_are_redacted ... ok
+test python_hmac_exact_headers_encoded_query_and_sanitized_projection ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/discovery_batches.rs (target/debug/deps/discovery_batches-a4b5633dce6fcd3a)
+
+running 4 tests
+test bad_selected_row_rejects_whole_batch_and_redacts_error ... ok
+test full_512_order_page_uses_one_request_and_preserves_every_allocation ... ok
+test invalid_membership_and_scope_are_rejected_before_network_io ... ok
+test one_authenticated_read_matches_independent_single_order_projections ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+
+     Running tests/receipts.rs (target/debug/deps/receipts-0697c25f6501d269)
+
+running 6 tests
+test canonical_finality_and_provider_agreement_are_required ... ok
+test malformed_or_foreign_logs_cannot_supply_money ... ok
+test matching_totals_do_not_hide_disagreement_about_individual_allocations ... ok
+test python_buy_and_sell_vectors_use_actual_amounts_and_one_fee_per_allocation ... ok
+test recorded_public_mainnet_receipt_decodes_the_actual_nonzero_fee ... ok
+test v3_reuses_verified_event_abi_but_never_another_exchanges_receipt ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/rpc.rs (target/debug/deps/rpc-fb15c30dcc03f0a8)
+
+running 2 tests
+test duplicate_origins_bad_schemes_redirects_oversize_and_timeout_cannot_supply_proof ... ok
+test reader_uses_only_fixed_read_methods_and_verifies_both_providers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.12s
+
+     Running tests/time.rs (target/debug/deps/time-d66a0d895c7966b1)
+
+running 3 tests
+test exact_public_request_qualifies_and_lease_is_origin_bound ... ok
+test malformed_redirect_oversized_skew_and_slow_responses_never_qualify ... ok
+test public_origin_is_restricted_and_policy_is_self_validating ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+
+     Running tests/tls.rs (target/debug/deps/tls-a9098ef6d84ba75f)
+
+running 1 test
+test https_reader_rejects_an_untrusted_certificate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/trades.rs (target/debug/deps/trades-03c87833dca6ff56)
+
+running 6 tests
+test every_known_status_maps_to_a_generic_settlement_state ... ok
+test maker_allocation_never_inherits_the_takers_quantity_side_or_instrument ... ok
+test ownership_economics_and_input_bounds_fail_as_a_whole_page ... ok
+test taker_fill_uses_actual_price_and_leaves_missing_fees_unresolved ... ok
+test transaction_hash_is_optional_until_available_but_never_guessed_or_truncated ... ok
+test unrelated_orders_are_filtered_and_pagination_is_not_silently_completed ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests pm_clock
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_codec
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_ctl
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_engine
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_feeds
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_journal
+
+running 67 tests
+test crates/pm-journal/src/open.rs - open::LiveBound (line 35) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 39) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 44) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 48) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 53) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 57) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 61) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 65) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 70) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 74) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 158) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 162) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 167) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 171) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 176) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 180) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 185) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 189) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 194) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 198) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 203) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 207) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 267) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 274) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 282) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 289) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 297) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 305) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 21) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 28) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 36) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 43) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 51) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 58) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 66) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 73) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 102) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 109) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 117) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 124) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 132) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 139) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 147) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 154) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 162) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 170) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 178) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 186) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 196) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 204) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 213) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 219) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 226) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 232) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 239) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 245) ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 102) - compile fail ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 107) - compile fail ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 112) - compile fail ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 117) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 50) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 54) ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 59) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 63) ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 68) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 72) ... ok
+test crates/pm-journal/src/writer/segmented.rs - writer::segmented::Writer::journal_reader (line 229) - compile fail ... ok
+
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.84s
+
+   Doc-tests pm_ledger
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_mock_exchange
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_oms
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_reconcile
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_risk
+
+running 3 tests
+test crates/pm-risk/src/lib.rs - Reservation (line 28) ... ok
+test crates/pm-risk/src/lib.rs - Reservation (line 33) - compile fail ... ok
+test crates/pm-risk/src/lib.rs - Reservation (line 41) - compile fail ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+   Doc-tests pm_sign
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_types
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_venue
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -1,0 +1,40 @@
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.45s
+    Checking pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+    Checking pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Checking pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.51s
+layer checks: 14 workspace members accepted
+layer checks: 8 workspace members accepted
+layer checks: 8 workspace members accepted
+     Locking 3 packages to latest compatible versions
+layer checks: 43 rejected as expected, 3 controls accepted
+   Compiling pm-ledger v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ledger)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.49s
+   Compiling pm-ledger v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ledger)
+   Compiling pm-risk v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-risk)
+   Compiling pm-oms v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-oms)
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.53s
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+   Compiling pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.73s
+   Compiling pm-ledger v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ledger)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.66s
+   Compiling pm-ledger v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ledger)
+   Compiling pm-risk v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-risk)
+   Compiling pm-oms v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-oms)
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Finished `release` profile [optimized + debuginfo] target(s) in 10.53s
+   Compiling pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 25.54s
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.08s
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 15.14s

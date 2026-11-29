@@ -1,0 +1,499 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/debug/deps/pm_ledger-cd1e643f737b75ca)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/conversion.rs (target/debug/deps/conversion-afd3dd57ce9de920)
+
+running 3 tests
+test exact_cash_need_not_have_a_representable_rate ... ok
+test every_rejected_batch_is_atomic ... ok
+test pending_inventory_and_cash_overflow_hold_the_entire_conversion ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_change.rs (target/debug/deps/execution_change-88bf8e975b6d6698)
+
+running 4 tests
+test a_preview_cannot_overwrite_an_intervening_instruments_cash ... ok
+test arithmetic_failure_in_inventory_does_not_publish_cash_or_identity ... ok
+test claimed_stream_finality_never_replaces_the_canonical_state ... ok
+test reversal_is_an_edge_even_when_it_is_the_first_observation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_identity.rs (target/debug/deps/execution_identity-79cf3a55b726626c)
+
+running 3 tests
+test capacity_retains_terminal_tombstones_and_still_allows_known_updates ... ok
+test full_identity_deduplicates_and_changed_economics_cannot_replace_a_fill ... ok
+test rejected_keys_are_not_truncated_and_failed_booking_keeps_the_slot_free ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ledger.rs (target/debug/deps/ledger-94a4d8e7cf3e30c2)
+
+running 3 tests
+test buy_then_sell_restores_opening_balances ... ok
+test five_decimal_fill_at_exact_cash_boundary ... ok
+test overflow_preserves_both_balances ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/portfolio.rs (target/debug/deps/portfolio-68672fa162b9b005)
+
+running 12 tests
+test a_payout_does_not_unlock_another_instruments_provisional_debit ... ok
+test either_instrument_sees_the_same_cash_and_provisional_credits_cannot_fund_orders ... ok
+test execution_identity_cannot_change_instrument_or_economic_terms ... ok
+test overflow_changes_neither_cash_nor_inventory_nor_identity ... ok
+test redemption_overflow_and_inventory_deficits_leave_both_assets_unchanged ... ok
+test redemption_requires_finality_is_terminal_and_credits_exactly_once ... ok
+test retired_inventory_exports_terminal_fees_and_preserves_other_holds ... ok
+test retirement_refuses_unpaid_mixed_duplicate_and_unknown_sets_atomically ... ok
+test split_payout_rounds_down_and_zero_payout_burns_losing_inventory ... ok
+test stream_finality_does_not_make_cash_spendable_and_conflicting_finality_is_atomic ... ok
+test unknown_instruments_and_capacity_exhaustion_do_not_create_rows ... ok
+test verified_deficits_are_shared_and_a_discarded_clone_cannot_mutate_the_owner ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/settlement.rs (target/debug/deps/settlement-e1b490e9ce83b546)
+
+running 8 tests
+test first_stream_failure_keeps_exposure_until_direct_confirmation_or_reversal ... ok
+test invalid_fees_and_amount_overflow_are_rejected ... ok
+test overflow_does_not_partly_book_cash_or_change_trade_state ... ok
+test provisional_buy_cannot_fund_a_sell_and_fees_are_explicit ... ok
+test provisional_sell_cannot_fund_a_buy_and_reversal_returns_all_assets ... ok
+test reordering_independent_settlements_preserves_balances ... ok
+test the_first_direct_terminal_wins_and_conflicting_evidence_is_an_error ... ok
+test verified_deficits_remain_visible_instead_of_discarding_the_trade ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/terminal_history.rs (target/debug/deps/terminal_history-931712a86a7de3d8)
+
+running 3 tests
+test exact_key_bytes_are_recoverable_without_truncation ... ok
+test only_terminal_history_can_attach_and_it_cannot_authorize_other_mutations ... ok
+test terminal_retry_matrix_matches_resident_book_at_capacity ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_venue-9ad9ef839e45d7a1)
+
+running 31 tests
+test authorization::tests::peer_disagreement_absence_and_wrong_chain_fail_closed ... ok
+test authorization::tests::proof_context_provider_and_shape_substitution_are_journal_errors ... ok
+test authorization::tests::approvals_are_directional_and_negative_risk_needs_adapter_too ... ok
+test authorization::tests::session_policy_cannot_reuse_owner_authority_and_signs_the_official_challenge ... ok
+test authorization::tests::wallet_rejection_empty_code_and_noncanonical_boolean_never_qualify ... ok
+test authorization::tests::v3_authorizations_require_the_matching_position_ledger_policy ... ok
+test authorization_rpc::tests::fixed_calldata_uses_maker_selected_exchange_and_canonical_hash ... ok
+test authorization_rpc::tests::response_selection_rejects_ids_width_and_code_encoding_without_echoing_errors ... ok
+test balances::tests::archived_public_blocks_exceed_4kb_and_fit_selected_bound ... ok
+test balances::tests::balance_evidence_cannot_cross_ledgers_or_erase_its_version ... ok
+test balances::tests::fixed_abi_and_canonical_pin ... ok
+test balances::tests::independent_heads_use_lower_canonical_height ... ok
+test balances::tests::structural_evidence_substitution_rejected ... ok
+test balances::tests::unsigned_word_bounds_and_error_projection ... ok
+test balances::tests::wrong_chain_missing_peer_and_balance_disagreement_are_faults ... ok
+test authorization::tests::zero_amount_challenges_match_official_python_client_and_never_accept_an_order ... ok
+test http::time_dispatch_tests::expires_after_enqueue_guard_still_sends_zero_bytes_at_driver_write ... ok
+test http::time_dispatch_tests::expires_after_initial_guard_connects_but_sends_zero_http_bytes ... ok
+test http::time_dispatch_tests::market_cutoff_after_enqueue_blocks_bytes_while_clock_is_still_fresh ... ok
+test http::time_dispatch_tests::stale_before_connect_never_opens_socket ... ok
+test http::time_dispatch_tests::expired_lease_blocks_ciphertext_already_buffered_by_tls ... ok
+test market_order::tests::another_signed_order_cannot_borrow_a_valid_market_policy ... ok
+test market_order::tests::venue_rejects_expired_or_closed_orders_without_an_engine_policy_check ... ok
+test order_wire::tests::projection_validates_known_fields_discards_unknowns_and_hashes_owner ... ok
+test http::time_dispatch_tests::stop_rechecks_a_pending_plain_write_and_does_not_hold_lock_across_pending ... ok
+test order_wire::v3_tests::explicit_budget_proof_must_match_signed_amounts_and_unsigned_kind ... ok
+test order_wire::v3_tests::signed_v3_buy_cannot_change_to_collateral_target_or_mismatched_domain ... ok
+test redemptions::tests::exact_fractional_batch_and_log_order ... ok
+test redemptions::tests::negative_risk_module_and_provider_disagreement ... ok
+test redemptions::tests::transfer_batch_offsets_and_zero_payouts ... ok
+test redemptions::tests::malformed_or_unrelated_movements_never_credit ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/asset_discovery.rs (target/debug/deps/asset_discovery-df9a5ae5ca910f33)
+
+running 2 tests
+test asset_read_preserves_wrong_identity_for_owner_rejection_and_redacts_credentials ... ok
+test repeated_allocation_and_overlarge_or_malformed_pages_are_rejected ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/discovery.rs (target/debug/deps/discovery-3015cc3bc85d1b92)
+
+running 2 tests
+test python_hmac_exact_headers_encoded_query_and_sanitized_projection ... ok
+test credentials_never_follow_redirects_or_escape_the_bound_origin_and_errors_are_redacted ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/discovery_batches.rs (target/debug/deps/discovery_batches-1e11f43280d911ea)
+
+running 4 tests
+test bad_selected_row_rejects_whole_batch_and_redacts_error ... ok
+test invalid_membership_and_scope_are_rejected_before_network_io ... ok
+test one_authenticated_read_matches_independent_single_order_projections ... ok
+test full_512_order_page_uses_one_request_and_preserves_every_allocation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+
+     Running tests/receipts.rs (target/debug/deps/receipts-c7f25c453a750b9a)
+
+running 6 tests
+test canonical_finality_and_provider_agreement_are_required ... ok
+test matching_totals_do_not_hide_disagreement_about_individual_allocations ... ok
+test malformed_or_foreign_logs_cannot_supply_money ... ok
+test python_buy_and_sell_vectors_use_actual_amounts_and_one_fee_per_allocation ... ok
+test recorded_public_mainnet_receipt_decodes_the_actual_nonzero_fee ... ok
+test v3_reuses_verified_event_abi_but_never_another_exchanges_receipt ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/rpc.rs (target/debug/deps/rpc-d8ae5b1d413e0dee)
+
+running 2 tests
+test reader_uses_only_fixed_read_methods_and_verifies_both_providers ... ok
+test duplicate_origins_bad_schemes_redirects_oversize_and_timeout_cannot_supply_proof ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.06s
+
+     Running tests/time.rs (target/debug/deps/time-7f3e341111dd6503)
+
+running 3 tests
+test exact_public_request_qualifies_and_lease_is_origin_bound ... ok
+test public_origin_is_restricted_and_policy_is_self_validating ... ok
+test malformed_redirect_oversized_skew_and_slow_responses_never_qualify ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+     Running tests/tls.rs (target/debug/deps/tls-78256d8fdb49da9c)
+
+running 1 test
+test https_reader_rejects_an_untrusted_certificate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/trades.rs (target/debug/deps/trades-f542000e874d21fb)
+
+running 6 tests
+test maker_allocation_never_inherits_the_takers_quantity_side_or_instrument ... ok
+test every_known_status_maps_to_a_generic_settlement_state ... ok
+test taker_fill_uses_actual_price_and_leaves_missing_fees_unresolved ... ok
+test transaction_hash_is_optional_until_available_but_never_guessed_or_truncated ... ok
+test ownership_economics_and_input_bounds_fail_as_a_whole_page ... ok
+test unrelated_orders_are_filtered_and_pagination_is_not_silently_completed ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_ledger
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_venue
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.26s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-1803e00fa6a0849b)
+
+running 4 tests
+test engine::tests::redemptions::generate_redemption_seed ... ignored, independent process fixture supplies directory and loopback providers
+test engine::tests::redemptions::changed_proof_and_forged_decision_cannot_publish ... ok
+test engine::tests::redemptions::redemption_reuses_cash_after_fresh_balances_and_replays_exactly ... ok
+test engine::tests::redemptions::unsettled_orders_wrong_providers_and_partial_conversion_are_held ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 143 filtered out; finished in 0.78s
+
+     Running unittests src/main.rs (target/debug/deps/pm_engine-bc145bf33cba0ec1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/crash.rs (target/debug/deps/crash-cf8aab362578967e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 73 filtered out; finished in 0.00s
+
+     Running tests/validation.rs (target/debug/deps/validation-c9d061c37cae4e3c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/vectors.rs (target/debug/deps/vectors-7b2a61b8c2b7ee36)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.07s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.20s
+     Running unittests src/lib.rs (target/release/deps/pm_ledger-e3710d678c89a3ad)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/conversion.rs (target/release/deps/conversion-927f3718dc7bef8a)
+
+running 3 tests
+test exact_cash_need_not_have_a_representable_rate ... ok
+test every_rejected_batch_is_atomic ... ok
+test pending_inventory_and_cash_overflow_hold_the_entire_conversion ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_change.rs (target/release/deps/execution_change-30231e083391fd14)
+
+running 4 tests
+test a_preview_cannot_overwrite_an_intervening_instruments_cash ... ok
+test arithmetic_failure_in_inventory_does_not_publish_cash_or_identity ... ok
+test claimed_stream_finality_never_replaces_the_canonical_state ... ok
+test reversal_is_an_edge_even_when_it_is_the_first_observation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_identity.rs (target/release/deps/execution_identity-a88bd9efb442e208)
+
+running 3 tests
+test capacity_retains_terminal_tombstones_and_still_allows_known_updates ... ok
+test full_identity_deduplicates_and_changed_economics_cannot_replace_a_fill ... ok
+test rejected_keys_are_not_truncated_and_failed_booking_keeps_the_slot_free ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ledger.rs (target/release/deps/ledger-5cae79df3356741a)
+
+running 3 tests
+test buy_then_sell_restores_opening_balances ... ok
+test five_decimal_fill_at_exact_cash_boundary ... ok
+test overflow_preserves_both_balances ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/portfolio.rs (target/release/deps/portfolio-659a20e6b536b65d)
+
+running 12 tests
+test a_payout_does_not_unlock_another_instruments_provisional_debit ... ok
+test either_instrument_sees_the_same_cash_and_provisional_credits_cannot_fund_orders ... ok
+test execution_identity_cannot_change_instrument_or_economic_terms ... ok
+test overflow_changes_neither_cash_nor_inventory_nor_identity ... ok
+test redemption_overflow_and_inventory_deficits_leave_both_assets_unchanged ... ok
+test redemption_requires_finality_is_terminal_and_credits_exactly_once ... ok
+test retired_inventory_exports_terminal_fees_and_preserves_other_holds ... ok
+test retirement_refuses_unpaid_mixed_duplicate_and_unknown_sets_atomically ... ok
+test split_payout_rounds_down_and_zero_payout_burns_losing_inventory ... ok
+test stream_finality_does_not_make_cash_spendable_and_conflicting_finality_is_atomic ... ok
+test unknown_instruments_and_capacity_exhaustion_do_not_create_rows ... ok
+test verified_deficits_are_shared_and_a_discarded_clone_cannot_mutate_the_owner ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/settlement.rs (target/release/deps/settlement-95ac6c82c93d828a)
+
+running 8 tests
+test first_stream_failure_keeps_exposure_until_direct_confirmation_or_reversal ... ok
+test invalid_fees_and_amount_overflow_are_rejected ... ok
+test overflow_does_not_partly_book_cash_or_change_trade_state ... ok
+test provisional_buy_cannot_fund_a_sell_and_fees_are_explicit ... ok
+test provisional_sell_cannot_fund_a_buy_and_reversal_returns_all_assets ... ok
+test reordering_independent_settlements_preserves_balances ... ok
+test the_first_direct_terminal_wins_and_conflicting_evidence_is_an_error ... ok
+test verified_deficits_remain_visible_instead_of_discarding_the_trade ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/terminal_history.rs (target/release/deps/terminal_history-e69a305ba6c9dd38)
+
+running 3 tests
+test exact_key_bytes_are_recoverable_without_truncation ... ok
+test only_terminal_history_can_attach_and_it_cannot_authorize_other_mutations ... ok
+test terminal_retry_matrix_matches_resident_book_at_capacity ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/deps/pm_venue-b0e240e82493e4d8)
+
+running 31 tests
+test authorization::tests::peer_disagreement_absence_and_wrong_chain_fail_closed ... ok
+test authorization::tests::proof_context_provider_and_shape_substitution_are_journal_errors ... ok
+test authorization::tests::approvals_are_directional_and_negative_risk_needs_adapter_too ... ok
+test authorization::tests::session_policy_cannot_reuse_owner_authority_and_signs_the_official_challenge ... ok
+test authorization::tests::v3_authorizations_require_the_matching_position_ledger_policy ... ok
+test authorization::tests::wallet_rejection_empty_code_and_noncanonical_boolean_never_qualify ... ok
+test authorization_rpc::tests::fixed_calldata_uses_maker_selected_exchange_and_canonical_hash ... ok
+test authorization_rpc::tests::response_selection_rejects_ids_width_and_code_encoding_without_echoing_errors ... ok
+test balances::tests::archived_public_blocks_exceed_4kb_and_fit_selected_bound ... ok
+test balances::tests::balance_evidence_cannot_cross_ledgers_or_erase_its_version ... ok
+test balances::tests::fixed_abi_and_canonical_pin ... ok
+test balances::tests::independent_heads_use_lower_canonical_height ... ok
+test balances::tests::structural_evidence_substitution_rejected ... ok
+test balances::tests::unsigned_word_bounds_and_error_projection ... ok
+test balances::tests::wrong_chain_missing_peer_and_balance_disagreement_are_faults ... ok
+test authorization::tests::zero_amount_challenges_match_official_python_client_and_never_accept_an_order ... ok
+test http::time_dispatch_tests::expires_after_enqueue_guard_still_sends_zero_bytes_at_driver_write ... ok
+test http::time_dispatch_tests::expires_after_initial_guard_connects_but_sends_zero_http_bytes ... ok
+test http::time_dispatch_tests::market_cutoff_after_enqueue_blocks_bytes_while_clock_is_still_fresh ... ok
+test http::time_dispatch_tests::stale_before_connect_never_opens_socket ... ok
+test http::time_dispatch_tests::stop_rechecks_a_pending_plain_write_and_does_not_hold_lock_across_pending ... ok
+test market_order::tests::another_signed_order_cannot_borrow_a_valid_market_policy ... ok
+test market_order::tests::venue_rejects_expired_or_closed_orders_without_an_engine_policy_check ... ok
+test order_wire::tests::projection_validates_known_fields_discards_unknowns_and_hashes_owner ... ok
+test order_wire::v3_tests::explicit_budget_proof_must_match_signed_amounts_and_unsigned_kind ... ok
+test order_wire::v3_tests::signed_v3_buy_cannot_change_to_collateral_target_or_mismatched_domain ... ok
+test redemptions::tests::exact_fractional_batch_and_log_order ... ok
+test redemptions::tests::malformed_or_unrelated_movements_never_credit ... ok
+test redemptions::tests::negative_risk_module_and_provider_disagreement ... ok
+test redemptions::tests::transfer_batch_offsets_and_zero_payouts ... ok
+test http::time_dispatch_tests::expired_lease_blocks_ciphertext_already_buffered_by_tls ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/asset_discovery.rs (target/release/deps/asset_discovery-ce67f147f7b87821)
+
+running 2 tests
+test asset_read_preserves_wrong_identity_for_owner_rejection_and_redacts_credentials ... ok
+test repeated_allocation_and_overlarge_or_malformed_pages_are_rejected ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/discovery.rs (target/release/deps/discovery-af4a0433ba499a8e)
+
+running 2 tests
+test python_hmac_exact_headers_encoded_query_and_sanitized_projection ... ok
+test credentials_never_follow_redirects_or_escape_the_bound_origin_and_errors_are_redacted ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/discovery_batches.rs (target/release/deps/discovery_batches-4b5c9871ebb8b743)
+
+running 4 tests
+test bad_selected_row_rejects_whole_batch_and_redacts_error ... ok
+test invalid_membership_and_scope_are_rejected_before_network_io ... ok
+test one_authenticated_read_matches_independent_single_order_projections ... ok
+test full_512_order_page_uses_one_request_and_preserves_every_allocation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/receipts.rs (target/release/deps/receipts-dc88166a0a4ae72d)
+
+running 6 tests
+test canonical_finality_and_provider_agreement_are_required ... ok
+test matching_totals_do_not_hide_disagreement_about_individual_allocations ... ok
+test malformed_or_foreign_logs_cannot_supply_money ... ok
+test python_buy_and_sell_vectors_use_actual_amounts_and_one_fee_per_allocation ... ok
+test v3_reuses_verified_event_abi_but_never_another_exchanges_receipt ... ok
+test recorded_public_mainnet_receipt_decodes_the_actual_nonzero_fee ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/rpc.rs (target/release/deps/rpc-33fe6b837541730a)
+
+running 2 tests
+test reader_uses_only_fixed_read_methods_and_verifies_both_providers ... ok
+test duplicate_origins_bad_schemes_redirects_oversize_and_timeout_cannot_supply_proof ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.05s
+
+     Running tests/time.rs (target/release/deps/time-82ce1b6e2d79e1d1)
+
+running 3 tests
+test exact_public_request_qualifies_and_lease_is_origin_bound ... ok
+test public_origin_is_restricted_and_policy_is_self_validating ... ok
+test malformed_redirect_oversized_skew_and_slow_responses_never_qualify ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+     Running tests/tls.rs (target/release/deps/tls-96163ac8f2f8ddc2)
+
+running 1 test
+test https_reader_rejects_an_untrusted_certificate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/trades.rs (target/release/deps/trades-3a596d67c5227b72)
+
+running 6 tests
+test maker_allocation_never_inherits_the_takers_quantity_side_or_instrument ... ok
+test every_known_status_maps_to_a_generic_settlement_state ... ok
+test taker_fill_uses_actual_price_and_leaves_missing_fees_unresolved ... ok
+test transaction_hash_is_optional_until_available_but_never_guessed_or_truncated ... ok
+test unrelated_orders_are_filtered_and_pagination_is_not_silently_completed ... ok
+test ownership_economics_and_input_bounds_fail_as_a_whole_page ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_ledger
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_venue
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 21.82s
+     Running unittests src/lib.rs (target/release/deps/pm_engine-7b81d1b95703fd13)
+
+running 4 tests
+test engine::tests::redemptions::generate_redemption_seed ... ignored, independent process fixture supplies directory and loopback providers
+test engine::tests::redemptions::changed_proof_and_forged_decision_cannot_publish ... ok
+test engine::tests::redemptions::redemption_reuses_cash_after_fresh_balances_and_replays_exactly ... ok
+test engine::tests::redemptions::unsettled_orders_wrong_providers_and_partial_conversion_are_held ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 143 filtered out; finished in 0.64s
+
+     Running unittests src/main.rs (target/release/deps/pm_engine-1e22bcf3772da02c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/crash.rs (target/release/deps/crash-68293e7d2c5bc1b8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 73 filtered out; finished in 0.00s
+
+     Running tests/validation.rs (target/release/deps/validation-353276f571f9cda8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/vectors.rs (target/release/deps/vectors-d9952ecebc0fa6d2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.16s
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.05s
+normal: exact cash, duplicate, offline replay and legacy refusal passed
+before: exact cash, duplicate, offline replay and legacy refusal passed
+after: exact cash, duplicate, offline replay and legacy refusal passed
+normal: exact cash, duplicate, offline replay and legacy refusal passed
+before: exact cash, duplicate, offline replay and legacy refusal passed
+after: exact cash, duplicate, offline replay and legacy refusal passed
+ci_redemption.sh: ALL CHECKS PASSED (loopback, no live venue qualification)

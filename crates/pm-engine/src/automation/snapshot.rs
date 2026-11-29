@@ -39,6 +39,7 @@ impl Account {
             execution,
             alarm: self.alarm,
             receipt_anchors: self.receipt_anchors.clone(),
+            redemptions: self.redemptions.clone(),
         })
     }
     pub fn automation_digest(&self) -> Result<[u8; 32]> {

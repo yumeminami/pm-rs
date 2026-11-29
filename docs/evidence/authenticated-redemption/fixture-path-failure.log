@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_redemption.py", line 139, in <module>
+    before, _ = info(seed)
+                ^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_redemption.py", line 81, in info
+    result = command(a.binary, "info", path)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_redemption.py", line 75, in command
+    assert result.returncode == 0, (args, result.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (('info', PosixPath('/private/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-redemption-gecycd0u/seed')), 'Segments(Invalid("unknown chain entry"))\n')

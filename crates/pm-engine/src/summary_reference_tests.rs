@@ -60,6 +60,18 @@ impl Account {
             fields.insert("runtime".into(), serde_json::to_value(runtime)?);
             fields.insert("service_active".into(), serde_json::json!(false));
         }
+        if !self.redemptions.is_empty() {
+            summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?
+                .insert(
+                    "redemptions".into(),
+                    serde_json::Value::Array(self.redemptions.iter().map(|r| {
+                        serde_json::json!({"block_hash":r.block_hash,"block_number":r.block_number,"cash_micros":r.cash_micros,
+                            "positions":r.positions,"transaction":r.transaction})
+                    }).collect()),
+                );
+        }
         if let Some(binding) = &self.opening.clob {
             let fields = summary
                 .as_object_mut()

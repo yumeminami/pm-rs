@@ -179,6 +179,25 @@ impl Account {
                 }
             }
         }
+        for redemption in &self.redemptions {
+            if redemption.block_number == block.height && redemption.block_hash != block.hash {
+                return Ok(None);
+            }
+            if redemption.block_number <= block.height {
+                amounts.cash = amounts
+                    .cash
+                    .checked_add(redemption.cash_micros)
+                    .ok_or(TypesError::Overflow)?;
+                for row in &redemption.positions {
+                    if row.instrument == instrument.bytes() {
+                        amounts.shares = amounts
+                            .shares
+                            .checked_sub(row.shares_micros)
+                            .ok_or(TypesError::Overflow)?;
+                    }
+                }
+            }
+        }
         Ok(Some(amounts))
     }
     fn next_balances(
@@ -421,6 +440,16 @@ impl Account {
                     debts.shares = debts
                         .shares
                         .checked_sub(trade.execution().share_delta().micros().min(0))
+                        .ok_or(TypesError::Overflow)?;
+                }
+            }
+        }
+        for redemption in self.redemptions.iter().filter(|r| r.block_number > height) {
+            for row in &redemption.positions {
+                if row.instrument == instrument.bytes() {
+                    debts.shares = debts
+                        .shares
+                        .checked_add(row.shares_micros)
                         .ok_or(TypesError::Overflow)?;
                 }
             }

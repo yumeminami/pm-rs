@@ -1,0 +1,38 @@
+     Running tests/torn_kill.rs (target/debug/deps/torn_kill-8a8ca118213f34bb)
+
+running 7 tests
+test child_check ... ok
+test child_writer ... ok
+test crash_between_auto_cut_steps ... ok
+test kill_full_matrix ... ignored
+test kill_smoke ... FAILED
+test placement_hold_survives_sigkill_after_truncate ... FAILED
+test second_tear_crash_keeps_original_hold ... FAILED
+
+failures:
+
+---- kill_smoke stdout ----
+
+thread 'kill_smoke' (30196945) panicked at crates/pm-journal/tests/torn_kill.rs:166:18:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- placement_hold_survives_sigkill_after_truncate stdout ----
+
+thread 'placement_hold_survives_sigkill_after_truncate' (30196951) panicked at crates/pm-journal/tests/torn_kill.rs:268:32:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+
+---- second_tear_crash_keeps_original_hold stdout ----
+
+thread 'second_tear_crash_keeps_original_hold' (30196952) panicked at crates/pm-journal/tests/torn_kill.rs:274:32:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+
+
+failures:
+    kill_smoke
+    placement_hold_survives_sigkill_after_truncate
+    second_tear_crash_keeps_original_hold
+
+test result: FAILED. 3 passed; 3 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+error: test failed, to rerun pass `-p pm-journal --test torn_kill`

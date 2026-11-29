@@ -37,6 +37,11 @@ jobs:
           PM_EXECUTION_LEGACY_ENGINE: ${{ runner.temp }}/pm-execution-legacy-target/release/pm-engine
           PM_EXECUTION_EVIDENCE_DIR: ${{ runner.temp }}/pm-execution-evidence
         run: bash scripts/ci_execution_history.sh
+      - name: External redemption receipts and commit crash boundaries
+        env:
+          PM_REDEMPTION_LEGACY_ENGINE: ${{ runner.temp }}/pm-execution-legacy-target/release/pm-engine
+          PM_REDEMPTION_EVIDENCE_DIR: ${{ runner.temp }}/pm-redemption-evidence
+        run: bash scripts/ci_redemption.sh
   authenticated-strategy:
     runs-on: ubuntu-latest
     timeout-minutes: 30

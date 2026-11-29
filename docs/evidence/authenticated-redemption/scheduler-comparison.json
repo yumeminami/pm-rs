@@ -1,0 +1,14 @@
+[
+  {
+    "candidate": "before",
+    "binary_sha256": "650f2fab1bffd08f06563952a5deaa01b54fdb468352c7568dbd64aca8760205",
+    "seconds": 13.843902541,
+    "returncode": 0
+  },
+  {
+    "candidate": "after",
+    "binary_sha256": "8f37d601fb0dc5e960c26b4459eee0578b309002717702cbcddc9e8f23eb7f4e",
+    "seconds": 13.871788833000002,
+    "returncode": 0
+  }
+]

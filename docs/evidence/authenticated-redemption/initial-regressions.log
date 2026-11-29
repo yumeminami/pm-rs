@@ -1,0 +1,21 @@
+failures:
+
+---- paired::archive_tests::archive_record_and_context_cannot_omit_or_replace_derived_evidence stdout ----
+
+thread 'paired::archive_tests::archive_record_and_context_cannot_omit_or_replace_derived_evidence' (30168446) panicked at crates/pm-engine/src/paired/archive_tests.rs:359:10:
+called `Result::unwrap()` on an `Err` value: Invalid("converted instrument cannot own new orders")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order stdout ----
+
+thread 'engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order' (30168318) panicked at crates/pm-engine/src/maintenance_batch_tests.rs:358:5:
+assertion failed: work.fresh(&engine.account)
+
+
+failures:
+    engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order
+    paired::archive_tests::archive_record_and_context_cannot_omit_or_replace_derived_evidence
+
+test result: FAILED. 195 passed; 2 failed; 3 ignored; 0 measured; 0 filtered out; finished in 78.86s
+
+error: test failed, to rerun pass `-p pm-engine --lib`

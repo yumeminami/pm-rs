@@ -1,0 +1,15 @@
+failures:
+
+---- engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order stdout ----
+
+thread 'engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order' (30181076) panicked at crates/pm-engine/src/maintenance_batch_tests.rs:358:5:
+assertion failed: work.fresh(&engine.account)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order
+
+test result: FAILED. 196 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out; finished in 94.65s
+
+error: test failed, to rerun pass `-p pm-engine --lib`

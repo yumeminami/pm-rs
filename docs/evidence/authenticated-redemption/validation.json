@@ -1,0 +1,289 @@
+{
+  "recorded_at_utc": "2026-11-29T07:50:27.659447+00:00",
+  "source_base": "ebfad29686e64934d2862fe68f188a26c73620da",
+  "source_patch_sha256": "2f7ff3bbdab82a94bb52adff529fb8bfc3ce1610fa9f5c61e2ef050e817a6b38",
+  "patch_command": "git diff --cached --binary -- .github crates fixtures scripts",
+  "environment": {
+    "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+    "hardware": "Mac16,12; Apple M4; 16 GiB",
+    "rustc": "1.93.0 (254b59607d4417e9dffbc307138ae5c86280fe4c)",
+    "target": "aarch64-apple-darwin",
+    "python": "3.14.8"
+  },
+  "production_qualified": false,
+  "linux_executed": false,
+  "live_transactions_submitted": 0,
+  "live_venue_orders_submitted": 0,
+  "protocol_crash_gate": {
+    "command": "PM_REDEMPTION_LEGACY_ENGINE=/tmp/pm-rs-execution-history-legacy/pm-engine bash scripts/ci_redemption.sh",
+    "status": "passed",
+    "profiles": [
+      "debug.json",
+      "release.json"
+    ],
+    "cases_per_profile": 3,
+    "legacy_source": "6112930b35d97a3f1ceea3d66b5eabddc56d54ab"
+  },
+  "workspace_test_environment": {
+    "RUST_TEST_THREADS": "unset",
+    "runner": "--test-threads=1; not inherited by subprocess tests",
+    "counts_overlap_between_configurations": true
+  },
+  "workspace_tests": [
+    {
+      "configuration": "all-debug",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--locked",
+        "--",
+        "--test-threads=1"
+      ],
+      "test_groups": 82,
+      "passed": 737,
+      "failed": 0,
+      "ignored": 5,
+      "ignored_groups": [
+        {
+          "group": "Running tests/frame_harness.rs (target/debug/deps/frame_harness-0fe6237e6752f86a)",
+          "status": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 1
+        },
+        {
+          "group": "Running unittests src/lib.rs (target/debug/deps/pm_engine-f3c26277635f9258)",
+          "status": "ok",
+          "passed": 197,
+          "failed": 0,
+          "ignored": 3
+        },
+        {
+          "group": "Running tests/torn_kill.rs (target/debug/deps/torn_kill-8a8ca118213f34bb)",
+          "status": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 1
+        }
+      ]
+    },
+    {
+      "configuration": "default-debug",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--locked",
+        "--",
+        "--test-threads=1"
+      ],
+      "test_groups": 81,
+      "passed": 542,
+      "failed": 0,
+      "ignored": 3,
+      "ignored_groups": [
+        {
+          "group": "Running tests/frame_harness.rs (target/debug/deps/frame_harness-914ffab68ca04412)",
+          "status": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 1
+        },
+        {
+          "group": "Running unittests src/lib.rs (target/debug/deps/pm_engine-c1396774fe3db6f1)",
+          "status": "ok",
+          "passed": 85,
+          "failed": 0,
+          "ignored": 1
+        },
+        {
+          "group": "Running tests/torn_kill.rs (target/debug/deps/torn_kill-10d05c71f4e280c1)",
+          "status": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 1
+        }
+      ]
+    },
+    {
+      "configuration": "all-release",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--all-features",
+        "--release",
+        "--locked",
+        "--",
+        "--test-threads=1"
+      ],
+      "test_groups": 82,
+      "passed": 737,
+      "failed": 0,
+      "ignored": 5,
+      "ignored_groups": [
+        {
+          "group": "Running tests/frame_harness.rs (target/release/deps/frame_harness-a40f8b7b16407fd4)",
+          "status": "ok",
+          "passed": 3,
+          "failed": 0,
+          "ignored": 1
+        },
+        {
+          "group": "Running unittests src/lib.rs (target/release/deps/pm_engine-09f842f047d93bdc)",
+          "status": "ok",
+          "passed": 197,
+          "failed": 0,
+          "ignored": 3
+        },
+        {
+          "group": "Running tests/torn_kill.rs (target/release/deps/torn_kill-51febd459afedbe6)",
+          "status": "ok",
+          "passed": 6,
+          "failed": 0,
+          "ignored": 1
+        }
+      ]
+    }
+  ],
+  "static_checks": [
+    {
+      "command": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "status": "passed"
+    },
+    {
+      "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+      "status": "passed"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "status": "passed"
+    },
+    {
+      "command": "scripts/check_core_purity.sh",
+      "status": "passed"
+    },
+    {
+      "command": "scripts/check_layers.sh",
+      "status": "passed"
+    },
+    {
+      "command": "scripts/check_layers_selftest.sh",
+      "status": "passed"
+    },
+    {
+      "command": "scripts/check_design_comments.sh",
+      "status": "passed"
+    },
+    {
+      "command": "scripts/check_tracked_target.sh",
+      "status": "passed"
+    },
+    {
+      "command": "scripts/check_venue_words.sh",
+      "status": "passed"
+    },
+    {
+      "command": "python3 scripts/check_production.py pm-ledger pm-venue pm-engine",
+      "status": "passed"
+    },
+    {
+      "command": "python3 scripts/check_production.py --release pm-ledger pm-venue pm-engine",
+      "status": "passed"
+    }
+  ],
+  "additional_checks": {
+    "shell_syntax": "passed",
+    "python_ast": "passed",
+    "workflow_yaml_parse": "passed",
+    "git_diff_check": "passed"
+  },
+  "fixed_corpus_recovery": {
+    "journal_bytes": 32011192,
+    "deadline_seconds": 60,
+    "debug": "recovery-debug/results.json",
+    "release": "recovery-release/results.json",
+    "source_feature": "previous execution-retention service fixture; no new redemption records",
+    "cache": "warm filesystem; no concurrent builds or profilers",
+    "observations_per_command_per_profile": 1,
+    "all_outputs_match_prior_reference": true,
+    "all_journals_unchanged": true
+  },
+  "parallel_matrix_status": "failed: existing scan freshness assertion under default concurrency and two workers; unchanged deadline; isolated prior/new comparisons pass; load behavior unresolved",
+  "other_failures": {
+    "paper_archive_guard": "fixed; full serial matrices pass",
+    "inherited_serial_env": "diagnostic runner corrected; no test or production code change",
+    "fixture_root_entry": "moved RPC fixture outside account; strict directory guard unchanged"
+  },
+  "limitations": [
+    "Synthetic loopback acquisition; source ABI evidence does not verify deployed bytecode or live wallet behavior.",
+    "CTF adapters, direct calls, AutoRedeemer, partial conversions and zero-amount owned batch legs are unsupported.",
+    "Automatic redemption scheduling and market/instrument retirement are not implemented.",
+    "Conversion after execution retirement and an active automatic policy cycle are not directly exercised by the new owner tests.",
+    "Block cuts are checked; intra-block transaction ordering is not proven.",
+    "Debug fixed-corpus recovery has only about 2.5 seconds of deadline margin.",
+    "No Linux or sustained-operation qualification; production placement remains held."
+  ],
+  "evidence_sha256": {
+    "ci.log": "21a9d9ccf8d3767f4d9c59a5e030615b71a77c50ef1b4caed22558b0f808dd12",
+    "debug.json": "fb6981e48c51debfe98cc931ab1a485f134c2c70ca70e2922aad0b7299b6632c",
+    "fixture-path-failure.log": "02a09dcf8779d502863a8eccec4665c498d2609e423b614ef4305a3ddca467eb",
+    "inherited-serial-env-failure.log": "3945042eb9df30f9bbfdc37099b5c4605bf3436ae72da07a59e90887595053d4",
+    "initial-regressions.log": "af803e102eca976cab6f6fd4984673f59bb2c65ea47989aae7111c5807b69b39",
+    "parallel-two-workers-failure.log": "afc0ffb84edcade0a1da873d8151a4c2d91c33f51cf4065b2b248dd37287ab66",
+    "recovery-debug/auto-resimulate.json": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+    "recovery-debug/auto-resimulate.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recovery-debug/auto-resimulate.time": "baed4664e6529378d322d1f22989f6713d8eb81fcd67f1e4b22d675448eec2f2",
+    "recovery-debug/info.json": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+    "recovery-debug/info.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recovery-debug/info.time": "6bd3c4d3c7287d6caa9389ae46dbbf16643da3e51ced4e7ef282ab8d29a9131d",
+    "recovery-debug/results.json": "a292760894e676d78bba019fc21bfebc2107684bff3c3a2aa6d0f772c53f78b7",
+    "recovery-release/auto-resimulate.json": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+    "recovery-release/auto-resimulate.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recovery-release/auto-resimulate.time": "7cf931d55ae1f47c2aac23ee8240043f2f0c9633536b7d206069543b8ccc6075",
+    "recovery-release/info.json": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+    "recovery-release/info.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recovery-release/info.time": "61c4c6818360cced59c3ffe775decf8ffe200dfe4cacdb48e780f17d33426eee",
+    "recovery-release/results.json": "7a0021581482d1552cfc5c8c56498ec3494b6989c853a0a26c0cfbea3a6e51b3",
+    "release.json": "1a1dfb4fd79ad07744d708be30ca07b7cae5f63c968d3df29c7fa9ad79b9900b",
+    "scheduler-after.log": "f23323515831bd88b47fa209afa54ff31d872fdf66d1e358e53c58ad7053cd64",
+    "scheduler-before.log": "ee486424b3567a370550f7d632b63e2edbfb16be15511435430ab377675e4d0d",
+    "scheduler-comparison.json": "8ea76c7d419814f815f94a334826e6dba81425f4ef7b10f3f5cb75c30b23d586",
+    "serial-args-torn-kill.log": "0edb81d3dafcf3c942c6fa88b8e68fa9084b7225952c65b6f50c6401bcb97348",
+    "static.log": "cf7d9e7e0407cc8140d5838a7bc654419010fbce66c567710d7ec7c7b4c1c72b",
+    "workspace-all-debug.log": "a06d7a3699e1bbde9787d3bffe5711497f1d1bec84cd0e931a50d5e143f45257",
+    "workspace-all-release.log": "c6b89f802e092d279d2a591b8cf6cf9e763759f4b83bac5fd089ad90e95f2ff4",
+    "workspace-default-debug.log": "0b14a8821692a3157f1a1ae451a6702739f94ba8581b0570ee284c53e506f4bc"
+  },
+  "log_normalization": {
+    "policy": "Trailing whitespace and final blank lines removed from these text logs; result lines unchanged. Recovery stdout and resource files are byte-exact.",
+    "files": {
+      "workspace-all-debug.log": {
+        "original_sha256": "927671a772a43c33b962621b401fca7e15f1b0a5341b6ed4a494867343665202",
+        "stored_sha256": "a06d7a3699e1bbde9787d3bffe5711497f1d1bec84cd0e931a50d5e143f45257"
+      },
+      "scheduler-before.log": {
+        "original_sha256": "83697e80202805d4523b1462337cd035ab9ee0bd1dc9ce1945f9f4f5b749e893",
+        "stored_sha256": "ee486424b3567a370550f7d632b63e2edbfb16be15511435430ab377675e4d0d"
+      },
+      "workspace-all-release.log": {
+        "original_sha256": "036c9f8308404024578b957c4af6efb0d3d5de34269b098dfd39bb99e3c2440c",
+        "stored_sha256": "c6b89f802e092d279d2a591b8cf6cf9e763759f4b83bac5fd089ad90e95f2ff4"
+      },
+      "workspace-default-debug.log": {
+        "original_sha256": "77b874e26de4e6c6d6e4b644bba69907225cb4c029db699f82bac1714a490dee",
+        "stored_sha256": "0b14a8821692a3157f1a1ae451a6702739f94ba8581b0570ee284c53e506f4bc"
+      },
+      "scheduler-after.log": {
+        "original_sha256": "1e3d3a376c825fbd5f3c70b91caacaba947ffa941a3f078ab0b6103de6fac9f7",
+        "stored_sha256": "f23323515831bd88b47fa209afa54ff31d872fdf66d1e358e53c58ad7053cd64"
+      },
+      "serial-args-torn-kill.log": {
+        "original_sha256": "60b693fc75c8976676982062d7aa6176d203d8d96b6a45df1a71e6263d85a0d9",
+        "stored_sha256": "0edb81d3dafcf3c942c6fa88b8e68fa9084b7225952c65b6f50c6401bcb97348"
+      }
+    }
+  }
+}

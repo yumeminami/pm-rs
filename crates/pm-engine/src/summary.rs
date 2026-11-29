@@ -56,6 +56,8 @@ struct Summary<O> {
     placement_hold: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     portfolio_qualified: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    redemptions: Vec<crate::redemptions::View>,
     #[serde(skip_serializing_if = "Option::is_none")]
     runtime: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -152,6 +154,11 @@ impl Account {
             )
         };
         let mut summary = Summary {
+            redemptions: self
+                .redemptions
+                .iter()
+                .map(crate::redemptions::View::from)
+                .collect(),
             #[cfg(feature = "auto-strategy")]
             history: self
                 .history

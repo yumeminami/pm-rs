@@ -26,6 +26,12 @@ pass a 4,128-receipt scenario with pending-work SIGKILL recovery and exact offli
 replay under the unchanged 60-second deadline. Debug recovery has little margin.
 [Execution retention evidence and remaining limits](docs/evidence/recovery-history-pages/README.md).
 Instrument retention, sustained operation and live qualification remain open.
+External Router redemption receipts can now convert complete authenticated
+PositionManager holdings into exact cash in the same account. Two bound RPC
+providers must agree on finalized events and matching asset movements; cash
+becomes spendable only through the existing balance and authorization gates.
+[Receipt import, supported routes and remaining redemption work](docs/AUTHENTICATED_REDEMPTION.md).
+[Local protocol/crash evidence and unresolved validation failures](docs/evidence/authenticated-redemption/README.md).
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.
 The experimental `paper` feature connects public inputs to conservative/optimistic

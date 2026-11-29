@@ -31,6 +31,7 @@ mod paired;
 #[cfg(feature = "paper")]
 mod paper;
 mod read_worker;
+mod redemptions;
 mod runtime_control;
 #[cfg(feature = "strategy")]
 mod strategy_cli;
