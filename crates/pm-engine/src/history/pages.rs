@@ -3,7 +3,37 @@
 use super::*;
 use crate::model::Order;
 use pm_venue::{AssetPage, TradeAllocation};
-use std::collections::BTreeMap;
+use std::collections::{btree_map::Entry as Slot, BTreeMap};
+
+#[derive(Clone, Copy)]
+struct AllocationOwner {
+    id: Option<u64>,
+    owner: [u8; 32],
+    wallet: [u8; 20],
+    instrument: [u8; 32],
+    buy: bool,
+}
+impl AllocationOwner {
+    fn checked(order: &Order, a: &TradeAllocation, page: &AssetPage) -> Result<Self> {
+        Ok(Self {
+            id: validate(order, a, page)?.then_some(order.input.id),
+            owner: a.owner_sha256,
+            wallet: a.wallet,
+            instrument: a.instrument,
+            buy: a.buy,
+        })
+    }
+    fn check(&self, a: &TradeAllocation) -> Result<Option<u64>> {
+        require(
+            self.owner == a.owner_sha256
+                && self.wallet == a.wallet
+                && self.instrument == a.instrument
+                && self.buy == a.buy,
+            "historical trade allocation identity",
+        )?;
+        Ok(self.id)
+    }
+}
 
 fn validate(order: &Order, a: &TradeAllocation, page: &AssetPage) -> Result<bool> {
     require(
@@ -46,6 +76,33 @@ fn merge(
     Ok(())
 }
 impl Cache {
+    fn allocation_owner(
+        &mut self,
+        account: &Account,
+        a: &TradeAllocation,
+        page: &AssetPage,
+    ) -> Result<Option<AllocationOwner>> {
+        if let Some(order) = account
+            .execution
+            .orders()
+            .values()
+            .find(|o| o.hash == a.order_hash)
+        {
+            return Ok(Some(AllocationOwner::checked(order, a, page)?));
+        }
+        let Some(lease) = self.get(key_hash(a.order_hash))? else {
+            return Ok(None);
+        };
+        require(
+            lease.entry.hash == a.order_hash,
+            "history hash index identity",
+        )?;
+        Ok(Some(AllocationOwner::checked(
+            &lease.entry.restore(account)?,
+            a,
+            page,
+        )?))
+    }
     pub(super) fn preview_page(
         &mut self,
         account: &mut Account,
@@ -74,25 +131,16 @@ impl Cache {
             "history page cursor/generation",
         )?;
         let mut groups: BTreeMap<u64, Vec<_>> = BTreeMap::new();
+        // This loop changes neither the account nor the verified history index.
+        // Keep only fixed-size identity checks, never one full cold order per fill.
+        let mut owners = BTreeMap::new();
         for a in &page.allocations {
-            let id = if let Some(order) = account
-                .execution
-                .orders()
-                .values()
-                .find(|o| o.hash == a.order_hash)
-            {
-                validate(order, a, page)?.then_some(order.input.id)
-            } else if let Some(lease) = self.get(key_hash(a.order_hash))? {
-                require(
-                    lease.entry.hash == a.order_hash,
-                    "history hash index identity",
-                )?;
-                let order = lease.entry.restore(account)?;
-                validate(&order, a, page)?.then_some(order.input.id)
-            } else {
-                None
+            let owner = match owners.entry(a.order_hash) {
+                Slot::Occupied(slot) => *slot.get(),
+                Slot::Vacant(slot) => *slot.insert(self.allocation_owner(account, a, page)?),
             };
-            if let Some(id) = id {
+            let Some(owner) = owner else { continue };
+            if let Some(id) = owner.check(a)? {
                 groups.entry(id).or_default().push(a.trade.clone());
             }
         }

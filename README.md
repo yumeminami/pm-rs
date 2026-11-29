@@ -21,10 +21,10 @@ Local Debug and Release acceptance each covers 520 signed orders, crash recovery
 archived late receipts and exactly-once accounting.
 [Authenticated history and acceptance evidence](docs/evidence/authenticated-history/README.md).
 Verified terminal executions can now leave the resident ledger while retaining
-exact money, fees and historical receipt identity. The local Release service
-passes a 4,128-receipt scenario with pending-work SIGKILL recovery; Debug exceeds
-the unchanged 60-second offline recovery gate and remains unqualified.
-[Execution retention evidence and remaining limits](docs/evidence/authenticated-execution-retention/README.md).
+exact money, fees and historical receipt identity. Local Debug and Release each
+pass a 4,128-receipt scenario with pending-work SIGKILL recovery and exact offline
+replay under the unchanged 60-second deadline. Debug recovery has little margin.
+[Execution retention evidence and remaining limits](docs/evidence/recovery-history-pages/README.md).
 Instrument retention, sustained operation and live qualification remain open.
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.

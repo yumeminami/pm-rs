@@ -1,0 +1,54 @@
+{
+  "status": "local-debug-release-service-passed",
+  "production_qualified": false,
+  "deadline_seconds": 60,
+  "reference": "../recovery-history-values/service-reference.json",
+  "reference_sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+  "source_journal_bytes": 32011192,
+  "source_journal_sha256": "fc75c1b5af20b7f5db8d4884a43b95baee2cb3a97953de234f9a8d5576ae9b5a",
+  "linux_executed": false,
+  "ci_script": "scripts/ci_execution_history.sh",
+  "ci_exit_code": 0,
+  "ci_log_sha256": "65ea1d58905585c016cc625ec9b8a5c09f1d43e35766b7d42b36f53b7eb33ee4",
+  "tests": {
+    "engine_auto_debug": 141,
+    "engine_auto_release": 141,
+    "ledger": 33,
+    "focused_history_debug": 31,
+    "focused_history_release": 31,
+    "groups_overlap": true
+  },
+  "service_reports": [
+    "service-debug.json",
+    "service-release.json"
+  ],
+  "limits": [
+    "small Debug recovery margin",
+    "per-order discovery/receipt limit",
+    "instrument/market bounds",
+    "lifetime replay cost",
+    "settlement and capital reuse",
+    "72-hour sustained operation",
+    "Linux execution",
+    "live venue qualification"
+  ],
+  "source_base": "cc054f1be566cc9e4f0b7ed438cd3b10141ab367",
+  "rust_source_patch_sha256": "d8f079245e99dfe51b1fa561c42d9415a0bcb27141b7c0229e300c3deb953498",
+  "static_checks": {
+    "all_feature_clippy": true,
+    "default_clippy": true,
+    "production_debug_and_release": true,
+    "core_and_layers": true,
+    "layer_selftests": true,
+    "design_comments": true,
+    "format": true,
+    "workflow_yaml_syntax": true,
+    "shell_and_python_syntax": true
+  },
+  "check_log_sha256": {
+    "focused_debug": "f5191237e5447eac48e5a264699eacbcac9f619255fb6f1d26e6bc1322ab110a",
+    "focused_release": "43b96d3898d03e3f8ce1553839625fd64777a2ebdce775e49888c1eb30216e85",
+    "all_feature_clippy": "804e7322b27ed0ebdb7f1bf060ff73a3cf3fe1f1e1eb5fad9a9b67a8a7e1cce1",
+    "final_static": "d3ec9ce7205d2fdd26bbb3136a38bf92e7436f2c406c2fe878d7c325928cf6a3"
+  }
+}

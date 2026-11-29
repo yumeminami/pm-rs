@@ -69,3 +69,44 @@ exceeds the Debug deadline. Its separate 75.142-second diagnostic places most
 late-phase samples in repeated discovery-page order resolution. The
 [measurements and retained failure](evidence/recovery-history-values/README.md)
 remain explicit; the complete service gate is not yet closed.
+
+## Resolve an immutable page's owner once
+
+Before this extension, the service diagnostic samples 2,937 of 3,591 stacks
+under page preview, including 1,589 in historical lookup and 1,261 in complete
+order restoration. A page with 64 allocations for one order repeats the same
+index verification and restores the same growing receipt map 64 times.
+
+Within one preview, resolve each distinct order hash once, using the original
+resident lookup or verified store lookup and complete Entry.restore validation.
+Keep only its validated owner/wallet/instrument/side and optional participating
+order ID. Recheck those identity fields for every subsequent allocation. Keep
+owned off-asset orders distinct from unknown hashes, so a later allocation with
+changed identity cannot be silently ignored. All trade validation still occurs
+in AssetPage.validate. Unknown hashes may reuse proven absence only in this
+same preview.
+
+The owner account and history index do not change during this resolution loop;
+merges and prepared updates follow only after every allocation has passed. The
+serial owner therefore has one immutable authority state for the whole loop.
+Retain original allocation order and ordered merge groups. Do not retain full
+Order or Entry objects per hash. At most 1,000 fixed-size projections exist,
+bounded by the existing page limit, and all are dropped at the end of preview.
+Nothing survives into another page or journal record. External disk corruption
+cannot add authority; initial lookups and update preparation retain the existing
+verified-index checks. No journal format or financial rule changes.
+
+Validate mixed repeated allocations (including a valid first allocation followed
+by changed owner, wallet, token or side), unknown hashes, cross-asset ownership
+and full replay equality. Then repeat both fixed-corpus measurements and both
+continuous-service scenarios using the unchanged 60-second gate.
+
+## Final local result
+
+The page-resolution change completes the same service corpus in 57.782 s for
+Debug info and 57.484 s for Debug resimulation, with exact reference output and
+unchanged journal bytes. Both newly generated continuous-service scenarios also
+pass: pending-work SIGKILL restarts take 54.687 s in Debug and 6.142 s in Release.
+See [complete evidence](evidence/recovery-history-pages/README.md). Debug retains
+little deadline margin; Linux, sustained operation and live qualification remain
+unverified. Earlier failures are preserved rather than replaced by this result.

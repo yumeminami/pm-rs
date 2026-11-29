@@ -1,0 +1,46 @@
+{
+  "engine_sha256": "26b2b01ec3691a78d2b628306550d6c7fb588ba936b1c13d526378a55f6d069b",
+  "seed_test_sha256": "fc8d12fce8d02d907f211dc6a1540dff8a91998267c0370c3b976aaa2bc99118",
+  "legacy_engine_sha256": "b15458b17ccc5059318b5c139d1768647441471ef97ba21246be17445cf8793a",
+  "control_sha256": "14523dfb05f16a8bbc9c5b24a5471d717cb247d45bf90ce7d76a954c41a527ec",
+  "seeded_verified_receipts": 4000,
+  "service_verified_receipts": 128,
+  "lifetime_receipts": 4128,
+  "observed_maximum_resident": 2047,
+  "retired_executions": 2112,
+  "resident_executions": 2016,
+  "ready_seconds": [
+    5.507,
+    6.142
+  ],
+  "counts": {
+    "pages": 127,
+    "receipts": 260,
+    "post": 0,
+    "delete": 0
+  },
+  "cash_micros": 9830752,
+  "cash_fees_micros": 4128,
+  "inventories": [
+    206400,
+    206400
+  ],
+  "pending_crash_restart": true,
+  "paused_without_resend": true,
+  "strategy_sources_available": false,
+  "old_receipt_exactly_once": true,
+  "changed_anchor_refused_before_commit": true,
+  "offline_resimulation": true,
+  "old_history_reader_refused": true,
+  "old_history_reader_accepted_previous_prefix": true,
+  "new_event_offset": 12369438,
+  "new_event_end": 12369771,
+  "journals": [
+    {
+      "file": "seg-00000000000000000001.pmj",
+      "bytes": 32169571,
+      "sha256": "8a0785b2d45462e972be41a04e6ffb3eb1710eb720a228824d484ad1d816dcd9"
+    }
+  ],
+  "production_placement_qualified": false
+}

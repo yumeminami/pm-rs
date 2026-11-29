@@ -1,4 +1,8 @@
-# Execution retention: Release service passed, Debug recovery open
+# Initial execution retention evidence
+
+The subsequent [Debug and Release service acceptance](../recovery-history-pages/README.md)
+now passes the unchanged deadlines. The results and failures below describe the
+initial implementation and remain preserved.
 
 The authenticated owner now retires verified Final executions without forgetting
 their money, fees, risk progress or receipt anchors. The resident limit stays

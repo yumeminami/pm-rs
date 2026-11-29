@@ -106,3 +106,8 @@ test establishes the continuous-service capacity result.
 R12: ledger overlay, historical identity/anchor storage and owner dispatch are
 one transaction boundary. Core contracts and tests can be reviewed separately,
 but the feature is enabled only with durable owner lookup on every execution path.
+
+Local Debug and Release service acceptance now passes for 4,128 lifetime verified
+receipts, including interrupted settlement, archived receipt retries and exact
+offline replay. The resident limit and 60-second recovery deadline are unchanged.
+See [acceptance and its limits](evidence/recovery-history-pages/README.md).

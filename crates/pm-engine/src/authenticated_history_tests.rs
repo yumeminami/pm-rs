@@ -5,6 +5,8 @@ use crate::history::Event as History;
 use serde_json::json;
 #[path = "authenticated_execution_history_tests.rs"]
 mod executions;
+#[path = "authenticated_history_page_tests.rs"]
+mod pages;
 
 fn sign(e: &mut Engine, id: u64) -> [u8; 32] {
     let input = e.account.execution.orders()[&id].input.clone();

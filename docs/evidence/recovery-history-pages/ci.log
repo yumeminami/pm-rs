@@ -1,0 +1,397 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/lib.rs (target/debug/deps/pm_ledger-cd1e643f737b75ca)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_change.rs (target/debug/deps/execution_change-88bf8e975b6d6698)
+
+running 4 tests
+test arithmetic_failure_in_inventory_does_not_publish_cash_or_identity ... ok
+test a_preview_cannot_overwrite_an_intervening_instruments_cash ... ok
+test claimed_stream_finality_never_replaces_the_canonical_state ... ok
+test reversal_is_an_edge_even_when_it_is_the_first_observation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_identity.rs (target/debug/deps/execution_identity-79cf3a55b726626c)
+
+running 3 tests
+test rejected_keys_are_not_truncated_and_failed_booking_keeps_the_slot_free ... ok
+test capacity_retains_terminal_tombstones_and_still_allows_known_updates ... ok
+test full_identity_deduplicates_and_changed_economics_cannot_replace_a_fill ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ledger.rs (target/debug/deps/ledger-94a4d8e7cf3e30c2)
+
+running 3 tests
+test buy_then_sell_restores_opening_balances ... ok
+test five_decimal_fill_at_exact_cash_boundary ... ok
+test overflow_preserves_both_balances ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/portfolio.rs (target/debug/deps/portfolio-68672fa162b9b005)
+
+running 12 tests
+test split_payout_rounds_down_and_zero_payout_burns_losing_inventory ... ok
+test redemption_overflow_and_inventory_deficits_leave_both_assets_unchanged ... ok
+test redemption_requires_finality_is_terminal_and_credits_exactly_once ... ok
+test execution_identity_cannot_change_instrument_or_economic_terms ... ok
+test either_instrument_sees_the_same_cash_and_provisional_credits_cannot_fund_orders ... ok
+test overflow_changes_neither_cash_nor_inventory_nor_identity ... ok
+test stream_finality_does_not_make_cash_spendable_and_conflicting_finality_is_atomic ... ok
+test a_payout_does_not_unlock_another_instruments_provisional_debit ... ok
+test retired_inventory_exports_terminal_fees_and_preserves_other_holds ... ok
+test retirement_refuses_unpaid_mixed_duplicate_and_unknown_sets_atomically ... ok
+test unknown_instruments_and_capacity_exhaustion_do_not_create_rows ... ok
+test verified_deficits_are_shared_and_a_discarded_clone_cannot_mutate_the_owner ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/settlement.rs (target/debug/deps/settlement-e1b490e9ce83b546)
+
+running 8 tests
+test first_stream_failure_keeps_exposure_until_direct_confirmation_or_reversal ... ok
+test invalid_fees_and_amount_overflow_are_rejected ... ok
+test overflow_does_not_partly_book_cash_or_change_trade_state ... ok
+test provisional_buy_cannot_fund_a_sell_and_fees_are_explicit ... ok
+test provisional_sell_cannot_fund_a_buy_and_reversal_returns_all_assets ... ok
+test the_first_direct_terminal_wins_and_conflicting_evidence_is_an_error ... ok
+test reordering_independent_settlements_preserves_balances ... ok
+test verified_deficits_remain_visible_instead_of_discarding_the_trade ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/terminal_history.rs (target/debug/deps/terminal_history-931712a86a7de3d8)
+
+running 3 tests
+test exact_key_bytes_are_recoverable_without_truncation ... ok
+test only_terminal_history_can_attach_and_it_cannot_authorize_other_mutations ... ok
+test terminal_retry_matrix_matches_resident_book_at_capacity ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_ledger
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-996fbe195a97c628)
+
+running 143 tests
+test account::tests::wide_reserve_sum_keeps_representable_negative_truth ... ok
+test account::tests::admission_checks_identity_capacity_and_unmodified_preparation ... ok
+test account::tests::cash_is_global_but_share_reservations_and_discovery_are_scoped ... ok
+test account::tests::commit_reprojects_after_an_intervening_execution ... ok
+test account::tests::historical_late_debt_uses_shared_funds_without_consuming_resident_capacity ... ok
+test account::tests::overflow_in_ledger_or_order_counters_is_atomic ... ok
+test account::tests::rejection_or_changed_execution_cannot_publish_either_half ... ok
+test account::tests::duplicate_finality_and_reversal_keep_order_and_money_coupled ... ok
+test account::tests::matched_or_discovery_debt_prevents_retirement_and_archive_waits_for_owner ... ok
+test account::tests::retirement_retains_active_orders_and_only_accepts_known_late_executions ... ok
+test automation::digest_cache::tests::signedness_and_absent_or_zero_ceiling_are_distinct_keys ... ok
+test engine::automation_commands::tests::digest_tests::oversize_fallback_and_retirement_do_not_retain_unbounded_encodings ... ok
+test engine::automation_commands::tests::excluding_own_hold_before_clipping_cannot_restore_revoked_allowance ... ok
+test engine::automation_commands::tests::digest_tests::same_order_id_never_hides_a_changed_input_field ... ok
+test engine::automation_commands::tests::digest_tests::summary_encodings_follow_holds_identity_and_discovery_and_fall_back ... ok
+test engine::automation_commands::tests::cycle_tests::qualified_clock_closes_maker_window_before_strategy_quote_deadline ... ok
+test engine::automation_commands::tests::history_tests::executions::authenticated_owner_exceeds_4096_receipts_and_replays_exactly ... ignored, explicit 4128-receipt owner capacity/recovery run; not continuous service
+test engine::automation_commands::tests::cycle_tests::invalid_admission_cannot_register_one_token_and_identity_conflicts_latch ... ok
+test engine::automation_commands::tests::history_tests::executions::execution_service_seed ... ignored, explicit seeded-account fixture for the independent continuous-service check
+test engine::automation_commands::tests::cycle_tests::closure_restart_and_metadata_age_never_restore_old_quote_authority ... ok
+test engine::automation_commands::tests::cycle_tests::admission_preserves_cash_reservations_and_replays_both_instruments_atomically ... ok
+test engine::automation_commands::tests::adjacent_replay_still_rejects_a_false_predecessor_without_publishing ... ok
+test engine::automation_commands::tests::digest_tests::encodings_from_a_rejected_preview_cannot_publish_or_change_a_retry ... ok
+test engine::automation_commands::tests::history_tests::executions::historical_overlay_refuses_snapshots_and_unrelated_work_until_closed ... ok
+test engine::automation_commands::tests::history_tests::cold_cli_discovery_cannot_commit_more_pending_work_than_replay_can_hold ... ok
+test engine::automation_commands::tests::history_tests::executions::retained_shared_authorization_cannot_spend_from_a_cut_older_than_archived_debits ... ok
+test engine::automation_commands::tests::history_tests::executions::retirement_digest_version_and_qualified_cut_are_checked_before_commit ... ok
+test engine::automation_commands::tests::history_tests::executions::interrupted_retirement_publication_rebuilds_and_corrupted_execution_cache_stops_owner ... ok
+test engine::automation_commands::tests::history_tests::cache_damage_stops_lookup_but_replay_rebuilds_the_committed_context ... ok
+test engine::automation_commands::tests::history_tests::committed_receipt_evidence_recovers_without_live_publication ... ok
+test engine::automation_commands::tests::history_tests::pages::owned_other_asset_is_not_unknown_and_later_wrong_token_is_rejected ... ok
+test engine::automation_commands::tests::history_tests::archived_signed_order_recovers_late_hold_and_books_one_verified_receipt ... ok
+test engine::automation_commands::tests::history_tests::pages::valid_first_allocation_cannot_authorize_changed_later_identity ... ok
+test engine::automation_commands::tests::history_tests::executions::historical_anchor_and_terms_conflicts_do_not_change_money_or_restore_capacity ... ok
+test engine::automation_commands::tests::history_tests::historical_identity_and_retirement_payload_are_checked_before_commit ... ok
+test engine::automation_commands::tests::invalid_input_or_decision_changes_never_publish_a_partial_preview ... ok
+test engine::automation_commands::tests::pending_takers_are_local_reservations_and_consumption_precedes_fixed_share_fok ... ok
+test engine::automation_commands::tests::history_tests::pages::repeated_owned_and_unknown_hashes_preserve_holds_and_exact_replay ... ok
+test engine::automation_commands::tests::planned_hold_exclusion_cannot_overfund_or_upgrade_an_abandoned_order ... ok
+test engine::automation_commands::tests::resimulation_checks_policy_even_when_a_different_record_has_valid_digests ... ok
+test engine::automation_commands::tests::restart_discards_only_unsigned_work_and_keeps_allocated_ids ... ok
+test engine::automation_commands::tests::history_tests::retirement_commit_recovers_before_cache_publication_and_unsigned_ids_stay_retired ... ok
+test engine::automation_commands::tests::history_tests::executions::stale_shared_allowance_does_not_pin_capacity_or_forget_later_debits ... ok
+test engine::automation_commands::tests::strategy_uses_real_shared_funds_and_replays_without_running_policy ... ok
+test engine::automation_commands::tests::recovery_drops_the_verified_predecessor_across_other_record_kinds ... ok
+test engine::automation_commands::tests::unsigned_orders_cannot_receive_financial_evidence_or_external_lookups ... ok
+test engine::automation_commands::tests::v3_taker_policy_is_explicitly_held_without_relaxing_share_caps ... ok
+test engine::automation_commands::tests::stream_tests::stream_enrollment_rejects_direct_signal_injection_and_stale_deliveries ... ok
+test engine::maintenance::history::tests::cyclic_or_expired_asset_reads_hold_placement_and_restart_from_head ... ok
+test engine::maintenance::history::tests::signing_during_scan_and_restart_cannot_borrow_a_completed_pass ... ok
+test engine::maintenance::tests::batches::canceled_orders_still_discover_late_fills_after_an_empty_shared_scan ... ok
+test engine::automation_commands::tests::stream_tests::stream_snapshot_sequence_and_generation_barriers_replay_exactly ... ok
+test engine::maintenance::tests::batches::batch_membership_is_bounded_and_interleaved_assets_and_cursors_are_fair ... ok
+test engine::maintenance::tests::batches::changed_result_membership_scope_or_shared_response_rejects_before_first_page ... ok
+test engine::maintenance::tests::batches::cyclic_member_stays_stale_while_other_order_finishes_its_scan ... ok
+test engine::maintenance::tests::new_process_has_no_fresh_scan_authority_and_coverage_expires ... ok
+test engine::maintenance::tests::portfolio_balance_lane_rotates_over_due_instruments ... ok
+test engine::maintenance::tests::batches::failed_and_delayed_reads_invalidate_every_member_and_do_not_refresh_age ... ok
+test engine::service::tests::expired_request_is_rejected_before_any_journal_mutation ... ok
+test engine::maintenance::tests::replayed_unfinished_scan_requires_a_new_head_pass_before_placement ... ok
+test engine::maintenance::tests::scheduler_delay_cannot_turn_old_evidence_into_fresh_funds ... ok
+test engine::maintenance::tests::batches::one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations ... ok
+test engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage ... ok
+test engine::maintenance::tests::batches::order_added_during_shared_read_has_no_borrowed_freshness ... ok
+test engine::service::tests::service_restart_is_paused_and_one_shot_cannot_bypass_durable_management ... ok
+test engine::stream_service::tests::book_records_replay_and_new_session_cannot_inherit_a_ready_snapshot ... ok
+test engine::automation_commands::tests::history_tests::executions::retirement_preserves_funds_cost_and_supported_cuts_and_old_receipts_never_rebook ... ok
+test engine::tests::authorization_replay::begin_clears_success_and_a_round_cannot_be_reused ... ok
+test engine::tests::authorization_replay::finite_allowance_accounts_for_existing_orders_and_expiry_is_durable ... ok
+test engine::tests::authorization_replay::pending_execution_debits_consume_allowance_and_credits_cannot_replenish_it ... ok
+test engine::tests::authorization_replay::authorization_golden_records_replay_without_keys_clock_or_rpc ... ok
+test engine::tests::authorization_replay::session_mode_binds_account_format_policy_and_replayed_authorizations ... ok
+test engine::tests::balance_replay::balance_v1_golden_records_fold_without_network_or_current_clock ... ok
+test engine::tests::authorization_replay::unavailable_challenge_is_generation_bound_durable_and_requires_a_new_begin ... ok
+test engine::stream_service::tests::replay_rejects_forged_feed_decisions_bytes_and_receive_sequence ... ok
+test engine::tests::balance_replay::clock_rollback_is_durable_and_does_not_advance_sample ... ok
+test engine::tests::balance_replay::immutable_account_rejects_another_ledgers_provider_binding ... ok
+test engine::tests::budget::budget_arithmetic_matches_unmodified_sdk_and_rejects_unrepresentable_contracts ... ok
+test engine::service::tests::replay_rejects_forged_runtime_state_and_false_cancel_completion ... ok
+test engine::tests::balance_replay::over_budget_rounds_remain_durable_faults_even_after_scheduler_suspend ... ok
+test engine::tests::balance_replay::prolonged_pause_survives_replay_and_requires_recorded_operator_reference ... ok
+test engine::tests::budget::budget_market_minimum_tick_and_journal_reservation_bind_the_same_contract ... ok
+test engine::tests::balance_replay::provisional_income_is_not_funds_and_unanchored_final_execution_holds_immediately ... ok
+test engine::tests::budget::budget_input_is_explicit_protocol_bound_and_legacy_serialization_is_unchanged ... ok
+test engine::tests::authorization_replay::changed_balance_block_failed_rpc_and_clock_rollback_hold_immediately ... ok
+test engine::tests::budget::budget_reversal_restores_hold_until_definitive_cancellation ... ok
+test engine::tests::clock_replay::begin_invalidates_old_success_and_reused_rounds_cannot_reopen ... ok
+test engine::tests::authenticated_replay_rejects_unbound_responses_and_completes_bound_evidence ... ok
+test engine::tests::budget::budget_live_minimum_is_not_full_and_terminal_missing_receipts_keep_cash ... ok
+test engine::tests::budget::budget_overspend_fees_and_price_breaches_book_money_then_alarm ... ok
+test engine::tests::budget::budget_replay_rejects_missing_or_forged_gross_cash ... ok
+test engine::tests::authorization_replay::replay_rejects_rewritten_gate_context_and_unknown_fields ... ok
+test engine::tests::malformed_receipt_metadata_cannot_commit_execution_money ... ok
+test engine::tests::journal_segments::damage_later_in_chain_cannot_publish_interrupted_decisions ... ok
+test engine::tests::clock_replay::golden_clock_decisions_replay_but_never_restore_a_runtime_lease ... ok
+test engine::tests::balance_replay::replay_recomputes_balance_decision_and_rejects_record_substitution ... ok
+test engine::tests::journal_segments::interrupted_execution_in_old_segment_books_money_once ... ok
+test engine::tests::market_replay::beginning_a_new_clock_round_cannot_reuse_qualified_metadata ... ok
+test engine::tests::old_serialized_fields_and_limit_price_facts_replay_without_migration ... ok
+test engine::tests::journal_segments::private_response_in_sealed_segment_is_completed_once_without_send_authority ... ok
+test engine::tests::portfolio::portfolio_initialization_and_record_versions_are_bounded ... ok
+test engine::tests::portfolio::evidence_and_decision_scopes_cannot_cross_instruments ... ok
+test engine::tests::portfolio::qualification_is_independent_and_reconstructs_from_explicit_scope ... ok
+test engine::tests::market_replay::position_metadata_requires_v3_identity_and_replays_with_its_raw_evidence ... ok
+test engine::tests::clock_replay::changed_context_policy_projection_or_decision_is_not_valid_replay ... ok
+test engine::tests::portfolio::receipt_block_cuts_sum_all_cash_but_only_the_selected_inventory ... ok
+test engine::tests::budget::budget_improved_fills_survive_each_durable_prefix_and_never_repost ... ok
+test engine::tests::portfolio::sell_reserves_cannot_borrow_another_instruments_inventory ... ok
+test engine::tests::market_replay::independent_market_decisions_and_every_prefix_replay_without_runtime_authority ... ok
+test engine::tests::post_only::post_only_changes_request_but_not_eip712_economics_or_signature ... ok
+test engine::tests::portfolio::shared_allowance_revocation_survives_a_different_tokens_old_read_and_refresh_begin ... ok
+test engine::tests::portfolio::shared_cash_qualification_observed_on_one_token_constrains_the_other ... ok
+test engine::tests::portfolio::two_instruments_spend_one_cash_and_allowance_pool ... ok
+test history::decoded::tests::exact_bytes_reuse_owned_entries_and_same_id_changes_cannot_hit ... ok
+test history::decoded::tests::remembered_publication_still_requires_complete_returned_bytes ... ok
+test engine::tests::receipt_raw_bytes_are_bound_to_the_generated_execution_during_replay ... ok
+test engine::tests::portfolio::shared_operator_revocation_blocks_another_tokens_inventory ... ok
+test engine::tests::replay_refuses_missing_identity_and_identity_injection_into_legacy_versions ... ok
+test history_store::tests::authenticated_versions_require_exact_previous_values_and_keep_namespaces_separate ... ok
+test history_store::tests::membership_absence_shard_collisions_and_content_reuse_are_exact ... ok
+test history_store::tests::capsule_hash_and_regular_file_identity_are_checked ... ok
+test history_store::tests::input_and_shard_capacity_reject_before_visible_changes ... ok
+test engine::tests::replay_rejects_forged_missing_or_duplicate_execution_decisions ... ok
+test engine::tests::market_replay::replay_rejects_forged_decisions_normalization_and_wrong_clock_points ... ok
+test history_store::tests::partial_marker_is_disposable_but_cache_and_parent_symlinks_are_not_followed ... ok
+test strategy_runtime::clock::tests::journal_floor_preserves_order_without_qualifying_an_invalid_clock_pair ... ok
+test strategy_runtime::clock::tests::steps_and_stale_anchors_latch_before_refresh ... ok
+test strategy_runtime::clock::tests::sustained_slew_refreshes_only_valid_anchors_and_keeps_fractional_time ... ok
+test strategy_runtime::clock::tests::valid_receipt_can_outpace_the_old_fixed_projection ... ok
+test history_store::tests::partial_publication_and_stale_preparations_poison_every_future_operation ... ok
+test wire::tests::authenticated_envelope_matches_official_sdk_serialization ... ok
+test history_store::tests::preparations_are_bound_to_one_owner_even_at_the_same_revision ... ok
+test wire::tests::identity_economics_and_status_mismatches_hold_risk ... ok
+test wire::tests::missing_fractional_fill_rounds_risk_up_without_inventing_collateral ... ok
+test wire::tests::terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity ... ok
+test wire::tests::v3_wire_matches_sdk_and_rejects_mixed_identity_or_collateral_budget_buys ... ok
+test history_store::tests::missing_truncated_changed_or_reordered_shards_cannot_prove_absence ... ok
+test history_store::tests::rebuilding_discards_only_flat_derived_caches_and_preserves_other_evidence ... ok
+test history::decoded::tests::eviction_oversize_and_parse_failure_keep_reference_results_and_bounds ... ok
+test engine::tests::post_only::replay_binds_maker_instruction_even_though_signed_order_hash_is_unchanged ... ok
+test engine::tests::typed_authenticated_edge_rejects_mutated_requests_before_opening_socket ... ok
+test history_store::tests::every_shard_address_and_cache_eviction_preserve_lookup ... ok
+test engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order ... ok
+
+test result: ok. 141 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 17.48s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.10s
+     Running unittests src/lib.rs (target/release/deps/pm_engine-f85f280c055343b5)
+
+running 143 tests
+test account::tests::admission_checks_identity_capacity_and_unmodified_preparation ... ok
+test account::tests::wide_reserve_sum_keeps_representable_negative_truth ... ok
+test account::tests::commit_reprojects_after_an_intervening_execution ... ok
+test account::tests::matched_or_discovery_debt_prevents_retirement_and_archive_waits_for_owner ... ok
+test account::tests::historical_late_debt_uses_shared_funds_without_consuming_resident_capacity ... ok
+test account::tests::rejection_or_changed_execution_cannot_publish_either_half ... ok
+test account::tests::overflow_in_ledger_or_order_counters_is_atomic ... ok
+test account::tests::retirement_retains_active_orders_and_only_accepts_known_late_executions ... ok
+test account::tests::duplicate_finality_and_reversal_keep_order_and_money_coupled ... ok
+test account::tests::cash_is_global_but_share_reservations_and_discovery_are_scoped ... ok
+test automation::digest_cache::tests::signedness_and_absent_or_zero_ceiling_are_distinct_keys ... ok
+test engine::automation_commands::tests::digest_tests::same_order_id_never_hides_a_changed_input_field ... ok
+test engine::automation_commands::tests::excluding_own_hold_before_clipping_cannot_restore_revoked_allowance ... ok
+test engine::automation_commands::tests::digest_tests::oversize_fallback_and_retirement_do_not_retain_unbounded_encodings ... ok
+test engine::automation_commands::tests::digest_tests::summary_encodings_follow_holds_identity_and_discovery_and_fall_back ... ok
+test engine::automation_commands::tests::cycle_tests::closure_restart_and_metadata_age_never_restore_old_quote_authority ... ok
+test engine::automation_commands::tests::cycle_tests::invalid_admission_cannot_register_one_token_and_identity_conflicts_latch ... ok
+test engine::automation_commands::tests::history_tests::executions::authenticated_owner_exceeds_4096_receipts_and_replays_exactly ... ignored, explicit 4128-receipt owner capacity/recovery run; not continuous service
+test engine::automation_commands::tests::cycle_tests::qualified_clock_closes_maker_window_before_strategy_quote_deadline ... ok
+test engine::automation_commands::tests::history_tests::executions::execution_service_seed ... ignored, explicit seeded-account fixture for the independent continuous-service check
+test engine::automation_commands::tests::cycle_tests::admission_preserves_cash_reservations_and_replays_both_instruments_atomically ... ok
+test engine::automation_commands::tests::adjacent_replay_still_rejects_a_false_predecessor_without_publishing ... ok
+test engine::automation_commands::tests::digest_tests::encodings_from_a_rejected_preview_cannot_publish_or_change_a_retry ... ok
+test engine::automation_commands::tests::history_tests::cold_cli_discovery_cannot_commit_more_pending_work_than_replay_can_hold ... ok
+test engine::automation_commands::tests::history_tests::executions::historical_overlay_refuses_snapshots_and_unrelated_work_until_closed ... ok
+test engine::automation_commands::tests::history_tests::executions::retained_shared_authorization_cannot_spend_from_a_cut_older_than_archived_debits ... ok
+test engine::automation_commands::tests::history_tests::executions::retirement_digest_version_and_qualified_cut_are_checked_before_commit ... ok
+test engine::automation_commands::tests::history_tests::cache_damage_stops_lookup_but_replay_rebuilds_the_committed_context ... ok
+test engine::automation_commands::tests::history_tests::executions::interrupted_retirement_publication_rebuilds_and_corrupted_execution_cache_stops_owner ... ok
+test engine::automation_commands::tests::history_tests::committed_receipt_evidence_recovers_without_live_publication ... ok
+test engine::automation_commands::tests::history_tests::pages::owned_other_asset_is_not_unknown_and_later_wrong_token_is_rejected ... ok
+test engine::automation_commands::tests::history_tests::archived_signed_order_recovers_late_hold_and_books_one_verified_receipt ... ok
+test engine::automation_commands::tests::invalid_input_or_decision_changes_never_publish_a_partial_preview ... ok
+test engine::automation_commands::tests::history_tests::historical_identity_and_retirement_payload_are_checked_before_commit ... ok
+test engine::automation_commands::tests::history_tests::executions::historical_anchor_and_terms_conflicts_do_not_change_money_or_restore_capacity ... ok
+test engine::automation_commands::tests::history_tests::pages::valid_first_allocation_cannot_authorize_changed_later_identity ... ok
+test engine::automation_commands::tests::history_tests::pages::repeated_owned_and_unknown_hashes_preserve_holds_and_exact_replay ... ok
+test engine::automation_commands::tests::pending_takers_are_local_reservations_and_consumption_precedes_fixed_share_fok ... ok
+test engine::automation_commands::tests::planned_hold_exclusion_cannot_overfund_or_upgrade_an_abandoned_order ... ok
+test engine::automation_commands::tests::resimulation_checks_policy_even_when_a_different_record_has_valid_digests ... ok
+test engine::automation_commands::tests::restart_discards_only_unsigned_work_and_keeps_allocated_ids ... ok
+test engine::automation_commands::tests::history_tests::retirement_commit_recovers_before_cache_publication_and_unsigned_ids_stay_retired ... ok
+test engine::automation_commands::tests::strategy_uses_real_shared_funds_and_replays_without_running_policy ... ok
+test engine::automation_commands::tests::history_tests::executions::stale_shared_allowance_does_not_pin_capacity_or_forget_later_debits ... ok
+test engine::automation_commands::tests::recovery_drops_the_verified_predecessor_across_other_record_kinds ... ok
+test engine::automation_commands::tests::unsigned_orders_cannot_receive_financial_evidence_or_external_lookups ... ok
+test engine::automation_commands::tests::v3_taker_policy_is_explicitly_held_without_relaxing_share_caps ... ok
+test engine::automation_commands::tests::stream_tests::stream_enrollment_rejects_direct_signal_injection_and_stale_deliveries ... ok
+test engine::maintenance::history::tests::cyclic_or_expired_asset_reads_hold_placement_and_restart_from_head ... ok
+test engine::maintenance::history::tests::signing_during_scan_and_restart_cannot_borrow_a_completed_pass ... ok
+test engine::maintenance::tests::batches::canceled_orders_still_discover_late_fills_after_an_empty_shared_scan ... ok
+test engine::automation_commands::tests::stream_tests::stream_snapshot_sequence_and_generation_barriers_replay_exactly ... ok
+test engine::maintenance::tests::batches::changed_result_membership_scope_or_shared_response_rejects_before_first_page ... ok
+test engine::maintenance::tests::batches::batch_membership_is_bounded_and_interleaved_assets_and_cursors_are_fair ... ok
+test engine::maintenance::tests::batches::cyclic_member_stays_stale_while_other_order_finishes_its_scan ... ok
+test engine::maintenance::tests::new_process_has_no_fresh_scan_authority_and_coverage_expires ... ok
+test engine::maintenance::tests::portfolio_balance_lane_rotates_over_due_instruments ... ok
+test engine::maintenance::tests::batches::failed_and_delayed_reads_invalidate_every_member_and_do_not_refresh_age ... ok
+test engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage ... ok
+test engine::maintenance::tests::replayed_unfinished_scan_requires_a_new_head_pass_before_placement ... ok
+test engine::service::tests::expired_request_is_rejected_before_any_journal_mutation ... ok
+test engine::maintenance::tests::batches::one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations ... ok
+test engine::automation_commands::tests::history_tests::executions::retirement_preserves_funds_cost_and_supported_cuts_and_old_receipts_never_rebook ... ok
+test engine::maintenance::tests::batches::order_added_during_shared_read_has_no_borrowed_freshness ... ok
+test engine::maintenance::tests::scheduler_delay_cannot_turn_old_evidence_into_fresh_funds ... ok
+test engine::service::tests::service_restart_is_paused_and_one_shot_cannot_bypass_durable_management ... ok
+test engine::stream_service::tests::book_records_replay_and_new_session_cannot_inherit_a_ready_snapshot ... ok
+test engine::tests::authorization_replay::begin_clears_success_and_a_round_cannot_be_reused ... ok
+test engine::tests::authorization_replay::finite_allowance_accounts_for_existing_orders_and_expiry_is_durable ... ok
+test engine::tests::authorization_replay::pending_execution_debits_consume_allowance_and_credits_cannot_replenish_it ... ok
+test engine::tests::authorization_replay::authorization_golden_records_replay_without_keys_clock_or_rpc ... ok
+test engine::tests::authorization_replay::session_mode_binds_account_format_policy_and_replayed_authorizations ... ok
+test engine::tests::balance_replay::balance_v1_golden_records_fold_without_network_or_current_clock ... ok
+test engine::tests::authorization_replay::unavailable_challenge_is_generation_bound_durable_and_requires_a_new_begin ... ok
+test engine::tests::balance_replay::clock_rollback_is_durable_and_does_not_advance_sample ... ok
+test engine::stream_service::tests::replay_rejects_forged_feed_decisions_bytes_and_receive_sequence ... ok
+test engine::tests::balance_replay::immutable_account_rejects_another_ledgers_provider_binding ... ok
+test engine::tests::budget::budget_arithmetic_matches_unmodified_sdk_and_rejects_unrepresentable_contracts ... ok
+test engine::tests::balance_replay::over_budget_rounds_remain_durable_faults_even_after_scheduler_suspend ... ok
+test engine::tests::balance_replay::prolonged_pause_survives_replay_and_requires_recorded_operator_reference ... ok
+test engine::service::tests::replay_rejects_forged_runtime_state_and_false_cancel_completion ... ok
+test engine::tests::budget::budget_market_minimum_tick_and_journal_reservation_bind_the_same_contract ... ok
+test engine::tests::balance_replay::provisional_income_is_not_funds_and_unanchored_final_execution_holds_immediately ... ok
+test engine::tests::budget::budget_input_is_explicit_protocol_bound_and_legacy_serialization_is_unchanged ... ok
+test engine::tests::authorization_replay::changed_balance_block_failed_rpc_and_clock_rollback_hold_immediately ... ok
+test engine::tests::clock_replay::begin_invalidates_old_success_and_reused_rounds_cannot_reopen ... ok
+test engine::tests::budget::budget_reversal_restores_hold_until_definitive_cancellation ... ok
+test engine::tests::authorization_replay::replay_rejects_rewritten_gate_context_and_unknown_fields ... ok
+test engine::tests::budget::budget_live_minimum_is_not_full_and_terminal_missing_receipts_keep_cash ... ok
+test engine::tests::budget::budget_overspend_fees_and_price_breaches_book_money_then_alarm ... ok
+test engine::tests::authenticated_replay_rejects_unbound_responses_and_completes_bound_evidence ... ok
+test engine::tests::budget::budget_replay_rejects_missing_or_forged_gross_cash ... ok
+test engine::tests::malformed_receipt_metadata_cannot_commit_execution_money ... ok
+test engine::tests::journal_segments::damage_later_in_chain_cannot_publish_interrupted_decisions ... ok
+test engine::tests::clock_replay::golden_clock_decisions_replay_but_never_restore_a_runtime_lease ... ok
+test engine::tests::journal_segments::interrupted_execution_in_old_segment_books_money_once ... ok
+test engine::tests::balance_replay::replay_recomputes_balance_decision_and_rejects_record_substitution ... ok
+test engine::tests::market_replay::beginning_a_new_clock_round_cannot_reuse_qualified_metadata ... ok
+test engine::tests::journal_segments::private_response_in_sealed_segment_is_completed_once_without_send_authority ... ok
+test engine::tests::old_serialized_fields_and_limit_price_facts_replay_without_migration ... ok
+test engine::tests::portfolio::portfolio_initialization_and_record_versions_are_bounded ... ok
+test engine::tests::portfolio::evidence_and_decision_scopes_cannot_cross_instruments ... ok
+test engine::tests::market_replay::position_metadata_requires_v3_identity_and_replays_with_its_raw_evidence ... ok
+test engine::tests::portfolio::qualification_is_independent_and_reconstructs_from_explicit_scope ... ok
+test engine::tests::clock_replay::changed_context_policy_projection_or_decision_is_not_valid_replay ... ok
+test engine::tests::portfolio::receipt_block_cuts_sum_all_cash_but_only_the_selected_inventory ... ok
+test engine::tests::budget::budget_improved_fills_survive_each_durable_prefix_and_never_repost ... ok
+test engine::tests::portfolio::sell_reserves_cannot_borrow_another_instruments_inventory ... ok
+test engine::tests::market_replay::independent_market_decisions_and_every_prefix_replay_without_runtime_authority ... ok
+test engine::tests::portfolio::shared_allowance_revocation_survives_a_different_tokens_old_read_and_refresh_begin ... ok
+test engine::tests::post_only::post_only_changes_request_but_not_eip712_economics_or_signature ... ok
+test engine::tests::portfolio::two_instruments_spend_one_cash_and_allowance_pool ... ok
+test engine::tests::portfolio::shared_cash_qualification_observed_on_one_token_constrains_the_other ... ok
+test history::decoded::tests::exact_bytes_reuse_owned_entries_and_same_id_changes_cannot_hit ... ok
+test history::decoded::tests::remembered_publication_still_requires_complete_returned_bytes ... ok
+test history::decoded::tests::eviction_oversize_and_parse_failure_keep_reference_results_and_bounds ... ok
+test engine::tests::portfolio::shared_operator_revocation_blocks_another_tokens_inventory ... ok
+test engine::tests::receipt_raw_bytes_are_bound_to_the_generated_execution_during_replay ... ok
+test engine::tests::replay_refuses_missing_identity_and_identity_injection_into_legacy_versions ... ok
+test history_store::tests::authenticated_versions_require_exact_previous_values_and_keep_namespaces_separate ... ok
+test history_store::tests::input_and_shard_capacity_reject_before_visible_changes ... ok
+test history_store::tests::membership_absence_shard_collisions_and_content_reuse_are_exact ... ok
+test history_store::tests::partial_marker_is_disposable_but_cache_and_parent_symlinks_are_not_followed ... ok
+test history_store::tests::capsule_hash_and_regular_file_identity_are_checked ... ok
+test history_store::tests::partial_publication_and_stale_preparations_poison_every_future_operation ... ok
+test strategy_runtime::clock::tests::journal_floor_preserves_order_without_qualifying_an_invalid_clock_pair ... ok
+test strategy_runtime::clock::tests::steps_and_stale_anchors_latch_before_refresh ... ok
+test strategy_runtime::clock::tests::sustained_slew_refreshes_only_valid_anchors_and_keeps_fractional_time ... ok
+test strategy_runtime::clock::tests::valid_receipt_can_outpace_the_old_fixed_projection ... ok
+test wire::tests::authenticated_envelope_matches_official_sdk_serialization ... ok
+test history_store::tests::preparations_are_bound_to_one_owner_even_at_the_same_revision ... ok
+test wire::tests::identity_economics_and_status_mismatches_hold_risk ... ok
+test wire::tests::missing_fractional_fill_rounds_risk_up_without_inventing_collateral ... ok
+test wire::tests::terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity ... ok
+test wire::tests::v3_wire_matches_sdk_and_rejects_mixed_identity_or_collateral_budget_buys ... ok
+test history_store::tests::missing_truncated_changed_or_reordered_shards_cannot_prove_absence ... ok
+test history_store::tests::rebuilding_discards_only_flat_derived_caches_and_preserves_other_evidence ... ok
+test engine::tests::replay_rejects_forged_missing_or_duplicate_execution_decisions ... ok
+test engine::tests::market_replay::replay_rejects_forged_decisions_normalization_and_wrong_clock_points ... ok
+test engine::tests::post_only::replay_binds_maker_instruction_even_though_signed_order_hash_is_unchanged ... ok
+test engine::tests::typed_authenticated_edge_rejects_mutated_requests_before_opening_socket ... ok
+test engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order ... ok
+test history_store::tests::every_shard_address_and_cache_eviction_preserve_lookup ... ok
+
+test result: ok. 141 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 16.90s
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.05s
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.05s
+seed complete: 4000 verified receipts
+service ready seconds: 5.507
+interrupting service with pending receipts
+service ready seconds: 6.142
+{"engine_sha256": "26b2b01ec3691a78d2b628306550d6c7fb588ba936b1c13d526378a55f6d069b", "seed_test_sha256": "fc8d12fce8d02d907f211dc6a1540dff8a91998267c0370c3b976aaa2bc99118", "legacy_engine_sha256": "b15458b17ccc5059318b5c139d1768647441471ef97ba21246be17445cf8793a", "control_sha256": "14523dfb05f16a8bbc9c5b24a5471d717cb247d45bf90ce7d76a954c41a527ec", "seeded_verified_receipts": 4000, "service_verified_receipts": 128, "lifetime_receipts": 4128, "observed_maximum_resident": 2047, "retired_executions": 2112, "resident_executions": 2016, "ready_seconds": [5.507, 6.142], "counts": {"pages": 127, "receipts": 260, "post": 0, "delete": 0}, "cash_micros": 9830752, "cash_fees_micros": 4128, "inventories": [206400, 206400], "pending_crash_restart": true, "paused_without_resend": true, "strategy_sources_available": false, "old_receipt_exactly_once": true, "changed_anchor_refused_before_commit": true, "offline_resimulation": true, "old_history_reader_refused": true, "old_history_reader_accepted_previous_prefix": true, "new_event_offset": 12369438, "new_event_end": 12369771, "journals": [{"file": "seg-00000000000000000001.pmj", "bytes": 32169571, "sha256": "8a0785b2d45462e972be41a04e6ffb3eb1710eb720a228824d484ad1d816dcd9"}], "production_placement_qualified": false}
+seed complete: 4000 verified receipts
+service ready seconds: 52.433
+interrupting service with pending receipts
+service ready seconds: 54.687
+{"engine_sha256": "ba339d29e49df18b71e307a950cd683d12a86797e740f4de51358e19169c32a5", "seed_test_sha256": "650f2fab1bffd08f06563952a5deaa01b54fdb468352c7568dbd64aca8760205", "legacy_engine_sha256": "b15458b17ccc5059318b5c139d1768647441471ef97ba21246be17445cf8793a", "control_sha256": "a691f72a966f886e67565a4959fa79048d12ce9aa614423c54e35c54b868cab2", "seeded_verified_receipts": 4000, "service_verified_receipts": 128, "lifetime_receipts": 4128, "observed_maximum_resident": 2047, "retired_executions": 2112, "resident_executions": 2016, "ready_seconds": [52.433, 54.687], "counts": {"pages": 113, "receipts": 260, "post": 0, "delete": 0}, "cash_micros": 9830752, "cash_fees_micros": 4128, "inventories": [206400, 206400], "pending_crash_restart": true, "paused_without_resend": true, "strategy_sources_available": false, "old_receipt_exactly_once": true, "changed_anchor_refused_before_commit": true, "offline_resimulation": true, "old_history_reader_refused": true, "old_history_reader_accepted_previous_prefix": true, "new_event_offset": 12369488, "new_event_end": 12369821, "journals": [{"file": "seg-00000000000000000001.pmj", "bytes": 31554919, "sha256": "7f8e9bd00148c2885eb662ff51e7322ff603aeeac27afec5a3ead41e5d63712f"}], "production_placement_qualified": false}
+ci_execution_history.sh: ALL CHECKS PASSED (loopback, no live venue qualification)

@@ -1,5 +1,10 @@
 # Verified value reuse: owner recovery passes, service Debug remains open
 
+This is the intermediate result. The subsequent
+[page-resolution change](../recovery-history-pages/README.md) closes the local
+Debug/Release service gate without changing its deadlines; the failure below
+is retained as the measured basis for that change.
+
 The bounded decoded-value cache and single-encoding close path preserve complete
 reference output on both retained journals. See the
 [contract](../../AUTHENTICATED_HISTORY_VALUES.md), [validation.json](validation.json)
