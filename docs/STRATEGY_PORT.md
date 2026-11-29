@@ -176,7 +176,9 @@ support independent BTC/ETH profiles within that account. The shared
 paper and authenticated order boundaries. The [automatic authenticated owner](AUTOMATION_SERVICE.md)
 now connects signed maker and explicit V3 cash-budget taker orders to that shared
 account, with receipt-backed conversion, cost release and optional closed-market
-retirement. Cash-budget paper execution, recorded real-input comparison, soak
+retirement. The [paired cash-budget adapter](PAIRED_BUDGET_TAKER.md) now models the
+same explicit gross-cash contract and books actual improved-price shares through
+the existing matcher. Recorded real-input comparison, soak
 qualification, standalone package, calibration and live gates remain required.
 See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md) and the
 [current FVM target](FVM_IMPLEMENTATION.md).

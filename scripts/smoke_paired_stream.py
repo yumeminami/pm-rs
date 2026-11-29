@@ -24,9 +24,12 @@ parser.add_argument("--binary", type=Path, default=Path("target/debug/pm-engine"
 parser.add_argument("--crash", action="store_true")
 parser.add_argument("--heartbeat", action="store_true")
 parser.add_argument("--parameters", action="store_true")
+parser.add_argument("--budget", action="store_true", help="Switch the retained account to cash-budget takers")
 parser.add_argument("--output", type=Path)
 parser.add_argument("--offline-binary", type=Path)
 args = parser.parse_args()
+if args.budget and args.parameters:
+    parser.error("select one parameter scenario: --parameters or --budget")
 engine = args.binary.resolve()
 ctl = engine.with_name("pm-ctl")
 repo = Path(__file__).resolve().parents[1]
@@ -36,6 +39,7 @@ secrets = {k: "synthetic-reference-canary-" + k for k in
 stop = threading.Event()
 peers, errors, processes = [], [], []
 mode = "normal"
+budget_mode = None
 app_pings = control_pongs = 0
 start_s = 0
 ticks = {"1": "0.01", "2": "0.01"}
@@ -52,9 +56,18 @@ def packet(payload, opcode=1):
 
 
 def snapshot(token):
+    bid, ask = "0.4", "0.6"
+    if budget_mode and token == "1":
+        bid, ask = "0.05", "0.2" if budget_mode == "limit" else "0.1"
     return dict(event_type="book", market=condition, asset_id=token, timestamp=str(stamp()),
-                bids=[dict(price="0.4", size="20")], asks=[dict(price="0.6", size="20")],
+                bids=[dict(price=bid, size="20")], asks=[dict(price=ask, size="20")],
                 tick_size=ticks[token])
+
+
+def reference_value(channel, second):
+    if budget_mode and channel.endswith("twap"):
+        return "90000"
+    return str(100000 + (8 if second % 2 and not channel.endswith("twap") else 0))
 
 
 class Peer(BaseHTTPRequestHandler):
@@ -78,10 +91,10 @@ class Peer(BaseHTTPRequestHandler):
             # Approximate number is deliberately wrong; only the exact decimal
             # must drive model input. The spot series has nonzero variance.
             payload["data"] = [dict(timestamp=t * 1000, value=1.0,
-                full_accuracy_value=str(100000 + (8 if t % 2 and not channel.endswith("twap") else 0))) for t in times]
+                full_accuracy_value=reference_value(channel, t)) for t in times]
         else:
             payload.update(timestamp=now, value=1.0,
-                full_accuracy_value=str(100000 + (8 if now // 1000 % 2 and not channel.endswith("twap") else 0)))
+                full_accuracy_value=reference_value(channel, now // 1000))
         value = dict(v=1, channel=channel, seq=self.seq[channel], ts=now, payload=payload)
         if initial:
             value["snapshot"] = True
@@ -162,7 +175,9 @@ class Peer(BaseHTTPRequestHandler):
                         self.emit(dict(event_type="last_trade_price", market=condition, asset_id=self.token,
                             timestamp=str(stamp()), price="0.4", side="SELL", size="25"))
                 if time.monotonic() - last >= 0.3:
-                    if self.token:
+                    # Keep the original Up snapshot until the budget's latency
+                    # expires; the next snapshot then supplies the improved ask.
+                    if self.token and not (budget_mode == "limit" and self.token == "1"):
                         self.emit(snapshot(self.token))
                     last = time.monotonic()
                 if self.path == "/ws" and len(self.seq) == 2 and time.monotonic() - last_reference >= 1:
@@ -446,6 +461,60 @@ try:
             session += 1
             process, lines = start()
             assert parameters() == effective and info()["paused"]
+        if args.budget:
+            opening = invoke(ctl, "paired-parameters", sock)["data"]
+            document = json.loads(json.dumps(opening["document"]))
+            document["reference"] = "synthetic-stream-budget"
+            for profile in document["profiles"]:
+                profile.update(shrink_ppt=0, maker_edge_ppt=10**12,
+                               base_qty_micros=2_000_000, fee_rate_ppt=100_000_000_000)
+            document["v3_budget_taker"] = dict(version=1, share_limits="nominal_targets",
+                btc_cash_cap_micros=400_000, eth_cash_cap_micros=0, fee_rate_bound_ppt=100_000_000_000)
+            parameter_file = root / "budget.json"
+            parameter_file.write_text(json.dumps(document))
+            command("paired-configure", opening["sha256"], parameter_file)
+            effective = invoke(ctl, "paired-parameters", sock)["data"]
+            assert effective["revision"] == 1 and effective["document"] == document
+            command("shutdown", "restart with budget parameters and retained maker inventory")
+            assert process.wait(6) == 0
+            budget_mode = "limit"
+            session += 1
+            process, lines = start(crash=args.crash)
+            assert info()["effective_parameters"] == effective
+            assert info()["balances"]["exposure_cash"] == 6_000_000
+            command("resume", "cash-budget-counterfactual")
+
+            def pending_budget():
+                orders = [o for o in info()["orders"].values()
+                          if o["spec"]["kind"] == "waiting_take" and o["phase"] == "waiting"]
+                return orders[0] if orders else None
+
+            pending = wait(pending_budget)
+            assert pending["cash_cap"] == 448_192 and pending["budget"]["cash_micros"] == 400_000
+            assert pending["spec"]["qty_micros"] == 2_000_000
+            time.sleep(max(0, (pending["spec"]["ready_ms"] + 50 - stamp()) / 1000))
+            assert pending_budget() and len(info()["executions"]) == 1
+            budget_mode = "improved"
+            if args.crash:
+                assert lines.get(timeout=15).strip() == "CHECKPOINT after-paired-fill-commit"
+                process.kill()
+                assert process.wait(6) == -9
+                durable = invoke(engine, "paired-info", journal)
+                assert len(durable["executions"]) == 2 and durable["balances"]["exposure_cash"] == 5_564_000
+                session += 1
+                process, lines = start()
+            else:
+                wait(lambda: len(info()["executions"]) == 2)
+                command("shutdown", "verify budget fill restart")
+                assert process.wait(6) == 0
+                session += 1
+                process, lines = start()
+            budget_fill = info()["executions"][1]
+            assert (budget_fill["shares"], budget_fill["cash"], budget_fill["fee"]) == (4_000_000, 400_000, 36_000)
+            command("resume", "verify-consumed-take-stays-consumed")
+            time.sleep(0.4)
+            command("pause", "verify retained budget result")
+            assert len(info()["executions"]) == 2 and info()["balances"]["reserved_cash"] == 0
         command("resume", "stale", ok=False, force_session=1)
         command("cancel-all")
         command("shutdown", "verified")
@@ -456,7 +525,7 @@ try:
         assert resim.pop("resimulation_verified")
         expected = dict(recovered)
         expected.pop("resimulation_verified")
-        assert resim == expected and len(recovered["executions"]) == 1
+        assert resim == expected and len(recovered["executions"]) == (2 if args.budget else 1)
         raw = (journal / "seg-00000000000000000001.pmj").read_bytes()
         diagnostics = "".join(process.stderr.read() for process in processes)
         for secret in [*secrets.values(), str(credential_file), str(link)]:
@@ -465,13 +534,28 @@ try:
         assert control_pongs >= 2
         report = dict(engine_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),
             authenticated_then_subscribed=True, exact_price_input=True, one_shared_account_fill=True,
-            exposure_cash=6_000_000, shares=10_000_000, restarted_paused=True, stale_session_rejected=True,
+            exposure_cash=5_564_000 if args.budget else 6_000_000,
+            shares=14_000_000 if args.budget else 10_000_000, restarted_paused=True, stale_session_rejected=True,
             offline_resimulation_identical=True, secret_canaries_absent=True, private_file_checked=True,
             offline_network_feature_absent=args.offline_binary is not None,
             server_ping_pongs=control_pongs, app_pings=app_pings, committed_fill_sigkill=args.crash,
             provider_failure_parked=not args.crash, sequence_gap_reconnected=not args.crash,
             opposite_book_retained=not args.crash, real_credentials_used=False, live_orders_sent=False)
         report["sampled_local_clock_checked"] = True
+        if args.budget:
+            assert recovered["effective_parameters"] == effective
+            assert recovered["balances"]["exposure_cash"] == 5_564_000
+            assert recovered["balances"]["reserved_cash"] == 0
+            assert recovered["balances"]["inventories"] == [
+                dict(market=1, leg="up", exposure=14_000_000, available=0, settled=0),
+                dict(market=1, leg="down", exposure=0, available=0, settled=0)]
+            report["budget"] = dict(cash_micros=400_000, nominal_shares_micros=2_000_000,
+                actual_shares_micros=4_000_000, fee_micros=36_000, initial_hold_micros=448_192,
+                post_latency_depth_required=True, prior_maker_position_retained=True,
+                taken_survived_restart=True, committed_budget_fill_sigkill=args.crash,
+                inventory_exposure_micros=14_000_000, reserved_cash_micros=0,
+                offline_binary_sha256=hashlib.sha256(offline.read_bytes()).hexdigest(),
+                effective_parameters_sha256=effective["sha256"])
         if args.parameters:
             assert recovered["effective_parameters"] == effective
             assert recovered["balances"]["exposure_cash"] == 6_000_000

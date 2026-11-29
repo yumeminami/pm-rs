@@ -1,0 +1,17 @@
+{
+  "profile": "normal",
+  "binary_sha256": "6286eef2de3e4204ca5f07f441fa82ad99494a5c3558579958f9366467f67634",
+  "live_orders": false,
+  "sampled_local_clock_checked": true,
+  "prior_payout_micros": 6000000,
+  "control_during_slow_http_ms": 26.23,
+  "reference_survived_rotation": true,
+  "conflict_paused": true,
+  "resolution_policy": 2,
+  "market_type_omitted": true,
+  "offline_recovery": true,
+  "payout_once": true,
+  "final_state_sha256": "e13f44a69e5271dca449f59c6e5861c2e70ef3068f6c88b9f4e5b4adbd4eb1db",
+  "public_get_count": 14,
+  "execution_count": 2
+}

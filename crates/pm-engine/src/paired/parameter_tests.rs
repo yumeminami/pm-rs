@@ -37,24 +37,6 @@ fn document(s: &State) -> Document {
     d
 }
 #[test]
-fn paired_rejects_authenticated_budget_contract() {
-    let mut s = seeded(config(), 100_000_000_000, 4000, 6000);
-    let mut d = document(&s);
-    d.v3_budget_taker = Some(crate::strategy_runtime::budget::Profile {
-        version: 1,
-        share_limits: crate::strategy_runtime::budget::ShareLimits::NominalTargets,
-        btc_cash_cap_micros: 1_000_000,
-        eth_cash_cap_micros: 0,
-        fee_rate_bound_ppt: 1_000_000_000_000,
-    });
-    assert!(matches!(
-        s.configure(hash(&s.effective_parameters()).unwrap(), &d),
-        Err(crate::Error::Invalid(
-            "budget profile requires authenticated V3 owner"
-        ))
-    ));
-}
-#[test]
 fn complete_documents_reject_ambiguous_profiles_fields_units_and_bounds() {
     let d = Document::opening(&config());
     let raw = serde_json::to_vec(&d).unwrap();

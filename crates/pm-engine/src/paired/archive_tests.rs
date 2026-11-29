@@ -240,6 +240,143 @@ fn effective_revision_survives_rollover_archive_and_owner_reconstruction() {
 }
 
 #[test]
+fn budget_fill_payout_and_historical_finality_survive_market_archival() {
+    let home = Home::new();
+    let mut owner = init(&home);
+    let current = owner.state.effective_parameters();
+    let mut document = current.document.clone();
+    for p in &mut document.profiles {
+        p.shrink_ppt = 0;
+        p.maker_edge_ppt = 1_000_000_000_000;
+        p.base_qty_micros = 2_000_000;
+        p.fee_rate_ppt = 100_000_000_000;
+    }
+    document.v3_budget_taker = Some(crate::strategy_runtime::budget::Profile {
+        version: 1,
+        share_limits: crate::strategy_runtime::budget::ShareLimits::NominalTargets,
+        btc_cash_cap_micros: 400_000,
+        eth_cash_cap_micros: 0,
+        fee_rate_bound_ppt: 100_000_000_000,
+    });
+    apply(
+        &mut owner,
+        1_200_000,
+        Input::Parameters {
+            expected: super::owner::hash(&current).unwrap(),
+            document,
+        },
+    );
+    apply(&mut owner, 1_200_000, discover(metadata(1), 1_200_000));
+    for twap in [false, true] {
+        let points = if twap {
+            vec![(1_200_000, 90_000_000_000)]
+        } else {
+            (1180..=1200)
+                .map(|t| {
+                    (
+                        t * 1000,
+                        100_000_000_000 + if t % 2 == 0 { 0 } else { 8_000_000 },
+                    )
+                })
+                .collect()
+        };
+        apply(
+            &mut owner,
+            1_200_000,
+            Input::Reference {
+                symbol: Symbol::Btc,
+                twap,
+                points,
+            },
+        );
+    }
+    for leg in [Leg::Up, Leg::Down] {
+        apply(
+            &mut owner,
+            1_200_000,
+            Input::Book {
+                market: 1,
+                leg,
+                source_ms: 1_200_000,
+                bids: vec![(500, 20_000_000)],
+                asks: vec![(2000, 20_000_000)],
+            },
+        );
+    }
+    apply(&mut owner, 1_200_000, Input::Resume);
+    apply(
+        &mut owner,
+        1_200_250,
+        Input::Book {
+            market: 1,
+            leg: Leg::Up,
+            source_ms: 1_200_250,
+            bids: vec![(500, 20_000_000)],
+            asks: vec![(1000, 20_000_000)],
+        },
+    );
+    apply(&mut owner, 1_200_251, Input::Pause);
+    apply(&mut owner, 1_501_000, resolve(1, [1_000_000, 0], 1_501_000));
+    // 100 - 0.40 - 0.036 + 4 winning shares = 103.564, including final fees.
+    assert_eq!(
+        owner.state.execution.book().settled_cash().micros(),
+        103_564_000
+    );
+    for id in 2..=65 {
+        empty_window(&mut owner, id);
+    }
+    let capsule = owner.archive_lookup(Key::Market(1)).unwrap().unwrap();
+    let row = &capsule.executions[0];
+    assert_eq!(
+        (row.shares, row.cash, row.fee),
+        (4_000_000, 400_000, 36_000)
+    );
+    assert_eq!(row.status, super::state::Finality::Final);
+    assert!(!owner.state.config.markets.iter().any(|m| m.id == 1));
+    let now = owner.state.now;
+    apply(
+        &mut owner,
+        now,
+        Input::Finality {
+            execution: 1,
+            reversed: false,
+        },
+    );
+    let digest = owner.state.digest().unwrap();
+    assert!(owner
+        .apply(Event {
+            sequence: owner.state.sequence + 1,
+            at_ms: now,
+            input: Input::Finality {
+                execution: 1,
+                reversed: true
+            },
+        })
+        .is_err());
+    assert_eq!(owner.state.digest().unwrap(), digest);
+    drop(owner);
+    for resim in [false, true] {
+        let mut recovered = Owner::load(&home.0, resim).unwrap();
+        assert_eq!(recovered.state.digest().unwrap(), digest);
+        assert_eq!(
+            recovered.state.execution.book().settled_cash().micros(),
+            103_564_000
+        );
+        assert_eq!(
+            recovered.state.execution.book().cash_fees().micros(),
+            36_000
+        );
+        assert_eq!(
+            recovered
+                .archive_lookup(Key::Execution(1))
+                .unwrap()
+                .unwrap(),
+            capsule
+        );
+    }
+}
+
+#[test]
 fn archive_record_and_context_cannot_omit_or_replace_derived_evidence() {
     let home = Home::new();
     let mut owner = init(&home);

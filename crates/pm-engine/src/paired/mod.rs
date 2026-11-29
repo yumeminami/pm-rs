@@ -5,6 +5,8 @@ mod archive_io;
 use crate::history_store as archive_store;
 #[cfg(test)]
 mod archive_tests;
+#[cfg(test)]
+mod budget_tests;
 mod config;
 mod cycle;
 #[cfg(feature = "paired-stream")]

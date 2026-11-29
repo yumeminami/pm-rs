@@ -106,6 +106,10 @@ fails closed and never forgets an execution identity or outstanding inventory. I
 checks use a 4096-entry cache with immutable-log lookup for older retries. The
 [cycle policy](PAIRED_CYCLE_RUNBOOK.md) adds market discovery and paper resolution;
 [effective parameter revisions](PAIRED_PARAMETERS.md) are explicit runtime events.
+The optional [cash-budget profile](PAIRED_BUDGET_TAKER.md) selects typed budget
+intents in the existing matcher. Its parameter event is an explicit discriminator:
+pre-adapter paired readers refuse it. Legacy share orders keep their original
+decisions and digests; the matcher model itself is unchanged.
 The current deployed parameter file and real fee provenance still require external evidence.
 
 [Order retention](PAIRED_ORDER_RETENTION.md) removes terminal order objects from

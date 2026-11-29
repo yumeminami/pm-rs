@@ -14,6 +14,7 @@ cargo test --workspace --features pm-engine/paired-paper,pm-engine/paper --locke
 cargo build -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --output "$reports/debug.json"
 python3 scripts/smoke_paired_parameters.py --binary target/debug/pm-engine --output "$reports/parameters-debug.json"
+python3 scripts/smoke_paired_budget.py --binary target/debug/pm-engine --output "$reports/budget-debug.json"
 python3 scripts/smoke_public_resolution.py --binary target/debug/pm-engine --output "$reports/resolution-debug.json"
 python3 scripts/smoke_paired_retention.py --binary target/debug/pm-engine --output "$reports/retention-debug.json"
 python3 scripts/smoke_paired_archive.py --binary target/debug/pm-engine --output "$reports/archive-debug.json"
@@ -25,6 +26,7 @@ cargo test --release -p pm-ledger --test portfolio --locked
 cargo build --release -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --output "$reports/release.json"
 python3 scripts/smoke_paired_parameters.py --binary target/release/pm-engine --output "$reports/parameters-release.json"
+python3 scripts/smoke_paired_budget.py --binary target/release/pm-engine --output "$reports/budget-release.json"
 python3 scripts/smoke_public_resolution.py --binary target/release/pm-engine --output "$reports/resolution-release.json"
 python3 scripts/smoke_paired_retention.py --output "$reports/retention-release.json"
 python3 scripts/smoke_paired_archive.py --output "$reports/archive-release.json"
@@ -44,6 +46,10 @@ parameters = [json.loads((root/f"parameters-{p}.json").read_text()) for p in ("d
 for report in parameters: report.pop("engine_sha256")
 assert parameters[0] == parameters[1]
 print("effective parameter debug/release states identical")
+budget = [json.loads((root/f"budget-{p}.json").read_text()) for p in ("debug", "release")]
+for report in budget: report.pop("engine_sha256")
+assert budget[0] == budget[1]
+print("cash-budget paired debug/release states identical")
 resolution = [json.loads((root/f"resolution-{p}.json").read_text()) for p in ("debug", "release")]
 for report in resolution: report.pop("engine_sha256")
 assert resolution[0] == resolution[1]
@@ -67,11 +73,23 @@ if (root/"log-debug.json").exists():
 PY
 cargo build -p pm-engine --features paired-paper,fault-injection --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --crash --output "$reports/crash.json"
+python3 scripts/smoke_paired_budget.py --binary target/debug/pm-engine --crash --output "$reports/budget-crash-debug.json"
 python3 scripts/smoke_paired_retention.py --binary target/debug/pm-engine --crash --output "$reports/retention-crash.json"
 python3 scripts/smoke_paired_archive.py --binary target/debug/pm-engine --crash --output "$reports/archive-crash.json"
 if [[ $log_stress == 1 ]]; then
     python3 scripts/smoke_paired_log.py --binary target/debug/pm-engine --crash --output "$reports/log-crash.json"
 fi
+cargo build --release -p pm-engine --features paired-paper,fault-injection --locked
+python3 scripts/smoke_paired_budget.py --binary target/release/pm-engine --crash --output "$reports/budget-crash-release.json"
+python3 - "$reports" <<'PY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+reports = [json.loads((root/f"budget-crash-{p}.json").read_text()) for p in ("debug", "release")]
+for report in reports: report.pop("engine_sha256")
+assert reports[0] == reports[1]
+print("cash-budget paired SIGKILL debug/release states identical")
+PY
 if [[ -n ${PM_PAIRED_EVIDENCE_DIR:-} ]]; then
     mkdir -p "$PM_PAIRED_EVIDENCE_DIR"
     cp "$reports/"*.json "$PM_PAIRED_EVIDENCE_DIR/"

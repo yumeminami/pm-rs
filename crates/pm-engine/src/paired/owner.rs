@@ -384,6 +384,7 @@ impl Owner {
             .transpose()?;
         let bytes = payload(&r)?;
         self.stop.check()?;
+        crate::checkpoint("before-paired-commit")?;
         commit(&mut self.writer, 13, &bytes)?;
         crate::checkpoint("after-paired-commit")?;
         if next.parameters != self.state.parameters {

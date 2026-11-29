@@ -37,6 +37,12 @@ and negative/out-of-range values are rejected. The UTF-8 document is at most
 8192 bytes; the existing 16 KiB control request limit also applies to its JSON
 encoding. The server receives document text, never a path to a server-side file.
 
+The optional root `v3_budget_taker` extension selects [cash-budget FOKs](PAIRED_BUDGET_TAKER.md).
+It acknowledges nominal share targets, specifies BTC/ETH per-order gross cash caps
+(whole cents; zero disables one symbol), and reserves a fee-rate bound. Price
+improvement can deliver more than the nominal share target. Makers remain share
+orders; omitting the extension preserves the original fixed-share paper policy.
+
 ## Running service
 
 Use the current `sources.runtime.session` from INFO, a unique request ID for each
@@ -91,8 +97,9 @@ resimulation check before interpreting its decisions. Committed inputs contain
 the actual document, so changing or removing today's parameter file cannot alter
 historical replay. Market rollover and archival retain the revision and its journal
 history. Before the first update, old record serialization, state digests and INFO
-remain unchanged. Old executables refuse the new event/field; they cannot read a
-journal after a parameter revision has been committed.
+remain unchanged. Executables predating parameter revisions refuse those events;
+executables with parameters but without the paired budget adapter refuse a budget
+profile at configuration/replay. Neither may silently reinterpret the new contract.
 
 On a lost control response, query the effective revision before deciding whether
 another update is needed. A successful commit can survive without a success reply;

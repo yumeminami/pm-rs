@@ -60,6 +60,9 @@ fills remain provisional until that evidence is supplied.
 Complete BTC/ETH profiles can be inspected and switched in the same paused account.
 See [effective parameter commands](PAIRED_PARAMETERS.md) for the compare fingerprint,
 strict document schema, unchanged old fees and restart/replay behavior.
+The optional [cash-budget profile](PAIRED_BUDGET_TAKER.md) uses that same control
+transaction. Pending takes hold cash until a post-latency book arrives; resulting
+simulated executions report actual shares, cash and per-price fees.
 
 ## Inspect and recover
 

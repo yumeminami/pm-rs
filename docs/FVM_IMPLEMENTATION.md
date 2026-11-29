@@ -17,7 +17,7 @@ repository are our implementation baseline, not FVM's private source code.
 | --- | --- | --- |
 | Pricing and dual-leg decisions | Pinned Python component comparisons; shared policy | Recorded real-input comparison and independently frozen strategy evaluation |
 | Different BTC/ETH settings | Shared document in paired and authenticated owners; paused control update, signed-size change and crash recovery | Deployment provenance and parameter selection on recorded/forward inputs |
-| Maker and taker execution | Authenticated V3 automatic budget FOK; pinned SDK amounts/signatures, improved-price receipts, durable taken state and crash recovery | Live acceptance, budget paper model and independent fill calibration |
+| Maker and taker execution | Authenticated V3 automatic budget FOK and paired cash-budget simulation; pinned SDK amounts/signatures, improved-price accounting, durable taken state and crash recovery | Live acceptance and independent fill calibration |
 | Reusable money | Verified fill/redemption, explicit strategy cost release, crash recovery and next-window signatures under a tight cost ceiling | External tool integration and additional required redemption routes |
 | Continuous market operation | Automatic discovery and rollover; authenticated order/execution and opt-in closed-market history; 132-window capacity, commit-boundary crashes and both continuous service profiles | Bounded recovery time, sustained resource measurements and backlog/reconciliation operation |
 | Operations | Durable control and read maintenance | Linux deployment, recorder/metrics integration, full reconciliation/revival and sustained runs |
@@ -41,7 +41,9 @@ targets. It also retains taken state across order retirement/late receipts and
 waits for post-latency depth instead of repeatedly discarding pending takes.
 The [closed-market milestone](evidence/authenticated-market-history/README.md) reclaims qualified
 resolved assets, completed work and scheduler entries while preserving shared cash
-and cold identities. It does not bound journal growth or recovery time. Next close
-cash-budget paper execution and recorded real-input comparisons, then measured
-recovery and sustained operation. Production release still requires the project's
+and cold identities. It does not bound journal growth or recovery time. The
+[paired budget milestone](evidence/paired-budget-taker/README.md) connects the same
+cash/fee contract to the paper owner without changing legacy share-order logs.
+Next close recorded real-input comparisons, then measured recovery and sustained
+operation. Production release still requires the project's
 actual execution and operational qualification.

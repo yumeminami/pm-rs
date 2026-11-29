@@ -136,6 +136,7 @@ impl crate::strategy_runtime::Runtime for State {
                 })
             })
             .transpose()?;
+        let budget_taker = self.budget_for_market(market)?;
         Ok(Some(crate::strategy_runtime::Lane {
             market: m,
             now: self.now,
@@ -150,8 +151,12 @@ impl crate::strategy_runtime::Runtime for State {
             tick_pips: self.venue(market, leg)?.tick_pips,
             order_count: self.execution.orders().len(),
             cash_budget: self.execution_budget(market)?,
-            taker_enabled: true,
-            budget_taker: None,
+            taker_enabled: budget_taker.is_some()
+                || self
+                    .parameters
+                    .as_ref()
+                    .is_none_or(|p| p.document.v3_budget_taker.is_none()),
+            budget_taker,
             send_window: [true; 2],
         }))
     }

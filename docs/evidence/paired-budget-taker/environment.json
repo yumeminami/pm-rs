@@ -1,0 +1,13 @@
+{
+  "captured_utc": "2026-11-29T12:43:20.092433+00:00",
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "python": "3.14.8",
+  "rustc": "rustc 1.93.0 (254b59607 2026-01-19)",
+  "cargo": "cargo 1.93.0 (083ac5135 2025-12-15)",
+  "os_build": "26B118",
+  "hardware_model": "Mac16,12",
+  "cpu": "Apple M4",
+  "cpu_count": "10",
+  "memory_bytes": "17179869184",
+  "network": "synthetic numeric-loopback peers only; no live venue; no SDK invoked in this milestone"
+}

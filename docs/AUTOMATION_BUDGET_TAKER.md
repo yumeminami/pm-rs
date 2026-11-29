@@ -44,8 +44,9 @@ qualifies a send. Keep the shared fixed-share reference policy unchanged.
 ## Persistence and trust boundaries
 
 Selection uses the existing paused, drained, authenticated `auto-configure`
-transaction, expected hash and session check. Reject it for the paired adapter
-and non-V3 accounts. Absent extension is omitted on serialization, preserving
+transaction, expected hash and session check. Reject it for non-V3 authenticated
+accounts. The [paired adapter](PAIRED_BUDGET_TAKER.md) accepts the same document for
+unsigned simulation through its existing matcher. Absent extension is omitted on serialization, preserving
 old document hashes, decisions and replay. Old strict readers reject new profiles.
 The per-lane limit is deterministic from the recorded document. No I/O, clock
 reads, threads or new unbounded collections are introduced in policy evaluation.

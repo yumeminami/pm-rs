@@ -14,6 +14,30 @@ use pm_ledger::{Evidence, Settlement};
 use pm_oms::{sim::Fill, strategy as s};
 use pm_types::{Intent, IntentId, OrderType, Price, Qty, Side, UnixSeconds};
 impl State {
+    fn budget_plan(&self, spec: &Spec) -> Result<Option<crate::strategy_runtime::budget::Plan>> {
+        if spec.kind == Kind::Maker
+            || self
+                .parameters
+                .as_ref()
+                .is_none_or(|p| p.document.v3_budget_taker.is_none())
+        {
+            return Ok(None);
+        }
+        // An explicit zero-cap symbol cannot fall back to the legacy share path,
+        // including when replay applies recorded operations without the policy.
+        let limits = self
+            .budget_for_market(spec.market)?
+            .ok_or(Error::Invalid("paired budget taker disabled"))?;
+        let plan = limits
+            .plan(
+                spec.qty_micros,
+                spec.price_pips,
+                self.venue(spec.market, spec.leg)?.tick_pips,
+                self.market(spec.market)?.min_qty_micros,
+            )?
+            .ok_or(Error::Invalid("paired budget amount/minimum"))?;
+        Ok(Some(plan))
+    }
     pub fn intent(&self, spec: &Spec) -> Result<Intent> {
         Ok(self.submission(spec)?.intent())
     }
@@ -23,23 +47,32 @@ impl State {
             Price::new(spec.price_pips),
             Price::new(self.venue(spec.market, spec.leg)?.tick_pips),
         )?;
-        let intent = Intent::new(
-            IntentId::new(spec.id)?,
-            m.token(spec.leg)?,
-            Side::Buy,
-            Price::new(spec.price_pips),
-            Qty::new(spec.qty_micros)?,
-            if spec.kind == Kind::Maker {
-                OrderType::Gtd
-            } else {
-                OrderType::Fok
-            },
-            UnixSeconds::new(if spec.kind == Kind::Maker {
-                spec.expires_ms / 1000
-            } else {
-                0
-            }),
-        )?;
+        let intent = if let Some(plan) = self.budget_plan(spec)? {
+            Intent::buy_budget(
+                IntentId::new(spec.id)?,
+                m.token(spec.leg)?,
+                plan.budget,
+                OrderType::Fok,
+            )?
+        } else {
+            Intent::new(
+                IntentId::new(spec.id)?,
+                m.token(spec.leg)?,
+                Side::Buy,
+                Price::new(spec.price_pips),
+                Qty::new(spec.qty_micros)?,
+                if spec.kind == Kind::Maker {
+                    OrderType::Gtd
+                } else {
+                    OrderType::Fok
+                },
+                UnixSeconds::new(if spec.kind == Kind::Maker {
+                    spec.expires_ms / 1000
+                } else {
+                    0
+                }),
+            )?
+        };
         pm_oms::Submission::new(intent, spec.kind == Kind::Maker)
             .map_err(|_| Error::Invalid("paired post-only GTD"))
     }
@@ -70,7 +103,10 @@ impl State {
         // An order's market stays resident until every order is terminal, so its
         // fills cannot exceed the 4096 resident rows. Cash and fee each round by
         // <1 micro per fill, even when other paid markets leave the working set.
-        let cash_cap = plus(cost(spec.qty_micros, self.unit(&spec)?)?, 8192)?;
+        let cash_cap = match self.budget_plan(&spec)? {
+            Some(plan) => plan.hold,
+            None => plus(cost(spec.qty_micros, self.unit(&spec)?)?, 8192)?,
+        };
         require(
             cash_cap <= self.execution_budget(spec.market)?,
             "paired unfunded order",

@@ -27,12 +27,19 @@ impl State {
             None => Ok(self.config.params.clone()),
         }
     }
+    pub fn budget_for_market(
+        &self,
+        market: u64,
+    ) -> Result<Option<crate::strategy_runtime::budget::Limits>> {
+        let symbol = self.market(market)?.symbol;
+        Ok(self
+            .parameters
+            .as_ref()
+            .and_then(|p| p.document.v3_budget_taker.as_ref())
+            .and_then(|p| p.limits(symbol)))
+    }
     pub fn configure(&mut self, expected: [u8; 32], document: &Document) -> Result<()> {
         document.check()?;
-        require(
-            document.v3_budget_taker.is_none(),
-            "budget profile requires authenticated V3 owner",
-        )?;
         require(self.paused, "paired parameters require pause")?;
         require(
             self.execution.orders().values().all(|o| !o.active()),

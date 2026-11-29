@@ -1,0 +1,174 @@
+{
+  "status": "passed",
+  "captured_utc": "2026-11-29T12:43:20.092433+00:00",
+  "base_commit": "ae94a8af59aa2ff9ded6337c19acfbcb546cd39d",
+  "code_patch_scope": "git diff BASE -- crates scripts (including staged new files)",
+  "code_patch_sha256": "f1bc614460bdaa5dd86d32333403c1fe930fa3dc25a9bd3631c5db9432a85828",
+  "source_files": {
+    "crates/pm-engine/src/paired/archive_tests.rs": "f7923ae9ed03eb47b5356bd7be1711ff231488e75565b45e8775279cc70c4ccb",
+    "crates/pm-engine/src/paired/budget_tests.rs": "22c8aa6eca0ac812df1ecb78fde46336d128298d309359320dec98a2338b4195",
+    "crates/pm-engine/src/paired/decisions.rs": "a2e4a688ed75e130e681b400cba501cd4212665728f142c5c82bb531b57cf4b3",
+    "crates/pm-engine/src/paired/execution.rs": "bbcda81ffcc823059f40a62d4786ac4531b24f7bb53ac9b1909123d6bc6378f5",
+    "crates/pm-engine/src/paired/mod.rs": "ed5e2fa32eaafa6e7cba836295233e7e55f32b1ecff0916ac8be3539b72c6e86",
+    "crates/pm-engine/src/paired/owner.rs": "a389ee92f3c11e92ede958693955b66e1e14dc1ecf24de3ecbca234a90ecf697",
+    "crates/pm-engine/src/paired/parameter_tests.rs": "286c7433d975782f1b1d4215b29faff76a37f05a726daebb56c8e160a457f532",
+    "crates/pm-engine/src/paired/parameters.rs": "2331cc61747200484bbcd0c10009e5186815e2dcac3d5b4d3d44976ea0069c93",
+    "crates/pm-engine/src/paired/state.rs": "4134d8de81d182129ad5e0dc662a6c3b78b73760ca204a9e8475f641a73d18f3",
+    "scripts/ci_paired.sh": "c6ab0c1226291119a367a71c7e7ed615262731ea5565151c7bb3ee568a7bd4c1",
+    "scripts/ci_paired_stream.sh": "f38a7bc755c21d44073b8471c99eabcd5100bd46bad27ce06fe78b081cd9abe8",
+    "scripts/smoke_paired_budget.py": "88a83195c37c9861a3e0d538836a31e7e8594749951b55341fe147abcef41075",
+    "scripts/smoke_paired_stream.py": "2d68d2e6a232e99c0789422ffbae21780ada3fa55eb2e2b0612a579ff38a19ec"
+  },
+  "final_source_checks": {
+    "modified_python_ast": true,
+    "modified_shell_syntax": true,
+    "git_diff_check_excluding_raw_logs": true
+  },
+  "all_feature_suites": {
+    "debug": {
+      "passed": 365,
+      "failed": 0,
+      "ignored": 11
+    },
+    "release": {
+      "passed": 365,
+      "failed": 0,
+      "ignored": 11
+    }
+  },
+  "new_tests": 8,
+  "replaced_prior_rejection_tests": 1,
+  "ignored": "11 existing fixtures per all-feature suite were not invoked separately by this milestone; no new ignored tests",
+  "gates": [
+    "ci_paired.sh including budget Debug/Release and four SIGKILL cases per profile",
+    "ci_paired_stream.sh including budget normal/restart and budget SIGKILL in Debug/Release",
+    "all-feature pm-engine + pm-ctl + pm-ledger Debug/Release",
+    "all-target Clippy: default, auto-strategy, workspace paired-paper+paper, workspace all-features",
+    "fmt, design comments, modified Python AST, shell syntax"
+  ],
+  "compatibility": "ae94a8a legacy share prefixes/continuations identical; no-budget parameter prefix identical; old readers refuse explicit budget profile; Debug/Release reports identical after binary hashes",
+  "legacy_binaries": {
+    "debug": "1602fcf649913d0db29f437e9b09e8f08a566a67eff741af140c1851fef481f4",
+    "release": "1eeb3910687735c01c0576cdf3bb96c8614e8b1d5023a8496daf8b46456db20f"
+  },
+  "legacy_binary_features": [
+    "paired-paper",
+    "fault-injection"
+  ],
+  "frozen_binaries": {
+    "debug": {
+      "pm-engine": "23ab7292947ab12bb7018af974ed3e5bc83f97e73ad145ec861b54fa63a88314",
+      "pm-ctl": "ff3110438a26560881fb5bb07dfead4420026186b2e8682a511ae9a7df6941c5",
+      "pm-offline": "8ae91a066a18edcbb932c154c4937a565d4c25351f26c635c70636852655d8b0"
+    },
+    "release": {
+      "pm-engine": "da670eb556aa3dbe4ee221ffa5c46f0c3fab057e5617692fd0d3a4d35f07a02b",
+      "pm-ctl": "26a5821ab969fc5ffd32a8977168d33048928d16550edf7f9680a3d6fd4a83ff",
+      "pm-offline": "2426637a6cfff89e89475cd33c907624891cc96dea8897ec0c78510f98c1cf79"
+    }
+  },
+  "frozen_binary_features": {
+    "pm_engine": [
+      "paired-stream",
+      "fault-injection"
+    ],
+    "pm_offline": [
+      "paired-paper",
+      "fault-injection"
+    ]
+  },
+  "all_feature_test_binaries": {
+    "debug": "54c2e5c66542baead56edc0dd8421955612094733f8e5a3d31d5b0436f48ac86",
+    "release": "cb11df164cfec618c2a418f2fc9d6261c76716a18c8fab87029b0e90e8492518"
+  },
+  "budget_crashes_per_profile": {
+    "offline_config_before_after": 2,
+    "offline_fill_before_after": 2,
+    "continuous_service_budget_fill": 1,
+    "continuous_service_prior_maker_fill": 1
+  },
+  "stream_amounts": {
+    "opening_cash_micros": 10000000,
+    "retained_maker_shares_micros": 10000000,
+    "retained_maker_cash_micros": 4000000,
+    "budget_cash_micros": 400000,
+    "budget_hold_micros": 448192,
+    "budget_actual_shares_micros": 4000000,
+    "budget_modeled_fee_micros": 36000,
+    "resulting_exposure_cash_micros": 5564000,
+    "resulting_provisional_up_shares_micros": 14000000,
+    "resulting_reserved_cash_micros": 0
+  },
+  "market_archive": {
+    "test": "paired::archive_tests::budget_fill_payout_and_historical_finality_survive_market_archival",
+    "opening_cash_micros": 100000000,
+    "winning_shares_micros": 4000000,
+    "gross_cost_micros": 400000,
+    "fee_micros": 36000,
+    "final_cash_micros": 103564000,
+    "empty_following_windows": 64,
+    "historical_duplicate_idempotent": true,
+    "conflicting_finality_refused": true
+  },
+  "retained_failure": {
+    "artifact": "failures/invalid-control-fixture.log",
+    "cause": "Test fixture supplied a resume approval token containing spaces; strict control parsing refused it.",
+    "correction": "Changed only the test approval token to valid ASCII without spaces; no parser guard or deadline relaxation."
+  },
+  "limits": [
+    "Synthetic amounts and loopback fills; no live acceptance or profitability claim",
+    "No new recorded real-input Python decision comparison or independent fill calibration",
+    "Fee formula is configured paper modeling; actual authenticated receipts remain authoritative",
+    "FVM behavioral replication, fresh forward evaluation, Linux and sustained operations remain open",
+    "Journal growth and recovery checkpoints remain separate work"
+  ],
+  "artifacts": {
+    "all-features-debug.log": "c8740738b8501e722ebf4356294cadad16ab0db2a6ecb53b2554fb35ab9d969f",
+    "all-features-release.log": "ccddb79e26587556d7b21acb8b4e588dbc665bb6ed14a770ba827aec48c84244",
+    "ci-cycle/cycle-crash.json": "b27ae02e902a5bc6332ca2b17df49a158931ebe7faf9fdb492beecefab769db9",
+    "ci-cycle/cycle-debug.json": "1e2e20b584b865add8ec40317c71f52e3c322118eab8f7c6ef669b3ede84cc16",
+    "ci-cycle/cycle-release.json": "561fe25f42fbd088672890a069c157814e6f7e05d0d3dac73d4ada2c7b6391c7",
+    "ci-paired/archive-crash.json": "5293797e13bdd50a7e98012aa2c77ab3aa704de1037acb43d450d627b7cb10af",
+    "ci-paired/archive-debug.json": "ca03f5fd265059808a947f03e3a40904a8a1ff4ae645c1da1772970c5c1d3147",
+    "ci-paired/archive-release.json": "382abb848e08e597db9558848167cc71c69d3bce14526a9b05fff1511c2e2082",
+    "ci-paired/budget-crash-debug.json": "ba0445ce942a504f965e70c2993304d10d22be4b83493e6f465571f07c82bf29",
+    "ci-paired/budget-crash-release.json": "1f9e8309c813fccabe755e2b9bafed0232cf9480c058b30d2db1ccdbd2c3801a",
+    "ci-paired/budget-debug.json": "8539cb5c7ea37893f8b2d00176282da0eeed7f1964b3e04b6f6f7cf506cbada7",
+    "ci-paired/budget-release.json": "7d33d84939d10b2232fc86abe13b8c40e54811cf394089cda16680b3a208e987",
+    "ci-paired/crash.json": "5f0e694e31ca2dc1e0a3d819ab4c90bb02048a927bea16cb4197c22fdc2a3957",
+    "ci-paired/debug.json": "55e6153a04e35ad2686d49758250f30153542d0c90caa2750fe7833bc5e40261",
+    "ci-paired/parameters-debug.json": "14616eaf5e31fc405aeeb95202930da29d1dc65627aea4bec6180793df5d7142",
+    "ci-paired/parameters-release.json": "769288d303c6e8425a68bcd25bc1b2405d964b4afee2488714abe20469394d5c",
+    "ci-paired/release.json": "53e56005c4cd3a702788da5e15dd822d0232d66556a36cbdda2bf37206ec8fae",
+    "ci-paired/resolution-debug.json": "104804e70a5bc0e2ec226d5875edf7e8ae526239a9c8293a9618a0d11e65c6e9",
+    "ci-paired/resolution-release.json": "e39ba14c872402ef104f165485933dd130981fc248fd2250b6e3e2c92bc2e0b3",
+    "ci-paired/retention-crash.json": "0ef7b5d90ef7a0935e82719500ae555d393b13d0c543c37ce5b346d6b96aebba",
+    "ci-paired/retention-debug.json": "165a0640a9d753e11c4fb300f11d7e8997cd4a0a0fd883703b1bf15f4259e65d",
+    "ci-paired/retention-release.json": "e04673acb8f731d1464c76bb66b6a5e68f804baca52b84c695b91390a7e2ddfa",
+    "ci-paired.log": "0e529d2ee43dad6951d09dbc7c47b3566ff8ae1b464ee9fdcde22fd5eacda4fc",
+    "ci-stream/budget-crash-debug.json": "77c31b2e4b3e685c8472a32333033a667785ac0910caf80f522d8e15b6ed27a0",
+    "ci-stream/budget-crash-release.json": "28af8f44336d8e513a8f9cd8ed086f7fc3a0b4b1bb3174990403424c01104d00",
+    "ci-stream/budget-debug.json": "c77628bc9f010c5c09fccc4046ca47740f2f1ce719bceec4efa292e7ece30fe4",
+    "ci-stream/budget-release.json": "ca61596eb5629a1d386230ef4a83ea1d5513ee9c201b5b60bbf8983f8d5bc48e",
+    "ci-stream/crash.json": "d22f6f4502f09a578dfc2726b874832c58227b509c930b9e2d05437e6179841c",
+    "ci-stream/debug.json": "3cd687adcb5ffa087b8bd87d8a508f34df9eda0b8122ccfa4bf91daa75aa57a1",
+    "ci-stream/release.json": "04117603008ada650e88a831555fb0068d4414b836817e775461a41d7e721985",
+    "ci-stream.log": "cb08948f2382df60f988f289cfec00950b15af8ea42d496145a8f4c8f9a2323f",
+    "clippy-auto.log": "87eae76ee8104be143799057e97d1b82e9c69ef6dbc8598d23243c5ea21e5ec5",
+    "clippy-default.log": "fecede7c2157efe2f16c8c8b9dce94b0fb4dd384dca8207046c8bf7636eb0ffe",
+    "commands.json": "8756b3dad975a220be61c4e7b7e89a451e3812dd932f48642ce44824270ca4a6",
+    "design-comments.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "environment.json": "66caf7136d7dcf6c30e692644f02f10e1c7c91769b03e2e2762a5dbdfd7d7693",
+    "failures/invalid-control-fixture.log": "e6ad5160d5ebab5e85a745d913e674bd3b10d5ce482718481b7cd96eeddb0567",
+    "fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "legacy-budget-debug.json": "369bf7b9ff1d1692de217198af24073503e401bdd6399bcb63b230a5a6c5a820",
+    "legacy-budget-debug.log": "af62eb2698da47022a30849053b38bb51e1d178d2dd42c4e7d071ebde24edc82",
+    "legacy-budget-release.json": "2452de8af53db44033afe1b94300b8cf634fb483cb781fcd3573c58c08cc6f8d",
+    "legacy-budget-release.log": "00c0592af496a32a06e8e5b1f872c7d4087e6fa2682dbc3d484c3a796e308661",
+    "legacy-shares-debug.json": "7494965d86b842c9e90337858f838dc871a4b69ed448b745de2e071004867b50",
+    "legacy-shares-debug.log": "98b2e19ccf77944cfd65abf8f9fd811b3136552386a48826fb6a10c33bda07de",
+    "legacy-shares-release.json": "ff76aafd86a97e21143a0897960dc617278ae5e9265437be903e17367d02a47a",
+    "legacy-shares-release.log": "f30fb093901144238b0e84d6e4beaa8b3139d85584b9c3adfc5bdfd84758b665",
+    "syntax.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

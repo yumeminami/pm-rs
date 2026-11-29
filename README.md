@@ -60,7 +60,9 @@ restart recovery. [Parameter workflow](docs/AUTOMATION_PARAMETERS.md) and
 The explicit [V3 cash-budget taker profile](docs/AUTOMATION_BUDGET_TAKER.md) connects
 automatic FOK orders with independent cash/fee limits and nominal share targets.
 Price improvement can exceed the share target; actual fills govern subsequent
-inventory and cost. Paired paper integration and independent fill calibration remain open.
+inventory and cost. The [paired paper adapter](docs/PAIRED_BUDGET_TAKER.md) now uses
+the same explicit budget profile, cash holds and actual-share accounting through
+its existing matcher. Independent fill calibration and real-input evaluation remain open.
 [FVM implementation scope and remaining work](docs/FVM_IMPLEMENTATION.md).
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.

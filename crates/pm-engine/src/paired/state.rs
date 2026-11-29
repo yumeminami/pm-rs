@@ -135,6 +135,17 @@ pub struct OrderData {
     pub reason: String,
 }
 impl crate::account::Context for OrderData {}
+// Read immutable intent terms, never the current parameter document: closed
+// orders can outlive a profile change. Absent for legacy share-order hashes.
+#[derive(Serialize)]
+struct BudgetProgress {
+    cash_micros: i64,
+    minimum_shares_micros: i64,
+    tick_pips: u32,
+    actual_shares_micros: i64,
+    gross_spent_micros: i64,
+    cash_fees_micros: i64,
+}
 impl Order {
     pub fn phase(&self) -> Phase {
         if self.core().state() == pm_oms::OrderState::Rejected {
@@ -172,7 +183,16 @@ impl Serialize for Order {
             .spent()
             .map_err(|_| serde::ser::Error::custom("paired spent overflow"))?
             .micros();
-        let mut row = serializer.serialize_struct("Order", 7)?;
+        let risk = self.core().risk();
+        let budget = risk.intent().budget().map(|b| BudgetProgress {
+            cash_micros: b.cash().micros(),
+            minimum_shares_micros: b.minimum_shares().micros(),
+            tick_pips: b.tick().pips(),
+            actual_shares_micros: risk.totals().gross,
+            gross_spent_micros: risk.totals().gross_cash.unwrap_or(0),
+            cash_fees_micros: risk.totals().cash_fees,
+        });
+        let mut row = serializer.serialize_struct("Order", if budget.is_some() { 8 } else { 7 })?;
         row.serialize_field("spec", &self.spec)?;
         row.serialize_field("phase", &self.phase())?;
         row.serialize_field("remaining", &self.remaining())?;
@@ -183,6 +203,9 @@ impl Serialize for Order {
         )?;
         row.serialize_field("spent", &spent)?;
         row.serialize_field("reason", &self.reason)?;
+        if let Some(budget) = budget {
+            row.serialize_field("budget", &budget)?;
+        }
         row.end()
     }
 }

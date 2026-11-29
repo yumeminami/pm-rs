@@ -1,0 +1,202 @@
+[
+  {
+    "name": "fmt",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "started_utc": "2026-11-29T12:21:27.519645+00:00",
+    "elapsed_seconds": 0.763,
+    "exit_code": 0
+  },
+  {
+    "name": "design-comments",
+    "command": [
+      "bash",
+      "scripts/check_design_comments.sh"
+    ],
+    "started_utc": "2026-11-29T12:21:28.283320+00:00",
+    "elapsed_seconds": 0.15,
+    "exit_code": 0
+  },
+  {
+    "name": "syntax",
+    "command": [
+      "bash",
+      "-n",
+      "scripts/ci_paired.sh",
+      "scripts/ci_paired_stream.sh"
+    ],
+    "started_utc": "2026-11-29T12:21:28.433725+00:00",
+    "elapsed_seconds": 0.008,
+    "exit_code": 0
+  },
+  {
+    "name": "ci-paired",
+    "command": [
+      "bash",
+      "scripts/ci_paired.sh"
+    ],
+    "started_utc": "2026-11-29T12:21:28.441827+00:00",
+    "elapsed_seconds": 721.483,
+    "exit_code": 0
+  },
+  {
+    "name": "legacy-shares-debug",
+    "command": [
+      "python3",
+      "scripts/smoke_paired.py",
+      "--binary",
+      "/tmp/pm-rs-paired-budget/current/debug/pm-offline",
+      "--legacy-binary",
+      "/tmp/pm-rs-paired-budget/legacy/debug/pm-engine",
+      "--crash",
+      "--output",
+      "/tmp/pm-rs-paired-budget/legacy-shares-debug.json"
+    ],
+    "started_utc": "2026-11-29T12:33:29.956160+00:00",
+    "elapsed_seconds": 2.881,
+    "exit_code": 0
+  },
+  {
+    "name": "legacy-budget-debug",
+    "command": [
+      "python3",
+      "scripts/smoke_paired_budget.py",
+      "--binary",
+      "/tmp/pm-rs-paired-budget/current/debug/pm-offline",
+      "--legacy-binary",
+      "/tmp/pm-rs-paired-budget/legacy/debug/pm-engine",
+      "--crash",
+      "--output",
+      "/tmp/pm-rs-paired-budget/legacy-budget-debug.json"
+    ],
+    "started_utc": "2026-11-29T12:33:32.837147+00:00",
+    "elapsed_seconds": 5.542,
+    "exit_code": 0
+  },
+  {
+    "name": "legacy-shares-release",
+    "command": [
+      "python3",
+      "scripts/smoke_paired.py",
+      "--binary",
+      "/tmp/pm-rs-paired-budget/current/release/pm-offline",
+      "--legacy-binary",
+      "/tmp/pm-rs-paired-budget/legacy/release/pm-engine",
+      "--crash",
+      "--output",
+      "/tmp/pm-rs-paired-budget/legacy-shares-release.json"
+    ],
+    "started_utc": "2026-11-29T12:33:38.382583+00:00",
+    "elapsed_seconds": 2.852,
+    "exit_code": 0
+  },
+  {
+    "name": "legacy-budget-release",
+    "command": [
+      "python3",
+      "scripts/smoke_paired_budget.py",
+      "--binary",
+      "/tmp/pm-rs-paired-budget/current/release/pm-offline",
+      "--legacy-binary",
+      "/tmp/pm-rs-paired-budget/legacy/release/pm-engine",
+      "--crash",
+      "--output",
+      "/tmp/pm-rs-paired-budget/legacy-budget-release.json"
+    ],
+    "started_utc": "2026-11-29T12:33:41.235245+00:00",
+    "elapsed_seconds": 3.577,
+    "exit_code": 0
+  },
+  {
+    "name": "clippy-default",
+    "command": [
+      "cargo",
+      "clippy",
+      "-p",
+      "pm-engine",
+      "-p",
+      "pm-ctl",
+      "--all-targets",
+      "--locked",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "started_utc": "2026-11-29T12:33:44.812790+00:00",
+    "elapsed_seconds": 0.217,
+    "exit_code": 0
+  },
+  {
+    "name": "clippy-auto",
+    "command": [
+      "cargo",
+      "clippy",
+      "-p",
+      "pm-engine",
+      "-p",
+      "pm-ctl",
+      "--all-targets",
+      "--features",
+      "pm-engine/auto-strategy",
+      "--locked",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "started_utc": "2026-11-29T12:33:45.029815+00:00",
+    "elapsed_seconds": 3.924,
+    "exit_code": 0
+  },
+  {
+    "name": "all-features-debug",
+    "command": [
+      "cargo",
+      "test",
+      "-p",
+      "pm-engine",
+      "-p",
+      "pm-ctl",
+      "-p",
+      "pm-ledger",
+      "--all-features",
+      "--locked"
+    ],
+    "started_utc": "2026-11-29T12:33:48.953624+00:00",
+    "elapsed_seconds": 115.431,
+    "exit_code": 0
+  },
+  {
+    "name": "all-features-release",
+    "command": [
+      "cargo",
+      "test",
+      "--release",
+      "-p",
+      "pm-engine",
+      "-p",
+      "pm-ctl",
+      "-p",
+      "pm-ledger",
+      "--all-features",
+      "--locked"
+    ],
+    "started_utc": "2026-11-29T12:35:44.386119+00:00",
+    "elapsed_seconds": 82.226,
+    "exit_code": 0
+  },
+  {
+    "name": "ci-stream",
+    "command": [
+      "bash",
+      "scripts/ci_paired_stream.sh"
+    ],
+    "started_utc": "2026-11-29T12:37:06.613464+00:00",
+    "elapsed_seconds": 355.482,
+    "exit_code": 0
+  }
+]

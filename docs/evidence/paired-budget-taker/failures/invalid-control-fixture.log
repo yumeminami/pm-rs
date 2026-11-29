@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_paired_stream.py", line 485, in <module>
+    command("resume", "cash-budget counterfactual")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_paired_stream.py", line 295, in command
+    return invoke(ctl, action, sock, force_session or session, "stream-" + str(request_count), *words, ok=ok)
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_paired_stream.py", line 240, in invoke
+    assert (p.returncode == 0) == ok, (words, p.returncode, p.stdout, p.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (('resume', PosixPath('/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-paired-stream-tj5_06_r/ctl.sock'), 3, 'stream-4', 'cash-budget counterfactual'), 1, '', 'invalid control request\n')
