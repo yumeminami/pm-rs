@@ -61,6 +61,11 @@ impl Engine {
 }
 pub(super) fn run(engine: &mut Engine, command: &str, args: &[&str]) -> Result<String> {
     match (command, args) {
+        ("auto-parameters", []) => {
+            return Ok(serde_json::to_string(&engine.account.automation
+                .as_ref().ok_or(Error::Invalid("automation not bound"))?
+                .effective_parameters().view()?)?);
+        },
         ("auto-bind", [path]) => {
             let config = serde_json::from_slice(&read_input(Path::new(path))?)?;
             let mut namespace = [0; 32];
@@ -69,7 +74,9 @@ pub(super) fn run(engine: &mut Engine, command: &str, args: &[&str]) -> Result<S
             engine.automation_event(now, Source::Bind { config, namespace })?;
         },
         ("auto-apply", [path]) => {
-            engine.record_automation(serde_json::from_slice(&read_input(Path::new(path))?)?)?;
+            let event: Event = serde_json::from_slice(&read_input(Path::new(path))?)?;
+            require(!matches!(event.input, Source::Parameters { .. }), "parameters require service control")?;
+            engine.record_automation(event)?;
         },
         ("auto-dispatch-clob", [path]) => {
             let client = transport::client(Path::new(path))?;

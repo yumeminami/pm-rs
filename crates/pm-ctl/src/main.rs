@@ -65,6 +65,7 @@ fn run(args: &[String]) -> Result<bool> {
         ["info", path] => (*path, 0, format!("info-{}", std::process::id()), Action::Info),
         ["redeem-requests", path] => (*path, 0, format!("redeem-{}", std::process::id()), Action::RedeemRequests),
         ["paired-parameters", path] => (*path, 0, format!("params-{}", std::process::id()), Action::PairedParameters),
+        ["auto-parameters", path] => (*path, 0, format!("params-{}", std::process::id()), Action::AutoParameters),
         [command, path, session, id, tail @ ..] => {
             let action = match (*command, tail) {
                 ("pause", [reason]) => Action::Pause { reason: (*reason).into() },
@@ -78,11 +79,14 @@ fn run(args: &[String]) -> Result<bool> {
                     redemption: (*redemption).into(), transaction: (*transaction).into(), approval: (*approval).into(),
                 },
                 ("paper-resolve", [payout, reference]) => Action::PaperResolve { payout_pips: payout.parse()?, reference: (*reference).into() },
-                ("paired-configure", [expected, file]) => {
+                ("paired-configure" | "auto-configure", [expected, file]) => {
                     let mut bytes = Vec::new();
                     std::fs::File::open(file)?.take(8193).read_to_end(&mut bytes)?;
                     if bytes.len() > pm_ctl::PAIRED_DOCUMENT_LIMIT { return Err("parameters too large".into()); }
-                    Action::PairedConfigure { expected: (*expected).into(), document: String::from_utf8(bytes)? }
+                    let expected = (*expected).into();
+                    let document = String::from_utf8(bytes)?;
+                    if *command == "auto-configure" { Action::AutoConfigure { expected, document } }
+                    else { Action::PairedConfigure { expected, document } }
                 }
                 ("place", [file]) => {
                     let mut bytes = Vec::new();
@@ -94,7 +98,7 @@ fn run(args: &[String]) -> Result<bool> {
             };
             (*path, session.parse()?, (*id).into(), action)
         }
-        _ => return Err("info SOCKET | paired-parameters SOCKET | paired-configure SOCKET SESSION REQUEST_ID EXPECTED_SHA256 FILE | COMMAND SOCKET SESSION REQUEST_ID [ARG] | stop ROOT ID REASON | clear-stop ROOT ID APPROVAL | stop-status ROOT".into()),
+        _ => return Err("info SOCKET | auto-parameters SOCKET | auto-configure SOCKET SESSION REQUEST_ID EXPECTED_SHA256 FILE | paired-parameters SOCKET | paired-configure SOCKET SESSION REQUEST_ID EXPECTED_SHA256 FILE | COMMAND SOCKET SESSION REQUEST_ID [ARG] | stop ROOT ID REASON | clear-stop ROOT ID APPROVAL | stop-status ROOT".into()),
     };
     let response = pm_ctl::call(
         Path::new(path),

@@ -41,6 +41,13 @@ The read worker verifies and books receipts, then refreshes funds for later
 windows. Public resolution and a reported transaction hash never credit cash.
 [Request/result workflow and remaining limits](docs/AUTOMATION_REDEMPTION.md).
 [Local acceptance and retained failures](docs/evidence/automation-redemption/README.md).
+Authenticated automatic accounts now accept complete BTC/ETH parameter revisions
+through local control after pause and definitive order drain. The same cash,
+inventory and historical fees remain; resumed orders use the recorded effective
+profiles. Debug and Release service fixtures each verify changed signed size and
+restart recovery. [Parameter workflow](docs/AUTOMATION_PARAMETERS.md) and
+[local evidence](docs/evidence/automation-parameters/README.md).
+[FVM implementation scope and remaining work](docs/FVM_IMPLEMENTATION.md).
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.
 The experimental `paper` feature connects public inputs to conservative/optimistic

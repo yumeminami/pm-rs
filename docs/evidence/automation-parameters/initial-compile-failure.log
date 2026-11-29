@@ -1,0 +1,15 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error[E0599]: no method named `unwrap` found for struct `pm_types::Micros` in the current scope
+   --> crates/pm-engine/src/automation_parameter_tests.rs:281:48
+    |
+281 |         e.account.execution.book().cash_fees().unwrap(),
+    |                                                ^^^^^^ method not found in `pm_types::Micros`
+
+error[E0599]: no method named `unwrap` found for struct `pm_types::Micros` in the current scope
+   --> crates/pm-engine/src/automation_parameter_tests.rs:307:52
+    |
+307 |             e.account.execution.book().cash_fees().unwrap()
+    |                                                    ^^^^^^ method not found in `pm_types::Micros`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `pm-engine` (lib test) due to 2 previous errors

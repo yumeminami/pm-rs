@@ -1,0 +1,57 @@
+{
+  "engine_sha256": "91c1956ffdc567f15aa3840417505d178aa7135ff68ef2eed7f28865cfbf3468",
+  "counts": {
+    "post": 10,
+    "get": 42,
+    "delete": 9,
+    "receipts": 4,
+    "sdk": 10,
+    "pages": 40
+  },
+  "continuous_authenticated_service": true,
+  "history_capacity_scenario": false,
+  "history": {},
+  "redemption": {},
+  "parameters": {
+    "revision": 1,
+    "opening_sha256": "75f38fed5c4e494c321a26d1d2bbd3034f2db0c21b5535fc2ad042e591036c81",
+    "effective_sha256": "78217e932257bdc3b9747dd525c4c9390183b5f26f31e741ed5d015274c960a5",
+    "btc_quantity_micros": 2000000,
+    "eth_configured_quantity_micros": 3000000,
+    "signed_btc_orders_after_update": 2,
+    "updated_pair_hold_micros": 1616384,
+    "stale_session_refused": true,
+    "active_update_refused": true,
+    "cancel_pending_update_refused": true,
+    "malformed_document_refused": true,
+    "stale_fingerprint_refused": true,
+    "old_fees_and_inventory_preserved": true,
+    "parameter_file_removed": true,
+    "restart_kept_revision_without_resend": true
+  },
+  "ready_seconds": [
+    0.038,
+    0.074,
+    0.058
+  ],
+  "automatic_cycle": false,
+  "real_window_rollover": false,
+  "metadata_checked": false,
+  "shared_hold_micros": 816384,
+  "cash_micros": 9196000,
+  "cash_fees_micros": 4000,
+  "inventories": [
+    1000000,
+    1000000
+  ],
+  "disconnect_before_prepared": true,
+  "disconnect_cancels": true,
+  "reconnect_resnapshots": true,
+  "pause_holds_until_evidence": true,
+  "restart_paused_without_resend": true,
+  "startup_extra_hold_micros": 0,
+  "offline_resimulation": true,
+  "old_reader_refused": true,
+  "reference_secrets_absent_from_journal": true,
+  "production_placement_qualified": false
+}

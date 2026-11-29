@@ -36,6 +36,13 @@ pub enum Input {
     Pause,
     Resume,
     Restart,
+    Parameters {
+        expected: [u8; 32],
+        document: Box<crate::strategy_runtime::parameters::Document>,
+        session: u64,
+        uid: u32,
+        request_id: String,
+    },
     Stream {
         source: Box<super::streams::Input>,
     },
@@ -129,6 +136,8 @@ pub struct State {
     pub sources: Option<super::streams::Sources>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cycle: Option<super::cycle::Cycle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<crate::strategy_runtime::parameters::Applied>,
     pub(super) references: BTreeMap<Symbol, Reference>,
     pub(super) books: BTreeMap<u64, [Book; 2]>,
     pub(super) orders: BTreeMap<u64, Planned>,
@@ -145,9 +154,13 @@ impl State {
         self.orders.remove(&id);
     }
     pub fn view(&self) -> serde_json::Value {
-        serde_json::json!({"version":1,"sequence":self.sequence,"at_ms":self.now,"paused":self.paused,
+        let mut view = serde_json::json!({"version":1,"sequence":self.sequence,"at_ms":self.now,"paused":self.paused,
             "next_id":self.next_id,"orders":self.orders.len(),"decisions":self.decisions,
-            "policy":self.config.policy,"parameter_ref":self.config.parameter_ref})
+            "policy":self.config.policy,"parameter_ref":self.parameter_ref()});
+        if let (Some(parameters), Some(fields)) = (&self.parameters, view.as_object_mut()) {
+            fields.insert("effective_parameters".into(), serde_json::json!(parameters));
+        }
+        view
     }
     pub(super) fn market(&self, id: u64) -> Result<&Market> {
         self.config
@@ -229,6 +242,7 @@ impl Account {
                 },
                 sources: None,
                 cycle: None,
+                parameters: None,
                 references: [Symbol::Btc, Symbol::Eth]
                     .into_iter()
                     .map(|s| (s, Reference::default()))
@@ -270,7 +284,7 @@ impl Account {
         state.sequence = event.sequence;
         state.now = event.at_ms;
         match &event.input {
-            Input::Bind { .. } | Input::Clock | Input::Cycle { .. } => {}
+            Input::Bind { .. } | Input::Clock | Input::Cycle { .. } | Input::Parameters { .. } => {}
             Input::Pause => state.paused = true,
             Input::Resume => state.paused = false,
             Input::Restart => {
@@ -348,6 +362,16 @@ impl Account {
         }
         if let Input::Cycle { source } = &event.input {
             self.ingest_cycle(source)?;
+        }
+        if let Input::Parameters {
+            expected,
+            document,
+            session,
+            request_id,
+            ..
+        } = &event.input
+        {
+            self.configure_automation(*expected, document, *session, request_id)?;
         }
         // Local reservations can be abandoned. Real cancellations only queue work;
         // elapsed time is never treated as exchange cancellation evidence.

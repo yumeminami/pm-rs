@@ -28,6 +28,11 @@ pub struct Request {
 #[serde(tag = "command", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Action {
     Info,
+    AutoParameters,
+    AutoConfigure {
+        expected: String,
+        document: String,
+    },
     RedeemRequests,
     RedeemResult {
         redemption: String,
@@ -153,7 +158,10 @@ impl Request {
         self.version == 1
             && valid_id(&self.request_id)
             && match &self.action {
-                Action::Info | Action::PairedParameters | Action::RedeemRequests => true,
+                Action::Info
+                | Action::PairedParameters
+                | Action::AutoParameters
+                | Action::RedeemRequests => true,
                 Action::RedeemResult {
                     redemption,
                     transaction,
@@ -166,7 +174,8 @@ impl Request {
                             .strip_prefix("0x")
                             .is_some_and(|s| valid_sha256(s) && s.bytes().any(|b| b != b'0'))
                 }
-                Action::PairedConfigure { expected, document } => {
+                Action::PairedConfigure { expected, document }
+                | Action::AutoConfigure { expected, document } => {
                     self.session > 0
                         && valid_sha256(expected)
                         && !document.is_empty()

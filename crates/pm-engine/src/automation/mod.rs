@@ -2,6 +2,7 @@
 //! No writer or send capability is copied. See docs/STRATEGY_DISPATCH.md.
 pub mod cycle;
 mod digest_cache;
+mod parameters;
 mod runtime;
 mod signals;
 mod snapshot;

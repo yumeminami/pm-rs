@@ -182,7 +182,9 @@ impl Account {
                 0
             } else {
                 shared::fee_unit(
-                    self.automation_state()?.config.params.fee_rate_ppt,
+                    self.automation_state()?
+                        .params_for_market(spec.market)?
+                        .fee_rate_ppt,
                     spec.price_pips,
                 )?
             },
@@ -191,6 +193,7 @@ impl Account {
     fn strategy_budget(&self, market: u64, leg: Leg) -> Result<i64> {
         let state = self.automation_state()?;
         let instrument = state.market(market)?.token(leg)?;
+        let params = state.params_for_market(market)?;
         let asset = self.instrument(instrument)?;
         if asset.balances.is_none()
             || asset.authorizations.is_none()
@@ -227,16 +230,12 @@ impl Account {
         }
         Ok(free
             .min(
-                state
-                    .config
-                    .params
+                params
                     .market_cost_micros
                     .saturating_sub(plus(local.cost_micros, local_hold)?),
             )
             .min(
-                state
-                    .config
-                    .params
+                params
                     .total_cost_micros
                     .saturating_sub(plus(total, total_hold)?),
             )
@@ -438,7 +437,7 @@ impl Runtime for Account {
                 shared::valuation(
                     m,
                     state.now,
-                    state.config.params.shrink_ppt,
+                    state.params_for_market(m.id)?.shrink_ppt,
                     &r.spot,
                     &r.twap,
                     state.book(m.id, Leg::Up)?.policy(),
@@ -503,7 +502,7 @@ impl Runtime for Account {
         Ok(Some(Lane {
             market: m.clone(),
             now: state.now,
-            params: state.config.params.clone(),
+            params: state.params_for_market(market)?,
             positions: self.strategy_positions()?,
             reservations: self.strategy_reservations()?,
             book: state.book(market, leg)?.policy(),

@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "binary_sha256": "91c1956ffdc567f15aa3840417505d178aa7135ff68ef2eed7f28865cfbf3468",
+  "tests_sha256": "3f6caa709adb5a6b99ed3bf013eb0793add9a77b6985ba2389f789cbbde968ad",
+  "legacy_sha256": "8a9cea42d9e0d4ddd6270a2afa96be4422271ff4ee9a63726e341df0b432f2b1",
+  "real_sigkill": true,
+  "cases": [
+    {
+      "killed": "before-commit",
+      "recovered_revision": 0,
+      "final_revision": 1,
+      "stale_retry_no_append": true,
+      "offline_resimulation_exact": true,
+      "legacy_refused": true,
+      "journal_sha256": "00728f2ea8d6af40c504bd3f2c55fcb36cbd4610dd42c4b74e471b58b7c779c0"
+    },
+    {
+      "killed": "after-commit",
+      "recovered_revision": 1,
+      "final_revision": 1,
+      "stale_retry_no_append": true,
+      "offline_resimulation_exact": true,
+      "legacy_refused": true,
+      "journal_sha256": "00728f2ea8d6af40c504bd3f2c55fcb36cbd4610dd42c4b74e471b58b7c779c0"
+    }
+  ],
+  "prefix_compatible": true
+}

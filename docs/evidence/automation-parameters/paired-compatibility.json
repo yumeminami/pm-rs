@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "baseline_binary_sha256": "3c86b5971c2c91c793e15e6326d3baa091677cfa32ce0b1c071ea6012d7a18c1",
+  "current_binary_sha256": "73e1fb656eb85984ba8d699dbe79d119caf5dde28c102226983dda83ac782f08",
+  "prefix_state_sha256": "6f2264b8aabd4748f3dc6930b6bb9540058cb4b7c401dcdfcf9b11b7420b80e5",
+  "final_state_sha256": "e2c1d5725a70e0e6fdc5c14503dfbfdce20638bc98ef3c6be5e400236bde8e0d",
+  "effective_sha256": "18deab1456328a23c327286f63911590aff622dc5f34b501447c6effa25fa3e8",
+  "scope": "Identical deterministic scenario results and state/fingerprint hashes across pre-extraction and extracted-schema paired readers; no pre-parameter reader used."
+}

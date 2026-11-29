@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 420, in <module>
+    assert invoke(ctl,'auto-parameters',work/'ctl.sock')['data']==opening_parameters
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

@@ -10,6 +10,7 @@ pub mod cycle_source;
 pub mod lifecycle;
 #[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
 pub mod lifecycle_worker;
+pub mod parameters;
 pub mod source_binding;
 #[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
 pub mod stream_credentials;

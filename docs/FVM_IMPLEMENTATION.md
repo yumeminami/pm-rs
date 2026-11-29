@@ -1,0 +1,41 @@
+# FVM implementation target
+
+User direction, 2026-11-29: continue until the Rust system reaches FVM's level.
+Base `12e6bc1`. This remains an active implementation goal, not a completed claim.
+
+The local FVM research identifies FairValueMachine and distinguishes observed
+fills from unobserved orders and private strategy. `FAIRVALUE_BEHAVIOR.md` and
+`output/fairvalue_behavior/replication_status.json` under the user's
+`workspace/fvm-research` / `workspace/fvm-deep` record that behavioral replication
+has not passed. Their historical BTC maker / ETH taker proportions are observations,
+not proof of the target's current policy. The pinned r4 Python functions in this
+repository are our implementation baseline, not FVM's private source code.
+
+## Completion dimensions
+
+| Capability | Current evidence | Work still required |
+| --- | --- | --- |
+| Pricing and dual-leg decisions | Pinned Python component comparisons; shared policy | Recorded real-input comparison and independently frozen strategy evaluation |
+| Different BTC/ETH settings | Shared document in paired and authenticated owners; paused control update, signed-size change and crash recovery | Deployment provenance and parameter selection on recorded/forward inputs |
+| Maker and taker execution | Signed maker protocol fixture; fixed-share and cash-budget execution primitives | Explicit V3 strategy budget risk profile and connected taker acceptance |
+| Reusable money | Verified fill/redemption, crash recovery and next-window protocol fixture | External tool integration and additional required redemption routes |
+| Continuous market operation | Automatic discovery and rollover; order/execution history | Authenticated market/instrument retirement and bounded long-run resources |
+| Operations | Durable control and read maintenance | Linux deployment, recorder/metrics integration, full reconciliation/revival and sustained runs |
+| FVM-level trading result | Not established | Same input/clock and risk constraints, independent fill calibration and fresh evaluation data |
+
+Implement and validate the remaining capabilities in the existing shared account.
+Do not reset accounts at window boundaries, enlarge resident limits to hide growth,
+infer fills from proposals or represent synthetic returns as strategy performance.
+Maintain the existing research holdout boundaries; consumed historical samples are
+development data. Engineering completion and trading-result qualification are
+separate requirements. The user's direction does not supply missing observations
+of FVM's private decisions or remove the need for forward validation.
+
+The [authenticated parameter milestone](evidence/automation-parameters/README.md)
+connects the existing per-symbol contract to the running owner. Next release
+strategy cost after verified redemption: the current projection still counts
+historical acquisition cost after inventory conversion, so repeated windows can
+exhaust the risk ceiling despite returned cash. Then close the cash-budget taker
+and continuous-market gaps,
+with recorded real-input comparison alongside those changes. Production release
+still requires the project's actual execution and operational qualification.

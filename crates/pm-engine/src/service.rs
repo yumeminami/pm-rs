@@ -201,8 +201,10 @@ impl Engine {
             .runtime
             .as_ref()
             .ok_or(Error::Invalid("service state"))?;
-        if !matches!(request.action, Command::Info | Command::RedeemRequests)
-            && request.session != state.session
+        if !matches!(
+            request.action,
+            Command::Info | Command::RedeemRequests | Command::AutoParameters
+        ) && request.session != state.session
         {
             return error("stale-session");
         }
@@ -215,6 +217,76 @@ impl Engine {
             .ok_or(Error::Invalid("service state"))?;
         let mut shutdown = false;
         match &request.action {
+            Command::AutoParameters => {
+                #[cfg(feature = "auto-strategy")]
+                {
+                    let Some(strategy) = &self.account.automation else {
+                        return error("strategy-not-bound");
+                    };
+                    return Ok((
+                        Response::success(
+                            &request.request_id,
+                            strategy.effective_parameters().view()?,
+                        ),
+                        false,
+                    ));
+                }
+                #[cfg(not(feature = "auto-strategy"))]
+                return error("auto-strategy-feature-required");
+            }
+            Command::AutoConfigure { expected, document } => {
+                #[cfg(feature = "auto-strategy")]
+                {
+                    use crate::{
+                        automation::{Event, Input},
+                        strategy_runtime::parameters,
+                    };
+                    let Some(strategy) = &self.account.automation else {
+                        return error("strategy-not-bound");
+                    };
+                    let parsed = parameters::fingerprint(expected).and_then(|hash| {
+                        parameters::Document::parse(document.as_bytes()).map(|d| (hash, d))
+                    });
+                    let Ok((expected, document)) = parsed else {
+                        return error("invalid-parameters");
+                    };
+                    let event = Event {
+                        sequence: strategy
+                            .sequence
+                            .checked_add(1)
+                            .ok_or(Error::Invalid("automation sequence exhaustion"))?,
+                        at_ms: crate::strategy_runtime::clock::Clock::new(0)?.now()?,
+                        input: Input::Parameters {
+                            expected,
+                            document: Box::new(document),
+                            session: request.session,
+                            uid: work.uid,
+                            request_id: request.request_id.clone(),
+                        },
+                    };
+                    if self.account.plan_automation(event.clone()).is_err() {
+                        return error("parameter-update-rejected");
+                    }
+                    self.record_automation(event)?;
+                    return Ok((
+                        Response::success(
+                            &request.request_id,
+                            self.account
+                                .automation
+                                .as_ref()
+                                .ok_or(Error::Invalid("automation not bound"))?
+                                .effective_parameters()
+                                .view()?,
+                        ),
+                        false,
+                    ));
+                }
+                #[cfg(not(feature = "auto-strategy"))]
+                {
+                    let _ = (expected, document);
+                    return error("auto-strategy-feature-required");
+                }
+            }
             Command::RedeemRequests => {
                 #[cfg(feature = "auto-strategy")]
                 return Ok((

@@ -12,6 +12,8 @@ mod cycle_tests;
 mod digest_tests;
 #[path = "authenticated_history_tests.rs"]
 mod history_tests;
+#[path = "automation_parameter_tests.rs"]
+mod parameter_tests;
 #[path = "automation_redemption_tests.rs"]
 pub(in crate::engine) mod redemption_tests;
 #[path = "automation_stream_tests.rs"]

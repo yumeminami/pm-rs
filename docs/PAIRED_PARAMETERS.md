@@ -58,8 +58,9 @@ It does not resume. Normal time advancement can still mature a previously due
 paper settlement. A lower limit can be below existing exposure: the existing
 position stays and new orders must fit the remaining risk room. Only subsequent
 decisions, holds and fills use new numbers; finality/reversal of prior rows uses
-the amounts already recorded in those rows. A future live adapter still requires
-definitive exchange drain evidence and the shared paper/live strategy integration.
+the amounts already recorded in those rows. The authenticated owner's separate
+[automatic parameter workflow](AUTOMATION_PARAMETERS.md) requires definitive
+exchange drain evidence and uses the same typed parameter document.
 
 Stale fingerprints, identical documents, malformed inputs and reused request IDs
 are refused. Invalid requests do not append a parameter event or consume their

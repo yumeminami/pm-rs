@@ -5,24 +5,47 @@ cd "$(dirname "$0")/.."
 : "${PM_AUTO_LEGACY_ENGINE:?point to the frozen pre-history auto-strategy binary}"
 : "${PM_AUTO_SDK_PYTHON:?point to the pinned polymarket-client 0.20.1 environment}"
 reports=$(mktemp -d)
-trap 'rm -rf "$reports"' EXIT
+finish() {
+    if [[ -n ${PM_AUTO_EVIDENCE_DIR:-} ]]; then
+        mkdir -p "$PM_AUTO_EVIDENCE_DIR"
+        find "$reports" -maxdepth 1 -type f -exec cp {} "$PM_AUTO_EVIDENCE_DIR/" \;
+    fi
+    rm -rf "$reports"
+}
+trap finish EXIT
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test -p pm-risk -p pm-oms -p pm-venue --locked
-cargo test -p pm-engine --lib --features auto-strategy --locked
-cargo build -p pm-engine -p pm-ctl --features auto-strategy --locked
-python3 scripts/smoke_automation_service.py --binary target/debug/pm-engine \
-    --legacy-binary "$PM_AUTO_LEGACY_ENGINE" --sdk-python "$PM_AUTO_SDK_PYTHON" \
-    --output "$reports/service-debug.json"
-python3 scripts/smoke_automation_service.py --history --binary target/debug/pm-engine \
-    --legacy-binary "$PM_AUTO_LEGACY_ENGINE" --sdk-python "$PM_AUTO_SDK_PYTHON" \
-    --output "$reports/history-debug.json"
-cargo test --release -p pm-engine --lib --features auto-strategy --locked
-cargo build --release -p pm-engine -p pm-ctl --features auto-strategy --locked
-python3 scripts/smoke_automation_service.py --history --binary target/release/pm-engine \
-    --legacy-binary "$PM_AUTO_LEGACY_ENGINE" --sdk-python "$PM_AUTO_SDK_PYTHON" \
-    --output "$reports/history-release.json"
-if [[ -n ${PM_AUTO_EVIDENCE_DIR:-} ]]; then
-    mkdir -p "$PM_AUTO_EVIDENCE_DIR"
-    cp "$reports/"*.json "$PM_AUTO_EVIDENCE_DIR/"
-fi
+for profile in debug release; do
+    set --
+    if [[ $profile == release ]]; then set -- --release; fi
+    cargo test "$@" -p pm-engine -p pm-ctl --features auto-strategy --locked
+    cargo test "$@" -p pm-engine --lib --features auto-strategy,fault-injection --locked \
+        --no-run --message-format=json > "$reports/$profile-artifacts.jsonl"
+    python3 - "$profile" "$reports" <<'PY'
+import json
+from pathlib import Path
+import shutil
+import sys
+profile, reports = sys.argv[1], Path(sys.argv[2])
+artifacts = [json.loads(line) for line in (reports / (profile + '-artifacts.jsonl')).read_text().splitlines()]
+tests = [row['executable'] for row in artifacts if row.get('reason') == 'compiler-artifact'
+         and row['target']['name'] == 'pm_engine' and row.get('executable')]
+assert len(tests) == 1, tests
+shutil.copy2(tests[0], reports / (profile + '-tests'))
+PY
+    cargo build "$@" -p pm-engine -p pm-ctl --features auto-strategy --locked
+    python3 scripts/smoke_automation_parameters.py --binary "target/$profile/pm-engine" \
+        --tests "$reports/$profile-tests" --legacy-binary "$PM_AUTO_LEGACY_ENGINE" \
+        --output "$reports/parameters-crash-$profile.json"
+    if [[ $profile == debug ]]; then
+        python3 scripts/smoke_automation_service.py --binary "target/$profile/pm-engine" \
+            --legacy-binary "$PM_AUTO_LEGACY_ENGINE" --sdk-python "$PM_AUTO_SDK_PYTHON" \
+            --output "$reports/service-$profile.json"
+    fi
+    for scenario in history parameters; do
+        python3 scripts/smoke_automation_service.py "--$scenario" --binary "target/$profile/pm-engine" \
+            --legacy-binary "$PM_AUTO_LEGACY_ENGINE" --sdk-python "$PM_AUTO_SDK_PYTHON" \
+            --output "$reports/$scenario-$profile.json"
+    done
+done
 echo "ci_auto.sh: ALL CHECKS PASSED (loopback, no live venue qualification)"

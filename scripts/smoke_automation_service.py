@@ -32,10 +32,12 @@ p.add_argument('--output',type=Path,required=True)
 p.add_argument('--history',action='store_true',help='Create over 512 automatic signed orders, then settle archived fills across SIGKILL')
 p.add_argument('--cycle',action='store_true',help='Discover and qualify new instruments, then cross a real 5-minute boundary')
 p.add_argument('--redemption',action='store_true',help='With --cycle, export durable work, report an external transaction and recover its receipt across SIGKILL')
+p.add_argument('--parameters',action='store_true',help='Update effective profiles in the paused funded account and verify changed signed sizes after resume')
 p.add_argument('--retain-account',type=Path,help='Copy the stopped synthetic account before offline checks; destination must not exist')
 a = p.parse_args()
 if a.history and a.cycle: p.error('--history and --cycle are separate scenarios')
 if a.redemption and not a.cycle: p.error('--redemption requires --cycle')
+if a.parameters and (a.history or a.cycle): p.error('--parameters is a separate scenario')
 if a.retain_account and a.retain_account.exists(): p.error('--retain-account destination already exists')
 restart_copy = a.retain_account.with_name(a.retain_account.name+'-before-restart') if a.history and a.retain_account else None
 if restart_copy and restart_copy.exists(): p.error('pre-restart snapshot destination already exists')
@@ -67,6 +69,8 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
     receipt_ready = not a.history
     history_report = {}
     redemption_report = {}
+    parameter_report = {}
+    parameter_qty = 1
     redemption_ready = False
     redemption_height = None
     redemption_tx = '0x'+'78'*32
@@ -197,7 +201,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                     request=json.loads(body); fields=request['order']; token=fields['tokenId']
                     assert token in ws.tokens and request['postOnly'] and request['orderType']=='GTD'
                     assert fields['maker']==f['maker'] and fields['side']=='BUY' and request['owner']==creds['api_key']
-                    assert int(fields['makerAmount'])==400_000 and int(fields['takerAmount'])==1_000_000
+                    assert int(fields['makerAmount'])==400_000*parameter_qty and int(fields['takerAmount'])==1_000_000*parameter_qty
                     assert int(fields['expiration'])==market_time(token)+300+(60 if a.cycle else 0) and int(fields['salt'])>0
                     oracle.stdin.write(json.dumps(dict(request=request,fixture=row))+'\n'); oracle.stdin.flush()
                     digest=json.loads(oracle_line())['digest']; counts['sdk']+=1
@@ -210,7 +214,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                 o=orders[path.path.rsplit('/',1)[1]]
                 if a.history and not o['filled']: o['cancel']=True
                 self.send(dict(id=o['digest'],status='MATCHED' if o['filled'] else ('CANCELED' if o['cancel'] and cancel_confirmed else 'LIVE'),
-                    asset_id=o['token'],side='BUY',price='0.40',original_size='1',size_matched='1' if o['filled'] else '0',
+                    asset_id=o['token'],side='BUY',price='0.40',original_size=str(int(o['request']['order']['takerAmount'])//1_000_000),size_matched='1' if o['filled'] else '0',
                     expiration=str(o['request']['order']['expiration']),owner=creds['api_key'],maker_address=f['maker'],order_type='GTD')); return
             req=json.loads(body); method,params=req['method'],req['params']
             if method=='eth_chainId': result='0x89'
@@ -259,6 +263,11 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         global request
         request+=1
         return invoke(ctl,action,work/'ctl.sock',session,'auto-'+str(request),*args)['data']
+    def parameters(data):
+        # The service decorates every successful response with changing stream
+        # and maintenance diagnostics. Compare only the effective revision view.
+        return {key:data[key] for key in ('revision','previous','sequence','at_ms','document','sha256')}
+    def parameter_view(): return parameters(invoke(ctl,'auto-parameters',work/'ctl.sock')['data'])
     def wait(predicate,timeout=20):
         deadline=time.monotonic()+timeout
         while True:
@@ -327,7 +336,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             bad_bootstrap=False
             initial=run('auto-cycle-init',path,source_file,identity_file,clob)
             assert initial['automation']['paused'] and initial['cash_micros']==10_000_000 and len(initial['instruments'])==2
-        if a.history:
+        if a.history or a.parameters:
             assert invoke(a.legacy_binary.resolve(),'info',work/'account')==run('info'), 'pre-history reader compatibility'
         process=start_service()
         state=wait(lambda s: len(s['strategy_stream']['recorded_sources']['books'])==(4 if a.cycle else 2) and all(b['book']['snapshot_available'] for b in s['strategy_stream']['recorded_sources']['books'])
@@ -335,6 +344,16 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         if a.cycle:
             wait(lambda s: len(s['instruments'])==4 and all(v['balances'] is not None and v['authorizations'] is not None for v in s['instruments']))
         assert state['runtime']['paused'] and state['automation']['paused'] and counts['post']==0
+        if a.parameters:
+            opening_parameters=parameter_view()
+            assert opening_parameters['revision']==0 and 'effective_parameters' not in state['automation']
+            document=json.loads(json.dumps(opening_parameters['document']))
+            document['reference']='running-two-symbol-parameters'
+            document['profiles'][0]['base_qty_micros']=2_000_000
+            document['profiles'][1]['base_qty_micros']=3_000_000
+            parameter_file=work/'effective-parameters.json'
+            parameter_file.write_text(json.dumps(document))
+            invoke(ctl,'auto-configure',work/'ctl.sock',session+1,'stale-parameter-session',opening_parameters['sha256'],parameter_file,refuse='stale-session')
         if a.history:
             # The peer reports exchange-side cancellation. Policy must replace
             # quotes through normal feed -> decision -> signature -> POST paths.
@@ -397,8 +416,13 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             assert counts['post']==0 and all(o.get('unsigned') for o in state['orders']), 'link loss crossed Prepared'
             ws.enabled[tokens[0]]=True
             wait(lambda s: counts['post']==2)
+            if a.parameters:
+                invoke(ctl,'auto-configure',work/'ctl.sock',session,'running-parameter-update',opening_parameters['sha256'],parameter_file,refuse='parameter-update-rejected')
             command('pause','check cancellation evidence'); state=wait(lambda s: counts['delete']==2)
             pending_pair(state,10_000_000)
+            if a.parameters:
+                invoke(ctl,'auto-configure',work/'ctl.sock',session,'held-parameter-update',opening_parameters['sha256'],parameter_file,refuse='parameter-update-rejected')
+                assert parameter_view()==opening_parameters
             wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
             cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
             command('resume','fixture-second-pair'); wait(lambda s: counts['post']==4)
@@ -438,6 +462,49 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             state=wait(lambda s: s['cash_micros']==9_196_000 and not s['financial_pending'] and all(o['held']==0 for o in s['orders']))
             assert counts['post']==8 and counts['sdk']==8 and state['cash_fees_micros']==4000
             assert {v['token']:v['inventory_micros'] for v in state['instruments']}=={t:(1_000_000 if t in tokens else 0) for t in (tokens+cycle_tokens(start+300) if a.cycle else tokens)}
+            if a.parameters:
+                parameter_file.write_text(json.dumps(dict(document,unknown_field=True)))
+                invoke(ctl,'auto-configure',work/'ctl.sock',session,'bad-parameters',opening_parameters['sha256'],parameter_file,refuse='invalid-parameters')
+                parameter_file.write_text(json.dumps(document))
+                applied_parameters=None
+                def configure_ready(state):
+                    global request,applied_parameters
+                    if state['financial_pending']: return False
+                    request+=1
+                    result=subprocess.run([str(ctl),'auto-configure',str(work/'ctl.sock'),str(session),
+                        'auto-'+str(request),opening_parameters['sha256'],str(parameter_file)],env=env,text=True,capture_output=True,timeout=20)
+                    # A new read scan may begin between INFO and this command.
+                    # Retry only an explicit refusal, with the same expected hash.
+                    if result.returncode:
+                        assert 'parameter-update-rejected' in result.stdout+result.stderr,(result.stdout,result.stderr)
+                        return False
+                    applied_parameters=parameters(json.loads(result.stdout)['data'])
+                    return True
+                wait(configure_ready)
+                assert applied_parameters['revision']==1 and applied_parameters['document']==document
+                assert applied_parameters['previous']==list(bytes.fromhex(opening_parameters['sha256']))
+                assert info()['cash_micros']==9_196_000 and info()['cash_fees_micros']==4000
+                invoke(ctl,'auto-configure',work/'ctl.sock',session,'stale-parameters',opening_parameters['sha256'],parameter_file,refuse='parameter-update-rejected')
+                parameter_qty=2
+                command('resume','new-parameter-quotes'); wait(lambda s: counts['post']==10)
+                assert counts['sdk']==10 and all(int(o['request']['order']['takerAmount'])==2_000_000 for o in list(orders.values())[-2:])
+                before_cancel=counts['delete']; command('pause','check revised holds')
+                wait(lambda s: counts['delete']==before_cancel+2)
+                revised=info(); latest=set(list(orders)[-2:])
+                assert {o['held'] for o in revised['orders'] if o['hash'] in latest}=={808_192}
+                cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
+                parameter_file.unlink()
+                process.kill(); assert process.wait(5)==-9
+                session+=1; process=start_service()
+                state=wait(lambda s: s['strategy_stream']['startup_queries_remaining']==0)
+                assert state['runtime']['paused'] and counts['post']==10 and state['cash_micros']==9_196_000
+                assert parameter_view()==applied_parameters
+                parameter_report=dict(revision=1,opening_sha256=opening_parameters['sha256'],effective_sha256=applied_parameters['sha256'],
+                    btc_quantity_micros=2_000_000,eth_configured_quantity_micros=3_000_000,
+                    signed_btc_orders_after_update=2,updated_pair_hold_micros=1_616_384,
+                    stale_session_refused=True,active_update_refused=True,cancel_pending_update_refused=True,
+                    malformed_document_refused=True,stale_fingerprint_refused=True,
+                    old_fees_and_inventory_preserved=True,parameter_file_removed=True,restart_kept_revision_without_resend=True)
             if a.cycle:
                 print(json.dumps(dict(waiting_for_rollover_seconds=round(start+300-time.time(),2),counts=counts)),flush=True)
                 wait(lambda s: time.time()>=start+300 and all(b['binding']['market']!=1 for b in s['strategy_stream']['recorded_sources']['books']),timeout=310)
@@ -519,7 +586,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         assert before==[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
         assert all(secret.encode() not in b for b in before for secret in ws.secrets.values())
         report=dict(engine_sha256=hashlib.sha256(a.binary.read_bytes()).hexdigest(),counts=counts,
-            continuous_authenticated_service=True,history_capacity_scenario=a.history,history=history_report,redemption=redemption_report,ready_seconds=ready_seconds,automatic_cycle=a.cycle,real_window_rollover=a.cycle,metadata_checked=a.cycle,shared_hold_micros=816_384,cash_micros=final['cash_micros'],cash_fees_micros=4000,
+            continuous_authenticated_service=True,history_capacity_scenario=a.history,history=history_report,redemption=redemption_report,parameters=parameter_report,ready_seconds=ready_seconds,automatic_cycle=a.cycle,real_window_rollover=a.cycle,metadata_checked=a.cycle,shared_hold_micros=816_384,cash_micros=final['cash_micros'],cash_fees_micros=4000,
             inventories=[v['inventory_micros'] for v in final['instruments']],
             disconnect_before_prepared=not a.history,disconnect_cancels=not a.history,reconnect_resnapshots=not a.history,pause_holds_until_evidence=not a.history,
             restart_paused_without_resend=True,startup_extra_hold_micros=startup_extra_hold,offline_resimulation=True,old_reader_refused=True,

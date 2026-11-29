@@ -218,6 +218,9 @@ impl State {
         )?;
         use pm_ctl::Action as A;
         match &r.action {
+            A::AutoParameters | A::AutoConfigure { .. } => {
+                return Err(Error::Invalid("automatic-only command"))
+            }
             A::PairedParameters | A::PairedConfigure { .. } => {
                 return Err(Error::Invalid("paired-only command"))
             }

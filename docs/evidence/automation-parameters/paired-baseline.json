@@ -1,0 +1,37 @@
+{
+  "effective_sha256": "18deab1456328a23c327286f63911590aff622dc5f34b501447c6effa25fa3e8",
+  "engine_sha256": "3c86b5971c2c91c793e15e6326d3baa091677cfa32ce0b1c071ea6012d7a18c1",
+  "exact_event_retry_idempotent": true,
+  "execution_amounts": [
+    [
+      1,
+      10000000,
+      4500000,
+      123750
+    ],
+    [
+      2,
+      5000000,
+      2250000,
+      12375
+    ]
+  ],
+  "fee_update_preserved_old_finality": true,
+  "final_state_sha256": "e2c1d5725a70e0e6fdc5c14503dfbfdce20638bc98ef3c6be5e400236bde8e0d",
+  "legacy_prefix_identical": false,
+  "legacy_sha256": null,
+  "live_orders_sent": false,
+  "lower_limit_preserved_positions": true,
+  "malformed_updates_atomic": true,
+  "old_reader_refused": false,
+  "original_fees_micros": 136125,
+  "pause_required": true,
+  "prefix_state_sha256": "6f2264b8aabd4748f3dc6930b6bb9540058cb4b7c401dcdfcf9b11b7420b80e5",
+  "real_credentials_used": false,
+  "resimulation_identical": true,
+  "revision": 3,
+  "schema": "effective-parameters-evidence-1",
+  "settled_cash_micros": 13113875,
+  "stale_and_aba_rejected": true,
+  "synthetic": true
+}
