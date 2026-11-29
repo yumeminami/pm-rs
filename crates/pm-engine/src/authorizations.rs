@@ -71,6 +71,14 @@ pub struct Record {
     decision: Tracking,
 }
 impl Tracking {
+    #[cfg(feature = "auto-strategy")]
+    pub(crate) fn retained_blocks(&self) -> impl Iterator<Item = BalanceBlock> + '_ {
+        self.pending
+            .iter()
+            .map(|p| p.block)
+            .chain(self.completed.iter().map(|c| c.context.block))
+            .chain(self.shared.iter().map(|c| c.context.block))
+    }
     fn tick(&mut self, at: u64) -> bool {
         if at < self.as_of {
             self.fault = Some(Fault::Clock);
@@ -277,6 +285,31 @@ impl Account {
     pub fn authorization_budget_for(&self, instrument: InstrumentId) -> Result<Option<Amounts>> {
         self.authorization_budget_excluding(instrument, None)
     }
+    fn authorization_debts_excluding(
+        &self,
+        instrument: InstrumentId,
+        block: BalanceBlock,
+        excluded: Option<u64>,
+    ) -> Result<Option<Amounts>> {
+        let debts = self.resident_balance_debts_excluding(instrument, block.height, excluded)?;
+        #[cfg(feature = "auto-strategy")]
+        if let Some(history) = &self.history {
+            let Some(old) = history.executions.authorization_debts(instrument, block) else {
+                return Ok(None);
+            };
+            return Ok(Some(Amounts {
+                cash: debts
+                    .cash
+                    .checked_add(old.cash)
+                    .ok_or(Error::Invalid("authorization archived cash debit"))?,
+                shares: debts
+                    .shares
+                    .checked_add(old.shares)
+                    .ok_or(Error::Invalid("authorization archived share debit"))?,
+            }));
+        }
+        Ok(Some(debts))
+    }
     pub fn authorization_budget_excluding(
         &self,
         instrument: InstrumentId,
@@ -309,8 +342,11 @@ impl Account {
         {
             return Ok(None);
         }
-        let debts =
-            self.balance_debts_excluding(instrument, completed.context.block.height, excluded)?;
+        let Some(debts) =
+            self.authorization_debts_excluding(instrument, completed.context.block, excluded)?
+        else {
+            return Ok(None);
+        };
         require(debts.nonnegative(), "negative authorization debts")?;
         let mut budget = Amounts {
             cash: funds.cash.min(
@@ -336,8 +372,11 @@ impl Account {
                 else {
                     continue;
                 };
-                let debts =
-                    self.balance_debts_excluding(id, shared.context.block.height, excluded)?;
+                let Some(debts) =
+                    self.authorization_debts_excluding(id, shared.context.block, excluded)?
+                else {
+                    return Ok(None);
+                };
                 require(debts.nonnegative(), "negative shared authorization debts")?;
                 budget.cash = budget
                     .cash

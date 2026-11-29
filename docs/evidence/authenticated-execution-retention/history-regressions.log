@@ -1,0 +1,23 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.67s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-996fbe195a97c628)
+
+running 15 tests
+test engine::automation_commands::tests::history_tests::executions::authenticated_owner_exceeds_4096_receipts_and_replays_exactly ... ignored, explicit 4128-receipt owner capacity/recovery run; not continuous service
+test engine::automation_commands::tests::history_tests::executions::execution_service_seed ... ignored, explicit seeded-account fixture for the independent continuous-service check
+test engine::automation_commands::tests::history_tests::executions::historical_overlay_refuses_snapshots_and_unrelated_work_until_closed ... ok
+test engine::automation_commands::tests::history_tests::executions::retained_shared_authorization_cannot_spend_from_a_cut_older_than_archived_debits ... ok
+test engine::automation_commands::tests::history_tests::executions::retirement_digest_version_and_qualified_cut_are_checked_before_commit ... ok
+test engine::automation_commands::tests::history_tests::cold_cli_discovery_cannot_commit_more_pending_work_than_replay_can_hold ... ok
+test engine::automation_commands::tests::history_tests::executions::interrupted_retirement_publication_rebuilds_and_corrupted_execution_cache_stops_owner ... ok
+test engine::automation_commands::tests::history_tests::cache_damage_stops_lookup_but_replay_rebuilds_the_committed_context ... ok
+test engine::automation_commands::tests::history_tests::committed_receipt_evidence_recovers_without_live_publication ... ok
+test engine::automation_commands::tests::history_tests::historical_identity_and_retirement_payload_are_checked_before_commit ... ok
+test engine::automation_commands::tests::history_tests::archived_signed_order_recovers_late_hold_and_books_one_verified_receipt ... ok
+test engine::automation_commands::tests::history_tests::executions::historical_anchor_and_terms_conflicts_do_not_change_money_or_restore_capacity ... ok
+test engine::automation_commands::tests::history_tests::retirement_commit_recovers_before_cache_publication_and_unsigned_ids_stay_retired ... ok
+test engine::automation_commands::tests::history_tests::executions::stale_shared_allowance_does_not_pin_capacity_or_forget_later_debits ... ok
+test engine::automation_commands::tests::history_tests::executions::retirement_preserves_funds_cost_and_supported_cuts_and_old_receipts_never_rebook ... ok
+
+test result: ok. 13 passed; 0 failed; 2 ignored; 0 measured; 122 filtered out; finished in 1.55s
+

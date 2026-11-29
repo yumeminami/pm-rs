@@ -153,7 +153,10 @@ impl Account {
         };
         let mut summary = Summary {
             #[cfg(feature = "auto-strategy")]
-            history: self.history.as_ref().map(crate::history::State::view),
+            history: self
+                .history
+                .as_ref()
+                .map(|h| h.view(self.execution.book().len())),
             account: self.identity.summary(),
             accounting_version: self.opening.version,
             alarm,

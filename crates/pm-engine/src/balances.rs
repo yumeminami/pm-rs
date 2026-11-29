@@ -142,6 +142,18 @@ impl Account {
             cash: self.opening.cash,
             shares: 0,
         };
+        #[cfg(feature = "auto-strategy")]
+        if let Some(history) = &self.history {
+            if !history.executions.supports(block) {
+                return Ok(None);
+            }
+            let retired = history.executions.amounts(instrument);
+            amounts.cash = amounts
+                .cash
+                .checked_add(retired.cash)
+                .ok_or(TypesError::Overflow)?;
+            amounts.shares = retired.shares;
+        }
         for (key, trade) in self.execution.book().trades() {
             let same_instrument = trade.instrument() == instrument;
             let trade = trade.trade();
@@ -352,6 +364,21 @@ impl Account {
         self.balance_debts_excluding(instrument, height, None)
     }
     pub fn balance_debts_excluding(
+        &self,
+        instrument: InstrumentId,
+        height: u64,
+        excluded: Option<u64>,
+    ) -> Result<Amounts> {
+        #[cfg(feature = "auto-strategy")]
+        require(
+            self.history
+                .as_ref()
+                .is_none_or(|h| h.executions.supports_height(height)),
+            "balance cut predates retained executions",
+        )?;
+        self.resident_balance_debts_excluding(instrument, height, excluded)
+    }
+    pub(crate) fn resident_balance_debts_excluding(
         &self,
         instrument: InstrumentId,
         height: u64,

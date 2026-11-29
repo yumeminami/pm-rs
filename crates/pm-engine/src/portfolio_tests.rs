@@ -42,7 +42,7 @@ pub(in crate::engine) fn opened_at(origin: &str) -> (Directory, Engine) {
     .unwrap();
     (dir, engine)
 }
-fn balance(
+pub(in crate::engine) fn balance(
     engine: &Engine,
     instrument: InstrumentId,
     at: u64,
@@ -61,7 +61,7 @@ fn balance(
     }
     serde_json::from_value(value).unwrap()
 }
-fn authorize(engine: &mut Engine, instrument: InstrumentId, at: u64) {
+pub(in crate::engine) fn authorize(engine: &mut Engine, instrument: InstrumentId, at: u64) {
     let context = engine
         .account
         .authorization_context_for(instrument)
@@ -80,11 +80,17 @@ pub(in crate::engine) fn ready() -> (Directory, Engine) {
     ready_at("http://127.0.0.1:9")
 }
 pub(in crate::engine) fn ready_at(origin: &str) -> (Directory, Engine) {
-    let (dir, mut e) = opened_at(origin);
     let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
-    let rpc = pm_venue::BalanceRpc::new(&providers).unwrap();
+    ready_with_providers(origin, &providers)
+}
+pub(in crate::engine) fn ready_with_providers(
+    origin: &str,
+    providers: &[String; 2],
+) -> (Directory, Engine) {
+    let (dir, mut e) = opened_at(origin);
+    let rpc = pm_venue::BalanceRpc::new(providers).unwrap();
     let auth =
-        pm_venue::AuthorizationRpc::for_wallet_signer(&providers, pm_venue::WalletSigner::Owner)
+        pm_venue::AuthorizationRpc::for_wallet_signer(providers, pm_venue::WalletSigner::Owner)
             .unwrap();
     for instrument in [token("1234"), token("5678")] {
         e.record_balances_for(

@@ -37,10 +37,20 @@ refuse the new event, not partially replay it.
 Receipt rows also supply historical balance cuts and strategy cost. Preserve
 their checked cash/share deltas, buy costs and presence of sells per instrument
 in bounded aggregate state. Retain the greatest archived anchor as a balance-cut
-floor. Retirement may not advance beyond any instrument's current balance sample
-or retained pending/completed/shared authorization block. Missing balance samples
-defer retirement. Current qualified budgets and policy positions must remain
-identical across retirement; these are explicit test oracles.
+floor. Retirement may not advance beyond any instrument's current balance sample.
+Missing balance samples defer retirement. Preserve exact later cash/share debits
+for every retained pending/completed/shared authorization block below that floor.
+There are at most three such contexts per instrument, hence at most 768 debt cuts.
+Rebuild this bounded set from current contexts on each retirement; a new context
+at or above the floor starts with zero archived later debt. A pending older
+context is retained until its completion is accepted or superseded.
+
+Old shared allowances must not pin the execution map at capacity: fresh balance
+reads can still permit retirement while those restrictions retain their original
+post-block debits. Missing older cut provenance holds permission. Current
+qualified budgets and policy positions remain identical across retirement;
+these are explicit test oracles. A regression first demonstrated that bounding
+retirement by old shared allowances would prevent it despite fresh balances.
 
 Balance reads below the floor, or at its height with a different hash, have no
 qualified expected balance. They hold placement until a fresh supported cut is

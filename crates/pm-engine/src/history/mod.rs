@@ -2,6 +2,8 @@
 //! Cache bytes never grant POST authority; every financial mutation uses the
 //! original managed order and the same execution account before detaching it.
 mod entry;
+mod execution_totals;
+mod executions;
 mod pages;
 mod state;
 use crate::{history_store::Store, model::Account, require, Error, Result};
@@ -24,6 +26,11 @@ pub(crate) enum Event {
         id: u64,
         digest: [u8; 32],
     },
+    RetireExecution {
+        id: u64,
+        trade: String,
+        digest: [u8; 32],
+    },
     Begin {
         token: [u8; 32],
     },
@@ -36,6 +43,15 @@ pub(crate) enum Event {
         generation: u64,
         message: String,
     },
+}
+impl Event {
+    pub fn version(&self) -> u8 {
+        if matches!(self, Self::RetireExecution { .. }) {
+            2
+        } else {
+            1
+        }
+    }
 }
 pub(crate) struct Cache {
     store: Store,
@@ -52,6 +68,7 @@ struct Update {
 pub(crate) struct Plan {
     account: Account,
     updates: Vec<Update>,
+    execution: Option<executions::Capsule>,
 }
 fn key_id(id: u64) -> [u8; 32] {
     pm_codec::sha256(&[b"authenticated-order-id-v1".as_slice(), &id.to_le_bytes()].concat())
@@ -171,9 +188,12 @@ impl Cache {
     }
     pub fn plan(&mut self, account: &Account, record: &Record) -> Result<Plan> {
         self.check()?;
-        require(record.history_version == 1, "history record version")?;
+        require(
+            record.history_version == record.event.version(),
+            "history record version",
+        )?;
         let mut next = account.automation_snapshot()?;
-        let updates = self.preview(&mut next, &record.event)?;
+        let (updates, execution) = self.preview(&mut next, &record.event)?;
         let keys: Vec<_> = updates
             .iter()
             .flat_map(|u| [key_id(u.entry.input.id), key_hash(u.entry.hash)])
@@ -196,9 +216,13 @@ impl Cache {
                 }
             }
         }
+        if let Some(capsule) = &execution {
+            self.prepare_execution(capsule)?;
+        }
         Ok(Plan {
             account: next,
             updates,
+            execution,
         })
     }
     pub fn commit(&mut self, account: &mut Account, plan: Plan) -> Result<()> {
@@ -206,6 +230,10 @@ impl Cache {
         self.poisoned = true;
         for update in plan.updates {
             self.publish(update)?;
+        }
+        if let Some(capsule) = plan.execution {
+            let prepared = self.prepare_execution(&capsule)?;
+            self.store.publish(prepared)?;
         }
         *account = plan.account;
         self.poisoned = false;
@@ -215,7 +243,11 @@ impl Cache {
         let plan = self.plan(account, record)?;
         self.commit(account, plan)
     }
-    fn preview(&mut self, account: &mut Account, event: &Event) -> Result<Vec<Update>> {
+    fn preview(
+        &mut self,
+        account: &mut Account,
+        event: &Event,
+    ) -> Result<(Vec<Update>, Option<executions::Capsule>)> {
         match event {
             Event::Enable => {
                 require(
@@ -262,7 +294,13 @@ impl Cache {
                 if let Some(s) = &mut account.automation {
                     s.retire_metadata(*id);
                 }
-                return Ok(vec![Update { old: None, entry }]);
+                return Ok((vec![Update { old: None, entry }], None));
+            }
+            Event::RetireExecution { id, trade, digest } => {
+                return Ok((
+                    Vec::new(),
+                    Some(self.preview_execution(account, *id, trade, *digest)?),
+                ));
             }
             Event::Begin { token } => {
                 let token = pm_types::InstrumentId::new(*token)?;
@@ -291,9 +329,9 @@ impl Cache {
                 scope.error = Some(message.clone());
             }
             Event::Page { generation, page } => {
-                return self.preview_page(account, *generation, page)
+                return Ok((self.preview_page(account, *generation, page)?, None))
             }
         }
-        Ok(Vec::new())
+        Ok((Vec::new(), None))
     }
 }

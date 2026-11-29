@@ -155,8 +155,36 @@ macro_rules! fold_order {
         }
     }};
 }
+// Replay resolves exact retired execution identity before invoking the ordinary
+// account transaction. Feature-disabled readers keep their original path.
+macro_rules! fold_execution {
+    ($account:expr, $cache:expr, $raw:expr, $operation:expr) => {{
+        #[cfg(feature = "auto-strategy")]
+        {
+            $cache.with_execution($account, $raw, $operation)
+        }
+        #[cfg(not(feature = "auto-strategy"))]
+        {
+            ($operation)($account)
+        }
+    }};
+}
 
 impl Engine {
+    fn with_execution<T>(
+        &mut self,
+        raw: &RawExecution,
+        operation: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        #[cfg(feature = "auto-strategy")]
+        let lease = self.history.open_execution(&mut self.account, raw)?;
+        #[cfg(not(feature = "auto-strategy"))]
+        let _ = raw;
+        let result = operation(self);
+        #[cfg(feature = "auto-strategy")]
+        self.history.close_execution(&mut self.account, lease)?;
+        result
+    }
     fn with_order<T>(
         &mut self,
         id: u64,
@@ -315,7 +343,7 @@ impl Engine {
                     ReconcileRecord::Authorization(record) => a.apply_authorizations(&record)?,
                     ReconcileRecord::Balance(record) => a.apply_balances(&record)?,
                     ReconcileRecord::Execution(raw) => {
-                        fold_order!(a, history, raw.input()?.id, |a: &mut Account| a
+                        fold_execution!(a, history, &raw, |a: &mut Account| a
                             .plan_execution(frame.header.seq, &raw))?;
                         imports.insert(frame.header.seq, raw);
                     }
@@ -330,7 +358,7 @@ impl Engine {
                     let raw = imports
                         .remove(&decision.evidence_seq)
                         .ok_or(Error::Invalid("unbound execution decision"))?;
-                    fold_order!(a, history, decision.input.id, |a: &mut Account| {
+                    fold_execution!(a, history, &raw, |a: &mut Account| {
                         require(
                             decision == a.plan_execution(decision.evidence_seq, &raw)?,
                             "execution decision differs from evidence",
@@ -490,7 +518,7 @@ impl Engine {
     }
     fn record_execution(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
         self.with_order(raw.input()?.id, |engine| {
-            engine.record_execution_resident(seq, raw)
+            engine.with_execution(raw, |engine| engine.record_execution_resident(seq, raw))
         })
     }
     fn record_execution_resident(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
@@ -507,20 +535,20 @@ impl Engine {
     }
     fn import_raw_execution(&mut self, raw: RawExecution) -> Result<()> {
         self.with_order(raw.input()?.id, |engine| {
-            engine.import_raw_execution_resident(raw)
+            engine.with_execution(&raw, |engine| engine.import_raw_execution_resident(&raw))
         })
     }
-    fn import_raw_execution_resident(&mut self, raw: RawExecution) -> Result<()> {
-        self.account.plan_execution(0, &raw)?;
+    fn import_raw_execution_resident(&mut self, raw: &RawExecution) -> Result<()> {
+        self.account.plan_execution(0, raw)?;
         require(
-            payload(&raw)?.len() <= 950_000,
+            payload(raw)?.len() <= 950_000,
             "execution evidence record bound",
         )?;
         checkpoint("before-execution-evidence-commit")?;
-        let seq = append(&mut self.writer, 13, &raw)?;
+        let seq = append(&mut self.writer, 13, raw)?;
         commit(&mut self.writer)?;
         checkpoint("after-execution-evidence-commit")?;
-        self.record_execution(seq, &raw)
+        self.record_execution(seq, raw)
     }
     fn settle(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
         self.with_order(id, |engine| engine.settle_resident(id, tx, config))

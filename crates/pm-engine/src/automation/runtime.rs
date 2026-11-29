@@ -115,6 +115,10 @@ impl Account {
             .map(|m| {
                 let up = m.token(Leg::Up)?;
                 let down = m.token(Leg::Down)?;
+                let retired = self
+                    .history
+                    .as_ref()
+                    .map_or(Ok(0), |h| h.executions.cost(&[up, down]))?;
                 let cost = self
                     .execution
                     .book()
@@ -123,7 +127,7 @@ impl Account {
                         [up, down].contains(&row.instrument())
                             && row.trade().state() != Some(pm_ledger::Settlement::Reversed)
                     })
-                    .try_fold(0, |sum, (_, row)| {
+                    .try_fold(retired, |sum, (_, row)| {
                         let e = row.trade().execution();
                         require(
                             e.side() == pm_types::Side::Buy,

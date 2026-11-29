@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_execution_history.py", line 253, in <module>
+    process = start_service()
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_execution_history.py", line 235, in start_service
+    assert line and json.loads(line)['event'] == 'ready', (line, error_path.read_text())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('', 'Invalid("strategy service requires enrolled portfolio, CLOB, maintenance and strategy_sources")\n')

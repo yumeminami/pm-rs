@@ -1,0 +1,69 @@
+{
+  "recorded_at": "2026-11-29T06:30:59.390457+00:00",
+  "status": "release-service-passed-debug-recovery-open",
+  "production_qualified": false,
+  "source_base": "093f3a883abb77a9562309b8c683a2fafa4cf1d7",
+  "rust_source_patch_sha256": "3e0845ac7e1994e97b6abe18e0c7ec1f86cb8ec6ef6ab9aae5bd5b8dff2ed117",
+  "platform": {
+    "model": "Mac16,12",
+    "cpu": "Apple M4",
+    "memory_gib": 16,
+    "os": "macOS 27.2 (26B118)",
+    "rust": "1.93.0",
+    "architecture": "aarch64"
+  },
+  "acceptance_deadline_seconds": 60,
+  "debug_service_executed": false,
+  "debug_service_skip_reason": "fixed-corpus info exceeded the 60-second recovery gate",
+  "workspace_tests": {
+    "all": {
+      "passed": 721,
+      "failed": 0,
+      "ignored": 4,
+      "log_sha256": "035309979e7da7140fbeb66b632ed018fc45e3053f6d1518ab48c06b4d6c1753"
+    },
+    "default": {
+      "passed": 532,
+      "failed": 0,
+      "ignored": 2,
+      "log_sha256": "563405da2eeae93f04e091ae8da86bd5028966b501f4be62472d11bce35a6945"
+    },
+    "release": {
+      "passed": 721,
+      "failed": 0,
+      "ignored": 4,
+      "log_sha256": "41dd60edca721c34ce7066a925cc240fe7d00c4d53cbb9c4b5fd904011dbf244"
+    }
+  },
+  "groups_overlap": true,
+  "static_checks": {
+    "all_feature_clippy": true,
+    "default_clippy": true,
+    "core_and_layers": true,
+    "design_comments": true,
+    "production_debug_and_release": true,
+    "format": true
+  },
+  "profile_samples": [
+    {
+      "second": 30,
+      "sha256": "949105247c8d6cadd2fef040e1a2387b7fc0d6762e0b4bfcebe17cbf4114a1db"
+    },
+    {
+      "second": 70,
+      "sha256": "2206cd273291fa5ddd39e027e8357b7da3948266cb680b81145af58bc0bb918f"
+    }
+  ],
+  "linux_executed": false,
+  "scope": "4000 receipts through the real owner and receipt verifier; 128 additional receipts through continuous loopback service; paused strategy and unavailable feeds",
+  "limits": [
+    "Debug recovery gate",
+    "per-order 4096 discovery/receipt bound",
+    "256 instruments and 128 markets",
+    "unbounded lifetime journal replay",
+    "settlement and capital reuse",
+    "72-hour operation",
+    "Linux execution",
+    "live venue qualification"
+  ]
+}

@@ -190,7 +190,7 @@ impl<Data: Context> ExecutionAccount<Data> {
     #[cfg(feature = "auto-strategy")]
     pub fn snapshot_with(&self, copy: impl Fn(&Data) -> Result<Data>) -> Result<Self> {
         require(
-            self.historical.attached.is_none(),
+            self.historical.attached.is_none() && self.ledger.historical_attached().is_none(),
             "historical context still attached",
         )?;
         let orders = self
@@ -233,6 +233,30 @@ impl<Data: Context> ExecutionAccount<Data> {
     pub fn book(&self) -> &PortfolioBook {
         &self.ledger
     }
+    #[cfg(feature = "auto-strategy")]
+    pub fn retire_execution(&mut self, key: &ExecutionKey) -> Result<pm_ledger::PortfolioTrade> {
+        require(
+            self.historical.attached.is_none(),
+            "historical context still attached",
+        )?;
+        Ok(self.ledger.retire_terminal(key)?)
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn attach_execution(
+        &mut self,
+        key: ExecutionKey,
+        instrument: InstrumentId,
+        execution: Execution,
+        state: Settlement,
+    ) -> Result<()> {
+        Ok(self
+            .ledger
+            .attach_terminal(key, instrument, execution, state)?)
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn detach_execution(&mut self, key: &ExecutionKey) -> Result<pm_ledger::PortfolioTrade> {
+        Ok(self.ledger.detach_terminal(key)?)
+    }
     pub fn orders(&self) -> &BTreeMap<u64, Record<Data>> {
         &self.orders
     }
@@ -260,7 +284,7 @@ impl<Data: Context> ExecutionAccount<Data> {
     #[cfg(any(feature = "auto-strategy", test))]
     pub fn archive_terminal(&mut self, id: u64) -> Result<Record<Data>> {
         require(
-            self.historical.attached.is_none(),
+            self.historical.attached.is_none() && self.ledger.historical_attached().is_none(),
             "historical context still attached",
         )?;
         let record = self
@@ -295,6 +319,7 @@ impl<Data: Context> ExecutionAccount<Data> {
         let id = record.core.risk().intent().id().get();
         require(
             self.historical.attached.is_none()
+                && self.ledger.historical_attached().is_none()
                 && id <= self.retired_through
                 && !self.orders.contains_key(&id)
                 && record.terminal()
@@ -312,7 +337,7 @@ impl<Data: Context> ExecutionAccount<Data> {
     #[cfg(any(feature = "auto-strategy", test))]
     pub fn detach_historical(&mut self, id: u64) -> Result<Record<Data>> {
         require(
-            self.historical.attached == Some(id),
+            self.historical.attached == Some(id) && self.ledger.historical_attached().is_none(),
             "historical context close identity",
         )?;
         let record = self
@@ -331,7 +356,7 @@ impl<Data: Context> ExecutionAccount<Data> {
     }
     pub fn insert(&mut self, order: Record<Data>) -> Result<()> {
         require(
-            self.historical.attached.is_none(),
+            self.historical.attached.is_none() && self.ledger.historical_attached().is_none(),
             "historical context still attached",
         )?;
         let intent = order.core.risk().intent();
@@ -511,6 +536,10 @@ impl<Data: Context> ExecutionAccount<Data> {
     }
     #[cfg(any(feature = "paired-paper", test))]
     pub fn retire(&mut self, through: u64, expected: &[u64]) -> Result<()> {
+        require(
+            self.ledger.historical_attached().is_none(),
+            "historical execution still attached",
+        )?;
         require(
             through >= self.retired_through,
             "account retirement regressed",

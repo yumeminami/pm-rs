@@ -1,0 +1,54 @@
+[
+  {
+    "profile": "release",
+    "operation": "info",
+    "seconds": 8.291,
+    "exit_code": 0,
+    "timeout": false,
+    "binary_sha256": "9c088da75a919cbf547dc32a09613b413f741b444537d0b8b1bf2f715d1121e0",
+    "journals": [
+      {
+        "file": "seg-00000000000000000001.pmj",
+        "bytes": 25621689,
+        "sha256": "0e69cf4e01fc0063fbc136fe7d4516391e2ccce413e0e5dd2b57b9c49a729ef0"
+      }
+    ],
+    "journal_unchanged": true,
+    "stdout_sha256": "adc2ec7f004360f0851cac365b7b9746656f93f2a80916b3023d6e3b7b2b20af",
+    "matches_reference": true
+  },
+  {
+    "profile": "release",
+    "operation": "auto-resimulate",
+    "seconds": 7.828,
+    "exit_code": 0,
+    "timeout": false,
+    "binary_sha256": "9c088da75a919cbf547dc32a09613b413f741b444537d0b8b1bf2f715d1121e0",
+    "journals": [
+      {
+        "file": "seg-00000000000000000001.pmj",
+        "bytes": 25621689,
+        "sha256": "0e69cf4e01fc0063fbc136fe7d4516391e2ccce413e0e5dd2b57b9c49a729ef0"
+      }
+    ],
+    "journal_unchanged": true,
+    "stdout_sha256": "adc2ec7f004360f0851cac365b7b9746656f93f2a80916b3023d6e3b7b2b20af",
+    "matches_reference": true
+  },
+  {
+    "profile": "debug",
+    "operation": "info",
+    "seconds": 60.004,
+    "exit_code": -9,
+    "timeout": true,
+    "binary_sha256": "39bbacce6ed1c5f24db3ded0be01fb658514cec2a44b4a4f7ec9aa865814343c",
+    "journals": [
+      {
+        "file": "seg-00000000000000000001.pmj",
+        "bytes": 25621689,
+        "sha256": "0e69cf4e01fc0063fbc136fe7d4516391e2ccce413e0e5dd2b57b9c49a729ef0"
+      }
+    ],
+    "journal_unchanged": true
+  }
+]

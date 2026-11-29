@@ -1,0 +1,12 @@
+seed complete: 4000 verified receipts
+service ready seconds: 10.236
+interrupting service with pending receipts
+service ready seconds: 16.047
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_execution_history.py", line 297, in <module>
+    invoke(a.legacy_binary.resolve(), 'info', account, refuse='unknown variant `retire_execution`')
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_execution_history.py", line 234, in invoke
+    assert result.returncode != 0 and refuse in result.stderr, (result.stdout, result.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('', 'Json(Error("data did not match any variant of untagged enum ReconcileRecord", line: 0, column: 0))\n')

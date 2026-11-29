@@ -179,7 +179,7 @@ impl Account {
             summary
                 .as_object_mut()
                 .ok_or(Error::Invalid("summary object"))?
-                .insert("history".into(), history.view());
+                .insert("history".into(), history.view(self.execution.book().len()));
         }
         Ok(serde_json::to_string(&summary)?)
     }

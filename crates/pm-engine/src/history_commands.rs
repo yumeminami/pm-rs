@@ -75,7 +75,7 @@ impl Engine {
     }
     pub(super) fn record_history(&mut self, event: Event) -> Result<()> {
         let record = Record {
-            history_version: 1,
+            history_version: event.version(),
             event,
         };
         require(
@@ -103,7 +103,11 @@ impl Engine {
                 "history order count differs",
             )?;
         }
-        if self.account.history.is_none() || self.account.execution.orders().len() < 256 {
+        if self.account.history.is_none() {
+            return Ok(());
+        }
+        self.retire_execution_history()?;
+        if self.account.execution.orders().len() < 256 {
             return Ok(());
         }
         let ids: Vec<_> = self
@@ -117,6 +121,35 @@ impl Engine {
             .collect();
         for id in ids {
             let event = self.history.retire_event(&self.account, id)?;
+            self.record_history(event)?;
+        }
+        Ok(())
+    }
+    fn retire_execution_history(&mut self) -> Result<()> {
+        if self.account.execution.book().len() < 2048 {
+            return Ok(());
+        }
+        let Some(height) = self.account.execution_retirement_height()? else {
+            return Ok(());
+        };
+        let keys: Vec<_> = self
+            .account
+            .execution
+            .book()
+            .trades()
+            .filter(|(key, row)| {
+                row.trade().state() == Some(pm_ledger::Settlement::Final)
+                    && self
+                        .account
+                        .receipt_anchors
+                        .get(key)
+                        .is_some_and(|a| a.height <= height)
+            })
+            .take(32)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in keys {
+            let event = self.history.retire_execution_event(&self.account, key)?;
             self.record_history(event)?;
         }
         Ok(())

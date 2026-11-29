@@ -1,0 +1,14 @@
+
+running 1 test
+receipts=512 resident=512 retired=0 elapsed=6.16
+receipts=1024 resident=1024 retired=0 elapsed=12.82
+receipts=1536 resident=1536 retired=0 elapsed=20.04
+receipts=2048 resident=2016 retired=32 elapsed=27.89
+receipts=2560 resident=2016 retired=544 elapsed=39.16
+receipts=3072 resident=2016 retired=1056 elapsed=50.99
+test engine::automation_commands::tests::history_tests::executions::execution_service_seed has been running for over 60 seconds
+receipts=3584 resident=2016 retired=1568 elapsed=63.16
+test engine::automation_commands::tests::history_tests::executions::execution_service_seed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 136 filtered out; finished in 74.48s
+

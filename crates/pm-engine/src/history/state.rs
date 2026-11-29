@@ -15,6 +15,7 @@ pub(crate) struct Scope {
 }
 #[derive(Clone, Default)]
 pub(crate) struct State {
+    pub executions: super::execution_totals::Totals,
     pub retired: u64,
     pub revision: u64,
     pub digest: [u8; 32],
@@ -23,15 +24,28 @@ pub(crate) struct State {
     pub reconcile: BTreeSet<u64>,
 }
 impl State {
-    pub fn view(&self) -> serde_json::Value {
+    pub fn view(&self, resident_executions: usize) -> serde_json::Value {
         let scopes: Vec<_> = self
             .scopes
             .iter()
             .map(|(id, scope)| (id.bytes(), scope))
             .collect();
-        serde_json::json!({"version":1,"retired_orders":self.retired,"revision":self.revision,
-            "digest":self.digest,"scopes":scopes,"pending_receipts":self.receipts,
-            "reconcile":self.reconcile})
+        let mut view = serde_json::Map::from_iter([
+            ("version".into(), serde_json::json!(1)),
+            ("retired_orders".into(), serde_json::json!(self.retired)),
+            ("revision".into(), serde_json::json!(self.revision)),
+            ("digest".into(), serde_json::json!(self.digest)),
+            ("scopes".into(), serde_json::json!(scopes)),
+            ("pending_receipts".into(), serde_json::json!(self.receipts)),
+            ("reconcile".into(), serde_json::json!(self.reconcile)),
+        ]);
+        if self.executions.count != 0 {
+            view.insert(
+                "executions".into(),
+                self.executions.view(resident_executions),
+            );
+        }
+        serde_json::Value::Object(view)
     }
     pub fn pending(&self) -> bool {
         self.scopes
