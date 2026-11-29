@@ -10,6 +10,10 @@ fn cursor(order: &crate::model::Order) -> &str {
 
 impl Maintenance {
     pub(super) fn page_job(&mut self, engine: &mut Engine, now: Instant) -> Result<Option<Job>> {
+        #[cfg(feature = "auto-strategy")]
+        if engine.account.history.is_some() {
+            return self.asset_page_job(engine, now);
+        }
         for (id, _) in engine
             .account
             .execution

@@ -1,5 +1,6 @@
 //! JSON builders frozen from 4fc0f7b: byte-for-byte compatibility oracle in tests.
 //! Summary bytes participate in version-1 digests, including omission and nulls.
+//! New history-enabled accounts append their explicitly versioned projection.
 use super::*;
 impl Account {
     pub(crate) fn reference_summary(&self, placement_hold: bool) -> Result<String> {
@@ -172,6 +173,13 @@ impl Account {
                 .as_object_mut()
                 .ok_or(Error::Invalid("summary object"))?
                 .insert("automation".into(), automation.view());
+        }
+        #[cfg(feature = "auto-strategy")]
+        if let Some(history) = &self.history {
+            summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?
+                .insert("history".into(), history.view());
         }
         Ok(serde_json::to_string(&summary)?)
     }

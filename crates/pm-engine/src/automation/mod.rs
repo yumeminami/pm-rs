@@ -1,6 +1,7 @@
 //! Policy planning on the authenticated account's actual money and reservations.
 //! No writer or send capability is copied. See docs/STRATEGY_DISPATCH.md.
 pub mod cycle;
+mod digest_cache;
 mod runtime;
 mod signals;
 mod snapshot;
@@ -11,6 +12,7 @@ use crate::{
     strategy_runtime::{self, Decisions, Runtime},
     Result,
 };
+pub(crate) use digest_cache::DigestCache;
 use serde::{Deserialize, Serialize};
 pub use signals::{Event, Input, State};
 
@@ -30,9 +32,14 @@ pub(crate) struct VerifiedPredecessor {
 }
 impl Account {
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
-        self.plan_automation_before(event, self.automation_digest()?)
+        self.plan_automation_before(event, self.automation_digest()?, None)
     }
-    fn plan_automation_before(&self, event: Event, before: [u8; 32]) -> Result<(Self, Record)> {
+    fn plan_automation_before(
+        &self,
+        event: Event,
+        before: [u8; 32],
+        cache: Option<&mut DigestCache>,
+    ) -> Result<(Self, Record)> {
         let mut next = self.automation_snapshot()?;
         next.ingest_automation(&event)?;
         let decisions = strategy_runtime::decide(&mut next)?;
@@ -43,25 +50,28 @@ impl Account {
             event,
             decisions,
             before,
-            after: next.automation_digest()?,
+            after: digest_cache::digest(&next, cache)?,
         };
         Ok((next, record))
     }
-    /// Recovery applies concrete operations; resimulation is opt-in and pure.
+    /// Uncached test oracle; recovery reuses only value-checked tuple encodings.
+    #[cfg(test)]
     pub fn apply_automation(&mut self, record: &Record, resimulate: bool) -> Result<()> {
         let before = self.automation_digest()?;
-        self.apply_automation_before(record, resimulate, before)
+        self.apply_automation_before(record, resimulate, before, None)
     }
     pub fn replay_automation(
         &mut self,
         record: &Record,
         resimulate: bool,
         predecessor: Option<VerifiedPredecessor>,
+        cache: &mut DigestCache,
     ) -> Result<VerifiedPredecessor> {
-        match predecessor {
-            Some(verified) => self.apply_automation_before(record, resimulate, verified.after)?,
-            None => self.apply_automation(record, resimulate)?,
-        }
+        let before = match predecessor {
+            Some(verified) => verified.after,
+            None => cache.digest(self)?,
+        };
+        self.apply_automation_before(record, resimulate, before, Some(cache))?;
         Ok(VerifiedPredecessor {
             after: record.after,
         })
@@ -71,13 +81,15 @@ impl Account {
         record: &Record,
         resimulate: bool,
         before: [u8; 32],
+        cache: Option<&mut DigestCache>,
     ) -> Result<()> {
         require(
             record.automation_version == 1 && record.before == before,
             "automation record predecessor",
         )?;
         if resimulate {
-            let (next, expected) = self.plan_automation_before(record.event.clone(), before)?;
+            let (next, expected) =
+                self.plan_automation_before(record.event.clone(), before, cache)?;
             require(
                 expected == *record,
                 "automation policy resimulation differs",
@@ -97,7 +109,7 @@ impl Account {
         }
         next.automation_mut()?.decisions = record.decisions.clone();
         require(
-            next.automation_digest()? == record.after,
+            digest_cache::digest(&next, cache)? == record.after,
             "automation record result",
         )?;
         *self = next;

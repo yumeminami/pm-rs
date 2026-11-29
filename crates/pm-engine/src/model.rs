@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[path = "summary.rs"]
 mod summary;
+#[cfg(feature = "auto-strategy")]
+pub(crate) use summary::OrderCache as SummaryOrderCache;
 
 #[cfg(test)]
 #[path = "summary_reference_tests.rs"]
@@ -168,6 +170,9 @@ impl From<pm_risk::ExecutionTotals> for ExecutionStats {
     }
 }
 impl crate::account::Context for OrderData {
+    fn financial_pending(&self) -> bool {
+        self.discovery.pending()
+    }
     fn execution_allowed(&self) -> bool {
         !self.unsigned
     }
@@ -208,6 +213,8 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 }
 
 pub struct Account {
+    #[cfg(feature = "auto-strategy")]
+    pub history: Option<crate::history::State>,
     #[cfg(feature = "auto-strategy")]
     pub automation: Option<crate::automation::State>,
     pub primary: crate::instruments::State,
@@ -288,6 +295,8 @@ impl Account {
         Ok(Self {
             #[cfg(feature = "auto-strategy")]
             automation: None,
+            #[cfg(feature = "auto-strategy")]
+            history: None,
             primary,
             additional,
             runtime: None,
@@ -374,6 +383,10 @@ impl Account {
         self.identity.positions()?.check_intent(intent)?;
         self.market_order_allowed(input)?;
         let existing = self.execution.orders().get(&input.id);
+        require(
+            existing.is_some() || input.id > self.execution.retired_through(),
+            "retired intent cannot be prepared",
+        )?;
         let excluded = existing
             .filter(|o| o.unsigned && o.core().active() && o.input == *input)
             .map(|_| input.id);
@@ -424,6 +437,12 @@ impl Account {
         }
         self.unique_hash(&hash)?;
         let intent = input.intent()?;
+        #[cfg(feature = "auto-strategy")]
+        let generation = self
+            .history
+            .as_ref()
+            .map(|h| h.next_generation(intent.instrument()))
+            .transpose()?;
         if let Some(order) = self.execution.order_mut(&input.id) {
             require(
                 order.unsigned && order.input == input && order.intent == intent,
@@ -431,6 +450,10 @@ impl Account {
             )?;
             order.unsigned = false;
             order.hash = hash;
+            #[cfg(feature = "auto-strategy")]
+            if let (Some(history), Some(generation)) = (&mut self.history, generation) {
+                history.signed(intent.instrument(), generation);
+            }
             return Ok(());
         }
         let risk = pm_risk::OrderRisk::new(
@@ -458,6 +481,10 @@ impl Account {
                 discovery: crate::discovery::DiscoveryState::default(),
             },
         )?)?;
+        #[cfg(feature = "auto-strategy")]
+        if let (Some(history), Some(generation)) = (&mut self.history, generation) {
+            history.signed(intent.instrument(), generation);
+        }
         Ok(())
     }
     pub fn unique_hash(&self, hash: &[u8; 32]) -> Result<()> {
@@ -535,9 +562,16 @@ impl Account {
         Ok(())
     }
     pub fn financial_pending(&self) -> bool {
+        #[cfg(feature = "auto-strategy")]
+        if self
+            .history
+            .as_ref()
+            .is_some_and(crate::history::State::pending)
+        {
+            return true;
+        }
         self.opening.version >= 2
-            && self.execution.orders().values().any(|o| {
-                o.core().risk().pending(pm_risk::Discovery::default()) || o.discovery.pending()
-            })
+            && (self.execution.historical_pending()
+                || self.execution.orders().values().any(|o| o.pending()))
     }
 }

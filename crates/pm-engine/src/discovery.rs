@@ -6,7 +6,7 @@ use pm_venue::{DiscoveredTrade, DiscoveryPage, TradeStage};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct DiscoveryState {
     pub started: bool,
     pub cursor: Option<String>,
@@ -48,7 +48,7 @@ impl DiscoveryState {
             .filter(|tx| !self.receipts.contains_key(tx))
             .collect()
     }
-    fn merge(&mut self, page: &DiscoveryPage) -> Result<()> {
+    pub(crate) fn merge(&mut self, page: &DiscoveryPage) -> Result<()> {
         let mut trades = self.trades.clone();
         for next in &page.trades {
             let mut normalized = next.clone();
@@ -123,6 +123,13 @@ pub enum DiscoveryRecord {
     Start { id: u64 },
     Page { id: u64, page: Box<DiscoveryPage> },
     Fault { id: u64, message: String },
+}
+impl DiscoveryRecord {
+    pub fn id(&self) -> u64 {
+        match self {
+            Self::Start { id } | Self::Page { id, .. } | Self::Fault { id, .. } => *id,
+        }
+    }
 }
 impl Account {
     pub fn apply_discovery(&mut self, record: &DiscoveryRecord) -> Result<()> {

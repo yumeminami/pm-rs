@@ -1,5 +1,14 @@
 # Release dependencies
 
+## Recovery encoding reuse
+
+The recovery-only order-encoding caches use serde_json 1.0.145's `RawValue`.
+`pm-engine` now explicitly declares `raw_value`, already enabled in the same
+normal graph by mandatory `pm-feeds`. No package, crypto implementation, worker
+or lock is added. Both caches own bounded public encodings on the recovery
+stack and compare complete values before reuse; account state and snapshots do
+not contain caches. See [contracts and bounds](docs/RECOVERY_ENCODING_CACHE.md).
+
 ## Recovery SHA-256 backend
 
 The codec now pins `sha2 =0.11.2`, without defaults or extra features, for the

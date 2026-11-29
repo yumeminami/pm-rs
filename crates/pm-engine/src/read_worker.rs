@@ -22,6 +22,14 @@ pub struct PageOrder {
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Job {
+    #[cfg(feature = "auto-strategy")]
+    AssetPage {
+        wallet: [u8; 20],
+        token: InstrumentId,
+        cursor: String,
+        timestamp: u64,
+        generation: u64,
+    },
     Balances {
         maker: [u8; 20],
         token: InstrumentId,
@@ -44,6 +52,8 @@ pub enum Job {
 impl Job {
     pub fn name(&self) -> &'static str {
         match self {
+            #[cfg(feature = "auto-strategy")]
+            Self::AssetPage { .. } => "discovery",
             Self::Balances { .. } => "balances",
             Self::Authorizations { .. } => "authorizations",
             Self::Page { .. } => "discovery",
@@ -52,6 +62,8 @@ impl Job {
     }
 }
 pub enum Outcome {
+    #[cfg(feature = "auto-strategy")]
+    AssetPage(Result<pm_venue::AssetPage>),
     Balances(BalanceEvidence),
     Authorizations(Result<AuthorizationEvidence>),
     Page(Result<Vec<DiscoveryPage>>),
@@ -70,6 +82,24 @@ pub struct Sources {
 impl Sources {
     fn read(&self, job: &Job) -> Outcome {
         match job {
+            #[cfg(feature = "auto-strategy")]
+            Job::AssetPage {
+                wallet,
+                token,
+                cursor,
+                timestamp,
+                ..
+            } => Outcome::AssetPage(
+                pm_venue::fetch_asset_trades(
+                    &self.client.binding().origin,
+                    self.client.credentials(),
+                    *wallet,
+                    *token,
+                    cursor,
+                    *timestamp,
+                )
+                .map_err(Error::Venue),
+            ),
             Job::Balances { maker, token } => Outcome::Balances(self.balances.read(*maker, *token)),
             Job::Authorizations { context } => Outcome::Authorizations(
                 crate::identity::authorization_challenge(*context)

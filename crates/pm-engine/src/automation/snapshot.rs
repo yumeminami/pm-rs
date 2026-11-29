@@ -4,7 +4,7 @@ use crate::{
     require, Error, Result,
 };
 impl Account {
-    pub(super) fn automation_snapshot(&self) -> Result<Self> {
+    pub(crate) fn automation_snapshot(&self) -> Result<Self> {
         require(
             self.opening.version == 6 && self.execution.orders().len() <= 512,
             "automation requires bounded portfolio account",
@@ -28,6 +28,7 @@ impl Account {
         })?;
         Ok(Self {
             automation: self.automation.clone(),
+            history: self.history.clone(),
             primary: self.primary.clone(),
             additional: self.additional.clone(),
             runtime: self.runtime.clone(),

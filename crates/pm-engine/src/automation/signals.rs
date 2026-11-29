@@ -134,6 +134,16 @@ pub struct State {
     pub(super) orders: BTreeMap<u64, Planned>,
 }
 impl State {
+    pub(crate) fn history_metadata(&self, id: u64) -> Result<Option<serde_json::Value>> {
+        self.orders
+            .get(&id)
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(Into::into)
+    }
+    pub(crate) fn retire_metadata(&mut self, id: u64) {
+        self.orders.remove(&id);
+    }
     pub fn view(&self) -> serde_json::Value {
         serde_json::json!({"version":1,"sequence":self.sequence,"at_ms":self.now,"paused":self.paused,
             "next_id":self.next_id,"orders":self.orders.len(),"decisions":self.decisions,

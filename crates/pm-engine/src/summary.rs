@@ -3,9 +3,14 @@
 //! Tests compare every summary against 4fc0f7b; see AUTOMATION_RECOVERY.md.
 use super::*;
 use serde_json::Value;
+#[cfg(feature = "auto-strategy")]
+#[path = "summary_cache.rs"]
+mod cache;
+#[cfg(feature = "auto-strategy")]
+pub(crate) use cache::OrderCache;
 
 #[derive(Default, Serialize)]
-struct Summary<'a> {
+struct Summary<O> {
     account: Value,
     accounting_version: u8,
     alarm: bool,
@@ -32,6 +37,9 @@ struct Summary<'a> {
     financial_pending: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     funds_qualified: Option<bool>,
+    #[cfg(feature = "auto-strategy")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     instruments: Option<Vec<crate::instruments::View>>,
     inventory_micros: i64,
@@ -44,7 +52,7 @@ struct Summary<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     market: Option<Value>,
     mode: &'static str,
-    orders: Vec<OrderView<'a>>,
+    orders: O,
     placement_hold: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     portfolio_qualified: Option<bool>,
@@ -55,13 +63,13 @@ struct Summary<'a> {
     share_fees_micros: i64,
 }
 
-#[derive(Serialize)]
-struct OrderView<'a> {
+#[derive(Serialize, PartialEq, Eq)]
+struct OrderView {
     #[serde(skip_serializing_if = "Option::is_none")]
     buy_budget_micros: Option<i64>,
     discovered_trades: usize,
-    discovery_cursor: &'a Option<String>,
-    discovery_error: &'a Option<String>,
+    discovery_cursor: Option<String>,
+    discovery_error: Option<String>,
     discovery_pending: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     executed_cash_micros: Option<i64>,
@@ -80,14 +88,14 @@ struct OrderView<'a> {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unsigned: bool,
 }
-impl<'a> OrderView<'a> {
-    fn new(o: &'a Order) -> Result<Self> {
+impl OrderView {
+    fn new(o: &Order) -> Result<Self> {
         let budget = o.intent.budget();
         Ok(Self {
             buy_budget_micros: budget.map(|b| b.cash().micros()),
             discovered_trades: o.discovery.trades.len(),
-            discovery_cursor: &o.discovery.cursor,
-            discovery_error: &o.discovery.error,
+            discovery_cursor: o.discovery.cursor.clone(),
+            discovery_error: o.discovery.error.clone(),
             discovery_pending: o.discovery.pending(),
             executed_cash_micros: budget.map(|_| o.executed().gross_cash.unwrap_or(0)),
             executed_micros: o.executed().gross,
@@ -109,6 +117,19 @@ impl<'a> OrderView<'a> {
 }
 impl Account {
     pub fn summary(&self, placement_hold: bool) -> Result<String> {
+        let orders: Vec<_> = self
+            .execution
+            .orders()
+            .values()
+            .map(OrderView::new)
+            .collect::<Result<_>>()?;
+        self.summary_orders(placement_hold, orders)
+    }
+    fn summary_orders<O: Serialize + Default>(
+        &self,
+        placement_hold: bool,
+        orders: O,
+    ) -> Result<String> {
         let (cash, shares) = self.available()?;
         let alarm = self.alarm
             || cash < 0
@@ -131,6 +152,8 @@ impl Account {
             )
         };
         let mut summary = Summary {
+            #[cfg(feature = "auto-strategy")]
+            history: self.history.as_ref().map(crate::history::State::view),
             account: self.identity.summary(),
             accounting_version: self.opening.version,
             alarm,
@@ -145,12 +168,7 @@ impl Account {
                 3 => "configured-loopback",
                 _ => "loopback",
             },
-            orders: self
-                .execution
-                .orders()
-                .values()
-                .map(OrderView::new)
-                .collect::<Result<_>>()?,
+            orders,
             placement_hold,
             share_fees_micros: self.execution_ledger()?.share_fees().micros(),
             ..Summary::default()
@@ -220,7 +238,7 @@ impl Account {
         Ok(bytes)
     }
 }
-impl Summary<'_> {
+impl<O> Summary<O> {
     fn hold(&mut self) {
         self.available_cash_micros = 0;
         self.available_shares_micros = 0;

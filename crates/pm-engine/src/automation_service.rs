@@ -167,7 +167,7 @@ impl Feed {
             .into_iter()
             .map(|(c, t)| MarketStream::start(&c, t))
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let recovery = engine
+        let mut recovery: BTreeSet<_> = engine
             .account
             .execution
             .orders()
@@ -175,6 +175,9 @@ impl Feed {
             .filter(|(_, o)| !o.unsigned && (!o.terminal() || o.core().risk().needs_reconcile()))
             .map(|(id, _)| *id)
             .collect();
+        if let Some(history) = &engine.account.history {
+            recovery.extend(&history.reconcile);
+        }
         Ok(Self {
             reference,
             resets: vec![None; books.len().saturating_add(1)],

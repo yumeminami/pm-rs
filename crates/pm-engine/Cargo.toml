@@ -29,7 +29,7 @@ pm-reconcile = { path = "../pm-reconcile", version = "0.1.0" }
 pm-sign = { path = "../pm-sign", version = "0.1.0" }
 pm-venue = { path = "../pm-venue", version = "0.1.0" }
 serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.145"
+serde_json = { version = "=1.0.145", features = ["raw_value"] }
 hex = "=0.4.3"
 zeroize = "=1.9.2"
 hyper = { version = "=1.7.0", features = ["client", "http1"] }

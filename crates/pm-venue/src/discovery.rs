@@ -234,71 +234,15 @@ pub fn fetch_trade_pages(
             "discovery batch scope",
         )?;
     }
-    let endpoint = http::Endpoint::parse(origin)?;
-    require(
-        (!endpoint.tls || (endpoint.host == "clob.polymarket.com" && endpoint.port == 443))
-            && endpoint.path == "/",
-        "authenticated CLOB origin",
+    let (endpoint, reply) = read_scope(
+        origin,
+        credentials,
+        expected.wallet,
+        expected.instrument,
+        cursor,
+        timestamp,
     )?;
-    require(
-        cursor_valid(cursor) && cursor != "LTE=" && timestamp > 0,
-        "discovery request",
-    )?;
-    let timestamp_text = timestamp.to_string();
-    // The official client signs /data/trades, excluding its query string.
-    let signature = pm_sign::hmac(
-        &credentials.secret,
-        &[timestamp_text.as_bytes(), b"GET", b"/data/trades"],
-    )
-    .map_err(|_| Error::Field("HMAC"))?;
-    let mut token = [0; 78];
-    let token = expected
-        .instrument
-        .write_decimal(&mut token)
-        .map_err(|_| Error::Field("discovery instrument"))?;
-    let path = format!(
-        "/data/trades?maker_address=0x{}&asset_id={}&next_cursor={}",
-        hex::encode(expected.wallet),
-        token,
-        encoded_cursor(cursor)
-    );
-    let request = Request::builder()
-        .method("GET")
-        .uri(path)
-        .header("Host", &endpoint.authority)
-        .header("Connection", "close")
-        .header(
-            "POLY_ADDRESS",
-            format!("0x{}", hex::encode(credentials.address)),
-        )
-        .header("POLY_API_KEY", &credentials.key)
-        .header("POLY_PASSPHRASE", &credentials.passphrase)
-        .header("POLY_TIMESTAMP", timestamp_text)
-        .header("POLY_SIGNATURE", URL_SAFE.encode(signature))
-        .body(Full::new(Bytes::new()))
-        .map_err(|_| Error::Field("authentication header"))?;
-    let tls = http::tls()?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| Error::Transport("CLOB runtime"))?;
-    let result = runtime.block_on(http::request(&endpoint, &tls, request, 1_048_576));
-    runtime.shutdown_background();
-    let reply = result?;
-    let fault = || Error::AuthenticatedReply {
-        status: reply.status,
-        length: reply.body.len(),
-        sha256: pm_codec::sha256(&reply.body),
-        class: match reply.body.iter().find(|b| !b.is_ascii_whitespace()) {
-            None => "empty",
-            Some(b'{') => "object",
-            Some(b'[') => "array",
-            _ => "other",
-        },
-    };
-    if reply.status != 200 {
-        return Err(fault());
-    }
+    let fault = || reply_fault(&reply);
     let pages = crate::trades::parse_trade_batch(&reply.body, orders).map_err(|_| fault())?;
     let response_sha256 = pm_codec::sha256(&reply.body);
     let owner_sha256 = pm_codec::sha256(credentials.key.as_bytes());
@@ -339,4 +283,83 @@ pub fn fetch_trade_pages(
             Ok(result)
         })
         .collect()
+}
+
+pub(crate) fn reply_fault(reply: &http::Reply) -> Error {
+    Error::AuthenticatedReply {
+        status: reply.status,
+        length: reply.body.len(),
+        sha256: pm_codec::sha256(&reply.body),
+        class: match reply.body.iter().find(|b| !b.is_ascii_whitespace()) {
+            None => "empty",
+            Some(b'{') => "object",
+            Some(b'[') => "array",
+            _ => "other",
+        },
+    }
+}
+
+pub(crate) fn read_scope(
+    origin: &str,
+    credentials: &ApiCredentials,
+    wallet: [u8; 20],
+    instrument: pm_types::InstrumentId,
+    cursor: &str,
+    timestamp: u64,
+) -> Result<(http::Endpoint, http::Reply)> {
+    require(wallet != [0; 20], "discovery wallet")?;
+    let endpoint = http::Endpoint::parse(origin)?;
+    require(
+        (!endpoint.tls || (endpoint.host == "clob.polymarket.com" && endpoint.port == 443))
+            && endpoint.path == "/",
+        "authenticated CLOB origin",
+    )?;
+    require(
+        cursor_valid(cursor) && cursor != "LTE=" && timestamp > 0,
+        "discovery request",
+    )?;
+    let timestamp_text = timestamp.to_string();
+    // The official client signs /data/trades, excluding its query string.
+    let signature = pm_sign::hmac(
+        &credentials.secret,
+        &[timestamp_text.as_bytes(), b"GET", b"/data/trades"],
+    )
+    .map_err(|_| Error::Field("HMAC"))?;
+    let mut token = [0; 78];
+    let token = instrument
+        .write_decimal(&mut token)
+        .map_err(|_| Error::Field("discovery instrument"))?;
+    let path = format!(
+        "/data/trades?maker_address=0x{}&asset_id={}&next_cursor={}",
+        hex::encode(wallet),
+        token,
+        encoded_cursor(cursor)
+    );
+    let request = Request::builder()
+        .method("GET")
+        .uri(path)
+        .header("Host", &endpoint.authority)
+        .header("Connection", "close")
+        .header(
+            "POLY_ADDRESS",
+            format!("0x{}", hex::encode(credentials.address)),
+        )
+        .header("POLY_API_KEY", &credentials.key)
+        .header("POLY_PASSPHRASE", &credentials.passphrase)
+        .header("POLY_TIMESTAMP", timestamp_text)
+        .header("POLY_SIGNATURE", URL_SAFE.encode(signature))
+        .body(Full::new(Bytes::new()))
+        .map_err(|_| Error::Field("authentication header"))?;
+    let tls = http::tls()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Error::Transport("CLOB runtime"))?;
+    let result = runtime.block_on(http::request(&endpoint, &tls, request, 1_048_576));
+    runtime.shutdown_background();
+    let reply = result?;
+    if reply.status != 200 {
+        return Err(reply_fault(&reply));
+    }
+    Ok((endpoint, reply))
 }

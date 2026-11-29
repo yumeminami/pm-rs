@@ -23,6 +23,9 @@ pub trait Context {
     fn legacy_hold(&self) -> Option<Hold> {
         None
     }
+    fn financial_pending(&self) -> bool {
+        self.discovery().pending
+    }
 }
 
 #[derive(Clone)]
@@ -42,6 +45,15 @@ impl<Data> DerefMut for Record<Data> {
     }
 }
 impl<Data: Context> Record<Data> {
+    #[cfg(feature = "auto-strategy")]
+    pub fn from_terminal_checkpoint(core: Order, data: Data) -> Result<Self> {
+        Order::from_terminal_checkpoint(core.state(), *core.risk())?;
+        require(
+            data.legacy_hold().is_none(),
+            "historical linear reservation",
+        )?;
+        Ok(Self { core, data })
+    }
     pub fn new(risk: OrderRisk, data: Data) -> Result<Self> {
         Ok(Self {
             core: Order::prepared(risk)?,
@@ -93,6 +105,54 @@ impl<Data: Context> Record<Data> {
             None => core.risk().hold(self.data.discovery())?,
         })
     }
+    pub fn pending(&self) -> bool {
+        self.core.risk().pending(self.data.discovery()) || self.data.financial_pending()
+    }
+}
+
+#[derive(Clone, Default)]
+struct HistoricalHolds {
+    enabled: bool,
+    orders: u64,
+    pending: u64,
+    cash: i128,
+    shares: BTreeMap<InstrumentId, i128>,
+    attached: Option<u64>,
+}
+impl HistoricalHolds {
+    #[cfg(any(feature = "auto-strategy", test))]
+    fn adjust<Data: Context>(&self, record: &Record<Data>, add: bool) -> Result<Self> {
+        let mut next = self.clone();
+        let count = |n: u64, amount: u64| {
+            if add {
+                n.checked_add(amount)
+            } else {
+                n.checked_sub(amount)
+            }
+            .ok_or(crate::Error::Invalid("historical count overflow"))
+        };
+        next.orders = count(next.orders, 1)?;
+        next.pending = count(next.pending, u64::from(record.pending()))?;
+        let (amount, target) = match record.hold()? {
+            Hold::Cash(n) => (i128::from(n.micros()), &mut next.cash),
+            Hold::Shares(n) => (
+                i128::from(n.map_or(0, Qty::micros)),
+                next.shares
+                    .entry(record.core.risk().intent().instrument())
+                    .or_default(),
+            ),
+        };
+        *target = if add {
+            target.checked_add(amount)
+        } else {
+            target.checked_sub(amount)
+        }
+        .filter(|n| *n >= 0)
+        .ok_or(crate::Error::Invalid("historical hold overflow"))?;
+        next.shares.retain(|_, n| *n != 0);
+        next.enabled = true;
+        Ok(next)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -123,11 +183,16 @@ pub struct ExecutionAccount<Data> {
     orders: BTreeMap<u64, Record<Data>>,
     order_limit: Option<usize>,
     retired_through: u64,
+    historical: HistoricalHolds,
 }
 impl<Data: Context> ExecutionAccount<Data> {
     /// Data-only transaction preview; the caller must reject linear capabilities.
     #[cfg(feature = "auto-strategy")]
     pub fn snapshot_with(&self, copy: impl Fn(&Data) -> Result<Data>) -> Result<Self> {
+        require(
+            self.historical.attached.is_none(),
+            "historical context still attached",
+        )?;
         let orders = self
             .orders
             .iter()
@@ -146,6 +211,7 @@ impl<Data: Context> ExecutionAccount<Data> {
             orders,
             order_limit: self.order_limit,
             retired_through: self.retired_through,
+            historical: self.historical.clone(),
         })
     }
     pub fn new(
@@ -161,6 +227,7 @@ impl<Data: Context> ExecutionAccount<Data> {
             orders: BTreeMap::new(),
             order_limit: orders,
             retired_through: 0,
+            historical: HistoricalHolds::default(),
         })
     }
     pub fn book(&self) -> &PortfolioBook {
@@ -175,7 +242,98 @@ impl<Data: Context> ExecutionAccount<Data> {
     pub fn orders_mut(&mut self) -> impl Iterator<Item = &mut Record<Data>> {
         self.orders.values_mut()
     }
+    pub fn retired_through(&self) -> u64 {
+        self.retired_through
+    }
+    pub fn historical_pending(&self) -> bool {
+        self.historical.orders != 0 && self.historical.pending != 0
+    }
+    #[cfg(any(feature = "auto-strategy", test))]
+    pub fn historical_orders(&self) -> u64 {
+        self.historical.orders
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn historical_attached(&self, id: u64) -> bool {
+        self.historical.attached == Some(id)
+    }
+    /// Only a journal-verified context may be passed back to attach_historical.
+    #[cfg(any(feature = "auto-strategy", test))]
+    pub fn archive_terminal(&mut self, id: u64) -> Result<Record<Data>> {
+        require(
+            self.historical.attached.is_none(),
+            "historical context still attached",
+        )?;
+        let record = self
+            .orders
+            .get(&id)
+            .ok_or(crate::Error::Invalid("unknown archive order"))?;
+        require(
+            record.terminal() && !record.pending() && record.data.legacy_hold().is_none(),
+            "archive order has live authority or debt",
+        )?;
+        require(
+            match record.hold()? {
+                Hold::Cash(n) => n.micros() == 0,
+                Hold::Shares(n) => n.is_none(),
+            },
+            "archive order holds funds",
+        )?;
+        let next = self.historical.adjust(record, true)?;
+        let record = self
+            .orders
+            .remove(&id)
+            .ok_or(crate::Error::Invalid("unknown archive order"))?;
+        self.historical = next;
+        self.retired_through = self.retired_through.max(id);
+        Ok(record)
+    }
+    /// The adapter verifies the capsule identity and journal-derived hash first.
+    /// One temporary slot may exceed the strategy limit; no new insertion or
+    /// snapshot is allowed until detach_historical closes the transaction.
+    #[cfg(any(feature = "auto-strategy", test))]
+    pub fn attach_historical(&mut self, record: Record<Data>) -> Result<()> {
+        let id = record.core.risk().intent().id().get();
+        require(
+            self.historical.attached.is_none()
+                && id <= self.retired_through
+                && !self.orders.contains_key(&id)
+                && record.terminal()
+                && record.data.legacy_hold().is_none(),
+            "historical context identity",
+        )?;
+        self.ledger
+            .ledger(record.core.risk().intent().instrument())?;
+        let mut next = self.historical.adjust(&record, false)?;
+        next.attached = Some(id);
+        self.orders.insert(id, record);
+        self.historical = next;
+        Ok(())
+    }
+    #[cfg(any(feature = "auto-strategy", test))]
+    pub fn detach_historical(&mut self, id: u64) -> Result<Record<Data>> {
+        require(
+            self.historical.attached == Some(id),
+            "historical context close identity",
+        )?;
+        let record = self
+            .orders
+            .get(&id)
+            .ok_or(crate::Error::Invalid("missing historical context"))?;
+        require(record.terminal(), "historical context became active")?;
+        let mut next = self.historical.adjust(record, true)?;
+        next.attached = None;
+        let record = self
+            .orders
+            .remove(&id)
+            .ok_or(crate::Error::Invalid("missing historical context"))?;
+        self.historical = next;
+        Ok(record)
+    }
     pub fn insert(&mut self, order: Record<Data>) -> Result<()> {
+        require(
+            self.historical.attached.is_none(),
+            "historical context still attached",
+        )?;
         let intent = order.core.risk().intent();
         let id = intent.id().get();
         require(
@@ -200,7 +358,9 @@ impl<Data: Context> ExecutionAccount<Data> {
         let owner = self.orders.get(&id);
         require(
             owner.is_some()
-                || (id <= self.retired_through && self.ledger.trade(&fact.key).is_some()),
+                || (!self.historical.enabled
+                    && id <= self.retired_through
+                    && self.ledger.trade(&fact.key).is_some()),
             "missing execution owner",
         )?;
         require(
@@ -264,7 +424,12 @@ impl<Data: Context> ExecutionAccount<Data> {
         changed: Option<(u64, &Order)>,
         excluded: Option<u64>,
     ) -> Result<(i128, i128)> {
-        let (mut cash, mut shares) = (0i128, 0i128);
+        let (mut cash, mut shares) = (
+            self.historical.cash,
+            instrument
+                .and_then(|id| self.historical.shares.get(&id).copied())
+                .unwrap_or(0),
+        );
         for (&id, order) in &self.orders {
             if excluded == Some(id) {
                 continue;

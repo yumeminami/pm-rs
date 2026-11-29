@@ -114,15 +114,11 @@ impl Engine {
     }
     fn cancel_known(&mut self, route: Transport<'_>, id: u64) -> Result<()> {
         self.lookup(route, id)?;
-        let order = self
-            .account
-            .execution
-            .orders()
-            .get(&id)
-            .ok_or(Error::Invalid("unknown cancel order"))?;
-        if !order.terminal()
-            && pm_oms::apply(Some(order.state()), pm_oms::OrderEvent::CancelCommitted).is_ok()
-        {
+        let cancelable = self.read_order(id, |order| {
+            Ok(!order.terminal()
+                && pm_oms::apply(Some(order.state()), pm_oms::OrderEvent::CancelCommitted).is_ok())
+        })?;
+        if cancelable {
             self.cancel(route, id)?;
         }
         Ok(())
@@ -141,6 +137,21 @@ impl Engine {
             .find(eligible)
             .or_else(|| self.account.execution.orders().values().find(eligible))
             .map(|o| o.input.id);
+        #[cfg(feature = "auto-strategy")]
+        let next = {
+            let cold = self
+                .account
+                .history
+                .iter()
+                .flat_map(|h| h.reconcile.iter().copied())
+                .filter(|_| !cancel_all);
+            let ids: Vec<_> = next.into_iter().chain(cold).collect();
+            ids.iter()
+                .copied()
+                .filter(|id| *id > *last)
+                .min()
+                .or_else(|| ids.into_iter().min())
+        };
         if let Some(id) = next {
             *last = id;
             if cancel_all {
@@ -420,6 +431,8 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
     let mut last = 0;
     loop {
         engine.stop.check()?;
+        #[cfg(feature = "auto-strategy")]
+        engine.history.check()?;
         if let Some(work) = maintenance.as_mut() {
             work.advance(&mut engine)?;
         }

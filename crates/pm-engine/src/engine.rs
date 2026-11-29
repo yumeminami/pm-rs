@@ -34,6 +34,9 @@ mod automation_commands;
 mod automation_service;
 #[path = "clock_commands.rs"]
 mod clock_commands;
+#[cfg(feature = "auto-strategy")]
+#[path = "history_commands.rs"]
+mod history_commands;
 #[path = "maintenance.rs"]
 mod maintenance;
 #[path = "market_commands.rs"]
@@ -58,6 +61,8 @@ struct Control {
     reason: String,
 }
 struct Engine {
+    #[cfg(feature = "auto-strategy")]
+    history: crate::history::Cache,
     service_active: bool,
     stop: pm_journal::StopFence,
     directory: PathBuf,
@@ -73,6 +78,8 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    #[cfg(feature = "auto-strategy")]
+    History(Box<crate::history::Record>),
     #[cfg(feature = "auto-strategy")]
     Automation(Box<crate::automation::Record>),
     #[cfg(feature = "market-stream")]
@@ -134,7 +141,36 @@ fn apply_control(account: &mut Account, command: &Control) -> Result<()> {
     Ok(())
 }
 
+// The history adapter is absent from legacy feature builds. Both branches fold
+// through exactly the same account methods and never rebuild a send permit.
+macro_rules! fold_order {
+    ($account:expr, $cache:expr, $id:expr, $operation:expr) => {{
+        #[cfg(feature = "auto-strategy")]
+        {
+            $cache.with_order($account, $id, $operation)
+        }
+        #[cfg(not(feature = "auto-strategy"))]
+        {
+            ($operation)($account)
+        }
+    }};
+}
+
 impl Engine {
+    fn with_order<T>(
+        &mut self,
+        id: u64,
+        operation: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        #[cfg(feature = "auto-strategy")]
+        let lease = self.history.open(&mut self.account, id)?;
+        #[cfg(not(feature = "auto-strategy"))]
+        let _ = id;
+        let result = operation(self);
+        #[cfg(feature = "auto-strategy")]
+        self.history.close(&mut self.account, lease)?;
+        result
+    }
     fn initialize(dir: &Path, opening: Opening) -> Result<Self> {
         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
         let account = Account::new(opening.clone())?;
@@ -143,6 +179,8 @@ impl Engine {
         append(&mut writer, 515, &opening)?;
         commit(&mut writer)?;
         Ok(Self {
+            #[cfg(feature = "auto-strategy")]
+            history: crate::history::Cache::new(dir),
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -166,7 +204,11 @@ impl Engine {
         let mut imports: BTreeMap<u64, RawExecution> = BTreeMap::new();
         let mut reserved = None;
         #[cfg(feature = "auto-strategy")]
+        let mut history = crate::history::Cache::new(dir);
+        #[cfg(feature = "auto-strategy")]
         let mut automation_predecessor = None;
+        #[cfg(feature = "auto-strategy")]
+        let mut automation_encodings = crate::automation::DigestCache::default();
         while let Some(frame) = reader.next_record().map_err(|error| match error {
             pm_journal::FrameReadError::Io(kind) => Error::Io(kind.into()),
             _ => Error::Invalid("journal frame"),
@@ -237,14 +279,22 @@ impl Engine {
                 }
                 4 => {
                     let reply: Reply = parse(p)?;
-                    transport::validate_reply(a, &reply)?;
+                    fold_order!(a, history, reply.id, |a: &mut Account| {
+                        transport::validate_reply(a, &reply)
+                    })?;
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
                     #[cfg(feature = "auto-strategy")]
+                    ReconcileRecord::History(record) => history.replay(a, &record)?,
+                    #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::Automation(record) => {
-                        automation_predecessor =
-                            Some(a.replay_automation(&record, _resimulate, predecessor)?);
+                        automation_predecessor = Some(a.replay_automation(
+                            &record,
+                            _resimulate,
+                            predecessor,
+                            &mut automation_encodings,
+                        )?);
                     }
                     #[cfg(feature = "market-stream")]
                     ReconcileRecord::BookFeed(record) => a.apply_book_feed(&record)?,
@@ -265,42 +315,51 @@ impl Engine {
                     ReconcileRecord::Authorization(record) => a.apply_authorizations(&record)?,
                     ReconcileRecord::Balance(record) => a.apply_balances(&record)?,
                     ReconcileRecord::Execution(raw) => {
-                        a.plan_execution(frame.header.seq, &raw)?;
+                        fold_order!(a, history, raw.input()?.id, |a: &mut Account| a
+                            .plan_execution(frame.header.seq, &raw))?;
                         imports.insert(frame.header.seq, raw);
                     }
                 },
-                6 => a.apply_discovery(&parse(p)?)?,
+                6 => {
+                    let record: DiscoveryRecord = parse(p)?;
+                    fold_order!(a, history, record.id(), |a: &mut Account| a
+                        .apply_discovery(&record))?;
+                }
                 7 if a.opening.version >= 2 => {
                     let decision: ExecutionDecision = parse(p)?;
                     let raw = imports
                         .remove(&decision.evidence_seq)
                         .ok_or(Error::Invalid("unbound execution decision"))?;
-                    require(
-                        decision == a.plan_execution(decision.evidence_seq, &raw)?,
-                        "execution decision differs from evidence",
-                    )?;
-                    a.apply_execution_evidence(&decision, &raw)?;
+                    fold_order!(a, history, decision.input.id, |a: &mut Account| {
+                        require(
+                            decision == a.plan_execution(decision.evidence_seq, &raw)?,
+                            "execution decision differs from evidence",
+                        )?;
+                        a.apply_execution_evidence(&decision, &raw)
+                    })?;
                 }
                 5 | 7 => {
                     let observed: Observation = parse(p)?;
                     let reply = responses
                         .remove(&observed.response_seq)
                         .ok_or(Error::Invalid("duplicate or unbound observation"))?;
-                    let order = a
-                        .execution
-                        .orders()
-                        .get(&reply.id)
-                        .ok_or(Error::Invalid("unknown intent"))?;
-                    require(
-                        observed == wire::classify(observed.response_seq, &reply, order),
-                        "observation differs from evidence",
-                    )?;
-                    require(
-                        (frame.header.kind == 7)
-                            == (a.opening.version == 1 && observed.matched > order.matched()),
-                        "wrong observation kind",
-                    )?;
-                    a.observe(&observed)?;
+                    fold_order!(a, history, reply.id, |a: &mut Account| {
+                        let order = a
+                            .execution
+                            .orders()
+                            .get(&reply.id)
+                            .ok_or(Error::Invalid("unknown intent"))?;
+                        require(
+                            observed == wire::classify(observed.response_seq, &reply, order),
+                            "observation differs from evidence",
+                        )?;
+                        require(
+                            (frame.header.kind == 7)
+                                == (a.opening.version == 1 && observed.matched > order.matched()),
+                            "wrong observation kind",
+                        )?;
+                        a.observe(&observed)
+                    })?;
                 }
                 8 => {
                     let cancel = pm_journal::decode_cancel(p)?;
@@ -325,7 +384,11 @@ impl Engine {
                     order.transition(pm_oms::OrderEvent::CancelCommitted)?;
                 }
                 9 => match parse(p)? {
-                    ControlRecord::Order(control) => apply_control(a, &control)?,
+                    ControlRecord::Order(control) => {
+                        fold_order!(a, history, control.id, |a: &mut Account| apply_control(
+                            a, &control
+                        ))?
+                    }
                     ControlRecord::Runtime(record) => {
                         if record.after.action == crate::runtime_control::Action::CancelAllFinished
                         {
@@ -342,6 +405,8 @@ impl Engine {
         }
         drop(reader);
         let mut engine = Self {
+            #[cfg(feature = "auto-strategy")]
+            history,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -387,6 +452,11 @@ impl Engine {
     }
 
     fn record_observation(&mut self, seq: u64, reply: &Reply) -> Result<()> {
+        self.with_order(reply.id, |engine| {
+            engine.record_observation_resident(seq, reply)
+        })
+    }
+    fn record_observation_resident(&mut self, seq: u64, reply: &Reply) -> Result<()> {
         let order = self
             .account
             .execution
@@ -408,6 +478,9 @@ impl Engine {
         self.account.observe(&observed)
     }
     fn record_reply(&mut self, reply: Reply) -> Result<()> {
+        self.with_order(reply.id, |engine| engine.record_reply_resident(reply))
+    }
+    fn record_reply_resident(&mut self, reply: Reply) -> Result<()> {
         transport::validate_reply(&self.account, &reply)?;
         checkpoint("after-http")?;
         let seq = append(&mut self.writer, 4, &reply)?;
@@ -416,6 +489,11 @@ impl Engine {
         self.record_observation(seq, &reply)
     }
     fn record_execution(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
+        self.with_order(raw.input()?.id, |engine| {
+            engine.record_execution_resident(seq, raw)
+        })
+    }
+    fn record_execution_resident(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
         let decision = self.account.plan_execution(seq, raw)?;
         append(&mut self.writer, 7, &decision)?;
         commit(&mut self.writer)?;
@@ -428,6 +506,11 @@ impl Engine {
         self.import_raw_execution(raw)
     }
     fn import_raw_execution(&mut self, raw: RawExecution) -> Result<()> {
+        self.with_order(raw.input()?.id, |engine| {
+            engine.import_raw_execution_resident(raw)
+        })
+    }
+    fn import_raw_execution_resident(&mut self, raw: RawExecution) -> Result<()> {
         self.account.plan_execution(0, &raw)?;
         require(
             payload(&raw)?.len() <= 950_000,
@@ -440,6 +523,9 @@ impl Engine {
         self.record_execution(seq, &raw)
     }
     fn settle(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
+        self.with_order(id, |engine| engine.settle_resident(id, tx, config))
+    }
+    fn settle_resident(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
         require(
             self.account.opening.version >= 2,
             "receipt requires execution accounting",
@@ -473,12 +559,24 @@ impl Engine {
         self.apply_receipt(id, evidence)
     }
     fn apply_receipt(&mut self, id: u64, evidence: pm_venue::ReceiptEvidence) -> Result<()> {
+        self.with_order(id, |engine| engine.apply_receipt_resident(id, evidence))
+    }
+    fn apply_receipt_resident(
+        &mut self,
+        id: u64,
+        evidence: pm_venue::ReceiptEvidence,
+    ) -> Result<()> {
         let input = self.account.receipt_input(id, &evidence)?;
         let mut raw = RawExecution::new(serde_json::to_vec(&input)?)?;
         raw.receipt = Some(Box::new(evidence));
         self.import_raw_execution(raw)
     }
     fn record_discovery(&mut self, record: DiscoveryRecord) -> Result<()> {
+        self.with_order(record.id(), |engine| {
+            engine.record_discovery_resident(record)
+        })
+    }
+    fn record_discovery_resident(&mut self, record: DiscoveryRecord) -> Result<()> {
         let id = match &record {
             DiscoveryRecord::Start { id }
             | DiscoveryRecord::Page { id, .. }
@@ -491,6 +589,21 @@ impl Engine {
             .get(&id)
             .ok_or(Error::Invalid("unknown discovery order"))?;
         require(!order.unsigned, "unsigned order has no exchange evidence")?;
+        #[cfg(feature = "auto-strategy")]
+        if self.account.execution.historical_attached(id) {
+            if let DiscoveryRecord::Page { page, .. } = &record {
+                let mut discovery = order.discovery.clone();
+                // A rejected merge records an alarm without adding work. A
+                // valid merge must fit before its authoritative event commits.
+                if discovery.merge(page).is_ok() {
+                    self.account
+                        .history
+                        .as_ref()
+                        .ok_or(Error::Invalid("history not enabled"))?
+                        .check_receipts(id, &discovery)?;
+                }
+            }
+        }
         append(&mut self.writer, 6, &record)?;
         commit(&mut self.writer)?;
         checkpoint("after-discovery-commit")?;
@@ -504,14 +617,31 @@ impl Engine {
         self.record_discovery(DiscoveryRecord::Fault { id, message })?;
         Err(error)
     }
+    fn read_order<T>(
+        &mut self,
+        id: u64,
+        read: impl FnOnce(&crate::model::Order) -> Result<T>,
+    ) -> Result<T> {
+        self.with_order(id, |engine| {
+            read(
+                engine
+                    .account
+                    .execution
+                    .orders()
+                    .get(&id)
+                    .ok_or(Error::Invalid("unknown intent"))?,
+            )
+        })
+    }
     fn sync_trades(&mut self, id: u64, config: &Path, providers: &Path) -> Result<()> {
-        let order = self
-            .account
-            .execution
-            .orders()
-            .get(&id)
-            .ok_or(Error::Invalid("unknown discovery order"))?;
-        require(!order.unsigned, "unsigned order has no exchange evidence")?;
+        let (hash, instrument, side) = self.read_order(id, |order| {
+            require(!order.unsigned, "unsigned order has no exchange evidence")?;
+            require(
+                order.version >= 2 && order.receipt_source != Some(false),
+                "discovery requires signed receipt accounting",
+            )?;
+            Ok((order.hash, order.intent.instrument(), order.intent.side()))
+        })?;
         let client = transport::client(config)?;
         let credentials = client.credentials();
         require(
@@ -522,17 +652,11 @@ impl Engine {
             Transport::Authenticated(&client).validate(&self.account.opening)?;
         }
         self.refresh_clock(false)?;
-        let order = self
-            .account
-            .execution
-            .orders()
-            .get(&id)
-            .ok_or(Error::Invalid("unknown discovery order"))?;
-        require(
-            self.account.opening.version >= 2 && order.receipt_source != Some(false),
-            "discovery requires receipt accounting",
-        )?;
-        let (hash, instrument, side) = (order.hash, order.intent.instrument(), order.intent.side());
+        #[cfg(feature = "auto-strategy")]
+        if self.account.history.is_some() {
+            self.scan_history(instrument, &client)?;
+            return self.settle_discovered(id, providers);
+        }
         let expected = pm_venue::ExpectedOrder {
             hash,
             owner: credentials.owner(),
@@ -541,13 +665,12 @@ impl Engine {
             side,
         };
         self.record_discovery(DiscoveryRecord::Start { id })?;
-        let mut cursor = self
-            .account
-            .execution
-            .orders()
-            .get(&id)
-            .and_then(|o| o.discovery.cursor.clone())
-            .ok_or(Error::Invalid("discovery start cursor"))?;
+        let mut cursor = self.read_order(id, |o| {
+            o.discovery
+                .cursor
+                .clone()
+                .ok_or(Error::Invalid("discovery start cursor"))
+        })?;
         let mut visited = std::collections::BTreeSet::new();
         for _ in 0..16 {
             if !visited.insert(cursor.clone()) {
@@ -570,13 +693,7 @@ impl Engine {
                 page: Box::new(page),
             })?;
             checkpoint("after-discovery-page-commit")?;
-            if self
-                .account
-                .execution
-                .orders()
-                .get(&id)
-                .is_some_and(|o| o.discovery.error.is_some())
-            {
+            if self.read_order(id, |o| Ok(o.discovery.error.is_some()))? {
                 return Err(Error::Invalid("discovery conflict; placements held"));
             }
             match next {
@@ -584,16 +701,14 @@ impl Engine {
                 None => break,
             }
         }
-        let order = self
-            .account
-            .execution
-            .orders()
-            .get(&id)
-            .ok_or(Error::Invalid("discovery order"))?;
-        if order.discovery.cursor.is_some() {
+        let incomplete = self.read_order(id, |o| Ok(o.discovery.cursor.is_some()))?;
+        if incomplete {
             return self.discovery_fault(id, Error::Invalid("trade scan page bound"));
         }
-        let transactions = order.discovery.transactions();
+        self.settle_discovered(id, providers)
+    }
+    fn settle_discovered(&mut self, id: u64, providers: &Path) -> Result<()> {
+        let transactions = self.read_order(id, |o| Ok(o.discovery.transactions()))?;
         let overflow = transactions.len() > 16;
         let mut unavailable = None;
         for transaction in transactions.into_iter().take(16) {
@@ -820,6 +935,9 @@ impl Engine {
         self.stop.check().map_err(Error::Stop)
     }
     fn lookup(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
+        self.with_order(id, |engine| engine.lookup_resident(transport, id))
+    }
+    fn lookup_resident(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
         transport.validate(&self.account.opening)?;
         let order = self
             .account
@@ -834,6 +952,18 @@ impl Engine {
     }
     fn recover(&mut self, transport: Transport<'_>) -> Result<()> {
         transport.validate(&self.account.opening)?;
+        #[cfg(feature = "auto-strategy")]
+        {
+            let cold: Vec<_> = self
+                .account
+                .history
+                .iter()
+                .flat_map(|h| h.reconcile.iter().copied())
+                .collect();
+            for id in cold {
+                self.lookup(transport, id)?;
+            }
+        }
         let ids: Vec<_> = self
             .account
             .execution
@@ -873,6 +1003,9 @@ impl Engine {
         Ok(())
     }
     fn cancel(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
+        self.with_order(id, |engine| engine.cancel_resident(transport, id))
+    }
+    fn cancel_resident(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
         transport.validate(&self.account.opening)?;
         let order = self
             .account
@@ -930,6 +1063,9 @@ impl Engine {
         self.lookup(transport, id)
     }
     fn control(&mut self, control: Control) -> Result<()> {
+        self.with_order(control.id, |engine| engine.control_resident(control))
+    }
+    fn control_resident(&mut self, control: Control) -> Result<()> {
         append(&mut self.writer, 9, &control)?;
         checkpoint("before-control-commit")?;
         commit(&mut self.writer)?;

@@ -260,3 +260,95 @@ pub(crate) fn parse_trade_batch(
     let page = decode(body)?;
     expected.iter().map(|order| project(&page, order)).collect()
 }
+
+fn allocation(row: &Row, hash: &str, a: Allocation<'_>) -> Result<crate::TradeAllocation> {
+    require(a.owner.is_empty() || ascii_id(a.owner), "allocation owner")?;
+    let expected = ExpectedOrder {
+        hash: bytes(hash)?,
+        owner: a.owner,
+        wallet: bytes(a.wallet)?,
+        instrument: InstrumentId::from_decimal_str(a.instrument)
+            .map_err(|_| Error::Field("allocation asset"))?,
+        side: match a.side {
+            "BUY" => Side::Buy,
+            "SELL" => Side::Sell,
+            _ => return Err(Error::Field("allocation side")),
+        },
+    };
+    let owner_sha256 = pm_codec::sha256(a.owner.as_bytes());
+    let f = normalize(row, a, &expected)?;
+    Ok(crate::TradeAllocation {
+        order_hash: f.order_hash,
+        owner_sha256,
+        wallet: expected.wallet,
+        instrument: f.instrument.bytes(),
+        buy: f.side == Side::Buy,
+        trade: crate::DiscoveredTrade {
+            trade_id: f.trade_id,
+            transaction: f.transaction,
+            quantity_micros: f.quantity.micros(),
+            price_pips: f.price.pips(),
+            match_time: f.match_time.seconds(),
+            stage: match f.settlement {
+                Settlement::Provisional => crate::TradeStage::Pending,
+                Settlement::Final => crate::TradeStage::Confirmed,
+                Settlement::Reversed => crate::TradeStage::Failed,
+            },
+        },
+    })
+}
+pub(crate) fn asset_allocations(
+    body: &[u8],
+) -> Result<(Vec<crate::TradeAllocation>, Option<String>)> {
+    let page = decode(body)?;
+    let mut all = Vec::new();
+    for row in &page.data {
+        require(row.maker_orders.len() <= MAX_ROWS, "maker allocation bound")?;
+        match row.trader_side.as_str() {
+            "TAKER" => all.push(allocation(
+                row,
+                &row.taker_order_id,
+                Allocation {
+                    owner: &row.owner,
+                    wallet: &row.maker_address,
+                    instrument: &row.asset_id,
+                    side: &row.side,
+                    quantity: &row.size,
+                    price: &row.price,
+                    fee_rate: row.fee_rate_bps.as_deref(),
+                },
+            )?),
+            "MAKER" => {
+                require(
+                    all.len().saturating_add(row.maker_orders.len())
+                        <= crate::ASSET_ALLOCATION_LIMIT,
+                    "asset allocation bound",
+                )?;
+                for m in &row.maker_orders {
+                    all.push(allocation(
+                        row,
+                        &m.order_id,
+                        Allocation {
+                            owner: &m.owner,
+                            wallet: &m.maker_address,
+                            instrument: &m.asset_id,
+                            side: &m.side,
+                            quantity: &m.matched_amount,
+                            price: &m.price,
+                            fee_rate: m.fee_rate_bps.as_deref(),
+                        },
+                    )?);
+                }
+            }
+            _ => return Err(Error::Field("trader side")),
+        }
+        require(
+            all.len() <= crate::ASSET_ALLOCATION_LIMIT,
+            "asset allocation bound",
+        )?;
+    }
+    Ok((
+        all,
+        (page.next_cursor != "LTE=").then_some(page.next_cursor),
+    ))
+}

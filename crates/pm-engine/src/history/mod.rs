@@ -1,0 +1,299 @@
+//! Journal-derived authenticated order history. See AUTHENTICATED_HISTORY.md.
+//! Cache bytes never grant POST authority; every financial mutation uses the
+//! original managed order and the same execution account before detaching it.
+mod entry;
+mod pages;
+mod state;
+use crate::{history_store::Store, model::Account, require, Error, Result};
+use entry::Entry;
+use serde::{Deserialize, Serialize};
+pub(crate) use state::{Scope, State};
+use std::path::Path;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Record {
+    pub history_version: u8,
+    pub event: Event,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "history", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Event {
+    Enable,
+    Retire {
+        id: u64,
+        digest: [u8; 32],
+    },
+    Begin {
+        token: [u8; 32],
+    },
+    Page {
+        generation: u64,
+        page: Box<pm_venue::AssetPage>,
+    },
+    Fault {
+        token: [u8; 32],
+        generation: u64,
+        message: String,
+    },
+}
+pub(crate) struct Cache {
+    store: Store,
+    poisoned: bool,
+}
+pub(crate) struct Lease {
+    entry: Entry,
+    hash: [u8; 32],
+}
+struct Update {
+    old: Option<[u8; 32]>,
+    entry: Entry,
+}
+pub(crate) struct Plan {
+    account: Account,
+    updates: Vec<Update>,
+}
+fn key_id(id: u64) -> [u8; 32] {
+    pm_codec::sha256(&[b"authenticated-order-id-v1".as_slice(), &id.to_le_bytes()].concat())
+}
+fn key_hash(hash: [u8; 32]) -> [u8; 32] {
+    pm_codec::sha256(&[b"authenticated-order-hash-v1".as_slice(), &hash].concat())
+}
+fn state(account: &mut Account) -> Result<&mut State> {
+    account
+        .history
+        .as_mut()
+        .ok_or(Error::Invalid("history not enabled"))
+}
+fn metadata(account: &Account, id: u64) -> Result<Option<serde_json::Value>> {
+    account
+        .automation
+        .as_ref()
+        .map(|s| s.history_metadata(id))
+        .transpose()
+        .map(Option::flatten)
+}
+impl Cache {
+    pub fn new(path: &Path) -> Self {
+        Self {
+            store: Store::authenticated(path),
+            poisoned: false,
+        }
+    }
+    pub fn check(&self) -> Result<()> {
+        require(!self.poisoned, "authenticated history cache poisoned")?;
+        self.store.check()
+    }
+    fn get(&mut self, key: [u8; 32]) -> Result<Option<Lease>> {
+        self.check()?;
+        let Some(bytes) = self.store.get(key)? else {
+            return Ok(None);
+        };
+        let entry = match serde_json::from_slice::<Entry>(&bytes) {
+            Ok(e) => e,
+            Err(error) => {
+                self.poisoned = true;
+                return Err(error.into());
+            }
+        };
+        Ok(Some(Lease {
+            entry,
+            hash: pm_codec::sha256(&bytes),
+        }))
+    }
+    pub fn open(&mut self, account: &mut Account, id: u64) -> Result<Option<Lease>> {
+        self.check()?;
+        if account.execution.orders().contains_key(&id) {
+            return Ok(None);
+        }
+        require(account.history.is_some(), "unknown intent")?;
+        let lease = self
+            .get(key_id(id))?
+            .ok_or(Error::Invalid("unknown historical intent"))?;
+        require(lease.entry.input.id == id, "historical key identity")?;
+        self.store
+            .check_append_capacity(&[key_id(id), key_hash(lease.entry.hash)], 1)?;
+        account
+            .execution
+            .attach_historical(lease.entry.restore(account)?)?;
+        Ok(Some(lease))
+    }
+    pub fn close(&mut self, account: &mut Account, lease: Option<Lease>) -> Result<()> {
+        let Some(lease) = lease else {
+            return Ok(());
+        };
+        // Any failure after attachment prevents this owner from doing more work.
+        self.poisoned = true;
+        let order = account.execution.detach_historical(lease.entry.input.id)?;
+        let entry = Entry::capture(&order, lease.entry.strategy)?;
+        if entry.digest()? != lease.hash {
+            let mut next = state(account)?.clone();
+            next.revise(&order, entry.digest()?, false)?;
+            self.publish(Update {
+                old: Some(lease.hash),
+                entry,
+            })?;
+            *state(account)? = next;
+        }
+        self.poisoned = false;
+        Ok(())
+    }
+    pub fn with_order<T>(
+        &mut self,
+        account: &mut Account,
+        id: u64,
+        operation: impl FnOnce(&mut Account) -> Result<T>,
+    ) -> Result<T> {
+        let lease = self.open(account, id)?;
+        let result = operation(account);
+        self.close(account, lease)?;
+        result
+    }
+    pub fn retire_event(&self, account: &Account, id: u64) -> Result<Event> {
+        let order = account
+            .execution
+            .orders()
+            .get(&id)
+            .ok_or(Error::Invalid("unknown archive order"))?;
+        Ok(Event::Retire {
+            id,
+            digest: Entry::capture(order, metadata(account, id)?)?.digest()?,
+        })
+    }
+    fn publish(&mut self, update: Update) -> Result<()> {
+        let keys = [key_id(update.entry.input.id), key_hash(update.entry.hash)];
+        let bytes = update.entry.bytes()?;
+        let prepared = match update.old {
+            Some(old) => self.store.replace(&keys, old, bytes)?,
+            None => self.store.prepare(&keys, bytes)?,
+        };
+        self.store.publish(prepared)
+    }
+    pub fn plan(&mut self, account: &Account, record: &Record) -> Result<Plan> {
+        self.check()?;
+        require(record.history_version == 1, "history record version")?;
+        let mut next = account.automation_snapshot()?;
+        let updates = self.preview(&mut next, &record.event)?;
+        let keys: Vec<_> = updates
+            .iter()
+            .flat_map(|u| [key_id(u.entry.input.id), key_hash(u.entry.hash)])
+            .collect();
+        self.store.check_append_capacity(
+            &keys,
+            u64::try_from(updates.len()).map_err(|_| Error::Invalid("history updates"))?,
+        )?;
+        for update in &updates {
+            let keys = [key_id(update.entry.input.id), key_hash(update.entry.hash)];
+            // Discarded preparations validate every value and previous index
+            // before the authoritative event can commit. Publication prepares
+            // again at successive revisions; only the owner can advance them.
+            match update.old {
+                Some(old) => {
+                    self.store.replace(&keys, old, update.entry.bytes()?)?;
+                }
+                None => {
+                    self.store.prepare(&keys, update.entry.bytes()?)?;
+                }
+            }
+        }
+        Ok(Plan {
+            account: next,
+            updates,
+        })
+    }
+    pub fn commit(&mut self, account: &mut Account, plan: Plan) -> Result<()> {
+        self.check()?;
+        self.poisoned = true;
+        for update in plan.updates {
+            self.publish(update)?;
+        }
+        *account = plan.account;
+        self.poisoned = false;
+        Ok(())
+    }
+    pub fn replay(&mut self, account: &mut Account, record: &Record) -> Result<()> {
+        let plan = self.plan(account, record)?;
+        self.commit(account, plan)
+    }
+    fn preview(&mut self, account: &mut Account, event: &Event) -> Result<Vec<Update>> {
+        match event {
+            Event::Enable => {
+                require(
+                    account.history.is_none()
+                        && account.automation.is_some()
+                        && account
+                            .execution
+                            .orders()
+                            .values()
+                            .all(|o| o.receipt_source != Some(false)),
+                    "history enrollment",
+                )?;
+                let mut next = State::default();
+                for id in account.instrument_ids() {
+                    next.scopes.insert(id, Scope::default());
+                }
+                for order in account.execution.orders_mut() {
+                    if !order.unsigned {
+                        let token = order.intent.instrument();
+                        next.signed(token, next.next_generation(token)?);
+                    }
+                    // A new full asset scan takes over unfinished pagination.
+                    // Known trades/receipts are retained; all scopes begin held.
+                    order.discovery.cursor = None;
+                }
+                account.history = Some(next);
+            }
+            Event::Retire { id, digest } => {
+                state(account)?;
+                let order = account
+                    .execution
+                    .orders()
+                    .get(id)
+                    .ok_or(Error::Invalid("unknown archive order"))?;
+                let entry = Entry::capture(order, metadata(account, *id)?)?;
+                require(entry.digest()? == *digest, "archive context differs")?;
+                entry.restore(account)?;
+                require(
+                    self.get(key_id(*id))?.is_none() && self.get(key_hash(entry.hash))?.is_none(),
+                    "duplicate historical identity",
+                )?;
+                let order = account.execution.archive_terminal(*id)?;
+                state(account)?.revise(&order, *digest, true)?;
+                if let Some(s) = &mut account.automation {
+                    s.retire_metadata(*id);
+                }
+                return Ok(vec![Update { old: None, entry }]);
+            }
+            Event::Begin { token } => {
+                let token = pm_types::InstrumentId::new(*token)?;
+                account.instrument(token)?;
+                let scope = state(account)?.scopes.entry(token).or_default();
+                scope.cursor = Some("MA==".into());
+                scope.scan_generation = scope.generation;
+                scope.error = None;
+            }
+            Event::Fault {
+                token,
+                generation,
+                message,
+            } => {
+                let token = pm_types::InstrumentId::new(*token)?;
+                let scope = state(account)?
+                    .scopes
+                    .get_mut(&token)
+                    .ok_or(Error::Invalid("unknown history scan"))?;
+                require(
+                    *generation == scope.scan_generation
+                        && !message.is_empty()
+                        && message.len() <= 128,
+                    "historical scan fault binding",
+                )?;
+                scope.error = Some(message.clone());
+            }
+            Event::Page { generation, page } => {
+                return self.preview_page(account, *generation, page)
+            }
+        }
+        Ok(Vec::new())
+    }
+}

@@ -1,0 +1,107 @@
+//! Bounded owner state: cold reservations stay in the execution account.
+//! Durable cursor state is not process-local scan freshness or send authority.
+use crate::{model::Order, require, Error, Result};
+use pm_types::InstrumentId;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Default, Serialize)]
+pub(crate) struct Scope {
+    pub generation: u64,
+    pub scan_generation: u64,
+    pub completed: Option<u64>,
+    pub cursor: Option<String>,
+    pub error: Option<String>,
+}
+#[derive(Clone, Default)]
+pub(crate) struct State {
+    pub retired: u64,
+    pub revision: u64,
+    pub digest: [u8; 32],
+    pub scopes: BTreeMap<InstrumentId, Scope>,
+    pub receipts: BTreeSet<(u64, [u8; 32])>,
+    pub reconcile: BTreeSet<u64>,
+}
+impl State {
+    pub fn view(&self) -> serde_json::Value {
+        let scopes: Vec<_> = self
+            .scopes
+            .iter()
+            .map(|(id, scope)| (id.bytes(), scope))
+            .collect();
+        serde_json::json!({"version":1,"retired_orders":self.retired,"revision":self.revision,
+            "digest":self.digest,"scopes":scopes,"pending_receipts":self.receipts,
+            "reconcile":self.reconcile})
+    }
+    pub fn pending(&self) -> bool {
+        self.scopes
+            .values()
+            .any(|s| s.cursor.is_some() || s.error.is_some() || s.completed != Some(s.generation))
+    }
+    pub fn next_generation(&self, id: InstrumentId) -> Result<u64> {
+        self.scopes
+            .get(&id)
+            .map_or(0, |s| s.generation)
+            .checked_add(1)
+            .ok_or(Error::Invalid("history scope generation exhausted"))
+    }
+    pub fn signed(&mut self, id: InstrumentId, generation: u64) {
+        self.scopes.entry(id).or_default().generation = generation;
+    }
+    pub fn check_receipts(
+        &self,
+        id: u64,
+        discovery: &crate::discovery::DiscoveryState,
+    ) -> Result<()> {
+        let other = self
+            .receipts
+            .iter()
+            .filter(|(owner, _)| *owner != id)
+            .count();
+        require(
+            other
+                .checked_add(discovery.transactions().len())
+                .is_some_and(|n| n <= 4096),
+            "historical pending work capacity",
+        )
+    }
+    pub(super) fn revise(&mut self, order: &Order, hash: [u8; 32], retired: bool) -> Result<()> {
+        let mut next = self.clone();
+        next.revision = next
+            .revision
+            .checked_add(1)
+            .ok_or(Error::Invalid("history revision exhausted"))?;
+        if retired {
+            next.retired = next
+                .retired
+                .checked_add(1)
+                .ok_or(Error::Invalid("history order count"))?;
+        }
+        let id = order.input.id;
+        next.digest = pm_codec::sha256(&serde_json::to_vec(&(
+            "authenticated-history-v1",
+            self.digest,
+            next.revision,
+            id,
+            hash,
+        ))?);
+        next.receipts.retain(|(owner, _)| *owner != id);
+        next.receipts.extend(
+            order
+                .discovery
+                .transactions()
+                .into_iter()
+                .map(|tx| (id, tx)),
+        );
+        next.reconcile.remove(&id);
+        if order.core().risk().needs_reconcile() {
+            next.reconcile.insert(id);
+        }
+        require(
+            next.receipts.len() <= 4096 && next.reconcile.len() <= 4096,
+            "historical pending work capacity",
+        )?;
+        *self = next;
+        Ok(())
+    }
+}

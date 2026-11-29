@@ -90,6 +90,37 @@ fn snapshot(account: &ExecutionAccount<Data>) -> Snapshot {
         trades: account.book().trades().map(|(k, t)| (*k, *t)).collect(),
     }
 }
+#[test]
+fn historical_late_debt_uses_shared_funds_without_consuming_resident_capacity() {
+    let mut a = account(10_000_000, 0, 1);
+    a.insert(order(1, 1, Side::Buy)).unwrap();
+    a.order_mut(&1).unwrap().cancel_confirmed().unwrap();
+    let cold = a.archive_terminal(1).unwrap();
+    assert_eq!(a.historical_orders(), 1);
+    a.insert(order(2, 2, Side::Buy)).unwrap();
+    assert_eq!(a.available(token(1)).unwrap().0, 8_000_000);
+    a.attach_historical(cold).unwrap();
+    assert!(a.insert(order(3, 1, Side::Buy)).is_err());
+    #[cfg(feature = "auto-strategy")]
+    assert!(a.snapshot_with(|d| Ok(d.clone())).is_err());
+    a.order_mut(&1).unwrap().discovery.quantity = 5_000_000;
+    let cold = a.detach_historical(1).unwrap();
+    assert_eq!(a.orders().len(), 1);
+    assert_eq!(a.available(token(2)).unwrap().0, 6_000_000);
+    assert!(a.historical_pending());
+    a.attach_historical(cold).unwrap();
+    a.observe(fact(1, Settlement::Final)).unwrap();
+    let cold = a.detach_historical(1).unwrap();
+    assert!(!a.historical_pending());
+    assert_eq!(a.available(token(2)).unwrap().0, 6_000_000);
+    assert_eq!(a.book().cash().unwrap().micros(), 8_000_000);
+    a.attach_historical(cold).unwrap();
+    a.observe(fact(1, Settlement::Final)).unwrap();
+    a.detach_historical(1).unwrap();
+    assert_eq!(a.book().cash().unwrap().micros(), 8_000_000);
+    assert!(a.observe(fact(1, Settlement::Final)).is_err());
+    assert!(a.insert(order(1, 1, Side::Buy)).is_err());
+}
 
 #[test]
 fn rejection_or_changed_execution_cannot_publish_either_half() {

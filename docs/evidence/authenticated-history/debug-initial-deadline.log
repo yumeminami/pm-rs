@@ -1,0 +1,16 @@
+{"history_posts": 50, "resident": 51, "retired": 0, "elapsed_s": 18.65}
+{"history_posts": 100, "resident": 101, "retired": 0, "elapsed_s": 36.97}
+{"history_posts": 150, "resident": 151, "retired": 0, "elapsed_s": 54.33}
+{"history_posts": 200, "resident": 201, "retired": 0, "elapsed_s": 74.06}
+{"history_posts": 250, "resident": 251, "retired": 0, "elapsed_s": 95.8}
+{"history_posts": 300, "resident": 237, "retired": 64, "elapsed_s": 117.07}
+{"history_posts": 350, "resident": 255, "retired": 96, "elapsed_s": 137.66}
+{"history_posts": 400, "resident": 241, "retired": 160, "elapsed_s": 159.07}
+{"history_posts": 450, "resident": 227, "retired": 224, "elapsed_s": 181.12}
+{"history_posts": 500, "resident": 245, "retired": 256, "elapsed_s": 202.95}
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 322, in <module>
+    a.output.with_suffix('.late-held.json').write_text(json.dumps(dict(counts=counts,state=state),indent=2))
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 238, in start_service
+    assert ready.select(60 if a.history else 10),'service ready deadline'
+AssertionError: service ready deadline

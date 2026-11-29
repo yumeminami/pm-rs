@@ -1,0 +1,47 @@
+{
+  "engine_sha256": "4684c6b84cbcefb1f9cace52c1e9e1177b74ace729cbe9c6ce696f650b7258bf",
+  "counts": {
+    "post": 520,
+    "get": 520,
+    "delete": 0,
+    "receipts": 6,
+    "sdk": 520,
+    "pages": 974
+  },
+  "continuous_authenticated_service": true,
+  "history_capacity_scenario": true,
+  "history": {
+    "lifetime_signed_orders": 520,
+    "maximum_resident_orders": 256,
+    "retired_orders": 288,
+    "archived_late_hold_micros": 816384,
+    "archived_receipt_exactly_once": true,
+    "history_restart_pending": true,
+    "capacity_elapsed_seconds": 181.44,
+    "cold_cli_sync_replays": true
+  },
+  "ready_seconds": [
+    0.037,
+    2.54
+  ],
+  "automatic_cycle": false,
+  "real_window_rollover": false,
+  "metadata_checked": false,
+  "shared_hold_micros": 816384,
+  "cash_micros": 9196000,
+  "cash_fees_micros": 4000,
+  "inventories": [
+    1000000,
+    1000000
+  ],
+  "disconnect_before_prepared": false,
+  "disconnect_cancels": false,
+  "reconnect_resnapshots": false,
+  "pause_holds_until_evidence": false,
+  "restart_paused_without_resend": true,
+  "startup_extra_hold_micros": 0,
+  "offline_resimulation": true,
+  "old_reader_refused": true,
+  "reference_secrets_absent_from_journal": true,
+  "production_placement_qualified": false
+}

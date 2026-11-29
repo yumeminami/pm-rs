@@ -16,6 +16,11 @@ mod control_socket;
 mod discovery;
 mod engine;
 mod executions;
+#[cfg(feature = "auto-strategy")]
+mod history;
+#[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
+#[path = "paired/archive_store.rs"]
+mod history_store;
 mod identity;
 mod instruments;
 mod markets;

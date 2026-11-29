@@ -1,5 +1,9 @@
 # SHA-256 recovery change: improvement, history gate still open
 
+This is the result at `6655da7`. The subsequent
+[encoding-cache and service results](../recovery-encoding/README.md) close the
+local Debug history gate; the failed measurements below remain unchanged.
+
 The codec and HMAC wrapper reuse the already locked RustCrypto SHA-256 0.11.2
 and HMAC 0.13.0. No digest, signing protocol, journal format, compiler profile,
 capacity or 60-second recovery budget changes. The dependency gate passes at

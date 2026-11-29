@@ -1,0 +1,79 @@
+{
+  "status": "incomplete_do_not_count_as_qualified_history",
+  "base_commit": "92f0e29b966a9b769e2bf8184a4d0c1ce197862c",
+  "worktree": "uncommitted",
+  "host": {
+    "os": "macOS 27.2 (26B118)",
+    "architecture": "arm64",
+    "hardware": "Mac16,12",
+    "memory_bytes": 17179869184,
+    "rust": "1.93.0"
+  },
+  "checks": {
+    "debug_auto_strategy_library": {
+      "passed": 123,
+      "reported_failure": false,
+      "log_sha256": "58a50fddc03aa449cd1825479d8bb05d7af36fdfd5d81a8e1205ada9be7ff6ea"
+    },
+    "release_workspace_all_feature_library_binary": {
+      "passed": 243,
+      "reported_failure": false,
+      "log_sha256": "749bee0a7a2cdc587e44326586bddc1d190c4a8ea5c5a9b4b4758f32cadd3079"
+    },
+    "debug_default_workspace_library_binary": {
+      "passed": 145,
+      "reported_failure": false,
+      "log_sha256": "46898646a5687f92c5638ac74f094e7861a69cf6b62de7a420a8410209d21239"
+    },
+    "risk_and_oms": {
+      "passed": 56,
+      "reported_failure": false,
+      "log_sha256": "42dcfcaa3ef60f4cb189a3738ada6c03722e94da29a229b2dcc224c4cb91045a"
+    },
+    "venue": {
+      "passed": 53,
+      "reported_failure": false,
+      "log_sha256": "2ad2b46800b1c031fa4db7e2ae36b2bf4962dbb26b4c0d5648894397f1b1b90b"
+    },
+    "default_independent_process": {
+      "passed": 73,
+      "reported_failure": false,
+      "log_sha256": "1eec4653483d97fef322b1b2832cb7041dae0304cec27edd9337bb1dbd804103"
+    }
+  },
+  "lint_and_static": {
+    "all_feature_clippy": true,
+    "default_clippy": true,
+    "core_purity_and_layers": true,
+    "production_lints_debug_and_release": [
+      "pm-risk",
+      "pm-oms",
+      "pm-engine"
+    ]
+  },
+  "debug_service_before_restart": {
+    "automatic_signed_posts": 520,
+    "independent_sdk_verifications": 520,
+    "resident_orders": 233,
+    "retired_orders": 288,
+    "historical_pending_receipts": 2,
+    "cash_micros": 10000000,
+    "ledger_available_cash_micros": 9183616,
+    "live_placement_qualified": false
+  },
+  "failed_gate": {
+    "operation": "SIGKILL restart after 520 automatic signed orders",
+    "profile": "debug",
+    "ready_deadline_seconds": 60,
+    "result": "deadline_exceeded",
+    "final_receipt_booking_and_offline_resimulation": "not_reached"
+  },
+  "release_capacity_service": "not_run_after_serial_debug_gate_failed",
+  "linux_ci": "configuration_added_not_executed",
+  "diagnostic_followup": "Optional --retain-account now preserves the stopped pre-restart journal; this diagnostic addition has only been syntax checked.",
+  "binaries": {
+    "debug": "4f7368a38e9d0e8fd9c72d79dd1b6efd2971640bdeb4f52b4d8960b959e20237",
+    "release": "935eb1088c2be929866c3fc4c5a9a1eed4c8791c1f7ef8470b82504468ed7db7"
+  },
+  "core_checkpoint_commit": "17f1c327067437426597ac3567a38eafaf24e219"
+}

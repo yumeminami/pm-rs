@@ -8,6 +8,10 @@ use super::*;
 use crate::strategy_runtime::config::{Config, Leg, Market, Params, Symbol};
 #[path = "automation_cycle_tests.rs"]
 mod cycle_tests;
+#[path = "automation_digest_tests.rs"]
+mod digest_tests;
+#[path = "authenticated_history_tests.rs"]
+mod history_tests;
 #[path = "automation_stream_tests.rs"]
 mod stream_tests;
 
@@ -327,6 +331,7 @@ fn adjacent_replay_still_rejects_a_false_predecessor_without_publishing() {
         let (_dir, mut e) = super::super::tests::portfolio::ready();
         seed(&mut e, false);
         let mut predecessor = None;
+        let mut encodings = crate::automation::DigestCache::default();
         for i in 0..2 {
             let (_, mut record) = e
                 .account
@@ -339,7 +344,7 @@ fn adjacent_replay_still_rejects_a_false_predecessor_without_publishing() {
             if i == 0 {
                 predecessor = Some(
                     e.account
-                        .replay_automation(&record, resimulate, None)
+                        .replay_automation(&record, resimulate, None, &mut encodings)
                         .unwrap(),
                 );
             } else {
@@ -347,7 +352,7 @@ fn adjacent_replay_still_rejects_a_false_predecessor_without_publishing() {
                 record.before = [0; 32];
                 assert!(e
                     .account
-                    .replay_automation(&record, resimulate, predecessor.take())
+                    .replay_automation(&record, resimulate, predecessor.take(), &mut encodings)
                     .is_err());
                 assert_eq!(e.account.automation_digest().unwrap(), before);
             }

@@ -17,6 +17,30 @@ permissions:
   contents: read
 
 jobs:
+  authenticated-strategy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Prepare offline signature oracle
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pm-auto-sdk"
+          "$RUNNER_TEMP/pm-auto-sdk/bin/pip" install polymarket-client==0.20.1 eth-account==0.13.7 eth-abi==5.2.0 eth-utils==5.3.1
+      - name: Freeze pre-history reader in a separate build directory
+        run: |
+          mkdir "$RUNNER_TEMP/pm-auto-legacy"
+          git archive 92f0e29b966a9b769e2bf8184a4d0c1ce197862c | tar -x -C "$RUNNER_TEMP/pm-auto-legacy"
+          cd "$RUNNER_TEMP/pm-auto-legacy"
+          CARGO_TARGET_DIR="$RUNNER_TEMP/pm-auto-legacy-target" cargo build -p pm-engine --features auto-strategy --locked
+      - name: Authenticated automatic orders, late fills and restart
+        env:
+          PM_AUTO_LEGACY_ENGINE: ${{ runner.temp }}/pm-auto-legacy-target/debug/pm-engine
+          PM_AUTO_SDK_PYTHON: ${{ runner.temp }}/pm-auto-sdk/bin/python
+        run: bash scripts/ci_auto.sh
   ci:
     runs-on: ubuntu-latest
     # The serial debug/release/crash matrix includes full-history archive replay.

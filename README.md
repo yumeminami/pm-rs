@@ -15,6 +15,12 @@ receipts and refreshes balances and wallet authorization while the service runs.
 Due orders with the same asset and cursor now share one authenticated trade-page
 read, while retaining per-order validation, late-fill holds and scan freshness.
 [Shared reads and remaining history limits](docs/AUTHENTICATED_DISCOVERY_BATCHES.md).
+History-enabled automatic accounts now retain verified terminal order contexts
+outside the resident map and discover late fills through asset-scoped scans.
+Local Debug and Release acceptance each covers 520 signed orders, crash recovery,
+archived late receipts and exactly-once accounting. Instrument/execution retention,
+sustained operation and live qualification remain open.
+[Authenticated history and acceptance evidence](docs/evidence/authenticated-history/README.md).
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.
 The experimental `paper` feature connects public inputs to conservative/optimistic

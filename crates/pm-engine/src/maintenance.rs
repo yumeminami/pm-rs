@@ -10,6 +10,9 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+#[cfg(feature = "auto-strategy")]
+#[path = "maintenance_history.rs"]
+mod history;
 #[path = "maintenance_pages.rs"]
 mod pages;
 #[cfg(test)]
@@ -40,6 +43,10 @@ struct Scan {
     visited: BTreeSet<String>,
 }
 pub(super) struct Maintenance {
+    #[cfg(feature = "auto-strategy")]
+    asset_scans: BTreeMap<InstrumentId, history::AssetScan>,
+    #[cfg(feature = "auto-strategy")]
+    last_asset: Option<InstrumentId>,
     worker: Worker,
     config: Config,
     lanes: VecDeque<Lane>,
@@ -155,7 +162,15 @@ impl Maintenance {
             }
         }
         let now = Instant::now();
+        #[cfg(feature = "auto-strategy")]
+        if engine.account.automation.is_some() {
+            engine.enable_history()?;
+        }
         Ok(Self {
+            #[cfg(feature = "auto-strategy")]
+            asset_scans: BTreeMap::new(),
+            #[cfg(feature = "auto-strategy")]
+            last_asset: None,
             worker: Worker::new(sources)?,
             config,
             lanes: [
@@ -179,6 +194,10 @@ impl Maintenance {
         })
     }
     pub(super) fn fresh(&self, account: &Account) -> bool {
+        #[cfg(feature = "auto-strategy")]
+        if account.history.is_some() {
+            return self.assets_fresh(account);
+        }
         account
             .execution
             .orders()
@@ -192,7 +211,25 @@ impl Maintenance {
             })
     }
     pub(super) fn view(&self, account: &Account) -> serde_json::Value {
-        serde_json::json!({"enabled":true,"active":self.pending.as_ref().map(|(j,_)|j.name()),"last_completed":self.finished,"fault":self.fault,"scan_coverage_fresh":self.fresh(account),"scan_orders":self.scans.len(),"discovery_batch_orders":self.pending.as_ref().map_or(0, |(job,_)| match job { Job::Page { orders,.. } => orders.len(), _ => 0 })})
+        let view = serde_json::json!({"enabled":true,"active":self.pending.as_ref().map(|(j,_)|j.name()),"last_completed":self.finished,"fault":self.fault,"scan_coverage_fresh":self.fresh(account),"scan_orders":self.scans.len(),"discovery_batch_orders":self.pending.as_ref().map_or(0, |(job,_)| match job { Job::Page { orders,.. } => orders.len(), _ => 0 })});
+        #[cfg(feature = "auto-strategy")]
+        let view = {
+            let mut view = view;
+            if account.history.is_some() {
+                if let Some(fields) = view.as_object_mut() {
+                    fields.insert(
+                        "scan_assets".into(),
+                        serde_json::json!(self.asset_scans.len()),
+                    );
+                    fields.insert(
+                        "retired_orders".into(),
+                        serde_json::json!(account.execution.historical_orders()),
+                    );
+                }
+            }
+            view
+        };
+        view
     }
     fn fault(&mut self, engine: &mut Engine, id: u64, code: &'static str) -> Result<()> {
         self.fault = Some(code);
@@ -205,6 +242,20 @@ impl Maintenance {
         if now < self.receipt_due {
             return None;
         }
+        let historical = || {
+            #[cfg(feature = "auto-strategy")]
+            {
+                engine
+                    .account
+                    .history
+                    .iter()
+                    .flat_map(|h| h.receipts.iter().copied())
+            }
+            #[cfg(not(feature = "auto-strategy"))]
+            {
+                std::iter::empty::<(u64, [u8; 32])>()
+            }
+        };
         let candidates = || {
             engine
                 .account
@@ -218,10 +269,12 @@ impl Maintenance {
                         .into_iter()
                         .map(move |tx| (*id, tx))
                 })
+                .chain(historical())
         };
         let pair = candidates()
-            .find(|p| *p > self.last_receipt)
-            .or_else(|| candidates().next())?;
+            .filter(|p| *p > self.last_receipt)
+            .min()
+            .or_else(|| candidates().min())?;
         self.last_receipt = pair;
         Some(Job::Receipt {
             id: pair.0,
@@ -283,6 +336,10 @@ impl Maintenance {
         self.finished.insert(job.name(), at);
         self.fault = None;
         match (job, outcome) {
+            #[cfg(feature = "auto-strategy")]
+            (job @ Job::AssetPage { .. }, Outcome::AssetPage(result)) => {
+                self.complete_asset(engine, job, result, started)?
+            }
             (Job::Balances { token, .. }, Outcome::Balances(evidence)) => {
                 engine.record_balances_for(
                     token,
@@ -422,6 +479,8 @@ impl Maintenance {
         if self.pending.is_some() {
             return Ok(());
         }
+        #[cfg(feature = "auto-strategy")]
+        engine.retire_history()?;
         for _ in 0..4 {
             let lane = self
                 .lanes

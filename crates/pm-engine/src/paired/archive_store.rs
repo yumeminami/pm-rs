@@ -15,8 +15,43 @@ pub(super) const SHARDS: usize = 4096;
 pub(super) const SHARD_LIMIT: usize = 4 * 1024 * 1024;
 pub(super) const VALUE_LIMIT: usize = 4 * 1024 * 1024;
 const KEY_LIMIT: usize = 4102;
+#[cfg(any(feature = "paired-paper", test))]
 const PREFIX: &str = "paired-cache-v1-";
+#[cfg(any(feature = "paired-paper", test))]
 const MARKER: &[u8] = b"derived-paired-archive-v1\n";
+#[derive(Clone, Copy)]
+enum Namespace {
+    #[cfg(any(feature = "paired-paper", test))]
+    Paired,
+    #[cfg(feature = "auto-strategy")]
+    Authenticated,
+}
+impl Namespace {
+    fn prefix(self) -> &'static str {
+        match self {
+            #[cfg(any(feature = "paired-paper", test))]
+            Self::Paired => PREFIX,
+            #[cfg(feature = "auto-strategy")]
+            Self::Authenticated => "authenticated-history-v1-",
+        }
+    }
+    fn marker(self) -> &'static [u8] {
+        match self {
+            #[cfg(any(feature = "paired-paper", test))]
+            Self::Paired => MARKER,
+            #[cfg(feature = "auto-strategy")]
+            Self::Authenticated => b"derived-authenticated-history-v1\n",
+        }
+    }
+    fn replaceable(self) -> bool {
+        match self {
+            #[cfg(any(feature = "paired-paper", test))]
+            Self::Paired => false,
+            #[cfg(feature = "auto-strategy")]
+            Self::Authenticated => true,
+        }
+    }
+}
 type Hash = [u8; 32];
 
 #[derive(Clone, Default)]
@@ -38,6 +73,7 @@ pub(super) struct Prepared {
     patches: Vec<Patch>,
 }
 pub(super) struct Store {
+    namespace: Namespace,
     identity: Arc<()>,
     journal: PathBuf,
     root: Option<PathBuf>,
@@ -88,8 +124,8 @@ fn hex_name(value: &str, prefix: &str, digits: usize) -> bool {
                 .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
     })
 }
-fn cache_name(name: &str) -> bool {
-    name.strip_prefix(PREFIX).is_some_and(|tail| {
+fn cache_name(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix).is_some_and(|tail| {
         tail.split_once('-').is_some_and(|(pid, attempt)| {
             !pid.is_empty()
                 && !attempt.is_empty()
@@ -98,7 +134,7 @@ fn cache_name(name: &str) -> bool {
         })
     })
 }
-fn remove_cache(root: &Path) -> Result<()> {
+fn remove_cache(root: &Path, namespace: Namespace) -> Result<()> {
     require(
         fs::symlink_metadata(root)?.file_type().is_dir(),
         "paired cache directory",
@@ -117,7 +153,9 @@ fn remove_cache(root: &Path) -> Result<()> {
         )?;
         if name == "MARKER" {
             require(
-                MARKER.starts_with(&read(&entry.path(), MARKER.len())?),
+                namespace
+                    .marker()
+                    .starts_with(&read(&entry.path(), namespace.marker().len())?),
                 "paired cache marker",
             )?;
         } else {
@@ -134,8 +172,17 @@ fn remove_cache(root: &Path) -> Result<()> {
     Ok(())
 }
 impl Store {
+    #[cfg(any(feature = "paired-paper", test))]
     pub fn new(journal: &Path) -> Self {
+        Self::with_namespace(journal, Namespace::Paired)
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn authenticated(journal: &Path) -> Self {
+        Self::with_namespace(journal, Namespace::Authenticated)
+    }
+    fn with_namespace(journal: &Path, namespace: Namespace) -> Self {
         Self {
+            namespace,
             identity: Arc::new(()),
             journal: journal.into(),
             root: None,
@@ -166,18 +213,25 @@ impl Store {
         for entry in fs::read_dir(&parent)? {
             let entry = entry?;
             if let Some(name) = entry.file_name().to_str() {
-                if name.starts_with(PREFIX) {
-                    require(cache_name(name), "paired cache directory name")?;
-                    remove_cache(&entry.path())?;
+                if name.starts_with(self.namespace.prefix()) {
+                    require(
+                        cache_name(name, self.namespace.prefix()),
+                        "paired cache directory name",
+                    )?;
+                    remove_cache(&entry.path(), self.namespace)?;
                 }
             }
         }
         for attempt in 0..128 {
-            let root = parent.join(format!("{PREFIX}{}-{attempt}", std::process::id()));
+            let root = parent.join(format!(
+                "{}{}-{attempt}",
+                self.namespace.prefix(),
+                std::process::id()
+            ));
             match fs::DirBuilder::new().mode(0o700).create(&root) {
                 Ok(()) => {
                     self.root = Some(root.clone());
-                    File::create_new(root.join("MARKER"))?.write_all(MARKER)?;
+                    File::create_new(root.join("MARKER"))?.write_all(self.namespace.marker())?;
                     self.buckets = vec![Bucket::default(); SHARDS];
                     return Ok(());
                 }
@@ -220,7 +274,10 @@ impl Store {
         let mut chunks = bytes.chunks_exact(64);
         for entry in &mut chunks {
             if entry.get(..32) == Some(key.as_slice()) {
-                require(value.is_none(), "paired cache duplicate key")?;
+                require(
+                    value.is_none() || self.namespace.replaceable(),
+                    "paired cache duplicate key",
+                )?;
                 value = Some(
                     <Hash>::try_from(
                         entry
@@ -255,6 +312,42 @@ impl Store {
         }
     }
     pub fn prepare(&mut self, keys: &[Hash], value: Vec<u8>) -> Result<Prepared> {
+        self.prepare_version(keys, value, None)
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn check_append_capacity(&self, keys: &[Hash], revisions: u64) -> Result<()> {
+        self.check()?;
+        self.revision
+            .checked_add(revisions)
+            .ok_or(Error::Invalid("archive revision capacity"))?;
+        let mut additions: BTreeMap<usize, usize> = BTreeMap::new();
+        for key in keys {
+            let index = shard(*key);
+            let count = additions.entry(index).or_default();
+            *count = count
+                .checked_add(64)
+                .ok_or(Error::Invalid("archive batch size"))?;
+        }
+        for (index, bytes) in additions {
+            let length = self.buckets.get(index).map_or(0, |b| b.length);
+            require(
+                length.checked_add(bytes).is_some_and(|n| n <= SHARD_LIMIT),
+                "archive shard capacity",
+            )?;
+        }
+        Ok(())
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub fn replace(&mut self, keys: &[Hash], previous: Hash, value: Vec<u8>) -> Result<Prepared> {
+        require(self.namespace.replaceable(), "immutable archive namespace")?;
+        self.prepare_version(keys, value, Some(previous))
+    }
+    fn prepare_version(
+        &mut self,
+        keys: &[Hash],
+        value: Vec<u8>,
+        previous: Option<Hash>,
+    ) -> Result<Prepared> {
         self.check()?;
         require(
             !keys.is_empty()
@@ -275,6 +368,7 @@ impl Store {
         for (index, keys) in groups {
             let old = self.bucket(index).inspect_err(|_| self.poisoned = true)?;
             let mut chunks = old.chunks_exact(64);
+            let mut latest = BTreeMap::new();
             for entry in &mut chunks {
                 let key = <Hash>::try_from(
                     entry
@@ -282,9 +376,26 @@ impl Store {
                         .ok_or(Error::Invalid("paired cache entry"))?,
                 )
                 .map_err(|_| Error::Invalid("paired cache key"))?;
-                require(!keys.contains(&key), "paired archived identity reused")?;
+                if keys.contains(&key) {
+                    let hash = <Hash>::try_from(
+                        entry
+                            .get(32..)
+                            .ok_or(Error::Invalid("archive cache entry"))?,
+                    )
+                    .map_err(|_| Error::Invalid("archive cache hash"))?;
+                    require(
+                        latest.insert(key, hash).is_none() || self.namespace.replaceable(),
+                        "archive cache duplicate key",
+                    )?;
+                }
             }
             require(chunks.remainder().is_empty(), "paired cache entry length")?;
+            for key in &keys {
+                require(
+                    latest.get(key).copied() == previous,
+                    "archive identity reused or revision differs",
+                )?;
+            }
             let mut delta = Vec::new();
             for key in keys {
                 delta.extend_from_slice(&key);
@@ -371,10 +482,11 @@ impl Store {
 impl Drop for Store {
     fn drop(&mut self) {
         if let Some(root) = &self.root {
-            let _ = remove_cache(root);
+            let _ = remove_cache(root, self.namespace);
         }
     }
 }
 
 #[cfg(test)]
+#[path = "archive_store/tests.rs"]
 mod tests;

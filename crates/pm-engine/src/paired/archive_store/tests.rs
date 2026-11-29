@@ -48,6 +48,35 @@ fn put(store: &mut Store, keys: &[Hash], value: &[u8]) {
 fn value(store: &mut Store, key: Hash) -> Vec<u8> {
     store.get(key).unwrap().unwrap().as_ref().clone()
 }
+#[cfg(feature = "auto-strategy")]
+#[test]
+fn authenticated_versions_require_exact_previous_values_and_keep_namespaces_separate() {
+    let home = Home::new();
+    let mut paper = home.store();
+    put(&mut paper, &[key(0, 1)], b"paper");
+    let mut history = Store::authenticated(&home.0);
+    put(&mut history, &[key(0, 1), key(1, 1)], b"old");
+    assert!(history
+        .replace(&[key(0, 1)], sha256(b"wrong"), b"new".to_vec())
+        .is_err());
+    assert!(history
+        .replace(&[key(0, 1), key(1, 2)], sha256(b"old"), b"new".to_vec())
+        .is_err());
+    let change = history
+        .replace(&[key(0, 1), key(1, 1)], sha256(b"old"), b"new".to_vec())
+        .unwrap();
+    history.publish(change).unwrap();
+    assert_eq!(value(&mut history, key(0, 1)), b"new");
+    assert_eq!(value(&mut history, key(1, 1)), b"new");
+    assert!(history
+        .replace(&[key(0, 1)], sha256(b"old"), b"again".to_vec())
+        .is_err());
+    assert!(paper
+        .replace(&[key(0, 1)], sha256(b"paper"), b"changed".to_vec())
+        .is_err());
+    drop(history);
+    assert_eq!(value(&mut paper, key(0, 1)), b"paper");
+}
 #[test]
 fn membership_absence_shard_collisions_and_content_reuse_are_exact() {
     let home = Home::new();

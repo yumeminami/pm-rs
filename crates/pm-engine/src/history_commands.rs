@@ -1,0 +1,124 @@
+//! Commit historical changes only at the serial owner's quiet boundary.
+//! Preview identity, scope and holds before logging; cache failure stops service.
+use super::*;
+use crate::history::{Event, Record};
+impl Engine {
+    pub(super) fn scan_history(
+        &mut self,
+        token: pm_types::InstrumentId,
+        client: &pm_venue::ClobClient,
+    ) -> Result<()> {
+        self.record_history(Event::Begin {
+            token: token.bytes(),
+        })?;
+        let generation = self
+            .account
+            .history
+            .as_ref()
+            .and_then(|h| h.scopes.get(&token))
+            .ok_or(Error::Invalid("history scan scope"))?
+            .scan_generation;
+        let mut cursor = "MA==".to_owned();
+        let mut visited = std::collections::BTreeSet::new();
+        for _ in 0..16 {
+            if !visited.insert(cursor.clone()) {
+                break;
+            }
+            let started = std::time::Instant::now();
+            let result = pm_venue::fetch_asset_trades(
+                &client.binding().origin,
+                client.credentials(),
+                self.account.identity.maker,
+                token,
+                &cursor,
+                self.authentication_timestamp()?,
+            );
+            let page = match result {
+                Ok(page) => page,
+                Err(error) => {
+                    self.record_history(Event::Fault {
+                        token: token.bytes(),
+                        generation,
+                        message: "trade-page-unavailable".into(),
+                    })?;
+                    return Err(error.into());
+                }
+            };
+            let next = page.next_cursor.clone();
+            self.record_history(Event::Page {
+                generation,
+                page: Box::new(page),
+            })?;
+            checkpoint("after-discovery-page-commit")?;
+            if started.elapsed() > std::time::Duration::from_secs(3) {
+                self.record_history(Event::Fault {
+                    token: token.bytes(),
+                    generation,
+                    message: "trade-page-expired-during-commit".into(),
+                })?;
+                return Err(Error::Invalid("historical scan deadline"));
+            }
+            if self.account.alarm {
+                return Err(Error::Invalid("discovery conflict; placements held"));
+            }
+            match next {
+                Some(next) => cursor = next,
+                None => return Ok(()),
+            }
+        }
+        self.record_history(Event::Fault {
+            token: token.bytes(),
+            generation,
+            message: "trade-scan-cycle-or-page-bound".into(),
+        })?;
+        Err(Error::Invalid("historical scan cycle or page bound"))
+    }
+    pub(super) fn record_history(&mut self, event: Event) -> Result<()> {
+        let record = Record {
+            history_version: 1,
+            event,
+        };
+        require(
+            payload(&record)?.len() <= 950_000,
+            "historical record bound",
+        )?;
+        let next = self.history.plan(&self.account, &record)?;
+        append(&mut self.writer, 13, &record)?;
+        checkpoint("before-history-commit")?;
+        commit(&mut self.writer)?;
+        checkpoint("after-history-commit")?;
+        self.history.commit(&mut self.account, next)
+    }
+    pub(super) fn enable_history(&mut self) -> Result<()> {
+        if self.account.history.is_none() {
+            self.record_history(Event::Enable)?;
+        }
+        Ok(())
+    }
+    pub(super) fn retire_history(&mut self) -> Result<()> {
+        self.history.check()?;
+        if let Some(history) = &self.account.history {
+            require(
+                history.retired == self.account.execution.historical_orders(),
+                "history order count differs",
+            )?;
+        }
+        if self.account.history.is_none() || self.account.execution.orders().len() < 256 {
+            return Ok(());
+        }
+        let ids: Vec<_> = self
+            .account
+            .execution
+            .orders()
+            .iter()
+            .filter(|(_, o)| o.terminal() && !o.pending() && o.reservation.is_none())
+            .take(32)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            let event = self.history.retire_event(&self.account, id)?;
+            self.record_history(event)?;
+        }
+        Ok(())
+    }
+}

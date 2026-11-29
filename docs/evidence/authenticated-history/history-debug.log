@@ -1,0 +1,12 @@
+{"history_posts": 50, "resident": 51, "retired": 0, "elapsed_s": 17.46}
+{"history_posts": 100, "resident": 101, "retired": 0, "elapsed_s": 34.7}
+{"history_posts": 150, "resident": 151, "retired": 0, "elapsed_s": 52.51}
+{"history_posts": 200, "resident": 201, "retired": 0, "elapsed_s": 70.35}
+{"history_posts": 250, "resident": 251, "retired": 0, "elapsed_s": 91.55}
+{"history_posts": 300, "resident": 237, "retired": 64, "elapsed_s": 112.53}
+{"history_posts": 350, "resident": 255, "retired": 96, "elapsed_s": 130.53}
+{"history_posts": 400, "resident": 241, "retired": 160, "elapsed_s": 148.32}
+{"history_posts": 450, "resident": 227, "retired": 224, "elapsed_s": 167.74}
+{"history_posts": 500, "resident": 245, "retired": 256, "elapsed_s": 187.08}
+{"retained_account": "/tmp/pm-rs-encoding-history-debug-account", "files": 2, "bytes": 17362027}
+{"engine_sha256": "13f2afeb0f6ce4806ce3216645f119540da8182f94daca9fb13aaa44a8c8e80c", "counts": {"post": 520, "get": 520, "delete": 0, "receipts": 6, "sdk": 520, "pages": 926}, "continuous_authenticated_service": true, "history_capacity_scenario": true, "history": {"lifetime_signed_orders": 520, "maximum_resident_orders": 255, "retired_orders": 288, "archived_late_hold_micros": 816384, "archived_receipt_exactly_once": true, "history_restart_pending": true, "capacity_elapsed_seconds": 194.52, "cold_cli_sync_replays": true}, "ready_seconds": [0.056, 43.837], "automatic_cycle": false, "real_window_rollover": false, "metadata_checked": false, "shared_hold_micros": 816384, "cash_micros": 9196000, "cash_fees_micros": 4000, "inventories": [1000000, 1000000], "disconnect_before_prepared": false, "disconnect_cancels": false, "reconnect_resnapshots": false, "pause_holds_until_evidence": false, "restart_paused_without_resend": true, "startup_extra_hold_micros": 0, "offline_resimulation": true, "old_reader_refused": true, "reference_secrets_absent_from_journal": true, "production_placement_qualified": false}
