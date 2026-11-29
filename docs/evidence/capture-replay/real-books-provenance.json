@@ -1,0 +1,14 @@
+{
+  "base_commit": "9a665389e5b6abaa4d558dffe98a72f4dd8aeec7",
+  "recorder_sha256": "e5ddaf1e30777a326a86436d7e0de7c060a6ebbf30e1d9fb1773c9ce47b58277",
+  "engine_sha256": "e956c3b6747928d3ebc9f035c667857db94a514d5df1e8f8151dd564652670e7",
+  "parameters_sha256": "2b77e7d2727e215a7bfdad171129c39c4b732a880f4612b5aaa2a97de1e5f335",
+  "scripts_sha256": {
+    "replay_capture.py": "fbb89a24c674ea5e47f390d9a57716a337c731f72ab7c7f66e25598ade25e4a1",
+    "capture_projection.py": "2dc1a6fdaba6bb9e171394d606625288db0940c9dde8df9084c8259269a2b8c9",
+    "compare_paired_audit.py": "29198674e861931fe5e0aa4da80d9640b28c7431d77c49f06ca5168ffe8252d7"
+  },
+  "real_orders": false,
+  "synthetic_opening_cash_micros": 200000000,
+  "diagnostic": true
+}

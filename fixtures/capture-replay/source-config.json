@@ -1,0 +1,1 @@
+{"version": 1, "mode": "chainlink", "symbols": ["btcusd"], "gamma_origin": "http://127.0.0.1:52168", "market_endpoint": "ws://127.0.0.1:52168/ws/market", "reference_endpoint": "ws://127.0.0.1:52168/ws", "duration_seconds": 8, "max_bytes": 16777216}

@@ -1,0 +1,123 @@
+{
+  "capture": {
+    "complete": true,
+    "end_reason": "time_limit",
+    "discarded_deliveries": 0,
+    "mode": "chainlink",
+    "records": 93,
+    "segments": 1,
+    "payload_sha256": "b522a8a57eeb9741c6e8ea0e207134df0aa83c5e917045520f06fb53fbf50856",
+    "first_observed_ns": 1795962140522030000,
+    "last_observed_ns": 1795962148579679000,
+    "elapsed_mono_ns": 8057658834,
+    "utc_regressions": 0,
+    "discovery_responses": 1,
+    "discovery_failures": 0,
+    "markets": 1,
+    "books": {
+      "btc-updown-5m-1795962000/0": {
+        "fold_errors": {
+          "market stream JSON": 1
+        },
+        "max_owner_delay_ns": 9635209,
+        "frames": 29,
+        "connections": 2,
+        "gaps": 1,
+        "snapshots": 27,
+        "invalid_frames": 1,
+        "first_received_ns": 1795962140538354000,
+        "last_received_ns": 1795962148562197000,
+        "max_arrival_gap_ns": 308904791
+      },
+      "btc-updown-5m-1795962000/1": {
+        "fold_errors": {},
+        "max_owner_delay_ns": 8601167,
+        "frames": 27,
+        "connections": 1,
+        "gaps": 0,
+        "snapshots": 27,
+        "invalid_frames": 0,
+        "first_received_ns": 1795962140538401000,
+        "last_received_ns": 1795962148476367000,
+        "max_arrival_gap_ns": 321978708
+      }
+    },
+    "reference_series": {
+      "btcusd/price.crypto": {
+        "frames": 9,
+        "points": 59,
+        "snapshots": 2,
+        "max_live_age_ms": 1,
+        "max_arrival_gap_ns": 1020850583
+      },
+      "btcusd/price.crypto.twap": {
+        "frames": 9,
+        "points": 9,
+        "snapshots": 2,
+        "max_live_age_ms": 1,
+        "max_arrival_gap_ns": 1020880250
+      }
+    },
+    "reference_generations": 2,
+    "reference_terminal_observations": 0,
+    "strategy_qualified": false,
+    "fill_calibrated": false
+  },
+  "results": [
+    {
+      "status": "compared",
+      "comparison_matches": true,
+      "conformance_status": "compared_ready_inputs",
+      "counts": {
+        "model": 130,
+        "decisions": 130,
+        "policy": 508,
+        "policy_with_fair_value": 372,
+        "policy_with_reservations": 369,
+        "policy_with_inventory": 404,
+        "model_compared": 93,
+        "model_ready": 93
+      },
+      "state_sha256": "d40eb91c9dab2d96f94161c6d7b3b76480f1b0a583f6101a9b1f5746b5b20e3b",
+      "sequence": 130,
+      "elapsed_seconds": 2.2103799171745777,
+      "source_payload_sha256": "b522a8a57eeb9741c6e8ea0e207134df0aa83c5e917045520f06fb53fbf50856",
+      "strategy_qualified": false,
+      "fvm_qualified": false,
+      "fill_calibrated": false,
+      "engine_sha256": "3c05d1b76d2229a1f94a9bb6a8d4633a22f0376691c809b8ed159feefb69b4e0",
+      "exact_retry": true,
+      "malformed_preflight_unchanged": true
+    },
+    {
+      "status": "compared",
+      "comparison_matches": true,
+      "conformance_status": "compared_ready_inputs",
+      "counts": {
+        "model": 130,
+        "decisions": 130,
+        "policy": 508,
+        "policy_with_fair_value": 372,
+        "policy_with_reservations": 369,
+        "policy_with_inventory": 404,
+        "model_compared": 93,
+        "model_ready": 93
+      },
+      "state_sha256": "d40eb91c9dab2d96f94161c6d7b3b76480f1b0a583f6101a9b1f5746b5b20e3b",
+      "sequence": 130,
+      "elapsed_seconds": 1.273321415996179,
+      "source_payload_sha256": "b522a8a57eeb9741c6e8ea0e207134df0aa83c5e917045520f06fb53fbf50856",
+      "strategy_qualified": false,
+      "fvm_qualified": false,
+      "fill_calibrated": false,
+      "engine_sha256": "e956c3b6747928d3ebc9f035c667857db94a514d5df1e8f8151dd564652670e7",
+      "exact_retry": true,
+      "malformed_preflight_unchanged": true
+    }
+  ],
+  "capture_unchanged": true,
+  "secret_canaries_absent": true,
+  "real_reference_access": false,
+  "fvm_qualified": false,
+  "fill_calibrated": false
+}

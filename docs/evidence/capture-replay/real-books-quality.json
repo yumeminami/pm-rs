@@ -1,0 +1,20 @@
+{
+  "initial_admission_passed": false,
+  "eligible_for_diagnostic": false,
+  "blockers": [
+    "missing authenticated Chainlink reference input",
+    "no reference series",
+    "missing reference channels for observed markets"
+  ],
+  "strategy_qualified": false,
+  "fvm_qualified": false,
+  "fill_calibrated": false,
+  "conventions": [
+    "capture owner order; UTC ceiling to ms; monotonic age ceiling to ms",
+    "fixed observed market universe; links offline until recorded connection",
+    "synthetic 250ms idle scheduler; facts precede equal-time clock",
+    "one synthetic shared cash account; no settlement or account reset",
+    "recorded gaps and invalid books retain existing resnapshot fences",
+    "pinned Python compared on actual Rust pre-decision states, not an independent Python account"
+  ]
+}

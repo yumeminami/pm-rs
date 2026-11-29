@@ -95,6 +95,9 @@ An independent [continuous recorder](docs/RECORDER_RUNBOOK.md), with
 public books with automatic rollover and optional authenticated reference facts.
 Its bounded segmented files support strict read-only verification/export;
 `books_only` captures cannot qualify a strategy comparison.
+The [bounded capture replay adapter](docs/CAPTURE_REPLAY.md) preserves recorded
+availability and source fences while feeding the same shared account and Python
+audit. Qualified real reference input and independent fill calibration remain open.
 Long-duration operation,
 execution calibration and live qualification remain incomplete.
 Authenticated execution, manual paper and paired paper now use the same

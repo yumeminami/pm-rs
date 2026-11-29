@@ -1,0 +1,12 @@
+{
+  "status": "rejected",
+  "blockers": [
+    "missing authenticated Chainlink reference input",
+    "no reference series",
+    "missing reference channels for observed markets"
+  ],
+  "strategy_qualified": false,
+  "fvm_qualified": false,
+  "fill_calibrated": false,
+  "output": "/private/tmp/pm-rs-capture-replay/real-books-rejected"
+}

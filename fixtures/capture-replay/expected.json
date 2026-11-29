@@ -1,0 +1,17 @@
+{
+  "synthetic_loopback": true,
+  "source_payload_sha256": "b522a8a57eeb9741c6e8ea0e207134df0aa83c5e917045520f06fb53fbf50856",
+  "state_sha256": "d40eb91c9dab2d96f94161c6d7b3b76480f1b0a583f6101a9b1f5746b5b20e3b",
+  "counts": {
+    "model": 130,
+    "decisions": 130,
+    "policy": 508,
+    "policy_with_fair_value": 372,
+    "policy_with_reservations": 369,
+    "policy_with_inventory": 404,
+    "model_compared": 93,
+    "model_ready": 93
+  },
+  "sequence": 130,
+  "fvm_qualified": false
+}

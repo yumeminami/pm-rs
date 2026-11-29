@@ -1,0 +1,22 @@
+{
+  "capture/LOCK": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "capture/seg-00000000000000000001.pmj": {
+    "bytes": 55478,
+    "sha256": "4c2fb48b84631372ae12a6bdecb945f8120ac33a140941e9fc86ac0d07715c0d"
+  },
+  "expected.json": {
+    "bytes": 491,
+    "sha256": "b260a3dc0003d2bc614df7e36f56b7b956b0650a6811939797c1e7272e695e3e"
+  },
+  "parameters.json": {
+    "bytes": 659,
+    "sha256": "2b77e7d2727e215a7bfdad171129c39c4b732a880f4612b5aaa2a97de1e5f335"
+  },
+  "source-config.json": {
+    "bytes": 248,
+    "sha256": "b057c943ef317a0138c6c6d3857424f71d84d6200a2ff5616904997e9a7a8731"
+  }
+}

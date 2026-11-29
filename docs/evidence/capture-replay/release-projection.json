@@ -1,0 +1,16 @@
+{
+  "events": 129,
+  "last_sequence": 130,
+  "event_counts": {
+    "stream_start": 1,
+    "control": 2,
+    "stream_link": 10,
+    "stream_reference": 24,
+    "stream_market": 60,
+    "clock": 32
+  },
+  "input_bytes": 45216,
+  "export_sha256": "ee6d2dce40f4826cb48bff29fae08a2febb2b91e34bec4a38915f38942e841e3",
+  "events_sha256": "978c5c2f5e3136d8e7ecc5cbc781f7c61ef1537c59af87a83386aae0d548476a",
+  "mapping_sha256": "8062fb59c89c9156664c31611983d242055231362a71889e20aee3d4ebc7382f"
+}

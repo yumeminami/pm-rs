@@ -102,8 +102,10 @@ Retain a versioned binary and its SHA-256, source revision/patch, public config,
 environment and exit status with each capture's external manifest. A mutable
 binary path is not release provenance. Current scope is bounded manual capture
 and process tests. Supervised Linux deployment/metrics, wallet-recorder replacement,
-explicit torn-prefix salvage, seven-day parallel acceptance and the capture-to-
-strategy replay adapter remain open. Existing Python services remain in place.
+explicit torn-prefix salvage and seven-day parallel acceptance remain open.
+The [bounded capture-to-strategy adapter](CAPTURE_REPLAY.md) now preserves recorded
+availability and source fences; qualified real-input evaluation remains open.
+Existing Python services remain in place.
 The enabled WebSocket graph still needs the separate release-budget decision.
 
 `bash scripts/ci_recorder.sh` runs protocol, corruption, SIGKILL, secret-canary and

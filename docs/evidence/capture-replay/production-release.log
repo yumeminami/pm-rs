@@ -1,0 +1,9 @@
+   Compiling pm-codec v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-codec)
+   Compiling pm-sign v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-sign)
+   Compiling pm-reconcile v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-reconcile)
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+   Compiling pm-feeds v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-feeds)
+   Compiling pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 27.73s

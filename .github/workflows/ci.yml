@@ -134,3 +134,5 @@ jobs:
         run: bash scripts/ci_paired_stream.sh
       - name: Independent recorder (bounded loopback feeds and process failures)
         run: bash scripts/ci_recorder.sh
+      - name: Capture to shared-account replay (synthetic local peers)
+        run: bash scripts/ci_capture_replay.sh

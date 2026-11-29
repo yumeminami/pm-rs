@@ -50,6 +50,12 @@ commits each event separately, including its automatic decisions. Earlier valid
 events stay committed when a later event fails. A duplicate sequence must contain
 exactly the same normalized event. Files are bounded to 16 MiB and 4096 events.
 
+`paired-apply-lines DIR EVENTS.jsonl` accepts the same events one per line, up to
+256 MiB / one million events / one MiB per line, through one open owner. It
+preflights framing/schema/order before opening the journal; semantic failures can
+still commit a prefix. Exact retries remain supported. The [capture adapter](CAPTURE_REPLAY.md)
+feeds recorded raw stream inputs with explicit availability and source fences.
+
 | Input kind | Fields and meaning |
 | --- | --- |
 | `reference` | `symbol` (`btc`/`eth`), `twap` boolean, `points` pairs `[source_ms,price_micros]`; append in arrival order, keep latest 3600 arrivals per series |

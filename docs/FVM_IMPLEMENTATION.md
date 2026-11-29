@@ -20,7 +20,7 @@ repository are our implementation baseline, not FVM's private source code.
 | Maker and taker execution | Authenticated V3 automatic budget FOK and paired cash-budget simulation; pinned SDK amounts/signatures, improved-price accounting, durable taken state and crash recovery | Live acceptance and independent fill calibration |
 | Reusable money | Verified fill/redemption, explicit strategy cost release, crash recovery and next-window signatures under a tight cost ceiling | External tool integration and additional required redemption routes |
 | Continuous market operation | Automatic discovery and rollover; authenticated order/execution and opt-in closed-market history; 132-window capacity, commit-boundary crashes and both continuous service profiles | Bounded recovery time, sustained resource measurements and backlog/reconciliation operation |
-| Operations | Durable control/read maintenance; independent bounded continuous recorder with read-only verification and process-failure tests | Qualified reference access, capture-to-strategy replay, Linux supervision/metrics, full reconciliation/revival and sustained runs |
+| Operations | Durable control/read maintenance; independent bounded continuous recorder; bounded capture-to-strategy adapter with explicit chronology | Qualified reference access and ready real-input evaluation, Linux supervision/metrics, full reconciliation/revival and sustained runs |
 | FVM-level trading result | Not established | Same input/clock and risk constraints, independent fill calibration and fresh evaluation data |
 
 Implement and validate the remaining capabilities in the existing shared account.
@@ -57,9 +57,14 @@ The [independent recorder](RECORDER_RUNBOOK.md) now follows current/next markets
 records raw public books and exact validated reference facts, and preserves
 receipt clocks and observed connection interruptions. A complete file means clean
 closure only. Books-only operation addresses the old five-second polling gap but
-cannot supply missing Chainlink spot/TWAP input. The recorded-data adapter, ready
-valuation comparison and independent fill calibration remain next work; no
+cannot supply missing Chainlink spot/TWAP input. The [bounded recorded-data
+adapter](CAPTURE_REPLAY.md) connects complete reference/book observations to the
+same owner and audit. Ready real-input comparison and independent fill calibration remain next work; no
 reference access or FVM-level behavior is inferred from synthetic feed tests.
+The [capture-replay acceptance](evidence/capture-replay/README.md) compares 93
+ready model calls and 508 conditional policy calls on one frozen synthetic tape
+in both profiles, including inventory and source faults. This closes the wiring
+gap; the real books-only tape is explicitly rejected before creating an account.
 The [first real capture and repeat](evidence/continuous-recorder/README.md) exposed
 and corrected recorder queue backpressure. The repeat retained 231,330 entries
 across rollover with zero observed transport gaps or shutdown discards, but still

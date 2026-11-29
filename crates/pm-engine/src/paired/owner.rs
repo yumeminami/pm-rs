@@ -595,7 +595,8 @@ pub fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
             for event in batch.events {owner.apply(event)?;}
             owner
         }
-        _=>return Err(Error::Invalid("paired-init DIR CONFIG.json | paired-apply DIR EVENTS.json | paired-info DIR | paired-resim DIR | paired-parameters DIR | paired-configure DIR AT_MS EXPECTED_SHA256 FILE | paired-archive DIR ORDINAL | paired-execution DIR ID")),
+        ("paired-apply-lines",[file])=>super::line_input::load(dir,Path::new(file))?,
+        _=>return Err(Error::Invalid("paired-init DIR CONFIG.json | paired-apply DIR EVENTS.json | paired-apply-lines DIR EVENTS.jsonl | paired-info DIR | paired-resim DIR | paired-parameters DIR | paired-configure DIR AT_MS EXPECTED_SHA256 FILE | paired-archive DIR ORDINAL | paired-execution DIR ID")),
     };
     owner.view(resim)
 }

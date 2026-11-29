@@ -16,6 +16,7 @@ mod cycle_service;
 mod cycle_tests;
 mod decisions;
 mod execution;
+mod line_input;
 mod owner;
 #[cfg(test)]
 mod parameter_tests;

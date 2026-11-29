@@ -1,0 +1,134 @@
+{
+  "README.md": {
+    "bytes": 4780,
+    "sha256": "607430fa0d76dc05213c59907355a85be189ecc85998db7daee3b9a801dcfaa3"
+  },
+  "build-debug.log": {
+    "bytes": 464,
+    "sha256": "fb527810f67c166dd60ceb11fc8d0b3fb49b35c49567381530ac730adf2dc762"
+  },
+  "build-release.log": {
+    "bytes": 467,
+    "sha256": "aece0fc20461853936c976b963bce401b54ac30a8b4ee7a0c83fdb8a93070dc1"
+  },
+  "clippy-default.log": {
+    "bytes": 72,
+    "sha256": "59639588a6f1826f129cbcd121edc07279dab94786f5fa5bde6b3439b2e845cc"
+  },
+  "clippy-final.log": {
+    "bytes": 152,
+    "sha256": "339edbfa95289b2b316280173019a66f75e24e5d75200f5465e35f1b73b6ce3a"
+  },
+  "debug-account.json": {
+    "bytes": 22453,
+    "sha256": "bc3f95061840b9fda7e0cf3ce08e51222a0e5511b4bcca51bdc79176bac8592d"
+  },
+  "debug-comparison.json": {
+    "bytes": 1316,
+    "sha256": "e55b35a4b0b821d5bb4886a9a443e5a3606bb1a491e3cddd7626043822f7e6df"
+  },
+  "debug-projection.json": {
+    "bytes": 488,
+    "sha256": "6d7296c577791b307930a073ef3f7ae8cd2a817d2df0b6366086bd1e0df6629f"
+  },
+  "debug-provenance.json": {
+    "bytes": 738,
+    "sha256": "f67c84084511b004dc231377954d5afa490cff39a3ed8e246983cdaaa38694df"
+  },
+  "debug-quality.json": {
+    "bytes": 670,
+    "sha256": "fe6db60e37e7e04c805e42c5f5081bc7da735d5e452b01ed916c504876d0f983"
+  },
+  "debug-result.json": {
+    "bytes": 664,
+    "sha256": "e6468d7785e18871443b54af0f8c87ae795ca129943595ff3daf7fdbf9e11d05"
+  },
+  "dependencies.log": {
+    "bytes": 253,
+    "sha256": "e3e4f976024c825f62b4129d93780fbcd76765dc8b624c1b754319fa9533f7d2"
+  },
+  "final-results.json": {
+    "bytes": 1889,
+    "sha256": "0f7d8c0864d2580e0d93337d8e011791e203d065197d4fc2ea000bd375397352"
+  },
+  "layers.log": {
+    "bytes": 44,
+    "sha256": "3406319a4bfaa6f616d9bcf1cae2519046778d7816d36454e9d3d65c47fbcca7"
+  },
+  "live-loopback-summary.json": {
+    "bytes": 3829,
+    "sha256": "2ca7976b2c56e6ac299b8c766914aea765f7c2e78f5366cdb3055cbb3183d65a"
+  },
+  "old-reader-resimulation.json": {
+    "bytes": 335,
+    "sha256": "acaed797fcb924df80bca3e7d4203117ea4752bb6890e1c69ed9162b2924c1d1"
+  },
+  "production-debug.log": {
+    "bytes": 704,
+    "sha256": "c4eed9fa832aafc7245b54dd03d000dbab40ff781faf5ca9d4944eba97f9e5a0"
+  },
+  "production-release.log": {
+    "bytes": 707,
+    "sha256": "1a150bfcdfa251adcc8c6267bc360b4257d2d1aa27fc46e585895c107eb8044b"
+  },
+  "projection-tests-final.log": {
+    "bytes": 101,
+    "sha256": "2c37d50a88147ca2ebd5197d74ee37d462dab650d793512e849814c28d5a38f0"
+  },
+  "real-books-capture-quality.json": {
+    "bytes": 4603,
+    "sha256": "97d1ee04fa80fac7bd483f6f544cca8cf4758a81bff5a8b530670985140fc4f6"
+  },
+  "real-books-provenance.json": {
+    "bytes": 738,
+    "sha256": "b107254dc5075e156b163b5283d8107de87166a7068bbb9b468cccd7a55e6f64"
+  },
+  "real-books-quality.json": {
+    "bytes": 811,
+    "sha256": "17973c5fd59690e90589f49c604df7562b3d1662d62052f7ec0d915bbf93323d"
+  },
+  "real-books-result.json": {
+    "bytes": 338,
+    "sha256": "059678800e0c2ddec021588ceed1c41bbc91e59f31c5ee49ecd408cca6177920"
+  },
+  "release-account.json": {
+    "bytes": 22453,
+    "sha256": "bc3f95061840b9fda7e0cf3ce08e51222a0e5511b4bcca51bdc79176bac8592d"
+  },
+  "release-comparison.json": {
+    "bytes": 1316,
+    "sha256": "e55b35a4b0b821d5bb4886a9a443e5a3606bb1a491e3cddd7626043822f7e6df"
+  },
+  "release-projection.json": {
+    "bytes": 488,
+    "sha256": "6d7296c577791b307930a073ef3f7ae8cd2a817d2df0b6366086bd1e0df6629f"
+  },
+  "release-provenance.json": {
+    "bytes": 738,
+    "sha256": "b107254dc5075e156b163b5283d8107de87166a7068bbb9b468cccd7a55e6f64"
+  },
+  "release-quality.json": {
+    "bytes": 670,
+    "sha256": "fe6db60e37e7e04c805e42c5f5081bc7da735d5e452b01ed916c504876d0f983"
+  },
+  "release-result.json": {
+    "bytes": 664,
+    "sha256": "615a16b402f92e9a42554793972d94e210d7d1ce0483de4e4e6a830bcf693584"
+  },
+  "smoke.log": {
+    "bytes": 1566,
+    "sha256": "0612d2b21fea9904c6541dff7d96ee516d50c6232d817a68923a1331c5d26151"
+  },
+  "tests-debug.log": {
+    "bytes": 37865,
+    "sha256": "c2fe040de11822d58be90035c587d06b4ff926b379ace09c772d53f564ff3180"
+  },
+  "tests-release.log": {
+    "bytes": 37747,
+    "sha256": "a9719632808da9f82c27223c98bdb87d8b10273fcd414e11aa0a036dd3435815"
+  },
+  "validation.json": {
+    "bytes": 2798,
+    "sha256": "357cb0087e39c32d457eae227917751109cbffeee97bac2b91793a3a99cac9c3"
+  }
+}

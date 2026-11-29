@@ -1,0 +1,63 @@
+{
+  "base_commit": "9a665389e5b6abaa4d558dffe98a72f4dd8aeec7",
+  "tests": {
+    "debug": {
+      "passed": 329,
+      "failed": 0,
+      "ignored": 11
+    },
+    "release": {
+      "passed": 329,
+      "failed": 0,
+      "ignored": 11
+    }
+  },
+  "whole_top_level_ci_run": false,
+  "whole_ci_capture_replay_script_run": false,
+  "linux_execution_tested": false,
+  "environment": {
+    "host": "Mac16,12 Apple M4, 16 GiB",
+    "os": "macOS 27.2 arm64",
+    "rust": "1.93.0",
+    "python": "3.12.12"
+  },
+  "checks": [
+    "workspace clippy all/default features",
+    "production forbidden-lint checks pm-engine debug/release",
+    "layers/dependency bounds",
+    "design comments/venue terms/tracked target",
+    "Python projection tests",
+    "one loopback capture replayed through both profiles",
+    "frozen tape replayed through both profiles",
+    "real books-only capture rejected without strategy journal",
+    "pre-recorder paired-paper binary exact resimulation; journal hashes unchanged"
+  ],
+  "limitations": [
+    "conditional Python comparisons on Rust pre-decision states; no independent Python account",
+    "synthetic reference and provisional fill; no real reference credentials",
+    "600-second/eight-market/256 MiB input and audit scope; no sustained replay qualification",
+    "no FVM replication or independent fill calibration"
+  ],
+  "retained_development_failures": [
+    "Initial compilation used nonexistent Sha256State::finalize; corrected to existing digest API and checked update Result before final suites.",
+    "A log-wrapper command used zsh readonly variable status after successful clippy; corrected wrappers do not use that variable.",
+    "An initial final-check wrapper named check_tracked_target.py; reran the existing check_tracked_target.sh."
+  ],
+  "log_copy_normalization": "Trailing line whitespace/extra EOF blank lines removed; raw files retained under /tmp/pm-rs-capture-replay.",
+  "implementation_patch_sha256": "f2f569487d1123d5950798808af015baf73551b5bfc8407fda83c2c0a04d070e",
+  "implementation_patch_paths": [
+    "crates",
+    "scripts",
+    ".github",
+    "fixtures/capture-replay"
+  ],
+  "commands": [
+    "cargo test -p pm-engine --all-features --locked [--release]",
+    "cargo build -p pm-engine --features paired-paper --locked [--release]",
+    "cargo clippy --workspace --all-targets [--all-features] --locked -- -D warnings",
+    "python3 scripts/check_production.py [--release] pm-engine",
+    "python3 scripts/test_capture_projection.py",
+    "python3 scripts/smoke_capture_replay.py --recorder target/release/pm-recorder --engine target/debug/pm-engine --engine target/release/pm-engine --output /tmp/pm-rs-capture-replay/smoke",
+    "scripts/replay_capture.run frozen archive in both profiles and real books-only rejection"
+  ]
+}
