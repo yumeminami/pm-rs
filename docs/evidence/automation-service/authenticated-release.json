@@ -1,0 +1,28 @@
+{
+  "engine_sha256": "b9140873f18c5a7e3db0ffffd1e2a61bc06f8db6e324cf23a665058516a6b11d",
+  "counts": {
+    "post": 8,
+    "get": 28,
+    "delete": 7,
+    "receipts": 4,
+    "sdk": 8,
+    "pages": 60
+  },
+  "continuous_authenticated_service": true,
+  "shared_hold_micros": 816384,
+  "cash_micros": 9196000,
+  "cash_fees_micros": 4000,
+  "inventories": [
+    1000000,
+    1000000
+  ],
+  "disconnect_before_prepared": true,
+  "disconnect_cancels": true,
+  "reconnect_resnapshots": true,
+  "pause_holds_until_evidence": true,
+  "restart_paused_without_resend": true,
+  "offline_resimulation": true,
+  "old_reader_refused": true,
+  "reference_secrets_absent_from_journal": true,
+  "production_placement_qualified": false
+}

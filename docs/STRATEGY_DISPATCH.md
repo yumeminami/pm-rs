@@ -94,11 +94,13 @@ cannot bypass the enrolled strategy. INFO includes the last decisions, reasons,
 source sequence, pause flag and `unsigned` status on planned orders.
 
 `info` and `auto-resimulate` do not change pause state or submit anything. The
-explicit dispatcher is a recorded-input integration path. It is **not yet wired
-into `serve` or continuous authenticated market/reference readers**. That service
-must commit `restart` before accepting new source data, abandon unsigned work,
-query sent orders, and retain explicit resume authority. Dynamic live rollover,
-retirement beyond the resident bound and per-asset parameter updates also remain
+explicit dispatcher remains available for recorded-input experiments. The
+[continuous authenticated service](AUTOMATION_SERVICE.md) now connects `serve`
+to the existing reference/book workers. It commits `restart` before accepting
+new data, abandons unsigned work, queries sent orders, and requires explicit
+resume. Stream enrollment requires source-provenance records thereafter; direct
+normalized book/reference injection is rejected. Dynamic live rollover,
+retirement beyond the resident bound and per-asset parameter updates remain
 integration work. None of these gaps is removed from the full project goal.
 
 R12: this change exceeds 400 net lines because the two actual runtime adapters,

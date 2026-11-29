@@ -6,6 +6,8 @@
 )]
 use super::*;
 use crate::strategy_runtime::config::{Config, Leg, Market, Params, Symbol};
+#[path = "automation_stream_tests.rs"]
+mod stream_tests;
 
 fn config() -> Config {
     Config {

@@ -4,6 +4,9 @@
 #[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
 pub mod clock;
 pub mod config;
+pub mod source_binding;
+#[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
+pub mod stream_credentials;
 mod types;
 mod valuation;
 use crate::{require, Error, Result};

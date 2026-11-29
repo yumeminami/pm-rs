@@ -143,6 +143,10 @@ impl BookTracker {
     pub fn generation(&self) -> u64 {
         self.generation
     }
+    /// Read-only validated depth for a strategy projection; mutations stay in apply.
+    pub fn depth(&self) -> &DepthBook {
+        &self.book
+    }
     /// Includes the trade timestamp used to suppress older prints, which is not
     /// part of the legacy display summary. Existing summaries stay unchanged.
     pub fn state_digest(&self) -> Result<[u8; 32]> {

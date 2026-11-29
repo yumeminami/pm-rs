@@ -6,19 +6,14 @@ use super::{
     sources::{Bindings, Link, PairedBinding},
     state::{Event, Input},
 };
+use crate::strategy_runtime::stream_credentials::credentials;
 use crate::{require, Error, Result};
-use pm_feeds::{
-    MarketStream, ReferenceConfig, ReferenceCredentials, ReferenceStream, StreamConfig,
-};
+use pm_feeds::{MarketStream, ReferenceConfig, ReferenceStream, StreamConfig};
 use serde::Deserialize;
 use std::{
-    fs,
-    io::Read,
-    os::unix::fs::MetadataExt,
     path::Path,
     time::{Duration, Instant},
 };
-use zeroize::Zeroizing;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Market {
@@ -87,30 +82,6 @@ impl CycleConfig {
         p.check()?;
         Ok(p)
     }
-}
-fn credentials(path: &Path, uid: u32) -> Result<ReferenceCredentials> {
-    let before = fs::symlink_metadata(path)?;
-    require(
-        before.file_type().is_file()
-            && before.uid() == uid
-            && before.mode() & 0o077 == 0
-            && before.len() <= 4096,
-        "reference private credential file",
-    )?;
-    let file = fs::File::open(path)?;
-    let after = file.metadata()?;
-    require(
-        after.file_type().is_file()
-            && after.uid() == uid
-            && after.mode() & 0o077 == 0
-            && after.len() <= 4096
-            && after.dev() == before.dev()
-            && after.ino() == before.ino(),
-        "reference credential file changed",
-    )?;
-    let mut bytes = Zeroizing::new(Vec::new());
-    file.take(4097).read_to_end(&mut bytes)?;
-    Ok(ReferenceCredentials::from_json(&bytes)?)
 }
 fn ms(d: Duration) -> Result<u64> {
     u64::try_from(d.as_millis()).map_err(|_| Error::Invalid("paired duration"))

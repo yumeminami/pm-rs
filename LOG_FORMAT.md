@@ -1226,3 +1226,16 @@ same hold. Waiting-taker reservations cannot be upgraded or receive exchange
 execution facts. Local cancellation can release an unsigned hold; sent orders
 retain the existing evidence-based release rules. These records contain no
 signatures, keys, credentials or send authority. See `docs/STRATEGY_DISPATCH.md`.
+
+Continuous automation adds an event input `kind: "stream"` with a `source`
+variant `start`, `links`, `reference` or `market`. Start binds the paused runtime
+session, reference-provider fingerprint, symbols and both outcome books. Links
+record connection generations/fences. Reference delivery records sanitized
+validated facts, local sequence, receipt time and queue age; market delivery
+records the existing bounded public `StreamEvent` and queue age. Full tracker
+state contributes to the automation digests. Accounts without stream enrollment
+omit this optional state and retain previous record digests. Readers predating
+these source variants refuse the new records without rewriting them. Runtime
+control commits precede the corresponding automation restart/pause/resume; either
+pause gate blocks placement after a crash between the two commits. No source
+record carries a send permit or authenticates a replayed connection.

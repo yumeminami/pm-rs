@@ -51,8 +51,10 @@ records. Every bound balance and observed allowance/operator restriction applies
 to shared funds, including while a token's challenge is being refreshed.
 Existing signed transport and recovery handle both legs; the read worker
 rotates over their qualifications. [Portfolio initialization and commands](docs/MULTI_INSTRUMENT_ACCOUNT.md).
-The shared automatic strategy dispatch loop, live instrument rollover and full
-evidence-gated revival/quarantine rules still need integration. [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
+The `auto-strategy` service now connects reference prices and both public books
+to the same policy and authenticated account, with durable decisions and bounded
+automatic dispatch. Live instrument rollover and full evidence-gated
+revival/quarantine rules still need integration. [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
 [shared order risk](docs/SHARED_ORDER_RISK.md) and
 [shared order lifecycle](docs/SHARED_ORDER_LIFECYCLE.md), and
 [shared account transactions](docs/SHARED_EXECUTION_ACCOUNT.md).
@@ -451,9 +453,14 @@ ordered policy loop against a format-6 authenticated account. Recorded inputs
 produce durable unsigned reservations; an explicit dispatcher upgrades them
 through the existing signed, journal-bound sender. Paper and authenticated
 execution share the strategy, OMS, risk and ledger components in this path.
-See [the command contract and remaining service integration](docs/STRATEGY_DISPATCH.md).
-Continuous authenticated strategy feeds and `serve` dispatch are still open;
-this recorded-input path does not qualify production operation.
+`serve` can also consume the reference and both book streams continuously, scan
+real-account execution evidence, and dispatch one automatic action at a time.
+Startup pauses, clears old inputs and queries sent orders before explicit resume;
+disconnects and pauses cancel unsigned work and request cancellation of sent orders.
+See [recorded-input commands](docs/STRATEGY_DISPATCH.md) and the
+[continuous service contract and configuration](docs/AUTOMATION_SERVICE.md).
+This integration is verified with independent loopback peers and does not qualify
+production operation or establish sustained performance.
 
 - Authoritative plan: [docs/RUST_REBUILD_PLAN.md](docs/RUST_REBUILD_PLAN.md) (v6.1).
 - Final plan review: [docs/reviews/plan_review_r6_final.md](docs/reviews/plan_review_r6_final.md).

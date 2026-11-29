@@ -1,0 +1,165 @@
+{
+  "base_commit": "d5128ff8255caa87673a5c095ca7711c088c872d",
+  "binaries": {
+    "debug": {
+      "bytes": 35681384,
+      "path": "/tmp/pm-rs-auto-service-debug/pm-engine",
+      "sha256": "8212abe084ef40a6d2abf0a2fb14aece0641c52e45be1033f6a8f5517a9f21a9"
+    },
+    "prior_auto_debug": {
+      "bytes": 35142200,
+      "path": "/tmp/pm-rs-strategy-dispatch-debug/pm-engine",
+      "sha256": "75761cbef0886a3087f8ceab8ef7023105f124ee3370ebbcb59cb5535725e501"
+    },
+    "prior_auto_release": {
+      "bytes": 10715304,
+      "path": "/tmp/pm-rs-strategy-dispatch-release/pm-engine",
+      "sha256": "9548b41e1685e53ad2a147ef00c3f4e7692ded8eb41a3281f378206f16f4bb27"
+    },
+    "prior_default_release": {
+      "bytes": 7974312,
+      "path": "/tmp/pm-rs-multi-instrument-release/pm-engine",
+      "sha256": "13dea47c15b86bc54b4071a075a4fef3fc91a70ab96b7d36c2462b6b09ec4876"
+    },
+    "release": {
+      "bytes": 11233048,
+      "path": "/tmp/pm-rs-auto-service-release/pm-engine",
+      "sha256": "b9140873f18c5a7e3db0ffffd1e2a61bc06f8db6e324cf23a665058516a6b11d"
+    }
+  },
+  "checks": {
+    "all_features_clippy_passed": true,
+    "ci_ignored_occurrences": 2,
+    "ci_passed": true,
+    "ci_test_pass_occurrences": 556,
+    "continuous_service_debug_and_release_passed": true,
+    "execution_compatibility_cases": 12,
+    "minimal_auto_strategy_clippy_passed": true,
+    "new_stream_tests_passed": 2,
+    "paired_cross_reader_checks": 12,
+    "recorded_input_prior_reader_equal": true,
+    "recorded_release_three_sigkill_boundaries_passed": true,
+    "release_engine_tests_passed": 147,
+    "unique_test_total_claimed": false
+  },
+  "commands": [
+    "scripts/ci.sh",
+    "cargo clippy -p pm-engine --all-features --all-targets --locked -- -D warnings",
+    "cargo clippy -p pm-engine --features auto-strategy --all-targets --locked -- -D warnings",
+    "cargo test --release -p pm-engine --all-features --lib --locked",
+    "cargo test -p pm-engine --all-features --lib stream_tests --locked",
+    "cargo build -p pm-engine -p pm-ctl --all-features --locked",
+    "cargo build --release -p pm-engine -p pm-ctl --all-features --locked",
+    "python3 scripts/smoke_automation_service.py --binary /tmp/pm-rs-auto-service-debug/pm-engine --legacy-binary /tmp/pm-rs-strategy-dispatch-debug/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --output /tmp/pm-rs-auto-service-debug.json",
+    "python3 scripts/smoke_automation_service.py --binary /tmp/pm-rs-auto-service-release/pm-engine --legacy-binary /tmp/pm-rs-strategy-dispatch-debug/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --output /tmp/pm-rs-auto-service-release.json",
+    "python3 scripts/smoke_strategy_dispatch.py --binary /tmp/pm-rs-auto-service-release/pm-engine --legacy-binary /tmp/pm-rs-multi-instrument-release/pm-engine --compat-binary /tmp/pm-rs-strategy-dispatch-release/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --crash --output /tmp/pm-rs-auto-service-recorded-release.json",
+    "python3 scripts/smoke_paired.py --binary /tmp/pm-rs-auto-service-release/pm-engine --legacy-binary /tmp/pm-rs-strategy-dispatch-release/pm-engine --output /tmp/pm-rs-auto-service-paired-compat.json",
+    "python3 scripts/smoke_execution_compat.py --binary /tmp/pm-rs-auto-service-release/pm-engine --legacy-binary /tmp/pm-rs-multi-instrument-release/pm-engine --venue target/debug/pm-mock-exchange --output /tmp/pm-rs-auto-service-execution-compat.json",
+    "python3 scripts/smoke_paired_stream.py --binary /tmp/pm-rs-auto-service-release/pm-engine --output /tmp/pm-rs-auto-service-paired-stream.json"
+  ],
+  "environment": {
+    "CARGO_HOME": "/Users/a32107/Library/Caches/pm-rs-balance-cargo",
+    "CARGO_INCREMENTAL": "0",
+    "RUSTUP_HOME": "/tmp/pm-rs-review-rustup",
+    "os": "macOS-27.2-arm64-arm-64bit",
+    "rust": "1.93.0"
+  },
+  "files": {
+    "README.md": {
+      "bytes": 3611,
+      "sha256": "4868f14192acfa7a31a70c1f61d61a9b7b896791d3cfbeb4311cb0de1cead0c1"
+    },
+    "all-features-clippy.log": {
+      "bytes": 152,
+      "sha256": "7e4bb69e31dd245ed6e333ff28aade082417ba922270b578ab5a925115557ad4"
+    },
+    "authenticated-debug.json": {
+      "bytes": 718,
+      "sha256": "b77e2a063d7bc3fc75d1d88b2d589917b63501309c85940fdabacd6144a0820a"
+    },
+    "authenticated-release.json": {
+      "bytes": 718,
+      "sha256": "4dc50f09228aa0ad43f60354a716892c6d65e1af443f8d6bc3c0d8cc7b46930d"
+    },
+    "ci.log": {
+      "bytes": 133922,
+      "sha256": "5daa57aa43a668fa9ee2204d88d611c6aa38558835ffb867b7c624c8c417ca04"
+    },
+    "execution-compatibility.json": {
+      "bytes": 36613,
+      "sha256": "465caca5b89633c566041b41300015930225a80312e74231097654fb0b556a0d"
+    },
+    "minimal-feature-clippy.log": {
+      "bytes": 152,
+      "sha256": "63674e957a0ac9ddc2b5f8d5c1111a4c41a4455fa92c1e82e3f3aed51b1d0356"
+    },
+    "paired-compatibility.json": {
+      "bytes": 2267,
+      "sha256": "484cbc1468c5cbc6aee98e732259708defa835aa4e14691ff94e200f021e6613"
+    },
+    "paired-stream.json": {
+      "bytes": 744,
+      "sha256": "20774c823ed0cabd942d2a18c0b57b73d351c17c3dabf6a88cbb1eced9be55b8"
+    },
+    "recorded-cli-diagnostic.json": {
+      "bytes": 705,
+      "sha256": "f46ea7d6ea3816c16992e06a6cec75297ec9e51631149e4caa6c033d61f10372"
+    },
+    "recorded-cli-diagnostic.log": {
+      "bytes": 4100,
+      "sha256": "74556889ee0cef808e610080859edd3c6ef0262506cf36e3e3eccb160176f2b0"
+    },
+    "recorded-cli-preliminary-failure.log": {
+      "bytes": 380,
+      "sha256": "65a49947bb21ddcf9ddfbdc359b3d893c57e08f843f4f18e38f7f2373cad2cea"
+    },
+    "recorded-release-crash.json": {
+      "bytes": 843,
+      "sha256": "0c74438f8802c2eab5b1e12fd4f8be773caeac2e1762697d98bbee6000ddfc36"
+    },
+    "release-engine-tests.log": {
+      "bytes": 15537,
+      "sha256": "5eb41892f7e0db0c74feea66556216bf9e04911c106576d6337d73668c0cdaf8"
+    },
+    "stream-unit-tests.log": {
+      "bytes": 607,
+      "sha256": "4a096ccce7f1955897f0594217a4f3beeb677a3ed2593e20dee523afd554c825"
+    }
+  },
+  "limitations": [
+    "No real credentials or production orders; live qualification is false",
+    "No Linux or sustained latency/memory measurements",
+    "Fixed enrolled markets only; authenticated rollover/retirement and parameter deployment remain",
+    "V3 automatic cash-budget FOK remains held",
+    "Existing release roots pm-kill and pm-recorder remain missing",
+    "Preliminary sequential recorded-input debug crash run failed after a protective cancellation; timing diagnostic passed but the intermittent cause is not conclusively isolated"
+  ],
+  "log_normalization": "Trailing whitespace per line removed and one final newline retained; raw hashes below",
+  "preliminary_failure": {
+    "counted_as_reliably_green": false,
+    "diagnostic_log": "recorded-cli-diagnostic.log",
+    "diagnostic_report": "recorded-cli-diagnostic.json",
+    "diagnostic_script_sha256": "0e358d45bb0922c85dabdb83dd05a88b8138f8a1602551daf36f08e89b4787aa",
+    "failure_log": "recorded-cli-preliminary-failure.log",
+    "instrumentation": "Temporary copy of smoke_strategy_dispatch.py printed command elapsed milliseconds, automation timestamp, and order id/state/hold after each successful command; root path fixed to checkout"
+  },
+  "raw_output_sha256": {
+    "all-features-clippy.log": "7e4bb69e31dd245ed6e333ff28aade082417ba922270b578ab5a925115557ad4",
+    "authenticated-debug.json": "b77e2a063d7bc3fc75d1d88b2d589917b63501309c85940fdabacd6144a0820a",
+    "authenticated-release.json": "4dc50f09228aa0ad43f60354a716892c6d65e1af443f8d6bc3c0d8cc7b46930d",
+    "ci.log": "b90413fa90f6a0fae296fcb9af47900f245978bcd6d91f8d7fa5d90855c17bde",
+    "execution-compatibility.json": "465caca5b89633c566041b41300015930225a80312e74231097654fb0b556a0d",
+    "minimal-feature-clippy.log": "63674e957a0ac9ddc2b5f8d5c1111a4c41a4455fa92c1e82e3f3aed51b1d0356",
+    "paired-compatibility.json": "484cbc1468c5cbc6aee98e732259708defa835aa4e14691ff94e200f021e6613",
+    "paired-stream.json": "20774c823ed0cabd942d2a18c0b57b73d351c17c3dabf6a88cbb1eced9be55b8",
+    "recorded-cli-diagnostic.json": "f46ea7d6ea3816c16992e06a6cec75297ec9e51631149e4caa6c033d61f10372",
+    "recorded-cli-diagnostic.log": "74556889ee0cef808e610080859edd3c6ef0262506cf36e3e3eccb160176f2b0",
+    "recorded-cli-preliminary-failure.log": "65a49947bb21ddcf9ddfbdc359b3d893c57e08f843f4f18e38f7f2373cad2cea",
+    "recorded-release-crash.json": "0c74438f8802c2eab5b1e12fd4f8be773caeac2e1762697d98bbee6000ddfc36",
+    "release-engine-tests.log": "432fe629e060e0787711f8e38832846a5ff8d71cd4bff2e5ea0a3d784d03bd28",
+    "stream-unit-tests.log": "d3f6e18cb0cccb1f1cdaea59fae0fd0d15afdbaefb03a6e834ce1753f0a90d40"
+  },
+  "scope": "Continuous authenticated service for fixed enrolled markets; production placement held",
+  "source_patch_scope": "git diff --binary from base_commit, excluding docs/evidence/automation-service/**",
+  "source_patch_sha256": "eaad7ad2f0b1b20eb822781719e6828d239db16c784569a411632992fe33eb57"
+}

@@ -1,0 +1,9 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.09s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-d91fcb564fc18ab6)
+
+running 2 tests
+test engine::automation_commands::tests::stream_tests::stream_enrollment_rejects_direct_signal_injection_and_stale_deliveries ... ok
+test engine::automation_commands::tests::stream_tests::stream_snapshot_sequence_and_generation_barriers_replay_exactly ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 145 filtered out; finished in 0.47s

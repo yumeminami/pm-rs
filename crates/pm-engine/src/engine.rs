@@ -28,6 +28,9 @@ mod authorization_commands;
 #[cfg(feature = "auto-strategy")]
 #[path = "automation_commands.rs"]
 mod automation_commands;
+#[cfg(feature = "auto-strategy")]
+#[path = "automation_service.rs"]
+mod automation_service;
 #[path = "clock_commands.rs"]
 mod clock_commands;
 #[path = "maintenance.rs"]
@@ -620,6 +623,16 @@ impl Engine {
         input: Input,
         _automatic: bool,
     ) -> Result<()> {
+        self.place_guarded(transport, input, _automatic, &|| Ok(()))
+    }
+    fn place_guarded(
+        &mut self,
+        transport: Transport<'_>,
+        input: Input,
+        _automatic: bool,
+        live_gate: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        live_gate()?;
         #[cfg(feature = "auto-strategy")]
         {
             require(
@@ -682,6 +695,7 @@ impl Engine {
         if _automatic {
             self.automation_send_gate(&input)?;
         }
+        live_gate()?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;

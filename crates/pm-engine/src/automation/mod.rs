@@ -3,6 +3,7 @@
 mod runtime;
 mod signals;
 mod snapshot;
+pub mod streams;
 use crate::{
     model::Account,
     require,

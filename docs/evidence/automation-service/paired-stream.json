@@ -1,0 +1,23 @@
+{
+  "app_pings": 0,
+  "authenticated_then_subscribed": true,
+  "committed_fill_sigkill": false,
+  "engine_sha256": "b9140873f18c5a7e3db0ffffd1e2a61bc06f8db6e324cf23a665058516a6b11d",
+  "exact_price_input": true,
+  "exposure_cash": 6000000,
+  "live_orders_sent": false,
+  "offline_network_feature_absent": false,
+  "offline_resimulation_identical": true,
+  "one_shared_account_fill": true,
+  "opposite_book_retained": true,
+  "private_file_checked": true,
+  "provider_failure_parked": true,
+  "real_credentials_used": false,
+  "restarted_paused": true,
+  "sampled_local_clock_checked": true,
+  "secret_canaries_absent": true,
+  "sequence_gap_reconnected": true,
+  "server_ping_pongs": 4,
+  "shares": 10000000,
+  "stale_session_rejected": true
+}

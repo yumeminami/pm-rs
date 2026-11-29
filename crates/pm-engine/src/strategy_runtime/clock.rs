@@ -1,7 +1,7 @@
 //! Sample current local UTC and check it against bounded monotonic intervals.
 //! Runtime-only owner state; never an exchange clock qualification or send lease.
 use crate::{Error, Result};
-#[cfg(any(feature = "paired-stream", test))]
+#[cfg(any(feature = "paired-stream", feature = "auto-strategy", test))]
 use pm_clock::PAIR_UNCERTAINTY;
 use pm_clock::{Fault, Point, Sample, MAX_AGE, SECOND};
 use std::{
@@ -121,7 +121,7 @@ impl Clock {
         self.timeline.set(timeline);
         result.map_err(|f| Error::Invalid(code(f)))
     }
-    #[cfg(feature = "paired-stream")]
+    #[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
     pub fn view(&self) -> serde_json::Value {
         let t = self.timeline.get();
         serde_json::json!({"mode":"sampled-local-utc","pair_uncertainty_ns":PAIR_UNCERTAINTY,

@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_strategy_dispatch.py", line 204, in <module>
+    assert counts['post']==2 and counts['sdk']==2,(counts,errors)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ({'post': 1, 'get': 0, 'delete': 1, 'receipts': 0, 'sdk': 1}, ["AssertionError('no cancel expected in fixture')"])

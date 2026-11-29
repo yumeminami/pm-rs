@@ -88,7 +88,12 @@ fn expired_request_is_rejected_before_any_journal_mutation() {
     };
     let before = fs::read(engine.directory.join(SEGMENT)).unwrap();
     let (response, shutdown) = engine
-        .handle(Transport::Mock("127.0.0.1:1".parse().unwrap()), &work, true)
+        .handle(
+            Transport::Mock("127.0.0.1:1".parse().unwrap()),
+            &work,
+            true,
+            true,
+        )
         .unwrap();
     assert_eq!(response.code, "request-expired");
     assert!(!shutdown);

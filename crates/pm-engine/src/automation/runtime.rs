@@ -56,6 +56,11 @@ impl Account {
                 && !plan.cancel_requested
                 && plan.spec.kind != Kind::WaitingTake
                 && !state.paused
+                && state.fresh(plan.spec.market)
+                && self
+                    .runtime
+                    .as_ref()
+                    .is_none_or(|r| !r.paused && !r.cancel_all)
                 && now >= plan.spec.ready_ms
                 && now >= state.now
                 && now.saturating_sub(state.now) <= 2000

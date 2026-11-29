@@ -23,6 +23,7 @@ from socketserver import TCPServer
 p = argparse.ArgumentParser()
 p.add_argument('--binary',type=Path,required=True)
 p.add_argument('--legacy-binary',type=Path,required=True)
+p.add_argument('--compat-binary',type=Path,help='Prior auto-strategy reader for unchanged recorded-input journals')
 p.add_argument('--sdk-python',type=Path,required=True)
 p.add_argument('--crash',action='store_true')
 p.add_argument('--output',type=Path,required=True)
@@ -219,6 +220,10 @@ with tempfile.TemporaryDirectory(prefix='pm-strategy-dispatch-') as directory:
         assert before==[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
         api.unlink(); clob.unlink(); identity_file.unlink()
         assert run('auto-resimulate')==state
+        if a.compat_binary:
+            assert run('info',binary=a.compat_binary)==state
+            assert run('auto-resimulate',binary=a.compat_binary)==state
+            assert before==[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
         a.output.parent.mkdir(parents=True,exist_ok=True)
         report=dict(engine_sha256=hashlib.sha256(a.binary.read_bytes()).hexdigest(),counts=counts,cash_micros=state['cash_micros'],
             cash_fees_micros=state['cash_fees_micros'],available_cash_micros=state['available_cash_micros'],
@@ -226,6 +231,9 @@ with tempfile.TemporaryDirectory(prefix='pm-strategy-dispatch-') as directory:
             signed_makers=2,shared_hold_micros=816_384,v3_takers_held=True,offline_resimulation=True,no_resend=True,
             old_reader_refused=True,response_commit_sigkill=a.crash,source_commit_sigkills=source_crashes,
             unsigned_recovery_no_lookup=True,production_placement_qualified=state['live_placement_qualified'])
+        if a.compat_binary:
+            report['recorded_input_prior_reader_equal']=True
+            report['prior_reader_sha256']=hashlib.sha256(a.compat_binary.read_bytes()).hexdigest()
         a.output.write_text(json.dumps(report,indent=2)+'\n'); print(json.dumps(report))
     finally:
         for server,thread in servers: server.shutdown(); server.server_close(); thread.join(timeout=2)

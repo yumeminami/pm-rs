@@ -1,0 +1,102 @@
+# Continuous authenticated strategy service
+
+Design base `d5128ff`, 2026-11-29. The next observable result is `serve`
+consuming the real reference and public-book protocols, running the shared
+strategy on its authenticated account, and dispatching through the existing
+durable signing and accounting path. No second balance, matcher or sender.
+
+The serial engine remains the sole journal/account owner. Existing bounded
+reference/book workers own their sockets and publish data only. Persist source
+bindings, generation/link changes and sanitized deliveries in automation
+transactions; retain the existing tracker validation and snapshot barriers.
+Disconnects, invalid sequences, stale queued data and changed ticks fence the
+affected proposals and request cancellation. Public trades never book money.
+Replay applies committed facts and operations without credentials or network.
+
+Startup first commits the normal paused runtime session and automation restart,
+abandons unsigned work, clears historical inputs and queries sent orders one
+at a time. Resume remains an explicit control command, after this startup scan.
+Source coverage and the existing qualification gates must still be satisfied.
+Pause/cancel-all synchronize the strategy flag; sent funds remain reserved until
+exchange/execution evidence releases them. Shutdown records the same pause;
+unconfirmed cancellations remain durable work for the next session.
+
+Each owner iteration processes bounded deliveries, services control and performs
+at most one automatic placement/cancellation. Reader link generations are checked
+again immediately before durable Prepared, after any blocking qualification or
+signing. Known pre-Prepared readiness failures hold dispatch; journal failures
+stop the service. Existing synchronous authenticated calls can delay control
+until their bounded timeout; this change does not claim a latency guarantee.
+
+Static enrolled portfolios are the first continuous routing case. Dynamic live
+rollover, order retirement, parameter deployment, full revival/quarantine,
+execution calibration, sustained operation and Linux remain in the full goal.
+V3 automatic budget FOK stays held under the existing share-limit profile.
+
+Verification uses loopback WebSocket peers, independently checked signed CLOB
+requests and existing receipt accounting. Exercise startup pause, both outcome
+orders, stream loss/reconnect, operator pause/resume, restart without resending,
+offline replay and old recorded-input compatibility. No production order or
+credential is needed for this integration.
+
+## Configuration and operation
+
+Build with `--features auto-strategy`, initialize/qualify a format-6 portfolio
+and enroll it with `auto-bind` as described in `STRATEGY_DISPATCH.md`. Add this
+field to the normal `serve DIR SERVICE.json` configuration (paths are relative
+to the service file). Authenticated transport and continuous maintenance are
+required. Do not also configure the independent observation-only `book_feed`.
+
+```json
+{
+  "strategy_sources": {
+    "version": 1,
+    "credentials_file": "reference-private.json",
+    "reference": {
+      "version": 1,
+      "endpoint": "wss://ws-live-v2.polymarket.com/ws",
+      "symbols": ["btcusd"]
+    },
+    "markets": [{
+      "market": 1,
+      "source": {
+        "version": 1,
+        "endpoint": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+        "condition_id": "0x<the enrolled market condition>"
+      }
+    }]
+  }
+}
+```
+
+The source configuration must cover every enrolled market exactly once; both
+tokens are taken from the enrolled strategy. Subsequent starts keep the same
+source fingerprints and token/condition mappings. Reference credentials use the
+existing private-file contract (regular file, same owner, no group/other access,
+at most 4 KiB), and are never included in the journal. Existing endpoint/proxy
+validation applies; the example does not enable production placement.
+
+The ordinary `pm-ctl info/resume/pause/cancel-all/shutdown` controls apply.
+Manual `place` and single-order `cancel` receive explicit errors for a managed
+strategy. INFO distinguishes current reader links from recorded source state,
+shows startup queries remaining and dispatch holds. Startup queries are bounded
+to one order per polling interval; inconclusive evidence continues to hold risk.
+Cancel-all uses the existing poll job; ordinary pause/source cancellation uses
+the automatic dispatcher. Shutdown does not wait for exchange cancellation;
+use cancel-all and inspect its completion when that is the intended operation.
+
+Known pre-Prepared source changes hold dispatch; invariant, journal and other
+unhandled I/O failures terminate the service and require a paused restart.
+Continuous reference/book readers are not an exchange clock qualification.
+Local UTC is checked against a persistent monotonic anchor; source generations
+are checked again after clock/metadata/signing work and before Prepared.
+
+The read worker and shared execution account book finalized receipts; public
+trade messages and DELETE acknowledgements cannot release or create money.
+The authenticated resident order limit remains 512; reaching it holds proposals.
+Long-run authenticated retirement/rotation remains necessary for unattended use.
+
+R12: this integration exceeds 400 net lines because persisted source validation,
+the running owner, source/Prepared race checks and independent protocol fixtures
+must be reviewed together. Shared binding/credential code was moved without
+changing paper schemas; strategy math, signing and receipt rules are unchanged.

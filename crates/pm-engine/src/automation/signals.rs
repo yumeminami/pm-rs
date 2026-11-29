@@ -33,6 +33,9 @@ pub enum Input {
     Pause,
     Resume,
     Restart,
+    Stream {
+        source: Box<super::streams::Input>,
+    },
     Reference {
         symbol: Symbol,
         twap: bool,
@@ -64,7 +67,13 @@ pub(super) struct Book {
     pub asks: Vec<(u32, i64)>,
 }
 impl Book {
-    fn set(&mut self, now: u64, at: u64, bids: &[(u32, i64)], asks: &[(u32, i64)]) -> Result<()> {
+    pub(super) fn set(
+        &mut self,
+        now: u64,
+        at: u64,
+        bids: &[(u32, i64)],
+        asks: &[(u32, i64)],
+    ) -> Result<()> {
         require(
             at > 0
                 && at <= now
@@ -113,6 +122,8 @@ pub struct State {
     pub paused: bool,
     pub next_id: u64,
     pub decisions: Decisions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sources: Option<super::streams::Sources>,
     pub(super) references: BTreeMap<Symbol, Reference>,
     pub(super) books: BTreeMap<u64, [Book; 2]>,
     pub(super) orders: BTreeMap<u64, Planned>,
@@ -137,16 +148,17 @@ impl State {
             .ok_or(Error::Invalid("automation book"))
     }
     pub(super) fn fresh(&self, market: u64) -> bool {
-        [Leg::Up, Leg::Down].iter().all(|leg| {
-            self.book(market, *leg).is_ok_and(|b| {
-                b.at.is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
-                    && !b.bids.is_empty()
-                    && !b.asks.is_empty()
+        self.sources.as_ref().is_none_or(|s| s.ready(market))
+            && [Leg::Up, Leg::Down].iter().all(|leg| {
+                self.book(market, *leg).is_ok_and(|b| {
+                    b.at.is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
+                        && !b.bids.is_empty()
+                        && !b.asks.is_empty()
+                })
             })
-        })
     }
 }
-fn index(leg: Leg) -> usize {
+pub(super) fn index(leg: Leg) -> usize {
     if leg == Leg::Up {
         0
     } else {
@@ -197,6 +209,7 @@ impl Account {
                     valuations: Vec::new(),
                     steps: Vec::new(),
                 },
+                sources: None,
                 references: [Symbol::Btc, Symbol::Eth]
                     .into_iter()
                     .map(|s| (s, Reference::default()))
@@ -209,7 +222,28 @@ impl Account {
                 orders: BTreeMap::new(),
             });
         }
+        if let Input::Stream { source } = &event.input {
+            if let super::streams::Input::Start { session, .. } = source.as_ref() {
+                require(
+                    self.runtime
+                        .as_ref()
+                        .is_some_and(|r| r.session == *session && r.paused),
+                    "automation stream requires paused runtime session",
+                )?;
+            }
+        }
         let state = self.automation_mut()?;
+        require(
+            state.sources.is_none()
+                || !matches!(
+                    event.input,
+                    Input::Reference { .. }
+                        | Input::ReferenceGap { .. }
+                        | Input::Book { .. }
+                        | Input::BookGap { .. }
+                ),
+            "stream-enrolled strategy requires recorded stream provenance",
+        )?;
         require(
             state.sequence.checked_add(1) == Some(event.sequence) && event.at_ms >= state.now,
             "automation event order",
@@ -222,6 +256,9 @@ impl Account {
             Input::Resume => state.paused = false,
             Input::Restart => {
                 state.paused = true;
+                if let Some(sources) = &mut state.sources {
+                    sources.fence();
+                }
                 for r in state.references.values_mut() {
                     *r = Reference::default();
                 }
@@ -229,6 +266,7 @@ impl Account {
                     *books = [Book::default(), Book::default()];
                 }
             }
+            Input::Stream { source } => state.ingest_stream(source)?,
             Input::Reference {
                 symbol,
                 twap,

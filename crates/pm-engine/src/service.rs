@@ -26,6 +26,9 @@ struct Config {
     #[cfg(feature = "market-stream")]
     #[serde(default)]
     book_feed: Option<pm_feeds::StreamConfig>,
+    #[cfg(feature = "auto-strategy")]
+    #[serde(default)]
+    strategy_sources: Option<automation_service::Config>,
 }
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
@@ -79,7 +82,22 @@ impl Engine {
         checkpoint("before-runtime-control-commit")?;
         commit(&mut self.writer)?;
         checkpoint("after-runtime-control-commit")?;
-        runtime_control::apply(&mut self.account.runtime, &record)
+        runtime_control::apply(&mut self.account.runtime, &record)?;
+        #[cfg(feature = "auto-strategy")]
+        if self.account.automation.is_some() {
+            use crate::automation::Input as Source;
+            let input = match action {
+                Action::Start => Some(Source::Restart),
+                Action::Pause | Action::Shutdown | Action::CancelAll => Some(Source::Pause),
+                Action::Resume => Some(Source::Resume),
+                _ => None,
+            };
+            if let Some(input) = input {
+                let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
+                self.automation_event(now, input)?;
+            }
+        }
+        Ok(())
     }
     fn service_info(&self) -> Result<serde_json::Value> {
         let mut info: serde_json::Value =
@@ -153,6 +171,7 @@ impl Engine {
         route: Transport<'_>,
         work: &Work,
         maintenance_fresh: bool,
+        recovered: bool,
     ) -> Result<(Response, bool)> {
         let request = &work.request;
         let error = |code| Ok((Response::error(&request.request_id, code), false));
@@ -188,6 +207,9 @@ impl Engine {
                 self.runtime_control(Action::Pause, work.uid, &request.request_id, reason)?
             }
             Command::Resume { approval } => {
+                if !recovered {
+                    return error("strategy-recovery-pending");
+                }
                 if state.cancel_all {
                     return error("cancel-all-pending");
                 }
@@ -229,12 +251,20 @@ impl Engine {
                 "operator requested cancel-all",
             )?,
             Command::Cancel { id } => {
+                #[cfg(feature = "auto-strategy")]
+                if self.account.automation.is_some() {
+                    return error("strategy-managed-orders-use-pause-or-cancel-all");
+                }
                 if !self.account.execution.orders().contains_key(id) {
                     return error("unknown-order");
                 }
                 self.cancel_known(route, *id)?;
             }
             Command::Place { input } => {
+                #[cfg(feature = "auto-strategy")]
+                if self.account.automation.is_some() {
+                    return error("strategy-owns-new-placements");
+                }
                 if state.paused || state.cancel_all {
                     return error("runtime-paused");
                 }
@@ -284,9 +314,18 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
     require(
         engine.account.opening.version >= 2
             && engine.account.execution.orders().len() <= ORDER_LIMIT,
-        "runtime requires format 2-5 and at most 512 orders",
+        "runtime requires format 2-6 and at most 512 orders",
     )?;
     let config: Config = serde_json::from_slice(&read_input(path)?)?;
+    #[cfg(feature = "auto-strategy")]
+    require(
+        engine.account.automation.is_some() == config.strategy_sources.is_some()
+            && (config.strategy_sources.is_none()
+                || (config.book_feed.is_none()
+                    && matches!(config.transport, Route::Clob { .. })
+                    && config.maintenance.is_some())),
+        "strategy service requires enrolled portfolio, CLOB, maintenance and strategy_sources",
+    )?;
     #[cfg(feature = "market-stream")]
     require(
         engine.account.primary.book_feed.is_none() || config.book_feed.is_some(),
@@ -337,6 +376,11 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         "service startup requires explicit resume",
     )?;
     engine.service_active = true;
+    #[cfg(feature = "auto-strategy")]
+    let mut strategy_feed = config
+        .strategy_sources
+        .map(|config| automation_service::Feed::new(&mut engine, config, base, uid))
+        .transpose()?;
     #[cfg(feature = "market-stream")]
     let mut book_feed = config
         .book_feed
@@ -379,6 +423,13 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         if let Some(work) = maintenance.as_mut() {
             work.advance(&mut engine)?;
         }
+        #[cfg(feature = "auto-strategy")]
+        let strategy_input = match strategy_feed.as_mut() {
+            Some(feed) => feed.advance(&mut engine)?,
+            None => false,
+        };
+        #[cfg(not(feature = "auto-strategy"))]
+        let strategy_input = false;
         #[cfg(feature = "market-stream")]
         let had_feed = match book_feed.as_mut() {
             Some(feed) => feed.advance(&mut engine)?,
@@ -388,51 +439,70 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         let had_feed = false;
         let wait = due
             .saturating_duration_since(Instant::now())
-            .min(Duration::from_millis(if had_feed { 0 } else { 100 }));
+            .min(Duration::from_millis(if had_feed || strategy_input {
+                0
+            } else {
+                100
+            }));
         match requests.recv_timeout(wait) {
-            Ok(work) => match engine.handle(
-                route,
-                &work,
-                maintenance
-                    .as_ref()
-                    .is_none_or(|m| m.fresh(&engine.account)),
-            ) {
-                Ok((mut response, shutdown)) => {
-                    if response.ok {
-                        #[cfg(feature = "market-stream")]
-                        if let Some(feed) = &book_feed {
+            Ok(work) => {
+                #[cfg(feature = "auto-strategy")]
+                let recovered = strategy_feed.as_ref().is_none_or(|f| f.recovered());
+                #[cfg(not(feature = "auto-strategy"))]
+                let recovered = true;
+                match engine.handle(
+                    route,
+                    &work,
+                    maintenance
+                        .as_ref()
+                        .is_none_or(|m| m.fresh(&engine.account)),
+                    recovered,
+                ) {
+                    Ok((mut response, shutdown)) => {
+                        if response.ok {
+                            #[cfg(feature = "market-stream")]
+                            if let Some(feed) = &book_feed {
+                                response
+                                    .data
+                                    .as_object_mut()
+                                    .ok_or(Error::Invalid("service response"))?
+                                    .insert("book_stream".into(), feed.view(&engine.account)?);
+                            }
+                            #[cfg(feature = "auto-strategy")]
+                            if let Some(feed) = &strategy_feed {
+                                response
+                                    .data
+                                    .as_object_mut()
+                                    .ok_or(Error::Invalid("service response"))?
+                                    .insert("strategy_stream".into(), feed.view(&engine.account)?);
+                            }
                             response
                                 .data
                                 .as_object_mut()
                                 .ok_or(Error::Invalid("service response"))?
-                                .insert("book_stream".into(), feed.view(&engine.account)?);
+                                .insert(
+                                    "maintenance".into(),
+                                    maintenance
+                                        .as_ref()
+                                        .map_or(serde_json::json!({"enabled":false}), |m| {
+                                            m.view(&engine.account)
+                                        }),
+                                );
                         }
-                        response
-                            .data
-                            .as_object_mut()
-                            .ok_or(Error::Invalid("service response"))?
-                            .insert(
-                                "maintenance".into(),
-                                maintenance
-                                    .as_ref()
-                                    .map_or(serde_json::json!({"enabled":false}), |m| {
-                                        m.view(&engine.account)
-                                    }),
-                            );
+                        let _ = work.reply.send(response);
+                        if shutdown {
+                            break;
+                        }
                     }
-                    let _ = work.reply.send(response);
-                    if shutdown {
-                        break;
+                    Err(e) => {
+                        let _ = work.reply.send(Response::error(
+                            &work.request.request_id,
+                            "engine-failed-restart-paused",
+                        ));
+                        return Err(e);
                     }
                 }
-                Err(e) => {
-                    let _ = work.reply.send(Response::error(
-                        &work.request.request_id,
-                        "engine-failed-restart-paused",
-                    ));
-                    return Err(e);
-                }
-            },
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 return Err(Error::Invalid("control listener stopped"))
@@ -440,10 +510,26 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         }
         if Instant::now() >= due {
             engine.stop.check()?;
-            engine.poll_one(route, &mut last, uid)?;
+            #[cfg(feature = "auto-strategy")]
+            let recovering = match strategy_feed.as_mut() {
+                Some(feed) => feed.recover_one(&mut engine, route)?,
+                None => false,
+            };
+            #[cfg(not(feature = "auto-strategy"))]
+            let recovering = false;
+            if !recovering {
+                engine.poll_one(route, &mut last, uid)?;
+            }
             due = Instant::now()
                 .checked_add(interval)
                 .ok_or(Error::Invalid("poll deadline"))?;
+        }
+        #[cfg(feature = "auto-strategy")]
+        if let Some(feed) = &mut strategy_feed {
+            let fresh = maintenance
+                .as_ref()
+                .is_some_and(|m| m.fresh(&engine.account));
+            feed.dispatch(&mut engine, route, fresh)?;
         }
     }
     engine.account.summary(engine.placement_hold)
