@@ -1,0 +1,11 @@
+--- a/scripts/smoke_automation_service.py
++++ b/scripts/smoke_automation_service.py
+@@ -332,7 +332,7 @@
+         if a.cycle:
+             print(json.dumps(dict(waiting_for_rollover_seconds=round(start+300-time.time(),2),counts=counts)),flush=True)
+             wait(lambda s: time.time()>=start+300 and all(b['binding']['market']!=1 for b in s['strategy_stream']['recorded_sources']['books']),timeout=310)
+-            command('resume','fixture-next-window')
++            command('resume','discover next market in original account')
+             state=wait(lambda s: counts['post']>=10,timeout=30)
+             assert counts['post']==10 and counts['sdk']==10 and state['cash_micros']==9_196_000
+             assert {o['token'] for o in list(orders.values())[-2:]}==set(cycle_tokens(start+300))

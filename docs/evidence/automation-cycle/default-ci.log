@@ -1,0 +1,2527 @@
+venue words self-test passed
+design comments self-test passed
+line count self-test passed
+prod+ prod- prod= test+ test- test= file
+11 1 10 0 0 0 .github/workflows/ci.yml
+1 1 0 0 0 0 Cargo.toml
+38 0 38 0 0 0 LICENSES/CDLA-Permissive-2.0.txt
+9 0 9 0 0 0 crates/pm-clock/Cargo.toml
+24 0 24 0 0 0 crates/pm-clock/clippy.toml
+121 0 121 0 0 0 crates/pm-clock/src/lib.rs
+0 0 0 118 0 118 crates/pm-clock/tests/intervals.rs
+1 1 0 0 0 0 crates/pm-codec/src/lib.rs
+28 0 28 33 0 33 crates/pm-codec/src/sha256.rs
+14 0 14 0 0 0 crates/pm-ctl/Cargo.toml
+223 0 223 0 0 0 crates/pm-ctl/src/lib.rs
+114 0 114 0 0 0 crates/pm-ctl/src/main.rs
+44 0 44 0 0 0 crates/pm-engine/Cargo.toml
+380 0 380 0 0 0 crates/pm-engine/src/account.rs
+340 0 340 0 0 0 crates/pm-engine/src/account/tests.rs
+97 0 97 0 0 0 crates/pm-engine/src/authorization_commands.rs
+354 0 354 0 0 0 crates/pm-engine/src/authorization_replay_tests.rs
+346 0 346 0 0 0 crates/pm-engine/src/authorizations.rs
+warning: crates/pm-engine/src/authorizations.rs:155 function exceeds 100 code lines
+377 0 377 0 0 0 crates/pm-engine/src/automation/cycle.rs
+warning: crates/pm-engine/src/automation/cycle.rs:197 function exceeds 100 code lines
+87 0 87 0 0 0 crates/pm-engine/src/automation/mod.rs
+569 0 569 0 0 0 crates/pm-engine/src/automation/runtime.rs
+warning: crates/pm-engine/src/automation/runtime.rs:256 function exceeds 100 code lines
+345 0 345 0 0 0 crates/pm-engine/src/automation/signals.rs
+warning: crates/pm-engine/src/automation/signals.rs:177 function exceeds 100 code lines
+72 0 72 0 0 0 crates/pm-engine/src/automation/snapshot.rs
+404 0 404 0 0 0 crates/pm-engine/src/automation/streams.rs
+warning: crates/pm-engine/src/automation/streams.rs:158 function exceeds 100 code lines
+154 0 154 0 0 0 crates/pm-engine/src/automation_bootstrap.rs
+warning: crates/pm-engine/src/automation_bootstrap.rs:10 function exceeds 100 code lines
+76 0 76 0 0 0 crates/pm-engine/src/automation_commands.rs
+215 0 215 0 0 0 crates/pm-engine/src/automation_cycle_tests.rs
+490 0 490 0 0 0 crates/pm-engine/src/automation_service.rs
+warning: crates/pm-engine/src/automation_service.rs:70 function exceeds 100 code lines
+270 0 270 0 0 0 crates/pm-engine/src/automation_stream_tests.rs
+356 0 356 0 0 0 crates/pm-engine/src/automation_tests.rs
+238 0 238 0 0 0 crates/pm-engine/src/balance_replay_tests.rs
+407 0 407 0 0 0 crates/pm-engine/src/balances.rs
+94 0 94 0 0 0 crates/pm-engine/src/book_feed.rs
+92 0 92 0 0 0 crates/pm-engine/src/book_replay_tests.rs
+448 0 448 0 0 0 crates/pm-engine/src/budget_tests.rs
+72 0 72 0 0 0 crates/pm-engine/src/clock_commands.rs
+71 0 71 0 0 0 crates/pm-engine/src/clock_replay_tests.rs
+188 0 188 0 0 0 crates/pm-engine/src/clocks.rs
+213 0 213 0 0 0 crates/pm-engine/src/control_socket.rs
+174 0 174 0 0 0 crates/pm-engine/src/discovery.rs
+1180 0 1180 0 0 0 crates/pm-engine/src/engine.rs
+warning: crates/pm-engine/src/engine.rs exceeds 1000 code lines
+warning: crates/pm-engine/src/engine.rs:158 function exceeds 100 code lines
+warning: crates/pm-engine/src/engine.rs:501 function exceeds 100 code lines
+warning: crates/pm-engine/src/engine.rs:628 function exceeds 100 code lines
+warning: crates/pm-engine/src/engine.rs:1015 function exceeds 100 code lines
+404 0 404 0 0 0 crates/pm-engine/src/executions.rs
+warning: crates/pm-engine/src/executions.rs:227 function exceeds 100 code lines
+224 0 224 0 0 0 crates/pm-engine/src/identity.rs
+128 0 128 0 0 0 crates/pm-engine/src/instruments.rs
+94 0 94 0 0 0 crates/pm-engine/src/lib.rs
+20 0 20 0 0 0 crates/pm-engine/src/main.rs
+547 0 547 0 0 0 crates/pm-engine/src/maintenance.rs
+warning: crates/pm-engine/src/maintenance.rs:71 function exceeds 100 code lines
+warning: crates/pm-engine/src/maintenance.rs:341 function exceeds 100 code lines
+160 0 160 0 0 0 crates/pm-engine/src/maintenance_tests.rs
+135 0 135 0 0 0 crates/pm-engine/src/market_commands.rs
+110 0 110 0 0 0 crates/pm-engine/src/market_raw.rs
+235 0 235 0 0 0 crates/pm-engine/src/market_replay_tests.rs
+363 0 363 0 0 0 crates/pm-engine/src/markets.rs
+warning: crates/pm-engine/src/markets.rs:232 function exceeds 100 code lines
+673 0 673 0 0 0 crates/pm-engine/src/model.rs
+warning: crates/pm-engine/src/model.rs:530 function exceeds 100 code lines
+114 0 114 0 0 0 crates/pm-engine/src/network.rs
+343 0 343 0 0 0 crates/pm-engine/src/paired/archive.rs
+warning: crates/pm-engine/src/paired/archive.rs:250 function exceeds 100 code lines
+81 0 81 0 0 0 crates/pm-engine/src/paired/archive_io.rs
+371 0 371 0 0 0 crates/pm-engine/src/paired/archive_store.rs
+245 0 245 0 0 0 crates/pm-engine/src/paired/archive_store/tests.rs
+585 0 585 0 0 0 crates/pm-engine/src/paired/archive_tests.rs
+warning: crates/pm-engine/src/paired/archive_tests.rs:243 function exceeds 100 code lines
+warning: crates/pm-engine/src/paired/archive_tests.rs:458 function exceeds 100 code lines
+1 0 1 0 0 0 crates/pm-engine/src/paired/config.rs
+476 0 476 0 0 0 crates/pm-engine/src/paired/cycle.rs
+warning: crates/pm-engine/src/paired/cycle.rs:191 function exceeds 100 code lines
+144 0 144 42 0 42 crates/pm-engine/src/paired/cycle_service.rs
+547 0 547 0 0 0 crates/pm-engine/src/paired/cycle_tests.rs
+warning: crates/pm-engine/src/paired/cycle_tests.rs:123 function exceeds 100 code lines
+warning: crates/pm-engine/src/paired/cycle_tests.rs:442 function exceeds 100 code lines
+157 0 157 0 0 0 crates/pm-engine/src/paired/decisions.rs
+238 0 238 0 0 0 crates/pm-engine/src/paired/execution.rs
+38 0 38 0 0 0 crates/pm-engine/src/paired/mod.rs
+695 0 695 13 0 13 crates/pm-engine/src/paired/owner.rs
+warning: crates/pm-engine/src/paired/owner.rs:595 function exceeds 100 code lines
+382 0 382 0 0 0 crates/pm-engine/src/paired/parameter_tests.rs
+warning: crates/pm-engine/src/paired/parameter_tests.rs:118 function exceeds 100 code lines
+169 0 169 0 0 0 crates/pm-engine/src/paired/parameters.rs
+127 0 127 0 0 0 crates/pm-engine/src/paired/retention.rs
+278 0 278 0 0 0 crates/pm-engine/src/paired/retention_tests.rs
+warning: crates/pm-engine/src/paired/retention_tests.rs:88 function exceeds 100 code lines
+308 0 308 0 0 0 crates/pm-engine/src/paired/service.rs
+warning: crates/pm-engine/src/paired/service.rs:71 function exceeds 100 code lines
+1 0 1 0 0 0 crates/pm-engine/src/paired/service_clock.rs
+376 0 376 0 0 0 crates/pm-engine/src/paired/source_tests.rs
+warning: crates/pm-engine/src/paired/source_tests.rs:86 function exceeds 100 code lines
+491 0 491 0 0 0 crates/pm-engine/src/paired/sources.rs
+warning: crates/pm-engine/src/paired/sources.rs:128 function exceeds 100 code lines
+722 0 722 0 0 0 crates/pm-engine/src/paired/state.rs
+warning: crates/pm-engine/src/paired/state.rs:524 function exceeds 100 code lines
+502 0 502 0 0 0 crates/pm-engine/src/paired/tests.rs
+244 0 244 0 0 0 crates/pm-engine/src/paper/accounting.rs
+147 0 147 0 0 0 crates/pm-engine/src/paper/config.rs
+14 0 14 0 0 0 crates/pm-engine/src/paper/mod.rs
+289 0 289 0 0 0 crates/pm-engine/src/paper/owner.rs
+55 0 55 0 0 0 crates/pm-engine/src/paper/owner/tests.rs
+510 0 510 0 0 0 crates/pm-engine/src/paper/state.rs
+298 0 298 0 0 0 crates/pm-engine/src/paper/tests.rs
+469 0 469 0 0 0 crates/pm-engine/src/portfolio_tests.rs
+98 0 98 0 0 0 crates/pm-engine/src/post_only_tests.rs
+150 0 150 0 0 0 crates/pm-engine/src/read_worker.rs
+470 0 470 0 0 0 crates/pm-engine/src/replay_tests.rs
+warning: crates/pm-engine/src/replay_tests.rs:382 function exceeds 100 code lines
+94 0 94 0 0 0 crates/pm-engine/src/runtime_control.rs
+94 0 94 0 0 0 crates/pm-engine/src/runtime_replay_tests.rs
+500 0 500 0 0 0 crates/pm-engine/src/service.rs
+warning: crates/pm-engine/src/service.rs:169 function exceeds 100 code lines
+warning: crates/pm-engine/src/service.rs:313 function exceeds 100 code lines
+63 0 63 0 0 0 crates/pm-engine/src/strategy_cli.rs
+218 0 218 0 0 0 crates/pm-engine/src/strategy_decision_cli.rs
+warning: crates/pm-engine/src/strategy_decision_cli.rs:110 function exceeds 100 code lines
+125 0 125 56 0 56 crates/pm-engine/src/strategy_runtime/clock.rs
+164 0 164 0 0 0 crates/pm-engine/src/strategy_runtime/config.rs
+52 0 52 0 0 0 crates/pm-engine/src/strategy_runtime/cycle_source.rs
+108 0 108 0 0 0 crates/pm-engine/src/strategy_runtime/lifecycle.rs
+93 0 93 0 0 0 crates/pm-engine/src/strategy_runtime/lifecycle_worker.rs
+271 0 271 0 0 0 crates/pm-engine/src/strategy_runtime/mod.rs
+warning: crates/pm-engine/src/strategy_runtime/mod.rs:132 function exceeds 100 code lines
+75 0 75 0 0 0 crates/pm-engine/src/strategy_runtime/source_binding.rs
+28 0 28 0 0 0 crates/pm-engine/src/strategy_runtime/stream_credentials.rs
+43 0 43 0 0 0 crates/pm-engine/src/strategy_runtime/types.rs
+51 0 51 0 0 0 crates/pm-engine/src/strategy_runtime/valuation.rs
+93 0 93 0 0 0 crates/pm-engine/src/stream_service.rs
+146 0 146 0 0 0 crates/pm-engine/src/transport.rs
+294 0 294 0 0 0 crates/pm-engine/src/wire.rs
+warning: crates/pm-engine/src/wire.rs:175 function exceeds 100 code lines
+284 0 284 0 0 0 crates/pm-engine/src/wire_tests.rs
+0 0 0 412 0 412 crates/pm-engine/tests/common/auth_orders.rs
+warning: crates/pm-engine/tests/common/auth_orders.rs:49 function exceeds 100 code lines
+0 0 0 174 0 174 crates/pm-engine/tests/common/authorization_tests.rs
+0 0 0 210 0 210 crates/pm-engine/tests/common/balance_rpc.rs
+warning: crates/pm-engine/tests/common/balance_rpc.rs:19 function exceeds 100 code lines
+0 0 0 258 0 258 crates/pm-engine/tests/common/balance_tests.rs
+0 0 0 94 0 94 crates/pm-engine/tests/common/clob.rs
+0 0 0 146 0 146 crates/pm-engine/tests/common/clock_tests.rs
+0 0 0 367 0 367 crates/pm-engine/tests/common/discovery_tests.rs
+0 0 0 339 0 339 crates/pm-engine/tests/common/identity_tests.rs
+0 0 0 233 0 233 crates/pm-engine/tests/common/market_tests.rs
+0 0 0 121 0 121 crates/pm-engine/tests/common/rpc.rs
+0 0 0 546 0 546 crates/pm-engine/tests/common/runtime_tests.rs
+0 0 0 145 0 145 crates/pm-engine/tests/common/session_tests.rs
+0 0 0 92 0 92 crates/pm-engine/tests/common/session_vectors.rs
+0 0 0 91 0 91 crates/pm-engine/tests/common/v3_vectors.rs
+0 0 0 776 0 776 crates/pm-engine/tests/crash.rs
+0 0 0 61 0 61 crates/pm-engine/tests/validation.rs
+0 0 0 308 0 308 crates/pm-engine/tests/vectors.rs
+28 0 28 0 0 0 crates/pm-feeds/Cargo.toml
+58 0 58 0 0 0 crates/pm-feeds/examples/lifecycle_probe.rs
+242 0 242 0 0 0 crates/pm-feeds/src/book.rs
+266 0 266 0 0 0 crates/pm-feeds/src/book_parse.rs
+warning: crates/pm-feeds/src/book_parse.rs:156 function exceeds 100 code lines
+188 0 188 0 0 0 crates/pm-feeds/src/http.rs
+47 0 47 0 0 0 crates/pm-feeds/src/lib.rs
+236 0 236 0 0 0 crates/pm-feeds/src/lifecycle.rs
+212 0 212 0 0 0 crates/pm-feeds/src/market.rs
+164 0 164 0 0 0 crates/pm-feeds/src/parse.rs
+56 0 56 0 0 0 crates/pm-feeds/src/reader.rs
+221 0 221 0 0 0 crates/pm-feeds/src/reference.rs
+198 0 198 0 0 0 crates/pm-feeds/src/reference/parse.rs
+391 0 391 96 0 96 crates/pm-feeds/src/reference_stream.rs
+131 0 131 0 0 0 crates/pm-feeds/src/reference_stream/config.rs
+400 0 400 25 0 25 crates/pm-feeds/src/stream.rs
+80 0 80 0 0 0 crates/pm-feeds/src/stream_proxy.rs
+124 0 124 22 0 22 crates/pm-feeds/src/ws.rs
+0 0 0 250 0 250 crates/pm-feeds/tests/book.rs
+0 0 0 229 0 229 crates/pm-feeds/tests/http.rs
+0 0 0 229 0 229 crates/pm-feeds/tests/lifecycle.rs
+0 0 0 232 0 232 crates/pm-feeds/tests/market.rs
+0 0 0 179 0 179 crates/pm-feeds/tests/reference.rs
+2 0 2 0 0 0 crates/pm-journal/Cargo.toml
+30 6 24 0 0 0 crates/pm-journal/src/backup.rs
+254 0 254 0 0 0 crates/pm-journal/src/envelope.rs
+257 0 257 0 0 0 crates/pm-journal/src/held.rs
+12 1 11 0 0 0 crates/pm-journal/src/lib.rs
+28 21 7 0 0 0 crates/pm-journal/src/open.rs
+105 0 105 171 0 171 crates/pm-journal/src/outbox.rs
+152 0 152 0 0 0 crates/pm-journal/src/private_prepared.rs
+80 18 62 13 0 13 crates/pm-journal/src/records.rs
+292 0 292 0 0 0 crates/pm-journal/src/stop.rs
+61 21 40 12 15 -3 crates/pm-journal/src/writer.rs
+207 0 207 0 0 0 crates/pm-journal/src/writer/segmented.rs
+132 0 132 0 0 0 crates/pm-journal/src/writer/segmented/format.rs
+187 0 187 0 0 0 crates/pm-journal/src/writer/segmented/recover.rs
+204 0 204 0 0 0 crates/pm-journal/src/writer/segmented/tests.rs
+0 0 0 79 0 79 crates/pm-journal/tests/common/prepared.rs
+0 0 0 4 0 4 crates/pm-journal/tests/common/reopen.rs
+0 0 0 320 7 313 crates/pm-journal/tests/journal.rs
+0 0 0 563 81 482 crates/pm-journal/tests/journal/typed_append.rs
+warning: crates/pm-journal/tests/journal/typed_append.rs:474 function exceeds 100 code lines
+0 0 0 96 0 96 crates/pm-journal/tests/segmented_kill.rs
+0 0 0 132 0 132 crates/pm-journal/tests/stop.rs
+0 0 0 44 0 44 crates/pm-journal/tests/torn_kill.rs
+8 0 8 0 0 0 crates/pm-ledger/src/lib.rs
+295 0 295 0 0 0 crates/pm-ledger/src/settlement.rs
+355 0 355 0 0 0 crates/pm-ledger/src/settlement/portfolio.rs
+26 0 26 0 0 0 crates/pm-ledger/src/trades.rs
+0 0 0 208 0 208 crates/pm-ledger/tests/execution_change.rs
+0 0 0 204 0 204 crates/pm-ledger/tests/execution_identity.rs
+0 0 0 560 0 560 crates/pm-ledger/tests/portfolio.rs
+warning: crates/pm-ledger/tests/portfolio.rs:397 function exceeds 100 code lines
+0 0 0 182 0 182 crates/pm-ledger/tests/settlement.rs
+8 2 6 0 0 0 crates/pm-mock-exchange/src/api.rs
+warning: crates/pm-mock-exchange/src/api.rs:89 function exceeds 100 code lines
+18 2 16 0 0 0 crates/pm-mock-exchange/src/bin/pm-mock-exchange.rs
+0 0 0 0 0 0 crates/pm-mock-exchange/src/hash.rs
+1 0 1 0 0 0 crates/pm-mock-exchange/src/log.rs
+0 0 0 0 0 0 crates/pm-mock-exchange/src/state.rs
+warning: crates/pm-mock-exchange/src/state.rs:232 function exceeds 100 code lines
+0 0 0 139 0 139 crates/pm-mock-exchange/tests/held.rs
+0 0 0 58 9 49 crates/pm-mock-exchange/tests/venue.rs
+warning: crates/pm-mock-exchange/tests/venue.rs:107 function exceeds 100 code lines
+3 0 3 0 0 0 crates/pm-oms/Cargo.toml
+25 2 23 0 0 0 crates/pm-oms/src/lib.rs
+105 0 105 0 0 0 crates/pm-oms/src/market.rs
+113 0 113 0 0 0 crates/pm-oms/src/order.rs
+462 0 462 0 0 0 crates/pm-oms/src/sim.rs
+100 0 100 0 0 0 crates/pm-oms/src/sim/depth.rs
+133 0 133 0 0 0 crates/pm-oms/src/strategy/math.rs
+38 0 38 0 0 0 crates/pm-oms/src/strategy/mod.rs
+240 0 240 0 0 0 crates/pm-oms/src/strategy/model.rs
+93 0 93 0 0 0 crates/pm-oms/src/strategy/policy.rs
+139 0 139 0 0 0 crates/pm-oms/src/strategy/policy/maker.rs
+warning: crates/pm-oms/src/strategy/policy/maker.rs:37 function exceeds 100 code lines
+153 0 153 0 0 0 crates/pm-oms/src/strategy/policy/taker.rs
+warning: crates/pm-oms/src/strategy/policy/taker.rs:41 function exceeds 100 code lines
+159 0 159 0 0 0 crates/pm-oms/src/strategy/portfolio.rs
+26 0 26 0 0 0 crates/pm-oms/src/submission.rs
+0 0 0 147 0 147 crates/pm-oms/tests/market.rs
+0 0 0 257 0 257 crates/pm-oms/tests/order_owner.rs
+0 0 0 53 1 52 crates/pm-oms/tests/orders.rs
+0 0 0 329 0 329 crates/pm-oms/tests/sim.rs
+0 0 0 82 0 82 crates/pm-oms/tests/strategy.rs
+0 0 0 379 0 379 crates/pm-oms/tests/strategy_policy.rs
+9 0 9 0 0 0 crates/pm-reconcile/Cargo.toml
+24 0 24 0 0 0 crates/pm-reconcile/clippy.toml
+220 0 220 0 0 0 crates/pm-reconcile/src/lib.rs
+131 0 131 0 0 0 crates/pm-reconcile/src/tests.rs
+1 0 1 0 0 0 crates/pm-risk/Cargo.toml
+17 7 10 0 0 0 crates/pm-risk/src/lib.rs
+261 0 261 0 0 0 crates/pm-risk/src/order.rs
+0 0 0 381 0 381 crates/pm-risk/tests/order.rs
+0 0 0 34 2 32 crates/pm-risk/tests/reservation.rs
+14 0 14 0 0 0 crates/pm-sign/Cargo.toml
+229 0 229 0 0 0 crates/pm-sign/src/lib.rs
+62 0 62 0 0 0 crates/pm-sign/src/session.rs
+111 0 111 0 0 0 crates/pm-types/src/book.rs
+73 0 73 0 0 0 crates/pm-types/src/budget.rs
+8 1 7 0 0 0 crates/pm-types/src/decimal.rs
+45 3 42 0 0 0 crates/pm-types/src/lib.rs
+23 0 23 0 0 0 crates/pm-types/src/market.rs
+0 0 0 109 0 109 crates/pm-types/tests/book.rs
+0 0 0 1 1 0 crates/pm-types/tests/types.rs
+27 0 27 0 0 0 crates/pm-venue/Cargo.toml
+38 0 38 0 0 0 crates/pm-venue/examples/receipt.rs
+47 0 47 0 0 0 crates/pm-venue/examples/trades.rs
+355 0 355 0 0 0 crates/pm-venue/src/authorization.rs
+300 0 300 0 0 0 crates/pm-venue/src/authorization_rpc.rs
+158 0 158 0 0 0 crates/pm-venue/src/authorization_rpc_tests.rs
+warning: crates/pm-venue/src/authorization_rpc_tests.rs:11 function exceeds 100 code lines
+308 0 308 0 0 0 crates/pm-venue/src/authorization_tests.rs
+258 0 258 0 0 0 crates/pm-venue/src/balance_tests.rs
+491 0 491 0 0 0 crates/pm-venue/src/balances.rs
+78 0 78 0 0 0 crates/pm-venue/src/clock_stream.rs
+275 0 275 0 0 0 crates/pm-venue/src/discovery.rs
+warning: crates/pm-venue/src/discovery.rs:186 function exceeds 100 code lines
+165 0 165 0 0 0 crates/pm-venue/src/http.rs
+81 0 81 0 0 0 crates/pm-venue/src/lib.rs
+40 0 40 0 0 0 crates/pm-venue/src/market_order.rs
+117 0 117 0 0 0 crates/pm-venue/src/market_order_tests.rs
+197 0 197 44 0 44 crates/pm-venue/src/order_wire.rs
+160 0 160 0 0 0 crates/pm-venue/src/order_wire_tests.rs
+354 0 354 0 0 0 crates/pm-venue/src/orders.rs
+63 0 63 0 0 0 crates/pm-venue/src/protocol.rs
+296 0 296 0 0 0 crates/pm-venue/src/receipts.rs
+111 0 111 0 0 0 crates/pm-venue/src/rpc.rs
+184 0 184 0 0 0 crates/pm-venue/src/time.rs
+307 0 307 0 0 0 crates/pm-venue/src/time_dispatch_tests.rs
+warning: crates/pm-venue/src/time_dispatch_tests.rs:45 function exceeds 100 code lines
+98 0 98 0 0 0 crates/pm-venue/src/time_reader.rs
+226 0 226 0 0 0 crates/pm-venue/src/trades.rs
+83 0 83 0 0 0 crates/pm-venue/src/wallet_signer.rs
+0 0 0 107 0 107 crates/pm-venue/tests/discovery.rs
+0 0 0 229 0 229 crates/pm-venue/tests/receipts.rs
+0 0 0 74 0 74 crates/pm-venue/tests/rpc.rs
+0 0 0 117 0 117 crates/pm-venue/tests/time.rs
+0 0 0 64 0 64 crates/pm-venue/tests/tls.rs
+0 0 0 166 0 166 crates/pm-venue/tests/trades.rs
+1 0 1 0 0 0 deny.toml
+1 0 1 0 0 0 docs/evidence/authorizations/release_smoke.json
+2 0 2 0 0 0 docs/evidence/automation-service/all-features-clippy.log
+28 0 28 0 0 0 docs/evidence/automation-service/authenticated-debug.json
+28 0 28 0 0 0 docs/evidence/automation-service/authenticated-release.json
+2240 0 2240 0 0 0 docs/evidence/automation-service/ci.log
+warning: docs/evidence/automation-service/ci.log exceeds 1000 code lines
+1072 0 1072 0 0 0 docs/evidence/automation-service/execution-compatibility.json
+warning: docs/evidence/automation-service/execution-compatibility.json exceeds 1000 code lines
+2 0 2 0 0 0 docs/evidence/automation-service/minimal-feature-clippy.log
+71 0 71 0 0 0 docs/evidence/automation-service/paired-compatibility.json
+23 0 23 0 0 0 docs/evidence/automation-service/paired-stream.json
+30 0 30 0 0 0 docs/evidence/automation-service/recorded-cli-diagnostic.json
+66 0 66 0 0 0 docs/evidence/automation-service/recorded-cli-diagnostic.log
+5 0 5 0 0 0 docs/evidence/automation-service/recorded-cli-preliminary-failure.log
+32 0 32 0 0 0 docs/evidence/automation-service/recorded-release-crash.json
+153 0 153 0 0 0 docs/evidence/automation-service/release-engine-tests.log
+7 0 7 0 0 0 docs/evidence/automation-service/stream-unit-tests.log
+165 0 165 0 0 0 docs/evidence/automation-service/validation.json
+486 0 486 0 0 0 docs/evidence/balances/public-20261128.json
+20 0 20 0 0 0 docs/evidence/balances/release_smoke.json
+62 0 62 0 0 0 docs/evidence/budget/crash_smokes.json
+272 0 272 0 0 0 docs/evidence/budget/release_smokes.json
+121 0 121 0 0 0 docs/evidence/budget/validation.json
+26 0 26 0 0 0 docs/evidence/clock/network_diagnostic_20261128.json
+35 0 35 0 0 0 docs/evidence/clock/owner_release_smoke.json
+170 0 170 0 0 0 docs/evidence/clock/public_time_20261128.json
+38 0 38 0 0 0 docs/evidence/clock/session_release_smoke.json
+24 0 24 0 0 0 docs/evidence/maintenance/fault_execution_commit.json
+27 0 27 0 0 0 docs/evidence/maintenance/legacy_runtime.json
+24 0 24 0 0 0 docs/evidence/maintenance/release_cursor_cycle.json
+24 0 24 0 0 0 docs/evidence/maintenance/release_eoa.json
+24 0 24 0 0 0 docs/evidence/maintenance/release_owner.json
+24 0 24 0 0 0 docs/evidence/maintenance/release_session.json
+75 0 75 0 0 0 docs/evidence/maintenance/validation.json
+5 0 5 0 0 0 docs/evidence/market-stream/default_reject.json
+24 0 24 0 0 0 docs/evidence/market-stream/fault_book.json
+27 0 27 0 0 0 docs/evidence/market-stream/legacy_runtime.json
+16 0 16 0 0 0 docs/evidence/market-stream/network_diagnostic.json
+190 0 190 0 0 0 docs/evidence/market-stream/public_direct_attempt.json
+1471 0 1471 0 0 0 docs/evidence/market-stream/public_frames.json
+warning: docs/evidence/market-stream/public_frames.json exceeds 1000 code lines
+1 0 1 0 0 0 docs/evidence/market-stream/public_metadata.json
+204 0 204 0 0 0 docs/evidence/market-stream/public_proxy_release.json
+6 0 6 0 0 0 docs/evidence/market-stream/public_reference.json
+24 0 24 0 0 0 docs/evidence/market-stream/release_book.json
+24 0 24 0 0 0 docs/evidence/market-stream/release_book_direct.json
+24 0 24 0 0 0 docs/evidence/market-stream/release_maintenance.json
+136 0 136 0 0 0 docs/evidence/market-stream/validation.json
+1 0 1 0 0 0 docs/evidence/markets/closed-market.json
+111 0 111 0 0 0 docs/evidence/markets/market-provenance.json
+1 0 1 0 0 0 docs/evidence/markets/open-markets.json
+1 0 1 0 0 0 docs/evidence/markets/recent-closed-market.json
+232 0 232 0 0 0 docs/evidence/markets/regression_smokes.json
+25 0 25 0 0 0 docs/evidence/markets/release_smoke.json
+115 0 115 0 0 0 docs/evidence/markets/validation.json
+33 0 33 0 0 0 docs/evidence/multi-instrument/authenticated-crash.json
+41 0 41 0 0 0 docs/evidence/multi-instrument/authenticated-debug-budget.json
+41 0 41 0 0 0 docs/evidence/multi-instrument/authenticated-release-eoa.json
+41 0 41 0 0 0 docs/evidence/multi-instrument/authenticated-release-session.json
+1072 0 1072 0 0 0 docs/evidence/multi-instrument/compatibility-debug.json
+warning: docs/evidence/multi-instrument/compatibility-debug.json exceeds 1000 code lines
+1072 0 1072 0 0 0 docs/evidence/multi-instrument/compatibility-release.json
+warning: docs/evidence/multi-instrument/compatibility-release.json exceeds 1000 code lines
+37 0 37 0 0 0 docs/evidence/multi-instrument/manual-paper-debug.json
+32 0 32 0 0 0 docs/evidence/multi-instrument/manual-paper-release.json
+85 0 85 0 0 0 docs/evidence/multi-instrument/paired-debug.json
+71 0 71 0 0 0 docs/evidence/multi-instrument/paired-release.json
+64 0 64 0 0 0 docs/evidence/multi-instrument/portfolio-debug.json
+64 0 64 0 0 0 docs/evidence/multi-instrument/portfolio-release-eoa.json
+64 0 64 0 0 0 docs/evidence/multi-instrument/portfolio-release-owner.json
+64 0 64 0 0 0 docs/evidence/multi-instrument/portfolio-release-session.json
+35 0 35 0 0 0 docs/evidence/multi-instrument/stream-release.json
+285 0 285 0 0 0 docs/evidence/multi-instrument/validation.json
+335 0 335 0 0 0 docs/evidence/paired-archive/archive.json
+838 0 838 0 0 0 docs/evidence/paired-archive/regressions.json
+227 0 227 0 0 0 docs/evidence/paired-archive/stress.json
+106 0 106 0 0 0 docs/evidence/paired-archive/validation.json
+239 0 239 0 0 0 docs/evidence/paired-clock/baseline.json
+6 0 6 0 0 0 docs/evidence/paired-clock/failure-replay.json
+196 0 196 0 0 0 docs/evidence/paired-clock/repeated-cycle.json
+115 0 115 0 0 0 docs/evidence/paired-clock/stream.json
+63 0 63 0 0 0 docs/evidence/paired-clock/validation.json
+10 0 10 0 0 0 docs/evidence/paired-cycle/cycle-crash.json
+14 0 14 0 0 0 docs/evidence/paired-cycle/cycle-debug.json
+14 0 14 0 0 0 docs/evidence/paired-cycle/cycle-release.json
+16 0 16 0 0 0 docs/evidence/paired-cycle/rollover.json
+200 0 200 0 0 0 docs/evidence/paired-cycle/validation.json
+15 0 15 0 0 0 docs/evidence/paired-log/baseline.json
+39 0 39 0 0 0 docs/evidence/paired-log/crash.json
+39 0 39 0 0 0 docs/evidence/paired-log/debug.json
+15 0 15 0 0 0 docs/evidence/paired-log/legacy-migration.json
+39 0 39 0 0 0 docs/evidence/paired-log/long-release.json
+27 0 27 0 0 0 docs/evidence/paired-log/recovery.json
+39 0 39 0 0 0 docs/evidence/paired-log/release.json
+112 0 112 0 0 0 docs/evidence/paired-log/stream.json
+62 0 62 0 0 0 docs/evidence/paired-log/validation.json
+60 0 60 0 0 0 docs/evidence/paired-retention/crash.json
+86 0 86 0 0 0 docs/evidence/paired-retention/migration.json
+161 0 161 0 0 0 docs/evidence/paired-retention/release.json
+106 0 106 0 0 0 docs/evidence/paired-retention/stream.json
+74 0 74 0 0 0 docs/evidence/paired-retention/validation.json
+22 0 22 0 0 0 docs/evidence/paired-stream/crash.json
+22 0 22 0 0 0 docs/evidence/paired-stream/debug.json
+22 0 22 0 0 0 docs/evidence/paired-stream/release.json
+125 0 125 0 0 0 docs/evidence/paired-stream/validation.json
+70 0 70 0 0 0 docs/evidence/paired/crash.json
+56 0 56 0 0 0 docs/evidence/paired/debug.json
+153 0 153 0 0 0 docs/evidence/paired/fixture-result.json
+56 0 56 0 0 0 docs/evidence/paired/release.json
+96 0 96 0 0 0 docs/evidence/paired/validation.json
+24 0 24 0 0 0 docs/evidence/paper/legacy_maintenance.json
+27 0 27 0 0 0 docs/evidence/paper/legacy_runtime.json
+35 0 35 0 0 0 docs/evidence/paper/paper_fault.json
+30 0 30 0 0 0 docs/evidence/paper/paper_release.json
+99 0 99 0 0 0 docs/evidence/paper/validation.json
+12 0 12 0 0 0 docs/evidence/parameters/cycle-crash.json
+17 0 17 0 0 0 docs/evidence/parameters/cycle-debug.json
+17 0 17 0 0 0 docs/evidence/parameters/cycle-release.json
+171 0 171 0 0 0 docs/evidence/parameters/legacy-scenarios.json
+37 0 37 0 0 0 docs/evidence/parameters/offline-debug.json
+37 0 37 0 0 0 docs/evidence/parameters/offline-release.json
+35 0 35 0 0 0 docs/evidence/parameters/stream-crash.json
+35 0 35 0 0 0 docs/evidence/parameters/stream-debug.json
+35 0 35 0 0 0 docs/evidence/parameters/stream-release.json
+111 0 111 0 0 0 docs/evidence/parameters/validation.json
+31 0 31 0 0 0 docs/evidence/post-only/buy-sell-debug.json
+31 0 31 0 0 0 docs/evidence/post-only/buy-sell-release-owner.json
+31 0 31 0 0 0 docs/evidence/post-only/buy-sell-response-crash.json
+30 0 30 0 0 0 docs/evidence/post-only/manual-paper-release.json
+171 0 171 0 0 0 docs/evidence/post-only/paired-regression.json
+93 0 93 0 0 0 docs/evidence/post-only/process-debug-session.json
+93 0 93 0 0 0 docs/evidence/post-only/process-debug.json
+80 0 80 0 0 0 docs/evidence/post-only/process-release-session.json
+80 0 80 0 0 0 docs/evidence/post-only/process-release.json
+35 0 35 0 0 0 docs/evidence/post-only/stream-release.json
+134 0 134 0 0 0 docs/evidence/post-only/validation.json
+42 0 42 0 0 0 docs/evidence/public-resolution/accounting-debug.json
+42 0 42 0 0 0 docs/evidence/public-resolution/accounting-release.json
+272 0 272 0 0 0 docs/evidence/public-resolution/capture.json
+427 0 427 0 0 0 docs/evidence/public-resolution/validation.json
+143 0 143 0 0 0 docs/evidence/receipts/ctf-v2-public-20261128.json
+27 0 27 0 0 0 docs/evidence/runtime/release_smoke.json
+1 0 1 0 0 0 docs/evidence/runtime/v3_eoa_gtd.json
+1 0 1 0 0 0 docs/evidence/runtime/v3_owner_fok.json
+1 0 1 0 0 0 docs/evidence/runtime/v3_session_fak.json
+43 0 43 0 0 0 docs/evidence/runtime/validation.json
+33 0 33 0 0 0 docs/evidence/shared-account/authenticated-crash.json
+41 0 41 0 0 0 docs/evidence/shared-account/authenticated-debug-budget.json
+41 0 41 0 0 0 docs/evidence/shared-account/authenticated-release-eoa.json
+41 0 41 0 0 0 docs/evidence/shared-account/authenticated-release-session.json
+1072 0 1072 0 0 0 docs/evidence/shared-account/compatibility-debug.json
+warning: docs/evidence/shared-account/compatibility-debug.json exceeds 1000 code lines
+1072 0 1072 0 0 0 docs/evidence/shared-account/compatibility-release.json
+warning: docs/evidence/shared-account/compatibility-release.json exceeds 1000 code lines
+37 0 37 0 0 0 docs/evidence/shared-account/manual-paper-debug.json
+32 0 32 0 0 0 docs/evidence/shared-account/manual-paper-release.json
+85 0 85 0 0 0 docs/evidence/shared-account/paired-debug.json
+71 0 71 0 0 0 docs/evidence/shared-account/paired-release.json
+35 0 35 0 0 0 docs/evidence/shared-account/stream-release.json
+231 0 231 0 0 0 docs/evidence/shared-account/validation.json
+33 0 33 0 0 0 docs/evidence/shared-ledger/authenticated-crash.json
+41 0 41 0 0 0 docs/evidence/shared-ledger/authenticated-debug-budget.json
+41 0 41 0 0 0 docs/evidence/shared-ledger/authenticated-release-eoa.json
+41 0 41 0 0 0 docs/evidence/shared-ledger/authenticated-release-session.json
+1072 0 1072 0 0 0 docs/evidence/shared-ledger/compatibility-debug.json
+warning: docs/evidence/shared-ledger/compatibility-debug.json exceeds 1000 code lines
+1072 0 1072 0 0 0 docs/evidence/shared-ledger/compatibility-release.json
+warning: docs/evidence/shared-ledger/compatibility-release.json exceeds 1000 code lines
+37 0 37 0 0 0 docs/evidence/shared-ledger/manual-paper-debug.json
+32 0 32 0 0 0 docs/evidence/shared-ledger/manual-paper-release.json
+85 0 85 0 0 0 docs/evidence/shared-ledger/paired-debug.json
+71 0 71 0 0 0 docs/evidence/shared-ledger/paired-release.json
+35 0 35 0 0 0 docs/evidence/shared-ledger/stream-release.json
+217 0 217 0 0 0 docs/evidence/shared-ledger/validation.json
+33 0 33 0 0 0 docs/evidence/shared-order/authenticated-crash.json
+41 0 41 0 0 0 docs/evidence/shared-order/authenticated-debug-budget.json
+41 0 41 0 0 0 docs/evidence/shared-order/authenticated-release-eoa.json
+41 0 41 0 0 0 docs/evidence/shared-order/authenticated-release-session.json
+1072 0 1072 0 0 0 docs/evidence/shared-order/compatibility-debug.json
+warning: docs/evidence/shared-order/compatibility-debug.json exceeds 1000 code lines
+1072 0 1072 0 0 0 docs/evidence/shared-order/compatibility-release.json
+warning: docs/evidence/shared-order/compatibility-release.json exceeds 1000 code lines
+37 0 37 0 0 0 docs/evidence/shared-order/manual-paper-debug.json
+32 0 32 0 0 0 docs/evidence/shared-order/manual-paper-release.json
+85 0 85 0 0 0 docs/evidence/shared-order/paired-debug.json
+71 0 71 0 0 0 docs/evidence/shared-order/paired-release.json
+35 0 35 0 0 0 docs/evidence/shared-order/stream-release.json
+231 0 231 0 0 0 docs/evidence/shared-order/validation.json
+33 0 33 0 0 0 docs/evidence/shared-risk/authenticated-crash.json
+41 0 41 0 0 0 docs/evidence/shared-risk/authenticated-debug-budget.json
+41 0 41 0 0 0 docs/evidence/shared-risk/authenticated-release-eoa.json
+41 0 41 0 0 0 docs/evidence/shared-risk/authenticated-release-session.json
+1072 0 1072 0 0 0 docs/evidence/shared-risk/compatibility-debug.json
+warning: docs/evidence/shared-risk/compatibility-debug.json exceeds 1000 code lines
+1072 0 1072 0 0 0 docs/evidence/shared-risk/compatibility-release.json
+warning: docs/evidence/shared-risk/compatibility-release.json exceeds 1000 code lines
+37 0 37 0 0 0 docs/evidence/shared-risk/manual-paper-debug.json
+32 0 32 0 0 0 docs/evidence/shared-risk/manual-paper-release.json
+85 0 85 0 0 0 docs/evidence/shared-risk/paired-debug.json
+71 0 71 0 0 0 docs/evidence/shared-risk/paired-release.json
+35 0 35 0 0 0 docs/evidence/shared-risk/stream-release.json
+230 0 230 0 0 0 docs/evidence/shared-risk/validation.json
+18 0 18 0 0 0 docs/evidence/signing/authenticated_release_smoke.json
+295 0 295 0 0 0 docs/evidence/signing/authorization_vectors.json
+459 0 459 0 0 0 docs/evidence/signing/budget_vectors.json
+41 0 41 0 0 0 docs/evidence/signing/generate_authorization_vectors.py
+79 0 79 0 0 0 docs/evidence/signing/generate_budget_vectors.py
+60 0 60 0 0 0 docs/evidence/signing/generate_identity_vectors.py
+82 0 82 0 0 0 docs/evidence/signing/generate_portfolio_vectors.py
+64 0 64 0 0 0 docs/evidence/signing/generate_session_vectors.py
+84 0 84 0 0 0 docs/evidence/signing/generate_v3_vectors.py
+199 0 199 0 0 0 docs/evidence/signing/identity_vectors.json
+3181 0 3181 0 0 0 docs/evidence/signing/portfolio_vectors.json
+warning: docs/evidence/signing/portfolio_vectors.json exceeds 1000 code lines
+17 0 17 0 0 0 docs/evidence/signing/release_smoke.json
+1 0 1 0 0 0 docs/evidence/signing/sdk-oracle/.gitignore
+12 0 12 0 0 0 docs/evidence/signing/sdk-oracle/Cargo.toml
+123 0 123 0 0 0 docs/evidence/signing/sdk-oracle/src/main.rs
+342 0 342 0 0 0 docs/evidence/signing/sdk_vectors.json
+33 0 33 0 0 0 docs/evidence/signing/session_release_smoke.json
+375 0 375 0 0 0 docs/evidence/signing/session_vectors.json
+1669 0 1669 0 0 0 docs/evidence/signing/v3_vectors.json
+warning: docs/evidence/signing/v3_vectors.json exceeds 1000 code lines
+2 0 2 0 0 0 docs/evidence/strategy-dispatch/all-features-clippy.log
+30 0 30 0 0 0 docs/evidence/strategy-dispatch/authenticated-debug-crash.json
+27 0 27 0 0 0 docs/evidence/strategy-dispatch/authenticated-release.json
+13 0 13 0 0 0 docs/evidence/strategy-dispatch/automation-tests.log
+150 0 150 0 0 0 docs/evidence/strategy-dispatch/engine-release-tests.log
+1072 0 1072 0 0 0 docs/evidence/strategy-dispatch/execution-compatibility.json
+warning: docs/evidence/strategy-dispatch/execution-compatibility.json exceeds 1000 code lines
+71 0 71 0 0 0 docs/evidence/strategy-dispatch/paired-compatibility.json
+131 0 131 0 0 0 docs/evidence/strategy-dispatch/validation.json
+2216 0 2216 0 0 0 docs/evidence/strategy-dispatch/workspace-ci.log
+warning: docs/evidence/strategy-dispatch/workspace-ci.log exceeds 1000 code lines
+243 0 243 0 0 0 docs/evidence/strategy/model-debug.json
+243 0 243 0 0 0 docs/evidence/strategy/model-release.json
+35 0 35 0 0 0 docs/evidence/strategy/paper-fault.json
+30 0 30 0 0 0 docs/evidence/strategy/paper-release.json
+56 0 56 0 0 0 docs/evidence/strategy/policy-debug.json
+56 0 56 0 0 0 docs/evidence/strategy/policy-release.json
+125 0 125 0 0 0 docs/evidence/strategy/validation.json
+47 0 47 0 0 0 docs/evidence/v3/protocol_sources.json
+256 0 256 0 0 0 docs/evidence/v3/regression_smokes.json
+83 0 83 0 0 0 docs/evidence/v3/release_smokes.json
+65 0 65 0 0 0 docs/evidence/v3/validation.json
+11 0 11 0 0 0 examples/loopback-buy.json
+20 0 20 0 0 0 examples/paired-cycle-account.json
+20 0 20 0 0 0 examples/paired-cycle-sources.json
+30 0 30 0 0 0 examples/paired-parameters.json
+19 0 19 0 0 0 examples/paired-sources.json
+11 0 11 0 0 0 examples/paper-buy.json
+25 0 25 0 0 0 examples/paper.json
+5148 0 5148 0 0 0 fixtures/authorizations_session_v2.json
+warning: fixtures/authorizations_session_v2.json exceeds 1000 code lines
+2256 0 2256 0 0 0 fixtures/authorizations_v1.json
+warning: fixtures/authorizations_v1.json exceeds 1000 code lines
+405 0 405 0 0 0 fixtures/balances_v1.json
+1174 0 1174 0 0 0 fixtures/clock_v1.json
+warning: fixtures/clock_v1.json exceeds 1000 code lines
+240 0 240 0 0 0 fixtures/ctf_v2_receipts.json
+10 0 10 0 0 0 fixtures/discovery_auth.json
+178 0 178 0 0 0 fixtures/market_ctf_5m.json
+158 0 158 0 0 0 fixtures/market_position_5m.json
+4714 0 4714 0 0 0 fixtures/market_v1.json
+warning: fixtures/market_v1.json exceeds 1000 code lines
+32 0 32 0 0 0 fixtures/paired/config.json
+204 0 204 0 0 0 fixtures/paired/events.json
+1 0 1 0 0 0 fixtures/paired/public-discovery.json
+1 0 1 0 0 0 fixtures/paired/public-resolution.json
+11 0 11 0 0 0 fixtures/rpc-untrusted-cert.cnf
+0 0 0 0 0 0 fixtures/rpc-untrusted-cert.der
+0 0 0 0 0 0 fixtures/rpc-untrusted-key.der
+189 0 189 0 0 0 fixtures/strategy/r4-local/chainlink_feed.py
+264 0 264 0 0 0 fixtures/strategy/r4-local/dual_mm.py
+140 0 140 0 0 0 fixtures/strategy/r4-local/mm_simulation.py
+100 0 100 0 0 0 fixtures/strategy/r4-local/older_strategy_instances.json
+315 0 315 0 0 0 fixtures/strategy/r4-local/paper_bot.py
+59 0 59 0 0 0 fixtures/strategy/r4-local/provenance.json
+71 0 71 0 0 0 fixtures/strategy/r4-local/strategies/mm.py
+64 0 64 0 0 0 fixtures/strategy/r4-local/strategies/wvm.py
+229 0 229 0 0 0 fixtures/strategy/r4-local/wvm.py
+4 4 0 0 0 0 scripts/check_layer_probes.sh
+5 0 5 0 0 0 scripts/ci.sh
+11 0 11 0 0 0 scripts/ci_market_stream.sh
+77 0 77 0 0 0 scripts/ci_paired.sh
+28 0 28 0 0 0 scripts/ci_paired_stream.sh
+10 0 10 0 0 0 scripts/ci_paper.sh
+33 0 33 0 0 0 scripts/ci_strategy.sh
+182 0 182 0 0 0 scripts/compare_strategy_model.py
+287 0 287 0 0 0 scripts/compare_strategy_policy.py
+4 0 4 0 0 0 scripts/demo_crash.sh
+48 0 48 0 0 0 scripts/generate_authorization_fixture.py
+35 0 35 0 0 0 scripts/generate_clock_fixture.py
+21 0 21 0 0 0 scripts/generate_discovery_fixture.py
+76 0 76 0 0 0 scripts/generate_market_fixture.py
+33 0 33 0 0 0 scripts/generate_receipt_fixture.py
+67 0 67 0 0 0 scripts/generate_session_fixture.py
+7 0 7 0 0 0 scripts/layers.txt
+58 0 58 0 0 0 scripts/probe_exchange_clock.py
+86 0 86 0 0 0 scripts/probe_public_balances.py
+104 0 104 0 0 0 scripts/probe_public_book.py
+332 0 332 0 0 0 scripts/smoke_automation_service.py
+396 0 396 0 0 0 scripts/smoke_book_stream.py
+393 0 393 0 0 0 scripts/smoke_configured_account.py
+189 0 189 0 0 0 scripts/smoke_execution_compat.py
+345 0 345 0 0 0 scripts/smoke_maintenance.py
+177 0 177 0 0 0 scripts/smoke_market.py
+198 0 198 0 0 0 scripts/smoke_paired.py
+215 0 215 0 0 0 scripts/smoke_paired_archive.py
+308 0 308 0 0 0 scripts/smoke_paired_cycle.py
+136 0 136 0 0 0 scripts/smoke_paired_log.py
+136 0 136 0 0 0 scripts/smoke_paired_parameters.py
+189 0 189 0 0 0 scripts/smoke_paired_retention.py
+456 0 456 0 0 0 scripts/smoke_paired_stream.py
+264 0 264 0 0 0 scripts/smoke_paper.py
+267 0 267 0 0 0 scripts/smoke_portfolio.py
+202 0 202 0 0 0 scripts/smoke_post_only.py
+149 0 149 0 0 0 scripts/smoke_public_resolution.py
+142 0 142 0 0 0 scripts/smoke_runtime.py
+54 0 54 0 0 0 scripts/smoke_strategy_cli.py
+237 0 237 0 0 0 scripts/smoke_strategy_dispatch.py
+335 0 335 0 0 0 scripts/smoke_v3.py
+183 0 183 0 0 0 scripts/strategy_stream_peer.py
+74 0 74 0 0 0 scripts/verify_book_capture.py
+47 0 47 0 0 0 scripts/verify_strategy_request.py
+101806 91 101715 PRODUCTION
+11255 116 11139 TESTS
+113061 207 112854 TOTAL
+R12 is advisory: production and test counts are a review hint, not a gate.
+warning: R12 production net 101715 is over 400; consider splitting by complete behaviour
+warning: R12 tests net 11139 is over 400; consider splitting by complete behaviour
+rustc 1.93.0 (254b59607 2026-01-19)
+cargo 1.93.0 (083ac5135 2025-12-15)
+cargo-deny 0.22.1
+
+==> cargo fmt --all -- --check
+
+==> cargo clippy --workspace --all-targets --locked -- -D warnings
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.84s
+
+==> scripts/check_core_purity.sh
+
+==> scripts/check_layers.sh
+layer checks: 14 workspace members accepted
+
+==> scripts/check_layers_selftest.sh
+layer checks: 8 workspace members accepted
+layer checks: 8 workspace members accepted
+     Locking 3 packages to latest compatible versions
+layer checks: 43 rejected as expected, 3 controls accepted
+
+==> python3 scripts/check_production.py
+   Compiling pm-types v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-types)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.60s
+   Compiling pm-codec v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-codec)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.38s
+   Compiling pm-clock v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-clock)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.27s
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.97s
+   Compiling pm-oms v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-oms)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.82s
+   Compiling pm-ledger v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ledger)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.47s
+   Compiling pm-risk v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-risk)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.30s
+   Compiling pm-reconcile v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-reconcile)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.28s
+   Compiling pm-mock-exchange v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-mock-exchange)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.69s
+   Compiling pm-sign v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-sign)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.55s
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.61s
+   Compiling pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.54s
+   Compiling pm-feeds v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-feeds)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.01s
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.25s
+
+==> python3 scripts/check_production.py --release
+   Compiling pm-types v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-types)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.39s
+   Compiling pm-codec v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-codec)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.27s
+   Compiling pm-clock v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-clock)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.11s
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+    Finished `release` profile [optimized + debuginfo] target(s) in 2.11s
+   Compiling pm-oms v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-oms)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1.49s
+   Compiling pm-ledger v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ledger)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.57s
+   Compiling pm-risk v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-risk)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.16s
+   Compiling pm-reconcile v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-reconcile)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.12s
+   Compiling pm-mock-exchange v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-mock-exchange)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1.28s
+   Compiling pm-sign v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-sign)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.65s
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 22.33s
+   Compiling pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1.27s
+   Compiling pm-feeds v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-feeds)
+    Finished `release` profile [optimized + debuginfo] target(s) in 8.04s
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Finished `release` profile [optimized + debuginfo] target(s) in 8.44s
+
+==> scripts/check_layer_probes.sh
+ok   pm-types  slice::split_at: rejected
+ok   pm-types  str::split_at: rejected
+ok   pm-types  slice::copy_from_slice: rejected
+ok   pm-types  slice::swap: rejected
+ok   pm-types  slice::chunks: rejected
+ok   pm-types  alloc::vec::Vec::remove: rejected
+ok   pm-types  alloc::vec::Vec::insert: rejected
+ok   pm-types  alloc::vec::Vec::drain: rejected
+ok   pm-types  alloc::vec::Vec::swap_remove: rejected
+ok   pm-types  core::iter::Iterator::step_by: rejected
+ok   pm-types  core::iter::Iterator::sum: rejected
+ok   pm-types  core::iter::Iterator::product: rejected
+ok   pm-types  sibling-methods: rejected
+ok   pm-types  integer-methods: rejected
+ok   pm-types  assert: rejected
+ok   pm-types  assert_eq: rejected
+ok   pm-types  assert_ne: rejected
+ok   pm-types  debug_assert: rejected
+ok   pm-types  panic_in_result_fn: rejected
+ok   pm-types  <<: rejected
+ok   pm-types  >>: rejected
+ok   pm-types  borrowed-shift: rejected
+ok   pm-types  shift-pointer: rejected
+ok   pm-types  shift-item: rejected
+ok   pm-types  safe-operations: accepted (control)
+ok   pm-types  module-allow: rejected
+ok   pm-types  module-allow-methods: rejected
+ok   pm-types  lint-inheritance: rejected
+ok   pm-types  test-allow: accepted (control)
+ok   pm-types  clean: accepted (control)
+ok   pm-types  unwrap_used: rejected
+ok   pm-types  expect_used: rejected
+ok   pm-types  indexing_slicing: rejected
+ok   pm-types  panic: rejected
+ok   pm-types  unreachable: rejected
+ok   pm-types  todo: rejected
+ok   pm-types  unimplemented: rejected
+ok   pm-types  arithmetic_side_effects: rejected
+ok   pm-types  cast_possible_truncation: rejected
+ok   pm-types  as_conversions: rejected
+ok   pm-types  string_slice: rejected
+ok   pm-types  HashMap: rejected
+ok   pm-types  HashSet: rejected
+ok   pm-types  thread-spawn: rejected
+ok   pm-types  env-var: rejected
+ok   pm-types  net: rejected
+ok   pm-types  unsafe-block: rejected
+ok   pm-types  std::process::Command: rejected
+ok   pm-types  std::thread::Builder: rejected
+ok   pm-types  std::os::unix::net::UnixStream: rejected
+ok   pm-types  std::os::unix::net::UnixListener: rejected
+ok   pm-types  std::os::unix::net::UnixDatagram: rejected
+ok   pm-types  std::hash::RandomState: rejected
+ok   pm-types  std::collections::hash_map::RandomState: rejected
+ok   pm-types  ToSocketAddrs: rejected
+ok   pm-types  std::process::exit: rejected
+ok   pm-types  std::thread::scope: rejected
+ok   pm-types  std::thread::sleep: rejected
+ok   pm-types  std::env::args: rejected
+ok   pm-types  std::env::args_os: rejected
+ok   pm-types  std::env::vars: rejected
+ok   pm-types  std::env::vars_os: rejected
+ok   pm-types  std::env::current_dir: rejected
+ok   pm-types  std::env::set_var: rejected
+ok   pm-codec  slice::split_at: rejected
+ok   pm-codec  str::split_at: rejected
+ok   pm-codec  slice::copy_from_slice: rejected
+ok   pm-codec  slice::swap: rejected
+ok   pm-codec  slice::chunks: rejected
+ok   pm-codec  alloc::vec::Vec::remove: rejected
+ok   pm-codec  alloc::vec::Vec::insert: rejected
+ok   pm-codec  alloc::vec::Vec::drain: rejected
+ok   pm-codec  alloc::vec::Vec::swap_remove: rejected
+ok   pm-codec  core::iter::Iterator::step_by: rejected
+ok   pm-codec  core::iter::Iterator::sum: rejected
+ok   pm-codec  core::iter::Iterator::product: rejected
+ok   pm-codec  sibling-methods: rejected
+ok   pm-codec  integer-methods: rejected
+ok   pm-codec  assert: rejected
+ok   pm-codec  assert_eq: rejected
+ok   pm-codec  assert_ne: rejected
+ok   pm-codec  debug_assert: rejected
+ok   pm-codec  panic_in_result_fn: rejected
+ok   pm-codec  <<: rejected
+ok   pm-codec  >>: rejected
+ok   pm-codec  borrowed-shift: rejected
+ok   pm-codec  shift-pointer: rejected
+ok   pm-codec  shift-item: rejected
+ok   pm-codec  safe-operations: accepted (control)
+ok   pm-codec  module-allow: rejected
+ok   pm-codec  module-allow-methods: rejected
+ok   pm-codec  lint-inheritance: rejected
+ok   pm-codec  test-allow: accepted (control)
+ok   pm-codec  clean: accepted (control)
+ok   pm-codec  unwrap_used: rejected
+ok   pm-codec  expect_used: rejected
+ok   pm-codec  indexing_slicing: rejected
+ok   pm-codec  panic: rejected
+ok   pm-codec  unreachable: rejected
+ok   pm-codec  todo: rejected
+ok   pm-codec  unimplemented: rejected
+ok   pm-codec  arithmetic_side_effects: rejected
+ok   pm-codec  cast_possible_truncation: rejected
+ok   pm-codec  as_conversions: rejected
+ok   pm-codec  string_slice: rejected
+ok   pm-codec  HashMap: rejected
+ok   pm-codec  HashSet: rejected
+ok   pm-codec  thread-spawn: rejected
+ok   pm-codec  env-var: rejected
+ok   pm-codec  net: rejected
+ok   pm-codec  unsafe-block: rejected
+ok   pm-codec  std::process::Command: rejected
+ok   pm-codec  std::thread::Builder: rejected
+ok   pm-codec  std::os::unix::net::UnixStream: rejected
+ok   pm-codec  std::os::unix::net::UnixListener: rejected
+ok   pm-codec  std::os::unix::net::UnixDatagram: rejected
+ok   pm-codec  std::hash::RandomState: rejected
+ok   pm-codec  std::collections::hash_map::RandomState: rejected
+ok   pm-codec  ToSocketAddrs: rejected
+ok   pm-codec  std::process::exit: rejected
+ok   pm-codec  std::thread::scope: rejected
+ok   pm-codec  std::thread::sleep: rejected
+ok   pm-codec  std::env::args: rejected
+ok   pm-codec  std::env::args_os: rejected
+ok   pm-codec  std::env::vars: rejected
+ok   pm-codec  std::env::vars_os: rejected
+ok   pm-codec  std::env::current_dir: rejected
+ok   pm-codec  std::env::set_var: rejected
+ok   pm-journal  slice::split_at: rejected
+ok   pm-journal  str::split_at: rejected
+ok   pm-journal  slice::copy_from_slice: rejected
+ok   pm-journal  slice::swap: rejected
+ok   pm-journal  slice::chunks: rejected
+ok   pm-journal  alloc::vec::Vec::remove: rejected
+ok   pm-journal  alloc::vec::Vec::insert: rejected
+ok   pm-journal  alloc::vec::Vec::drain: rejected
+ok   pm-journal  alloc::vec::Vec::swap_remove: rejected
+ok   pm-journal  core::iter::Iterator::step_by: rejected
+ok   pm-journal  core::iter::Iterator::sum: rejected
+ok   pm-journal  core::iter::Iterator::product: rejected
+ok   pm-journal  sibling-methods: rejected
+ok   pm-journal  integer-methods: rejected
+ok   pm-journal  std::process::abort: rejected
+ok   pm-journal  std::panic::resume_unwind: rejected
+ok   pm-journal  assert: rejected
+ok   pm-journal  assert_eq: rejected
+ok   pm-journal  assert_ne: rejected
+ok   pm-journal  debug_assert: rejected
+ok   pm-journal  panic_in_result_fn: rejected
+ok   pm-journal  <<: rejected
+ok   pm-journal  >>: rejected
+ok   pm-journal  borrowed-shift: rejected
+ok   pm-journal  shift-pointer: rejected
+ok   pm-journal  shift-item: rejected
+ok   pm-journal  safe-operations: accepted (control)
+ok   pm-journal  module-allow: rejected
+ok   pm-journal  module-allow-methods: rejected
+ok   pm-journal  lint-inheritance: rejected
+ok   pm-journal  test-allow: accepted (control)
+ok   pm-journal  clean: accepted (control)
+ok   pm-journal  unwrap_used: rejected
+ok   pm-journal  expect_used: rejected
+ok   pm-journal  indexing_slicing: rejected
+ok   pm-journal  panic: rejected
+ok   pm-journal  unreachable: rejected
+ok   pm-journal  todo: rejected
+ok   pm-journal  unimplemented: rejected
+ok   pm-journal  arithmetic_side_effects: rejected
+ok   pm-journal  cast_possible_truncation: rejected
+ok   pm-journal  as_conversions: rejected
+ok   pm-journal  string_slice: rejected
+ok   pm-journal  HashMap: rejected
+ok   pm-journal  HashSet: rejected
+ok   pm-journal  thread-spawn: rejected
+ok   pm-journal  env-var: rejected
+ok   pm-journal  net: rejected
+ok   pm-journal  unsafe-block: rejected
+ok   pm-journal  std::process::Command: rejected
+ok   pm-journal  std::thread::Builder: rejected
+ok   pm-journal  std::os::unix::net::UnixStream: rejected
+ok   pm-journal  std::os::unix::net::UnixListener: rejected
+ok   pm-journal  std::os::unix::net::UnixDatagram: rejected
+ok   pm-journal  std::hash::RandomState: rejected
+ok   pm-journal  std::collections::hash_map::RandomState: rejected
+ok   pm-journal  ToSocketAddrs: rejected
+ok   pm-journal  std::process::exit: rejected
+ok   pm-journal  std::thread::scope: rejected
+ok   pm-journal  std::thread::sleep: rejected
+ok   pm-journal  std::env::args: rejected
+ok   pm-journal  std::env::args_os: rejected
+ok   pm-journal  std::env::vars: rejected
+ok   pm-journal  std::env::vars_os: rejected
+ok   pm-journal  std::env::current_dir: rejected
+ok   pm-journal  std::env::set_var: rejected
+ok   pm-oms  clean: accepted (control)
+ok   pm-oms  clock: rejected
+ok   pm-oms  float-type: rejected
+ok   pm-oms  unsafe-block: rejected
+ok   pm-risk  clean: accepted (control)
+ok   pm-risk  clock: rejected
+ok   pm-risk  float-type: rejected
+ok   pm-risk  unsafe-block: rejected
+ok   pm-ledger  clean: accepted (control)
+ok   pm-ledger  clock: rejected
+ok   pm-ledger  float-type: rejected
+ok   pm-ledger  unsafe-block: rejected
+ok   pm-reconcile  clean: accepted (control)
+ok   pm-reconcile  clock: rejected
+ok   pm-reconcile  float-type: rejected
+ok   pm-reconcile  unsafe-block: rejected
+ok   pm-types  outside-rs: rejected
+ok   pm-types  outside-inc: rejected
+ok   pm-types  outside-inc-in-src: rejected
+ok   pm-types  outside-txt-in-src: rejected
+ok   pm-types  include-inc-in-src: rejected
+ok   pm-types  outside-unicode: rejected
+ok   pm-types  f32: rejected
+ok   pm-types  f64: rejected
+ok   pm-types  parse-float: rejected
+ok   pm-types  std::fs::read_dir: rejected
+ok   pm-types  std::fs::metadata: rejected
+ok   pm-types  std::fs::remove_dir_all: rejected
+ok   pm-types  std::fs::create_dir: rejected
+ok   pm-types  std::fs::symlink_metadata: rejected
+ok   pm-types  std::fs::remove_dir: rejected
+ok   pm-types  std::fs::canonicalize: rejected
+ok   pm-types  std::fs::read_link: rejected
+ok   pm-types  std::fs::copy: rejected
+ok   pm-types  std::fs::rename: rejected
+ok   pm-types  std::fs::hard_link: rejected
+ok   pm-types  std::path::Path::exists: rejected
+ok   pm-types  std::path::Path::metadata: rejected
+ok   pm-types  std::path::Path::is_file: rejected
+ok   pm-types  std::path::Path::read_dir: rejected
+ok   pm-types  std::fs::DirBuilder: rejected
+ok   pm-types  set_permissions: rejected
+ok   pm-types  stdin-read-line: rejected
+ok   pm-types  std::env::temp_dir: rejected
+ok   pm-types  std::env::current_exe: rejected
+ok   pm-types  std::process::id: rejected
+ok   pm-types  std::thread::current: rejected
+ok   pm-types  std::process::abort: rejected
+ok   pm-types  std::thread::park_timeout: rejected
+ok   pm-types  println: rejected
+ok   pm-types  float-comparison: rejected
+ok   pm-types  float-cast: rejected
+ok   pm-types  extern-std: rejected
+ok   pm-types  extern-macro: rejected
+ok   pm-types  include: rejected
+ok   pm-types  path: rejected
+ok   pm-types  alloc-hashmap: rejected
+ok   pm-types  epoch: rejected
+ok   pm-types  epoch-elapsed: rejected
+ok   pm-types  instant-elapsed: rejected
+ok   pm-types  float: rejected
+ok   pm-types  instant-now: rejected
+ok   pm-types  fs-read: rejected
+ok   pm-types  std-presence-control: accepted (control)
+ok   pm-codec  outside-rs: rejected
+ok   pm-codec  outside-inc: rejected
+ok   pm-codec  outside-inc-in-src: rejected
+ok   pm-codec  outside-txt-in-src: rejected
+ok   pm-codec  include-inc-in-src: rejected
+ok   pm-codec  outside-unicode: rejected
+ok   pm-codec  f32: rejected
+ok   pm-codec  f64: rejected
+ok   pm-codec  parse-float: rejected
+ok   pm-codec  std::fs::read_dir: rejected
+ok   pm-codec  std::fs::metadata: rejected
+ok   pm-codec  std::fs::remove_dir_all: rejected
+ok   pm-codec  std::fs::create_dir: rejected
+ok   pm-codec  std::fs::symlink_metadata: rejected
+ok   pm-codec  std::fs::remove_dir: rejected
+ok   pm-codec  std::fs::canonicalize: rejected
+ok   pm-codec  std::fs::read_link: rejected
+ok   pm-codec  std::fs::copy: rejected
+ok   pm-codec  std::fs::rename: rejected
+ok   pm-codec  std::fs::hard_link: rejected
+ok   pm-codec  std::path::Path::exists: rejected
+ok   pm-codec  std::path::Path::metadata: rejected
+ok   pm-codec  std::path::Path::is_file: rejected
+ok   pm-codec  std::path::Path::read_dir: rejected
+ok   pm-codec  std::fs::DirBuilder: rejected
+ok   pm-codec  set_permissions: rejected
+ok   pm-codec  stdin-read-line: rejected
+ok   pm-codec  std::env::temp_dir: rejected
+ok   pm-codec  std::env::current_exe: rejected
+ok   pm-codec  std::process::id: rejected
+ok   pm-codec  std::thread::current: rejected
+ok   pm-codec  std::process::abort: rejected
+ok   pm-codec  std::thread::park_timeout: rejected
+ok   pm-codec  println: rejected
+ok   pm-codec  float-comparison: rejected
+ok   pm-codec  float-cast: rejected
+ok   pm-codec  extern-std: rejected
+ok   pm-codec  extern-macro: rejected
+ok   pm-codec  include: rejected
+ok   pm-codec  path: rejected
+ok   pm-codec  alloc-hashmap: rejected
+ok   pm-codec  epoch: rejected
+ok   pm-codec  epoch-elapsed: rejected
+ok   pm-codec  instant-elapsed: rejected
+ok   pm-codec  float: rejected
+ok   pm-codec  instant-now: rejected
+ok   pm-codec  fs-read: rejected
+ok   pm-codec  std-presence-control: accepted (control)
+ok   pm-types  /* #![no_std] */: rejected
+ok   pm-types  //! #![no_std]: rejected
+ok   pm-types  const S: &str = "#![no_std]";: rejected
+ok   pm-types  const S: &str = r#"#![no_std]"#;: rejected
+ok   pm-types  macro_rules! m { () => { #![no_std] } }: rejected
+ok   pm-types  nested-comment: rejected
+ok   pm-types  raw-inner-quote: rejected
+ok   pm-types  char-quote: rejected
+ok   pm-types  desync-no_std-decoy: rejected
+ok   pm-types  desync-u-escape: rejected
+ok   pm-types  br-raw-inner-quote: rejected
+ok   pm-types  cr-raw-inner-quote: rejected
+ok   pm-types  macro-paren-nostd: rejected
+ok   pm-types  macro-bracket-nostd: rejected
+ok   pm-types  shebang-decoy: rejected
+ok   pm-types  shebang-nbsp: rejected
+ok   pm-types  shebang-ideographic: rejected
+ok   pm-types  shebang-bom-nbsp: rejected
+ok   pm-types  mod m { #![no_std] }: rejected
+ok   pm-types  extern-lrm: rejected
+ok   pm-types  include-lrm: rejected
+ok   pm-types  desync-hides-extern: rejected
+ok   pm-types  forbid-before-nostd: accepted (control)
+ok   pm-types  char-braces-before-nostd: accepted (control)
+ok   pm-codec  /* #![no_std] */: rejected
+ok   pm-codec  //! #![no_std]: rejected
+ok   pm-codec  const S: &str = "#![no_std]";: rejected
+ok   pm-codec  const S: &str = r#"#![no_std]"#;: rejected
+ok   pm-codec  macro_rules! m { () => { #![no_std] } }: rejected
+ok   pm-codec  nested-comment: rejected
+ok   pm-codec  raw-inner-quote: rejected
+ok   pm-codec  char-quote: rejected
+ok   pm-codec  desync-no_std-decoy: rejected
+ok   pm-codec  desync-u-escape: rejected
+ok   pm-codec  br-raw-inner-quote: rejected
+ok   pm-codec  cr-raw-inner-quote: rejected
+ok   pm-codec  macro-paren-nostd: rejected
+ok   pm-codec  macro-bracket-nostd: rejected
+ok   pm-codec  shebang-decoy: rejected
+ok   pm-codec  shebang-nbsp: rejected
+ok   pm-codec  shebang-ideographic: rejected
+ok   pm-codec  shebang-bom-nbsp: rejected
+ok   pm-codec  mod m { #![no_std] }: rejected
+ok   pm-codec  extern-lrm: rejected
+ok   pm-codec  include-lrm: rejected
+ok   pm-codec  desync-hides-extern: rejected
+ok   pm-codec  forbid-before-nostd: accepted (control)
+ok   pm-codec  char-braces-before-nostd: accepted (control)
+ok   pm-codec  malformed-layer: rejected
+ok   pm-codec  malformed-layer: rejected
+ok   pm-codec  empty-core-set: rejected
+ok   pm-codec  release-shift-in-debug: accepted (control)
+ok   pm-codec  release-shift: rejected
+ok   pm-codec  release-allow: rejected
+ok   pm-journal  fs-read-allowed: accepted (control)
+ok   pm-codec  purity-tokens: accepted (control)
+ok   pm-codec  BTreeMap: accepted (control)
+ok   pm-codec  unsafe-without-rule: accepted (control)
+ok   pm-codec  HashMap-with-std: accepted (control)
+ok   pm-journal  HashMap-without-rule: accepted (control)
+self-test: probes depend on the rules
+layer probes: 340 rejected as expected, 26 controls accepted
+
+==> cargo test --workspace --locked
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.08s
+     Running unittests src/lib.rs (target/debug/deps/pm_clock-629679df6b317576)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/intervals.rs (target/debug/deps/intervals-50f49a790960ad38)
+
+running 3 tests
+test deadline_uses_upper_bound_and_uncertainty_including_boundary ... ok
+test invalid_samples_age_steps_and_overflow_fail_closed ... ok
+test quantization_and_arbitrary_delay_split_always_contain_actual_time ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_codec-5203f042a7ae28c6)
+
+running 2 tests
+test sha256::tests::excessive_bit_length_is_atomic ... ok
+test sha256::tests::incremental_boundaries_and_forked_states_match_whole_input ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/classify.rs (target/debug/deps/classify-93068cd6945c2231)
+
+running 23 tests
+test clean_end_before_durable_end_refused ... ok
+test damage_before_final_segment ... ok
+test fresh_bound ... ok
+test empty_segments ... ok
+test durable_damage_before_later_valid_record ... ok
+test decode_at_buffer_end_is_clean ... ok
+test later_valid_record_in_non_adjacent_segment ... ok
+test magic_inside_payload ... ok
+test group_commit_half_written ... ok
+test damage_in_later_segment_reports_its_segment ... ok
+test nonzero_overlong_tail_refused ... ok
+test seq_gap_before_durable_damage ... ok
+test shortened_durable_segment_not_hidden_by_later_segment ... ok
+test sequence_bounds ... ok
+test torn_limit_is_exact ... ok
+test torn_tail_before_durable_end_refused ... ok
+test two_fsynced_records_zeroed ... ok
+test unknown_bound_zero_tail_unproven ... ok
+test valid_frame_seq_gap_at_eof_refused ... ok
+test truncate_last_record_every_offset ... ok
+test truncate_earlier_record_every_offset ... ok
+test zero_tail_longer_than_round_refused ... ok
+test zero_tail_after_last_fsynced ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+     Running tests/classify_matrix.rs (target/debug/deps/classify_matrix-22eeae1343ff181a)
+
+running 1 test
+test byte_flip_matrix ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/classify_reference.rs (target/debug/deps/classify_reference-fa260867cce83637)
+
+running 1 test
+test reference_differential ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.66s
+
+     Running tests/codec.rs (target/debug/deps/codec-a7138816d7c5c834)
+
+running 10 tests
+test crc_covers_len_field ... ok
+test declared_length_without_payload ... ok
+test crc32c_known_vector ... ok
+test header_round_trip_and_offset_golden ... ok
+test golden_corruption_and_truncation ... ok
+test empty_golden_and_corruption ... ok
+test flip_each_len_byte_bad_crc ... ok
+test len_over_1_mib_rejected ... ok
+test crc32c_table_vs_bitwise ... ok
+test frame_differential_vs_reference ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+     Running tests/frame_harness.rs (target/debug/deps/frame_harness-1be51bc2407c8a62)
+
+running 4 tests
+test random_differential_full ... ignored, opt-in 600k-decode random loop; run with --ignored
+test chain_walk ... ok
+test encode_matches_reference_and_boundaries ... ok
+test exhaustive_prefix_bitflip_len_and_offsets ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.76s
+
+     Running tests/sha256.rs (target/debug/deps/sha256-54f2f264b2bce55e)
+
+running 1 test
+test sha256_nist_vectors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_ctl-16027256a6f6600e)
+
+running 1 test
+test paired_control_bounds_preserve_raw_documents_and_require_mutation_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/pm_ctl-6c6e93a0f4e3d222)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-bbcec57fcd5ecfb5)
+
+running 69 tests
+test account::tests::wide_reserve_sum_keeps_representable_negative_truth ... ok
+test account::tests::admission_checks_identity_capacity_and_unmodified_preparation ... ok
+test account::tests::commit_reprojects_after_an_intervening_execution ... ok
+test account::tests::cash_is_global_but_share_reservations_and_discovery_are_scoped ... ok
+test account::tests::overflow_in_ledger_or_order_counters_is_atomic ... ok
+test account::tests::rejection_or_changed_execution_cannot_publish_either_half ... ok
+test account::tests::duplicate_finality_and_reversal_keep_order_and_money_coupled ... ok
+test account::tests::matched_or_discovery_debt_prevents_retirement_and_archive_waits_for_owner ... ok
+test account::tests::retirement_retains_active_orders_and_only_accepts_known_late_executions ... ok
+test engine::maintenance::tests::new_process_has_no_fresh_scan_authority_and_coverage_expires ... ok
+test engine::maintenance::tests::portfolio_balance_lane_rotates_over_due_instruments ... ok
+test engine::service::tests::expired_request_is_rejected_before_any_journal_mutation ... ok
+test engine::service::tests::service_restart_is_paused_and_one_shot_cannot_bypass_durable_management ... ok
+test engine::maintenance::tests::scheduler_delay_cannot_turn_old_evidence_into_fresh_funds ... ok
+test engine::maintenance::tests::replayed_unfinished_scan_requires_a_new_head_pass_before_placement ... ok
+test engine::tests::authorization_replay::begin_clears_success_and_a_round_cannot_be_reused ... ok
+test engine::tests::authorization_replay::pending_execution_debits_consume_allowance_and_credits_cannot_replenish_it ... ok
+test engine::tests::authorization_replay::finite_allowance_accounts_for_existing_orders_and_expiry_is_durable ... ok
+test engine::tests::authorization_replay::session_mode_binds_account_format_policy_and_replayed_authorizations ... ok
+test engine::tests::authorization_replay::authorization_golden_records_replay_without_keys_clock_or_rpc ... ok
+test engine::tests::authorization_replay::unavailable_challenge_is_generation_bound_durable_and_requires_a_new_begin ... ok
+test engine::tests::balance_replay::balance_v1_golden_records_fold_without_network_or_current_clock ... ok
+test engine::tests::balance_replay::clock_rollback_is_durable_and_does_not_advance_sample ... ok
+test engine::tests::budget::budget_arithmetic_matches_unmodified_sdk_and_rejects_unrepresentable_contracts ... ok
+test engine::tests::balance_replay::immutable_account_rejects_another_ledgers_provider_binding ... ok
+test engine::tests::balance_replay::over_budget_rounds_remain_durable_faults_even_after_scheduler_suspend ... ok
+test engine::tests::balance_replay::prolonged_pause_survives_replay_and_requires_recorded_operator_reference ... ok
+test engine::tests::budget::budget_market_minimum_tick_and_journal_reservation_bind_the_same_contract ... ok
+test engine::tests::balance_replay::provisional_income_is_not_funds_and_unanchored_final_execution_holds_immediately ... ok
+test engine::tests::budget::budget_input_is_explicit_protocol_bound_and_legacy_serialization_is_unchanged ... ok
+test engine::service::tests::replay_rejects_forged_runtime_state_and_false_cancel_completion ... ok
+test engine::tests::budget::budget_reversal_restores_hold_until_definitive_cancellation ... ok
+test engine::tests::clock_replay::begin_invalidates_old_success_and_reused_rounds_cannot_reopen ... ok
+test engine::tests::authorization_replay::changed_balance_block_failed_rpc_and_clock_rollback_hold_immediately ... ok
+test engine::tests::budget::budget_overspend_fees_and_price_breaches_book_money_then_alarm ... ok
+test engine::tests::budget::budget_replay_rejects_missing_or_forged_gross_cash ... ok
+test engine::tests::budget::budget_live_minimum_is_not_full_and_terminal_missing_receipts_keep_cash ... ok
+test engine::tests::authenticated_replay_rejects_unbound_responses_and_completes_bound_evidence ... ok
+test engine::tests::malformed_receipt_metadata_cannot_commit_execution_money ... ok
+test engine::tests::authorization_replay::replay_rejects_rewritten_gate_context_and_unknown_fields ... ok
+test engine::tests::old_serialized_fields_and_limit_price_facts_replay_without_migration ... ok
+test engine::tests::balance_replay::replay_recomputes_balance_decision_and_rejects_record_substitution ... ok
+test engine::tests::clock_replay::golden_clock_decisions_replay_but_never_restore_a_runtime_lease ... ok
+test engine::tests::market_replay::beginning_a_new_clock_round_cannot_reuse_qualified_metadata ... ok
+test engine::tests::portfolio::evidence_and_decision_scopes_cannot_cross_instruments ... ok
+test engine::tests::portfolio::portfolio_initialization_and_record_versions_are_bounded ... ok
+test engine::tests::portfolio::qualification_is_independent_and_reconstructs_from_explicit_scope ... ok
+test engine::tests::market_replay::position_metadata_requires_v3_identity_and_replays_with_its_raw_evidence ... ok
+test engine::tests::portfolio::receipt_block_cuts_sum_all_cash_but_only_the_selected_inventory ... ok
+test engine::tests::portfolio::sell_reserves_cannot_borrow_another_instruments_inventory ... ok
+test engine::tests::portfolio::shared_cash_qualification_observed_on_one_token_constrains_the_other ... ok
+test engine::tests::clock_replay::changed_context_policy_projection_or_decision_is_not_valid_replay ... ok
+test engine::tests::market_replay::independent_market_decisions_and_every_prefix_replay_without_runtime_authority ... ok
+test engine::tests::portfolio::shared_allowance_revocation_survives_a_different_tokens_old_read_and_refresh_begin ... ok
+test engine::tests::post_only::post_only_changes_request_but_not_eip712_economics_or_signature ... ok
+test wire::tests::authenticated_envelope_matches_official_sdk_serialization ... ok
+test wire::tests::identity_economics_and_status_mismatches_hold_risk ... ok
+test engine::tests::portfolio::two_instruments_spend_one_cash_and_allowance_pool ... ok
+test wire::tests::missing_fractional_fill_rounds_risk_up_without_inventing_collateral ... ok
+test engine::tests::budget::budget_improved_fills_survive_each_durable_prefix_and_never_repost ... ok
+test wire::tests::terminal_reversal_cannot_accept_even_an_unchanged_live_matched_quantity ... ok
+test wire::tests::v3_wire_matches_sdk_and_rejects_mixed_identity_or_collateral_budget_buys ... ok
+test engine::tests::portfolio::shared_operator_revocation_blocks_another_tokens_inventory ... ok
+test engine::tests::receipt_raw_bytes_are_bound_to_the_generated_execution_during_replay ... ok
+test engine::tests::replay_refuses_missing_identity_and_identity_injection_into_legacy_versions ... ok
+test engine::tests::replay_rejects_forged_missing_or_duplicate_execution_decisions ... ok
+test engine::tests::market_replay::replay_rejects_forged_decisions_normalization_and_wrong_clock_points ... ok
+test engine::tests::post_only::replay_binds_maker_instruction_even_though_signed_order_hash_is_unchanged ... ok
+test engine::tests::typed_authenticated_edge_rejects_mutated_requests_before_opening_socket ... ok
+
+test result: ok. 69 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.18s
+
+     Running unittests src/main.rs (target/debug/deps/pm_engine-2ae05b0398d916bc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/validation.rs (target/debug/deps/validation-22f323e20b2397a1)
+
+running 1 test
+test invalid_input_and_remote_hosts_do_not_modify_journal ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/vectors.rs (target/debug/deps/vectors-d95e906804939e0a)
+
+running 8 tests
+test both_hmac_messages_match_python_exactly ... ok
+test eoa_verification_rejects_noncanonical_and_invalid_material ... ok
+test every_original_v2_digest_and_signature_matches_python ... ok
+test full_wallet_signatures_and_both_digests_match_python_for_both_exchanges ... ok
+test session::session_signatures_match_official_sdk_for_orders_and_zero_amount_challenges ... ok
+test v3::v3_digests_signatures_and_challenges_match_sdk_and_reject_domain_confusion ... ok
+test wallet_verification_binds_every_wrapper_byte_and_account_field ... ok
+test session::every_session_byte_is_bound_and_downgrades_are_rejected ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_feeds-244eea21e65013ab)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/book.rs (target/debug/deps/book-ab257e227b7b1ba9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/http.rs (target/debug/deps/http-0de65d91c42f42b4)
+
+running 5 tests
+test only_fixed_gamma_or_numeric_loopback_origins_and_canonical_ids_are_allowed ... ok
+test public_get_preserves_bounded_raw_and_projection_without_credentials ... ok
+test schema_http_redirect_and_body_faults_cannot_be_success ... ok
+test lifecycle_connect_cannot_supply_plaintext_results_redirect_or_wait_without_bound ... ok
+test silent_peer_is_bounded_by_the_whole_call_deadline ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.23s
+
+     Running tests/lifecycle.rs (target/debug/deps/lifecycle-21a5b458cded61a5)
+
+running 8 tests
+test lifecycle_origins_and_paths_are_fixed_and_credential_free ... ok
+test condition_result_has_explicit_units_and_preserves_outcome_order ... ok
+test lifecycle_proxy_requires_an_explicit_numeric_loopback_and_public_tls_origins ... ok
+test captured_public_discovery_response_matches_the_live_parser_contract ... ok
+test captured_public_result_binds_to_the_original_discovery_without_inventing_fields ... ok
+test discovery_requires_exact_window_and_respects_metadata_token_order ... ok
+test malformed_or_ambiguous_terminal_results_never_produce_payouts ... ok
+test optional_type_needs_bound_standard_binary_metadata_and_preserves_legacy_behavior ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/market.rs (target/debug/deps/market-282734cd438ff428)
+
+running 6 tests
+test public_samples_preserve_the_version_route_and_closed_time_precision ... ok
+test identifiers_follow_version_even_when_both_fields_are_present ... ok
+test exact_numeric_lexemes_dates_and_duplicate_keys_are_checked ... ok
+test array_shapes_can_mix_and_outcome_order_never_reverses_the_selected_instrument ... ok
+test arbitrary_bytes_are_bounded_errors_without_panics ... ok
+test missing_null_empty_unknown_or_ambiguous_fields_never_default_to_valid_rules ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/reference.rs (target/debug/deps/reference-28b0b791bd038024)
+
+running 4 tests
+test exact_decimal_prices_round_once_with_ties_even_and_no_float_fallback ... ok
+test empty_snapshots_are_barriers_not_invented_prices_and_control_text_is_not_retained ... ok
+test interleaved_symbols_share_channel_sequence_and_have_separate_snapshot_barriers ... ok
+test provider_fallback_ack_binding_data_drops_and_causality_fence_connections ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_journal-739f78a2534e10d7)
+
+running 10 tests
+test writer::segmented::tests::canonical_manifest_detects_byte_changes_and_noncanonical_rows ... ok
+test writer::tests::failed_io_poisons_typed_appends ... ok
+test writer::tests::known_offset_boundary_refuses_past_end ... ok
+test writer::segmented::tests::rejected_kinds_and_failed_publication_cannot_continue_writing ... ok
+test writer::tests::seq_exhausted_at_u64_max ... ok
+test writer::tests::failed_io_poisons_writer ... ok
+test open::tests::cut_zero_backs_up_whole_segment ... ok
+test writer::segmented::tests::only_an_empty_exactly_linked_orphan_can_be_adopted ... ok
+test writer::segmented::tests::legacy_migration_preserves_bytes_and_reopens_consecutive_chain ... ok
+test writer::segmented::tests::corrupt_missing_and_foreign_chain_bytes_are_preserved_and_refused ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running tests/cut.rs (target/debug/deps/cut-b84a6180ab8b9460)
+
+running 7 tests
+test open_cut_backup_verified_before_truncate ... ok
+test open_cut_replaces_stale_publish_tmp ... ok
+test open_cut_backup_matches_original ... ok
+test open_cut_writer_appends_after_cut ... ok
+test open_cut_backup_link_eexist_verified ... ok
+test open_note_mismatch_names_sidecar ... ok
+test open_cut_backup_alias_refused ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests/journal.rs (target/debug/deps/journal-75a3aa1e8408766e)
+
+running 61 tests
+test application_evidence_directory_does_not_change_journal_replay ... ok
+test kind_table_boundaries ... ok
+test known_cleans_segment_temporaries_before_tail_refusal ... ok
+test known_on_disk_refuses_crc_and_missing_segment ... ok
+test known_on_disk_refuses_short_or_zero_region_before_valid_frame ... ok
+test c07_synced_length_flip ... ok
+test known_without_segment_refuses_durable_damage ... ok
+test open_discards_orphan_segment_tmp ... ok
+test open_fresh_refuses_nonempty_dir ... ok
+test open_genesis_payload_run_id_mismatch ... ok
+test append_failure_consumes_no_seq ... ok
+test known_on_disk_drops_partial_frame ... ok
+test known_refused_passthrough_seqgap_tailtoolong ... ok
+test open_refuses_multi_segment_until_chain ... ok
+test open_p9a_refuses_tail_untouched ... ok
+test open_refuses_symlinked_lock ... ok
+test operator_ack_rejects_blank_note ... ok
+test largest_hold_releases_first_and_checks_release_hash ... ok
+test open_segment_tmp_link_window ... ok
+test disk_exact_zero_limit ... ok
+test synced_point_after_reopen_is_clean_end ... ok
+test synced_point_only_after_sync ... ok
+test open_unknown_entry_refused_impostors ... ok
+test partial_prepared_is_not_inventoried ... ok
+test typed_append::append_cancel_round_trips_target_and_request ... ok
+test typed_append::cancel_rejects_malformed_targets_and_fields ... ok
+test open_unknown_entry_refused ... ok
+test typed_append::append_prepared_persists_signed_bytes_and_separate_fields ... ok
+test typed_append::append_prepared_rejects_duplicate_intent ... ok
+test typed_append::envelope_pairs_scheme_with_whole_signature_length_and_digest ... ok
+test typed_append::duplicate_durable_intent_refuses_reopen ... ok
+test typed_append::duplicate_hash_refused_across_intents_and_reopen ... ok
+test typed_append::generic_append_still_rejects_prepared_and_cancel ... ok
+test typed_append::invalid_prepared_refuses_acknowledged_cut ... ok
+test open_lone_nongenesis_segment_refused ... ok
+test typed_append::malformed_durable_cancel_refuses_reopen ... ok
+test typed_append::post_only_receipt_requires_canonical_version_flag_and_compatible_lifetime ... ok
+test typed_append::malformed_durable_prepared_refuses_reopen ... ok
+test typed_append::permit_requires_live_reservation ... ok
+test placement_hold_survives_until_release ... ok
+test typed_append::private_receipt_rejects_ambiguous_or_unbounded_fields ... ok
+test typed_append::order_type_boundaries_survive_reopen ... ok
+test typed_append::permits_require_their_durable_round ... ok
+test typed_append::prepared_fields_must_match_signed_bytes ... ok
+test typed_append::post_only_receipt_survives_reopen_without_reissuing_authority ... ok
+test typed_append::private_prepared_persists_only_receipt_and_releases_exact_bytes_once ... ok
+test typed_append::token_and_signature_digest_must_match_the_reserved_request ... ok
+test typed_append::reopen_decodes_without_issuing_permits ... ok
+test typed_append::reopen_recovers_every_prepared_intent ... ok
+test typed_append::release_wrong_writer_refused ... ok
+test held_prepared_requires_reconciliation ... ok
+test typed_append::replay_decodes_typed_owned_prepared_and_cancel ... ok
+test second_tear_groups_immutable_evidence ... ok
+test writer_lock_refuses_second_open ... ok
+test zero_in_middle_refuses ... ok
+test zero_then_valid_refuses ... ok
+test typed_append::typed_append_malformed_consumes_no_seq ... ok
+test disk_suffix_pins ... ok
+test zero_tail_at_eof_recovers ... ok
+test typed_append::round_full_leaves_intent_available ... ok
+test c11_page_boundary_tears ... ok
+
+test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.08s
+
+     Running tests/process.rs (target/debug/deps/process-b617e9117082428a)
+
+running 2 tests
+
+running 1 test
+test known_on_disk_lock_held_by_live_process_refused ... ok
+
+running 1 test
+test known_on_disk_second_process_reopens_and_appends ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/segmented_kill.rs (target/debug/deps/segmented_kill-b5f3254c5de93fe8)
+
+running 2 tests
+test rotation_crash_child ... ok
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+test killed_rotations_recover_without_losing_or_duplicating_facts ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.06s
+
+     Running tests/stop.rs (target/debug/deps/stop-bab29df02fccb696)
+
+running 5 tests
+test failed_audit_cannot_prevent_stop_or_allow_clear ... ok
+test corrupted_files_and_replaced_roots_fail_closed ... ok
+test actual_write_guard_excludes_publication_and_releases_on_drop ... ok
+test clear_generation_written_before_unlink_is_safe_after_interruption ... ok
+test latch_survives_reopen_and_clear_invalidates_every_old_fence ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/torn_kill.rs (target/debug/deps/torn_kill-940d05695103a9ae)
+
+running 7 tests
+test kill_full_matrix ... ignored
+test placement_hold_survives_sigkill_after_truncate ... ok
+test second_tear_crash_keeps_original_hold ... ok
+test kill_smoke ... ok
+test child_writer ... ok
+test child_check ... ok
+test crash_between_auto_cut_steps ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.97s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_ledger-cd1e643f737b75ca)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_change.rs (target/debug/deps/execution_change-88bf8e975b6d6698)
+
+running 4 tests
+test arithmetic_failure_in_inventory_does_not_publish_cash_or_identity ... ok
+test a_preview_cannot_overwrite_an_intervening_instruments_cash ... ok
+test claimed_stream_finality_never_replaces_the_canonical_state ... ok
+test reversal_is_an_edge_even_when_it_is_the_first_observation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/execution_identity.rs (target/debug/deps/execution_identity-79cf3a55b726626c)
+
+running 3 tests
+test rejected_keys_are_not_truncated_and_failed_booking_keeps_the_slot_free ... ok
+test capacity_retains_terminal_tombstones_and_still_allows_known_updates ... ok
+test full_identity_deduplicates_and_changed_economics_cannot_replace_a_fill ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ledger.rs (target/debug/deps/ledger-94a4d8e7cf3e30c2)
+
+running 3 tests
+test buy_then_sell_restores_opening_balances ... ok
+test five_decimal_fill_at_exact_cash_boundary ... ok
+test overflow_preserves_both_balances ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/portfolio.rs (target/debug/deps/portfolio-68672fa162b9b005)
+
+running 12 tests
+test split_payout_rounds_down_and_zero_payout_burns_losing_inventory ... ok
+test either_instrument_sees_the_same_cash_and_provisional_credits_cannot_fund_orders ... ok
+test stream_finality_does_not_make_cash_spendable_and_conflicting_finality_is_atomic ... ok
+test retired_inventory_exports_terminal_fees_and_preserves_other_holds ... ok
+test retirement_refuses_unpaid_mixed_duplicate_and_unknown_sets_atomically ... ok
+test overflow_changes_neither_cash_nor_inventory_nor_identity ... ok
+test execution_identity_cannot_change_instrument_or_economic_terms ... ok
+test redemption_overflow_and_inventory_deficits_leave_both_assets_unchanged ... ok
+test a_payout_does_not_unlock_another_instruments_provisional_debit ... ok
+test redemption_requires_finality_is_terminal_and_credits_exactly_once ... ok
+test unknown_instruments_and_capacity_exhaustion_do_not_create_rows ... ok
+test verified_deficits_are_shared_and_a_discarded_clone_cannot_mutate_the_owner ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/settlement.rs (target/debug/deps/settlement-e1b490e9ce83b546)
+
+running 8 tests
+test first_stream_failure_keeps_exposure_until_direct_confirmation_or_reversal ... ok
+test invalid_fees_and_amount_overflow_are_rejected ... ok
+test overflow_does_not_partly_book_cash_or_change_trade_state ... ok
+test provisional_buy_cannot_fund_a_sell_and_fees_are_explicit ... ok
+test reordering_independent_settlements_preserves_balances ... ok
+test provisional_sell_cannot_fund_a_buy_and_reversal_returns_all_assets ... ok
+test the_first_direct_terminal_wins_and_conflicting_evidence_is_an_error ... ok
+test verified_deficits_remain_visible_instead_of_discarding_the_trade ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_mock_exchange-a08b385cd4fcf42c)
+
+running 3 tests
+test hash::tests::swapping_maker_and_signer_changes_digest ... ok
+test numbers::tests::uint256_limits_and_fractional_prices ... ok
+test hash::tests::golden_hashes_and_unsigned_expiration ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/pm-mock-exchange.rs (target/debug/deps/pm_mock_exchange-227b3290eccdf45a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/held.rs (target/debug/deps/held-aa02b858a92d37e8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/knobs.rs (target/debug/deps/knobs-b05404b0cdaaa097)
+
+running 10 tests
+test get_null ... ok
+test invalid_status ... ok
+test partial_fill_during_cancel ... ok
+test fill_during_cancel ... ok
+test hold_until ... ok
+test drop_reply ... ok
+test list_lag ... ok
+test user_scoped_404 ... ok
+test s5c ... ok
+test s5d ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.06s
+
+     Running tests/venue.rs (target/debug/deps/venue-faaedb1a6c61aa75)
+
+running 17 tests
+test init_refuses_corrupt_snapshot ... ok
+test failed_attempt_prevents_post ... ok
+test failed_outcome_append_prevents_acknowledgement ... ok
+test official_buy_outcome_at_status_line ... ok
+test book_and_posts_ignore_intent ... ok
+test idle_client_expires ... ok
+test framed_requests_reload_and_failed_snapshot ... ok
+test market_uses_condition_id_when_omitted_and_preserves_explicit_value ... ok
+test zero_timeout_refuses_startup ... ok
+test sell_economics_and_envelope_survive_restart ... ok
+Io(Os { code: 13, kind: PermissionDenied, message: "Permission denied" })
+test state_has_one_serving_process ... ok
+test snapshot_error_exits_after_500 ... ok
+test snapshot_rejects_corruption_and_lost_state ... ok
+test durable_order_lifecycle_and_request_log ... ok
+test trickling_headers_cannot_extend_the_deadline ... ok
+test short_body_expires ... ok
+test acknowledged_posts_survive_sigkill ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.74s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_oms-483ae650aa685386)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/market.rs (target/debug/deps/market-724cb5c25605e772)
+
+running 3 tests
+test market_flags_ticks_quantities_identity_and_expiration_are_binding ... ok
+test send_deadlines_use_upper_bound_and_full_width_for_every_order_kind ... ok
+test fast_and_slow_host_clocks_cannot_send_past_the_real_deadline ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/order_owner.rs (target/debug/deps/order_owner-7680e4a5b867b6e1)
+
+running 5 tests
+test preparation_cannot_reset_progress_and_rejection_cannot_follow_acceptance ... ok
+test every_reachable_order_state_has_the_same_financial_terminality ... ok
+test invalid_observations_cannot_partly_advance_progress_or_close_risk ... ok
+test canonical_reversal_updates_state_and_risk_together_once ... ok
+test cancel_reply_and_missing_execution_share_one_financial_lifecycle ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/orders.rs (target/debug/deps/orders-3f14d9437bbda8e1)
+
+running 7 tests
+test committed_evidence_matrix_including_inconclusive_404 ... ok
+test raw_zero_price_cannot_supply_signing_amounts ... ok
+test signing_rejects_off_grid_size ... ok
+test replay_journaled_reconcile_answers_never_err ... ok
+test reversed_execution_never_reopens_an_order ... ok
+test rejection_requires_an_unaccepted_order ... ok
+test v2_order_amounts_match_public_fixture_fields ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/sim.rs (target/debug/deps/sim-98ad556869688790)
+
+running 11 tests
+test delayed_prints_cannot_fill_orders_created_after_the_print ... ok
+test incompatible_post_only_orders_fail_before_any_matcher_mutation ... ok
+test buy_budget_spends_cash_and_does_not_stop_at_signed_minimum_shares ... ok
+test shared_submission_preserves_maker_intent_when_book_moves_before_arrival ... ok
+test fok_is_atomic_and_shadow_depth_never_refills_on_repeated_quotes ... ok
+test maker_price_priority_self_cross_and_gap_do_not_revive_orders ... ok
+test external_arrivals_join_behind_existing_order_and_a_print_is_shared ... ok
+test unknown_depth_cancellations_do_not_advance_conservative_queue ... ok
+test invalid_inputs_and_capacity_fail_without_mutating_existing_state ... ok
+test retirement_cannot_free_live_capacity_or_reuse_skipped_ids_after_gap ... ok
+test retiring_over_a_thousand_orders_preserves_queue_and_consumed_depth ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/strategy.rs (target/debug/deps/strategy-666dc71280a7d300)
+
+running 3 tests
+test bounds_missing_history_future_points_and_unknown_shapes_fail_without_defaults ... ok
+test tiny_returns_do_not_lose_digits_to_log_cancellation_or_price_multiplication ... ok
+test symmetric_probability_shrink_and_uniform_scaling_preserve_meaning ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/strategy_policy.rs (target/debug/deps/strategy_policy-72d24aaf11003408)
+
+running 8 tests
+test duplicate_or_wrong_market_reservation_cannot_be_excluded ... ok
+test both_outcomes_reserve_capacity_and_cancels_release_only_when_effective ... ok
+test realized_gains_do_not_expand_cash_and_orphan_costs_and_losses_count ... ok
+test replacement_keeps_old_hold_and_does_not_reuse_its_queue ... ok
+test same_price_preserves_identity_but_source_self_reservation_can_force_cancel ... ok
+test sequential_up_then_down_cannot_each_spend_the_same_capacity ... ok
+test fractional_reservation_cost_does_not_create_capacity ... ok
+test mature_taker_consumes_its_hold_but_requires_causal_fresh_depth_and_never_fills ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_reconcile-4f5f25788c85d86d)
+
+running 6 tests
+test tests::explained_large_move_and_integer_extremes ... ok
+test tests::mismatch_holds_on_second_and_needs_two_clean_readings ... ok
+test tests::outage_119_121_601_and_operator_resume ... ok
+test tests::failure_breaks_recovery_and_stale_sample_cannot_qualify ... ok
+test tests::identity_height_units_and_clock_fail_closed ... ok
+test tests::unanchored_ledger_holds_immediately_and_debits_cap_funds ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_risk-7f5f8f0e053cea45)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/order.rs (target/debug/deps/order-5d2d95cd0db20852)
+
+running 7 tests
+test signed_deltas_recover_the_original_gross_terms_even_at_zero_net_and_integer_bounds ... ok
+test first_seen_reversal_keeps_gross_fees_without_creating_net_progress ... ok
+test a_cash_ceiling_keeps_rounding_allowance_and_exposes_exhaustion ... ok
+test collateral_budget_and_discovery_hold_the_unspent_cash_until_evidence_is_complete ... ok
+test terminal_order_retains_missing_money_and_reversal_requires_direct_reconciliation ... ok
+test sells_reserve_unfilled_shares_and_the_remaining_share_fee ... ok
+test wrong_identity_and_overflow_leave_risk_and_uncommitted_money_unchanged ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/reservation.rs (target/debug/deps/reservation-438480d8b39c4423)
+
+running 7 tests
+test off_grid_buy_is_rejected ... ok
+test sell_holds_and_returns_shares ... ok
+test fully_spent_sell_releases_no_shares_on_match ... ok
+test matched_residual_preserves_reservation_for_return ... ok
+test booked_buy_fills_spend_the_same_collateral_from_the_reservation ... ok
+test spend_then_release_outstanding_hold_once ... ok
+test validated_intent_and_exact_notional_required ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_sign-d0412976fe6ef49d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_types-f16e6c57b70488ff)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/book.rs (target/debug/deps/book-4e7bd4e16b16aadf)
+
+running 3 tests
+test aggregate_updates_delete_and_replace_in_received_order ... ok
+test invalid_batches_and_snapshots_leave_the_previous_book_unchanged ... ok
+test deterministic_stream_matches_a_slow_level_vector_reference ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/types.rs (target/debug/deps/types-d46c18d117a9ff24)
+
+running 8 tests
+test intent_new_rejects_zero_and_bad_expiration ... ok
+test notional_checks_range_and_precision ... ok
+test pre_sign_price_must_match_market_tick ... ok
+test notional_demo_values_exact ... ok
+test order_key_and_ids_reject_zero ... ok
+test price_qty_decimal_round_trip ... ok
+test price_qty_reject_invalid_decimal ... ok
+test instrument_id_decimal_round_trip ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_venue-62c5577f36457592)
+
+running 27 tests
+test authorization_rpc::tests::response_selection_rejects_ids_width_and_code_encoding_without_echoing_errors ... ok
+test balances::tests::archived_public_blocks_exceed_4kb_and_fit_selected_bound ... ok
+test balances::tests::balance_evidence_cannot_cross_ledgers_or_erase_its_version ... ok
+test balances::tests::fixed_abi_and_canonical_pin ... ok
+test balances::tests::independent_heads_use_lower_canonical_height ... ok
+test balances::tests::structural_evidence_substitution_rejected ... ok
+test balances::tests::unsigned_word_bounds_and_error_projection ... ok
+test authorization::tests::peer_disagreement_absence_and_wrong_chain_fail_closed ... ok
+test balances::tests::wrong_chain_missing_peer_and_balance_disagreement_are_faults ... ok
+test authorization::tests::wallet_rejection_empty_code_and_noncanonical_boolean_never_qualify ... ok
+test authorization::tests::proof_context_provider_and_shape_substitution_are_journal_errors ... ok
+test http::time_dispatch_tests::stale_before_connect_never_opens_socket ... ok
+test http::time_dispatch_tests::market_cutoff_after_enqueue_blocks_bytes_while_clock_is_still_fresh ... ok
+test authorization::tests::session_policy_cannot_reuse_owner_authority_and_signs_the_official_challenge ... ok
+test market_order::tests::another_signed_order_cannot_borrow_a_valid_market_policy ... ok
+test market_order::tests::venue_rejects_expired_or_closed_orders_without_an_engine_policy_check ... ok
+test authorization::tests::v3_authorizations_require_the_matching_position_ledger_policy ... ok
+test http::time_dispatch_tests::expires_after_enqueue_guard_still_sends_zero_bytes_at_driver_write ... ok
+test http::time_dispatch_tests::expires_after_initial_guard_connects_but_sends_zero_http_bytes ... ok
+test order_wire::tests::projection_validates_known_fields_discards_unknowns_and_hashes_owner ... ok
+test authorization::tests::approvals_are_directional_and_negative_risk_needs_adapter_too ... ok
+test order_wire::v3_tests::signed_v3_buy_cannot_change_to_collateral_target_or_mismatched_domain ... ok
+test order_wire::v3_tests::explicit_budget_proof_must_match_signed_amounts_and_unsigned_kind ... ok
+test authorization_rpc::tests::fixed_calldata_uses_maker_selected_exchange_and_canonical_hash ... ok
+test http::time_dispatch_tests::stop_rechecks_a_pending_plain_write_and_does_not_hold_lock_across_pending ... ok
+test authorization::tests::zero_amount_challenges_match_official_python_client_and_never_accept_an_order ... ok
+test http::time_dispatch_tests::expired_lease_blocks_ciphertext_already_buffered_by_tls ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/discovery.rs (target/debug/deps/discovery-5b8124068654999c)
+
+running 2 tests
+test python_hmac_exact_headers_encoded_query_and_sanitized_projection ... ok
+test credentials_never_follow_redirects_or_escape_the_bound_origin_and_errors_are_redacted ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/receipts.rs (target/debug/deps/receipts-90166cc1eeba1560)
+
+running 6 tests
+test matching_totals_do_not_hide_disagreement_about_individual_allocations ... ok
+test python_buy_and_sell_vectors_use_actual_amounts_and_one_fee_per_allocation ... ok
+test v3_reuses_verified_event_abi_but_never_another_exchanges_receipt ... ok
+test recorded_public_mainnet_receipt_decodes_the_actual_nonzero_fee ... ok
+test canonical_finality_and_provider_agreement_are_required ... ok
+test malformed_or_foreign_logs_cannot_supply_money ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/rpc.rs (target/debug/deps/rpc-9962004e62d863f5)
+
+running 2 tests
+test reader_uses_only_fixed_read_methods_and_verifies_both_providers ... ok
+test duplicate_origins_bad_schemes_redirects_oversize_and_timeout_cannot_supply_proof ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.06s
+
+     Running tests/time.rs (target/debug/deps/time-33d4c21e08790232)
+
+running 3 tests
+test public_origin_is_restricted_and_policy_is_self_validating ... ok
+test exact_public_request_qualifies_and_lease_is_origin_bound ... ok
+test malformed_redirect_oversized_skew_and_slow_responses_never_qualify ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+     Running tests/tls.rs (target/debug/deps/tls-a5ea0843646764ef)
+
+running 1 test
+test https_reader_rejects_an_untrusted_certificate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/trades.rs (target/debug/deps/trades-3e6d5365e43e1469)
+
+running 6 tests
+test taker_fill_uses_actual_price_and_leaves_missing_fees_unresolved ... ok
+test unrelated_orders_are_filtered_and_pagination_is_not_silently_completed ... ok
+test maker_allocation_never_inherits_the_takers_quantity_side_or_instrument ... ok
+test transaction_hash_is_optional_until_available_but_never_guessed_or_truncated ... ok
+test every_known_status_maps_to_a_generic_settlement_state ... ok
+test ownership_economics_and_input_bounds_fail_as_a_whole_page ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_clock
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_codec
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_ctl
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_engine
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_feeds
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_journal
+
+running 66 tests
+test crates/pm-journal/src/open.rs - open::LiveBound (line 40) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 22) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 48) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 57) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 31) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 44) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 26) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 61) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 35) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 52) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 154) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 145) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 163) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 158) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 149) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 172) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 181) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 167) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 176) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 185) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 190) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 267) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 194) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 282) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 297) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 274) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 289) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 21) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 36) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 305) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 51) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 28) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 43) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 66) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 58) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 102) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 117) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 73) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 132) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 109) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 147) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 162) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 124) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 139) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 154) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 178) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 170) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 196) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 186) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 213) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 204) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 226) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 239) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 219) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 232) ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 102) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 245) ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 107) - compile fail ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 112) - compile fail ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 117) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 49) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 58) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 67) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 53) ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 62) ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 71) ... ok
+
+test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.63s
+
+   Doc-tests pm_ledger
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_mock_exchange
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_oms
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_reconcile
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_risk
+
+running 3 tests
+test crates/pm-risk/src/lib.rs - Reservation (line 41) - compile fail ... ok
+test crates/pm-risk/src/lib.rs - Reservation (line 33) - compile fail ... ok
+test crates/pm-risk/src/lib.rs - Reservation (line 28) ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+   Doc-tests pm_sign
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_types
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_venue
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+==> cargo build -p pm-mock-exchange -p pm-ctl --locked
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.08s
+
+==> cargo build --release -p pm-engine --locked
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 9.28s
+
+==> python3 scripts/smoke_post_only.py --binary target/release/pm-engine
+{"mode": "eoa", "crash": false, "binary_sha256": "fd1444aaf029a4d737b6cccf457d4e936617b1f6949ce64cb989edeae965168d", "legacy_sha256": null, "cases": [{"name": "legacy_false", "post_only": false, "cross": false, "lost": false, "post": 1, "get": 8, "accepted": true, "taker_shares": 0, "request_sha256": "faed557fd99e5ce7043fa62cc3fce130ad740d320ed3570c93f8e11973d96dff", "state": "Ack", "held_micros": 2200000}, {"name": "maker_live", "post_only": true, "cross": false, "lost": false, "post": 1, "get": 8, "accepted": true, "taker_shares": 0, "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393", "state": "Ack", "held_micros": 2200000}, {"name": "maker_cross", "post_only": true, "cross": true, "lost": false, "post": 1, "get": 8, "accepted": false, "taker_shares": 0, "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393", "state": "UnknownHeld", "held_micros": 2200000}, {"name": "ordinary_cross", "post_only": false, "cross": true, "lost": false, "post": 1, "get": 1, "accepted": true, "taker_shares": 5000000, "request_sha256": "faed557fd99e5ce7043fa62cc3fce130ad740d320ed3570c93f8e11973d96dff", "state": "Matched", "held_micros": 2200000}, {"name": "lost_reply", "post_only": true, "cross": false, "lost": true, "post": 1, "get": 2, "accepted": true, "taker_shares": 0, "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393", "state": "Live", "held_micros": 2200000}], "sdk_wire_and_hmac_verified": true, "keyless_recovery_no_resend": true, "redacted_receipts": true, "live_orders": 0}
+
+==> cargo test -p pm-engine --features fault-injection --locked --test crash
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.45s
+     Running tests/crash.rs (target/debug/deps/crash-94fabc758a79fe61)
+
+running 73 tests
+test auth_orders::production_new_order_gate_cannot_be_bypassed_by_configuration ... ok
+test auth_orders::account_mismatch_and_legacy_transport_fail_before_network ... ok
+test aggregate_risk_and_duplicate_intents_do_not_reach_venue ... ok
+test actual_price_and_fees_drive_money_and_pending_credits_cannot_fund_sales ... ok
+test auth_orders::arbitrary_authenticated_errors_are_digest_only_and_hold_risk ... ok
+test balance_tests::balance_crash_before_record_cannot_qualify_and_after_commit_replays_without_rpc ... ok
+test authorization_tests::authorization_caps_finite_allowance_and_cancel_needs_no_key_or_permission ... ok
+test auth_orders::authenticated_order_roundtrip_redacts_secrets_and_replays_offline ... ok
+test authorization_tests::authorization_crash_prefixes_never_retain_an_earlier_success ... ok
+test balance_tests::balance_funds_gate_is_durable_and_cancellation_survives_mismatch ... ok
+test authorization_tests::wallet_rejection_or_missing_approval_cannot_authorize_the_wrong_side ... ok
+test auth_orders::authenticated_crashes_never_repost_or_resign ... ok
+test balance_tests::normalized_final_entries_cannot_qualify_a_chain_balance ... ok
+test balance_tests::balances_compare_receipts_only_through_sample_block_and_exclude_later_credit ... ok
+test clock_tests::clock_crash_prefixes_replay_without_a_runtime_lease_or_network ... ok
+test clock_tests::clock_is_keyless_and_fresh_samples_drive_authenticated_order_timestamps ... ok
+test balance_tests::balance_fault_matrix_never_qualifies_one_provider ... ok
+test crash_before_cancel_send_can_reconcile_and_cancel_again ... ok
+test authorization_tests::authorization_peer_faults_invalidate_old_success_without_a_send ... ok
+test discovery_tests::bounded_round_resumes_large_history_then_rescans_head_and_rejects_cursor_cycles ... ok
+test discovery_tests::confirmed_trade_can_gain_a_transaction_hash_without_changing_its_identity ... ok
+test conflicting_execution_terms_or_finality_fault_durably_without_changing_money ... ok
+test discovery_tests::interrupted_scan_retains_candidates_and_retry_discovers_a_late_transaction ... ok
+test discovery_tests::late_trade_after_empty_cancellation_reserves_cash_until_actual_receipt_arrives ... ok
+test distinct_intent_cannot_reuse_a_signed_order_hash ... ok
+test discovery_tests::receipt_disagreement_books_proven_money_and_holds_the_unresolved_quantity ... ok
+test discovery_tests::conflicting_trade_finality_and_failed_trades_never_release_exposure ... ok
+test discovery_tests::unavailable_receipt_is_durable_and_does_not_starve_a_confirmed_transaction ... ok
+test identity_tests::account_validation_precedes_initialization_and_identity_cannot_be_replaced ... ok
+test identity_tests::discovery_authenticates_eoa_but_books_wallet_receipts_from_committed_identity ... ok
+test fills_win_over_cancel_and_replay_does_not_book_twice ... ok
+test every_reply_boundary_recovers_without_second_post ... ok
+test identity_tests::invalid_credentials_never_prepare_or_send_an_order ... ok
+test independent_peers_wait_for_delayed_fragmented_requests ... ok
+test kill_while_venue_holds_reply_adopts_by_hash ... ok
+test durable_fill_replays_once_if_killed_before_balance_update ... ok
+test kill_before_commit_sends_nothing_and_after_commit_retains_hold ... ok
+test discovery_tests::discovery_pages_and_receipts_survive_kill_and_replay_without_secrets_or_network ... ok
+test legacy_journal_keeps_its_limit_price_fold_and_rejects_new_accounting ... ok
+test late_execution_overfill_and_fees_book_truth_and_hold_new_placements ... ok
+test identity_tests::prepared_wallet_orders_survive_kill_without_resigning_or_reposting ... ok
+test malformed_execution_identity_or_missing_fees_never_enters_the_journal ... ok
+test market_tests::local_tick_size_and_expiration_rejections_are_recorded_before_prepared ... ok
+test identity_tests::configured_eoa_and_wallet_recover_and_cancel_without_keys_or_mutable_config ... ok
+test null_replies_hold_funds_through_repeated_restart ... ok
+test market_tests::market_public_read_is_keyless_and_actual_tick_reaches_authenticated_post ... ok
+test clock_tests::earlier_clock_success_cannot_authorize_a_later_failed_sample ... ok
+test partial_cancel_books_only_filled_quantity_and_releases_remainder ... ok
+test market_tests::missing_corrupt_or_unwritable_raw_evidence_cannot_qualify ... ok
+test repeated_ambiguous_cancel_cannot_release_cash ... ok
+test receipt_disagreement_keeps_money_held_and_manual_accounting_cannot_be_mixed ... ok
+test market_tests::market_crash_prefixes_and_raw_objects_replay_offline ... ok
+test reversal_cannot_silently_increase_the_live_remainder ... ok
+test runtime_tests::persistent_cancel_all_survives_sigkill_without_reposting_unknown_orders ... ok
+test only_direct_reversal_restores_money_and_order_lookup_does_not_reopen_it ... ok
+test runtime_tests::authenticated_service_uses_all_signer_modes_and_cancels_without_signing_key ... ok
+test market_tests::later_metadata_faults_invalidate_success_and_never_load_a_signing_key ... ok
+test runtime_tests::startup_runtime_commit_survives_real_sigkill ... ok
+test receipt_acquisition_is_journaled_once_and_recovery_does_not_contact_rpc ... ok
+Stop(Latched)
+test runtime_tests::service_control_polling_cancel_and_restart_form_a_real_process_loop ... ok
+test runtime_tests::unsafe_or_live_socket_paths_are_refused_without_removal ... ok
+test runtime_tests::stop_cli_exits_service_78_and_clear_never_resumes_it ... ok
+test sell_fee_reserves_shares_before_send_and_debits_them_only_once ... ok
+test session_tests::session_identity_cannot_initialize_legacy_transport_or_use_eoa_type ... ok
+test runtime_tests::maintenance_read_and_authorization_begin_crashes_require_new_reads ... ok
+test runtime_tests::maintenance_qualifies_funds_and_permissions_and_survives_key_and_rpc_failures ... ok
+test session_tests::session_authorization_failure_holds_placement_but_allows_keyless_cancel ... ok
+test session_tests::session_crash_recovery_never_reposts_or_needs_signing_key ... ok
+test session_tests::interrupted_session_check_cannot_reuse_previous_authority ... ok
+test runtime_tests::bounded_slow_and_malformed_clients_cannot_mutate_or_disable_service ... ok
+test runtime_tests::slow_background_rpc_does_not_block_operator_pause_or_info ... ok
+test authorization_tests::authorization_read_timeout_is_bounded_and_never_refreshes_success ... ok
+test balance_tests::balance_deadlines_are_bounded_and_slow_independent_providers_run_concurrently ... ok
+
+test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.35s
+
+
+==> python3 scripts/smoke_post_only.py --binary target/debug/pm-engine --crash
+{"mode": "eoa", "crash": true, "binary_sha256": "6d9b75be3fe65d2e9668ea66327aa6962a96e42af078494f0175a254a3c644b1", "legacy_sha256": null, "cases": [{"name": "legacy_false", "post_only": false, "cross": false, "lost": false, "post": 1, "get": 8, "accepted": true, "taker_shares": 0, "request_sha256": "faed557fd99e5ce7043fa62cc3fce130ad740d320ed3570c93f8e11973d96dff", "state": "Ack", "held_micros": 2200000}, {"name": "maker_live", "post_only": true, "cross": false, "lost": false, "post": 1, "get": 8, "accepted": true, "taker_shares": 0, "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393", "state": "Ack", "held_micros": 2200000}, {"name": "maker_cross", "post_only": true, "cross": true, "lost": false, "post": 1, "get": 8, "accepted": false, "taker_shares": 0, "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393", "state": "UnknownHeld", "held_micros": 2200000}, {"name": "ordinary_cross", "post_only": false, "cross": true, "lost": false, "post": 1, "get": 1, "accepted": true, "taker_shares": 5000000, "request_sha256": "faed557fd99e5ce7043fa62cc3fce130ad740d320ed3570c93f8e11973d96dff", "state": "Matched", "held_micros": 2200000}, {"name": "lost_reply", "post_only": true, "cross": false, "lost": true, "post": 1, "get": 2, "accepted": true, "taker_shares": 0, "request_sha256": "a05276ebe384d823e6099f9828117c024f9d3e7f9b66203cee9e60060165c393", "state": "Live", "held_micros": 2200000}, {"name": "committed_before_post", "post_only": true, "cross": false, "lost": false, "post": 0, "get": 8, "accepted": false, "taker_shares": 0, "state": "UnknownHeld", "held_micros": 2200000}], "sdk_wire_and_hmac_verified": true, "keyless_recovery_no_resend": true, "redacted_receipts": true, "live_orders": 0}
+
+==> cargo deny check
+warning[duplicate]: found 2 duplicate entries for crate 'block-buffer'
+  ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:5:1
+  │
+5 │ ╭ block-buffer 0.10.4 registry+https://github.com/rust-lang/crates.io-index
+6 │ │ block-buffer 0.12.1 registry+https://github.com/rust-lang/crates.io-index
+  │ ╰─────────────────────────────────────────────────────────────────────────┘ lock entries
+  │
+  ├ block-buffer v0.10.4
+    └── digest v0.10.7
+        ├── hmac v0.12.1
+        │   └── pm-sign v0.1.0
+        │       ├── pm-engine v0.1.0
+        │       └── pm-venue v0.1.0
+        │           └── pm-engine v0.1.0 (*)
+        ├── sha2 v0.10.9
+        │   ├── pm-codec v0.1.0
+        │   │   ├── pm-engine v0.1.0 (*)
+        │   │   ├── pm-feeds v0.1.0
+        │   │   │   └── pm-engine v0.1.0 (*)
+        │   │   ├── pm-journal v0.1.0
+        │   │   │   ├── pm-ctl v0.1.0
+        │   │   │   │   └── pm-engine v0.1.0 (*)
+        │   │   │   ├── pm-engine v0.1.0 (*)
+        │   │   │   ├── (dev) pm-journal v0.1.0 (*)
+        │   │   │   └── pm-venue v0.1.0 (*)
+        │   │   └── pm-venue v0.1.0 (*)
+        │   └── pm-sign v0.1.0 (*)
+        └── sha3 v0.10.8
+            ├── pm-mock-exchange v0.1.0
+            └── pm-sign v0.1.0 (*)
+  ├ block-buffer v0.12.1
+    └── digest v0.11.3
+        ├── ecdsa v0.17.0
+        │   └── k256 v0.14.0
+        │       └── pm-sign v0.1.0
+        │           ├── pm-engine v0.1.0
+        │           └── pm-venue v0.1.0
+        │               └── pm-engine v0.1.0 (*)
+        ├── elliptic-curve v0.14.3
+        │   ├── ecdsa v0.17.0 (*)
+        │   ├── k256 v0.14.0 (*)
+        │   └── primeorder v0.14.0
+        │       └── k256 v0.14.0 (*)
+        ├── hmac v0.13.0
+        │   └── rfc6979 v0.6.0
+        │       └── ecdsa v0.17.0 (*)
+        ├── sha1 v0.11.0
+        │   └── tungstenite v0.30.0
+        │       └── tokio-tungstenite v0.30.0
+        │           └── pm-feeds v0.1.0
+        │               └── pm-engine v0.1.0 (*)
+        ├── sha2 v0.11.2
+        │   └── k256 v0.14.0 (*)
+        └── signature v3.0.0
+            └── ecdsa v0.17.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'cpufeatures'
+   ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:14:1
+   │
+14 │ ╭ cpufeatures 0.2.17 registry+https://github.com/rust-lang/crates.io-index
+15 │ │ cpufeatures 0.3.1 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰───────────────────────────────────────────────────────────────────────┘ lock entries
+   │
+   ├ cpufeatures v0.2.17
+     ├── keccak v0.1.6
+     │   └── sha3 v0.10.8
+     │       ├── pm-mock-exchange v0.1.0
+     │       └── pm-sign v0.1.0
+     │           ├── pm-engine v0.1.0
+     │           └── pm-venue v0.1.0
+     │               └── pm-engine v0.1.0 (*)
+     └── sha2 v0.10.9
+         ├── pm-codec v0.1.0
+         │   ├── pm-engine v0.1.0 (*)
+         │   ├── pm-feeds v0.1.0
+         │   │   └── pm-engine v0.1.0 (*)
+         │   ├── pm-journal v0.1.0
+         │   │   ├── pm-ctl v0.1.0
+         │   │   │   └── pm-engine v0.1.0 (*)
+         │   │   ├── pm-engine v0.1.0 (*)
+         │   │   ├── (dev) pm-journal v0.1.0 (*)
+         │   │   └── pm-venue v0.1.0 (*)
+         │   └── pm-venue v0.1.0 (*)
+         └── pm-sign v0.1.0 (*)
+   ├ cpufeatures v0.3.1
+     ├── chacha20 v0.10.2
+     │   └── rand v0.10.4
+     │       └── tungstenite v0.30.0
+     │           └── tokio-tungstenite v0.30.0
+     │               └── pm-feeds v0.1.0
+     │                   └── pm-engine v0.1.0
+     ├── sha1 v0.11.0
+     │   └── tungstenite v0.30.0 (*)
+     └── sha2 v0.11.2
+         └── k256 v0.14.0
+             └── pm-sign v0.1.0
+                 ├── pm-engine v0.1.0 (*)
+                 └── pm-venue v0.1.0
+                     └── pm-engine v0.1.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'crypto-common'
+   ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:17:1
+   │
+17 │ ╭ crypto-common 0.1.7 registry+https://github.com/rust-lang/crates.io-index
+18 │ │ crypto-common 0.2.2 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰─────────────────────────────────────────────────────────────────────────┘ lock entries
+   │
+   ├ crypto-common v0.1.7
+     └── digest v0.10.7
+         ├── hmac v0.12.1
+         │   └── pm-sign v0.1.0
+         │       ├── pm-engine v0.1.0
+         │       └── pm-venue v0.1.0
+         │           └── pm-engine v0.1.0 (*)
+         ├── sha2 v0.10.9
+         │   ├── pm-codec v0.1.0
+         │   │   ├── pm-engine v0.1.0 (*)
+         │   │   ├── pm-feeds v0.1.0
+         │   │   │   └── pm-engine v0.1.0 (*)
+         │   │   ├── pm-journal v0.1.0
+         │   │   │   ├── pm-ctl v0.1.0
+         │   │   │   │   └── pm-engine v0.1.0 (*)
+         │   │   │   ├── pm-engine v0.1.0 (*)
+         │   │   │   ├── (dev) pm-journal v0.1.0 (*)
+         │   │   │   └── pm-venue v0.1.0 (*)
+         │   │   └── pm-venue v0.1.0 (*)
+         │   └── pm-sign v0.1.0 (*)
+         └── sha3 v0.10.8
+             ├── pm-mock-exchange v0.1.0
+             └── pm-sign v0.1.0 (*)
+   ├ crypto-common v0.2.2
+     ├── digest v0.11.3
+     │   ├── ecdsa v0.17.0
+     │   │   └── k256 v0.14.0
+     │   │       └── pm-sign v0.1.0
+     │   │           ├── pm-engine v0.1.0
+     │   │           └── pm-venue v0.1.0
+     │   │               └── pm-engine v0.1.0 (*)
+     │   ├── elliptic-curve v0.14.3
+     │   │   ├── ecdsa v0.17.0 (*)
+     │   │   ├── k256 v0.14.0 (*)
+     │   │   └── primeorder v0.14.0
+     │   │       └── k256 v0.14.0 (*)
+     │   ├── hmac v0.13.0
+     │   │   └── rfc6979 v0.6.0
+     │   │       └── ecdsa v0.17.0 (*)
+     │   ├── sha1 v0.11.0
+     │   │   └── tungstenite v0.30.0
+     │   │       └── tokio-tungstenite v0.30.0
+     │   │           └── pm-feeds v0.1.0
+     │   │               └── pm-engine v0.1.0 (*)
+     │   ├── sha2 v0.11.2
+     │   │   └── k256 v0.14.0 (*)
+     │   └── signature v3.0.0
+     │       └── ecdsa v0.17.0 (*)
+     ├── elliptic-curve v0.14.3 (*)
+     └── primefield v0.14.0
+         ├── primeorder v0.14.0 (*)
+         └── wnaf v0.14.1
+             ├── k256 v0.14.0 (*)
+             └── primeorder v0.14.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'digest'
+   ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:23:1
+   │
+23 │ ╭ digest 0.10.7 registry+https://github.com/rust-lang/crates.io-index
+24 │ │ digest 0.11.3 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰───────────────────────────────────────────────────────────────────┘ lock entries
+   │
+   ├ digest v0.10.7
+     ├── hmac v0.12.1
+     │   └── pm-sign v0.1.0
+     │       ├── pm-engine v0.1.0
+     │       └── pm-venue v0.1.0
+     │           └── pm-engine v0.1.0 (*)
+     ├── sha2 v0.10.9
+     │   ├── pm-codec v0.1.0
+     │   │   ├── pm-engine v0.1.0 (*)
+     │   │   ├── pm-feeds v0.1.0
+     │   │   │   └── pm-engine v0.1.0 (*)
+     │   │   ├── pm-journal v0.1.0
+     │   │   │   ├── pm-ctl v0.1.0
+     │   │   │   │   └── pm-engine v0.1.0 (*)
+     │   │   │   ├── pm-engine v0.1.0 (*)
+     │   │   │   ├── (dev) pm-journal v0.1.0 (*)
+     │   │   │   └── pm-venue v0.1.0 (*)
+     │   │   └── pm-venue v0.1.0 (*)
+     │   └── pm-sign v0.1.0 (*)
+     └── sha3 v0.10.8
+         ├── pm-mock-exchange v0.1.0
+         └── pm-sign v0.1.0 (*)
+   ├ digest v0.11.3
+     ├── ecdsa v0.17.0
+     │   └── k256 v0.14.0
+     │       └── pm-sign v0.1.0
+     │           ├── pm-engine v0.1.0
+     │           └── pm-venue v0.1.0
+     │               └── pm-engine v0.1.0 (*)
+     ├── elliptic-curve v0.14.3
+     │   ├── ecdsa v0.17.0 (*)
+     │   ├── k256 v0.14.0 (*)
+     │   └── primeorder v0.14.0
+     │       └── k256 v0.14.0 (*)
+     ├── hmac v0.13.0
+     │   └── rfc6979 v0.6.0
+     │       └── ecdsa v0.17.0 (*)
+     ├── sha1 v0.11.0
+     │   └── tungstenite v0.30.0
+     │       └── tokio-tungstenite v0.30.0
+     │           └── pm-feeds v0.1.0
+     │               └── pm-engine v0.1.0 (*)
+     ├── sha2 v0.11.2
+     │   └── k256 v0.14.0 (*)
+     └── signature v3.0.0
+         └── ecdsa v0.17.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'getrandom'
+   ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:35:1
+   │
+35 │ ╭ getrandom 0.2.17 registry+https://github.com/rust-lang/crates.io-index
+36 │ │ getrandom 0.4.3 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰─────────────────────────────────────────────────────────────────────┘ lock entries
+   │
+   ├ getrandom v0.2.17
+     └── ring v0.17.14
+         ├── rustls v0.23.46
+         │   └── tokio-rustls v0.26.6
+         │       ├── pm-feeds v0.1.0
+         │       │   └── pm-engine v0.1.0
+         │       └── pm-venue v0.1.0
+         │           └── pm-engine v0.1.0 (*)
+         └── rustls-webpki v0.103.17
+             └── rustls v0.23.46 (*)
+   ├ getrandom v0.4.3
+     └── rand v0.10.4
+         └── tungstenite v0.30.0
+             └── tokio-tungstenite v0.30.0
+                 └── pm-feeds v0.1.0
+                     └── pm-engine v0.1.0
+
+warning[duplicate]: found 2 duplicate entries for crate 'hmac'
+   ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:39:1
+   │
+39 │ ╭ hmac 0.12.1 registry+https://github.com/rust-lang/crates.io-index
+40 │ │ hmac 0.13.0 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰─────────────────────────────────────────────────────────────────┘ lock entries
+   │
+   ├ hmac v0.12.1
+     └── pm-sign v0.1.0
+         ├── pm-engine v0.1.0
+         └── pm-venue v0.1.0
+             └── pm-engine v0.1.0 (*)
+   ├ hmac v0.13.0
+     └── rfc6979 v0.6.0
+         └── ecdsa v0.17.0
+             └── k256 v0.14.0
+                 └── pm-sign v0.1.0
+                     ├── pm-engine v0.1.0
+                     └── pm-venue v0.1.0
+                         └── pm-engine v0.1.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'sha2'
+   ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:94:1
+   │
+94 │ ╭ sha2 0.10.9 registry+https://github.com/rust-lang/crates.io-index
+95 │ │ sha2 0.11.2 registry+https://github.com/rust-lang/crates.io-index
+   │ ╰─────────────────────────────────────────────────────────────────┘ lock entries
+   │
+   ├ sha2 v0.10.9
+     ├── pm-codec v0.1.0
+     │   ├── pm-engine v0.1.0
+     │   ├── pm-feeds v0.1.0
+     │   │   └── pm-engine v0.1.0 (*)
+     │   ├── pm-journal v0.1.0
+     │   │   ├── pm-ctl v0.1.0
+     │   │   │   └── pm-engine v0.1.0 (*)
+     │   │   ├── pm-engine v0.1.0 (*)
+     │   │   ├── (dev) pm-journal v0.1.0 (*)
+     │   │   └── pm-venue v0.1.0
+     │   │       └── pm-engine v0.1.0 (*)
+     │   └── pm-venue v0.1.0 (*)
+     └── pm-sign v0.1.0
+         ├── pm-engine v0.1.0 (*)
+         └── pm-venue v0.1.0 (*)
+   ├ sha2 v0.11.2
+     └── k256 v0.14.0
+         └── pm-sign v0.1.0
+             ├── pm-engine v0.1.0
+             └── pm-venue v0.1.0
+                 └── pm-engine v0.1.0 (*)
+
+warning[duplicate]: found 2 duplicate entries for crate 'syn'
+    ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:103:1
+    │
+103 │ ╭ syn 2.0.119 registry+https://github.com/rust-lang/crates.io-index
+104 │ │ syn 3.0.10 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────┘ lock entries
+    │
+    ├ syn v2.0.119
+      └── serde_derive v1.0.228
+          └── serde v1.0.228
+              ├── pm-ctl v0.1.0
+              │   └── pm-engine v0.1.0
+              ├── pm-engine v0.1.0 (*)
+              ├── pm-feeds v0.1.0
+              │   └── pm-engine v0.1.0 (*)
+              └── pm-venue v0.1.0
+                  └── pm-engine v0.1.0 (*)
+    ├ syn v3.0.10
+      └── thiserror-impl v2.0.21
+          └── thiserror v2.0.21
+              └── tungstenite v0.30.0
+                  └── tokio-tungstenite v0.30.0
+                      └── pm-feeds v0.1.0
+                          └── pm-engine v0.1.0
+
+warning[duplicate]: found 2 duplicate entries for crate 'windows-sys'
+    ┌─ /Users/a32107/polymarket/pm-rs/Cargo.lock:122:1
+    │
+122 │ ╭ windows-sys 0.52.0 registry+https://github.com/rust-lang/crates.io-index
+123 │ │ windows-sys 0.61.2 registry+https://github.com/rust-lang/crates.io-index
+    │ ╰────────────────────────────────────────────────────────────────────────┘ lock entries
+    │
+    ├ windows-sys v0.52.0
+      └── ring v0.17.14
+          ├── rustls v0.23.46
+          │   └── tokio-rustls v0.26.6
+          │       ├── pm-feeds v0.1.0
+          │       │   └── pm-engine v0.1.0
+          │       └── pm-venue v0.1.0
+          │           └── pm-engine v0.1.0 (*)
+          └── rustls-webpki v0.103.17
+              └── rustls v0.23.46 (*)
+    ├ windows-sys v0.61.2
+      ├── mio v1.2.5
+      │   └── tokio v1.54.1
+      │       ├── hyper v1.7.0
+      │       │   ├── hyper-util v0.1.17
+      │       │   │   ├── pm-engine v0.1.0
+      │       │   │   ├── pm-feeds v0.1.0
+      │       │   │   │   └── pm-engine v0.1.0 (*)
+      │       │   │   └── pm-venue v0.1.0
+      │       │   │       └── pm-engine v0.1.0 (*)
+      │       │   ├── pm-engine v0.1.0 (*)
+      │       │   ├── pm-feeds v0.1.0 (*)
+      │       │   └── pm-venue v0.1.0 (*)
+      │       ├── hyper-util v0.1.17 (*)
+      │       ├── pm-ctl v0.1.0
+      │       │   └── pm-engine v0.1.0 (*)
+      │       ├── pm-engine v0.1.0 (*)
+      │       ├── pm-feeds v0.1.0 (*)
+      │       ├── pm-venue v0.1.0 (*)
+      │       ├── tokio-rustls v0.26.6
+      │       │   ├── pm-feeds v0.1.0 (*)
+      │       │   └── pm-venue v0.1.0 (*)
+      │       └── tokio-tungstenite v0.30.0
+      │           └── pm-feeds v0.1.0 (*)
+      ├── socket2 v0.6.5
+      │   └── tokio v1.54.1 (*)
+      └── tokio v1.54.1 (*)
+
+advisories ok, bans ok, licenses ok, sources ok
+
+==> scripts/dep_count.sh
+Missing release roots: pm-kill, pm-recorder
+R2 scope: whole workspace normal-edge graph (release graph superset)
+Direct third-party: 16 / 16 (ours)
+Plan 3.2 tree (including workspace packages): 100 / 100 (ours)
+Third-party packages in that tree: 86
+aws-lc-rs: absent
+ci.sh: ALL CHECKS PASSED

@@ -21,6 +21,9 @@ pub enum Input {
         session: u64,
         bindings: Bindings,
     },
+    Books {
+        books: Vec<PairedBinding>,
+    },
     Links {
         links: Vec<Link>,
     },
@@ -154,14 +157,36 @@ impl State {
     }
     pub(super) fn ingest_stream(&mut self, input: &Input) -> Result<()> {
         if let Input::Start { session, bindings } = input {
-            bindings.check_mode(&self.config, false)?;
+            bindings.check_mode(&self.config, self.cycle.is_some())?;
+            if let Some(cycle) = &self.cycle {
+                require(
+                    bindings.books == self.cycle_books()?
+                        && bindings
+                            .books
+                            .iter()
+                            .all(|b| b.book.provider == cycle.policy.book_provider)
+                        && bindings
+                            .symbols
+                            .iter()
+                            .map(|s| symbol(*s))
+                            .collect::<Vec<_>>()
+                            == cycle.policy.symbols,
+                    "automation cycle stream coverage",
+                )?;
+            } else {
+                require(
+                    bindings.books.len() == self.config.markets.len().saturating_mul(2),
+                    "automation stream coverage",
+                )?;
+            }
             require(
-                bindings.books.len() == self.config.markets.len().saturating_mul(2)
-                    && self
-                        .sources
-                        .as_ref()
-                        .is_none_or(|s| s.bindings == *bindings && *session > s.session),
-                "automation stream coverage/binding/session",
+                self.sources.as_ref().is_none_or(|old| {
+                    *session > old.session
+                        && old.bindings.reference_provider == bindings.reference_provider
+                        && old.bindings.symbols == bindings.symbols
+                        && (self.cycle.is_some() || old.bindings.books == bindings.books)
+                }),
+                "automation stream binding/session",
             )?;
             self.paused = true;
             self.clear_reference();
@@ -173,6 +198,36 @@ impl State {
             .take()
             .ok_or(Error::Invalid("automation stream not started"))?;
         match input {
+            Input::Books { books } => {
+                require(
+                    self.cycle.is_some() && *books == self.cycle_books()?,
+                    "automation cycle book coverage",
+                )?;
+                let mut bindings = sources.bindings.clone();
+                bindings.books = books.clone();
+                bindings.check_mode(&self.config, true)?;
+                let mut next = Vec::new();
+                for binding in books {
+                    if let Some(old) = sources.books.iter().find(|b| b.binding == *binding) {
+                        next.push(old.clone());
+                    } else {
+                        self.clear_market(binding.market)?;
+                        next.push(SourceBook {
+                            binding: binding.clone(),
+                            tracker: BookTracker::new(binding.book.clone())?,
+                            link: Link::default(),
+                            fenced: true,
+                        });
+                    }
+                }
+                for old in &sources.books {
+                    if !books.contains(&old.binding) {
+                        self.clear_market(old.binding.market)?;
+                    }
+                }
+                sources.bindings = bindings;
+                sources.books = next;
+            }
             Input::Links { links } => {
                 require(
                     links.len() == sources.books.len().saturating_add(1),

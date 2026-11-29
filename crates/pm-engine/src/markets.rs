@@ -166,7 +166,7 @@ pub struct Record {
     decision: Tracking,
 }
 impl Account {
-    fn market_route(&self) -> Result<Route> {
+    pub(crate) fn market_route(&self) -> Result<Route> {
         let exchange = format!("0x{}", hex::encode(self.identity.exchange));
         if exchange.eq_ignore_ascii_case(pm_venue::CTF_EXCHANGE) {
             Ok(Route::Ctf)

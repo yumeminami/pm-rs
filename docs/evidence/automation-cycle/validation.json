@@ -1,0 +1,70 @@
+{
+  "base": "bad2bc0c0c6a977442e4f88110c51ff8a7dbc72c",
+  "source_patch_sha256": "7cc1cbffddb9fadc6fdd1bbb03e0d27fe8e147a1ac426c65f0e541dac193da25",
+  "source_patch_scope": "git diff --binary BASE COMMIT -- crates scripts Cargo.toml Cargo.lock rust-toolchain.toml; documentation/evidence excluded",
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "rust": "1.93.0",
+  "sdk": "polymarket-client==0.20.1",
+  "production_qualified": false,
+  "release_full_cycle": "passed",
+  "debug_full_cycle": "failed: offline info exceeded 60 seconds; resimulation not reached",
+  "release_engine_tests_passed": 151,
+  "default_ci_pass_occurrences": 556,
+  "default_ci_configured_skips": 2,
+  "commands": [
+    "cargo test --release -p pm-engine --all-features --lib --locked",
+    "cargo test -p pm-engine --all-features --lib cycle_tests --locked",
+    "cargo clippy -p pm-engine --all-features --all-targets --locked -- -D warnings",
+    "cargo clippy -p pm-engine --features auto-strategy --all-targets --locked -- -D warnings",
+    "scripts/ci.sh",
+    "python3 scripts/smoke_automation_service.py --cycle --binary /tmp/pm-rs-auto-cycle-release/pm-engine --legacy-binary /tmp/pm-rs-auto-service-release/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --output /tmp/pm-rs-auto-cycle-release/complete.json",
+    "python3 scripts/smoke_automation_service.py --cycle --binary /tmp/pm-rs-auto-cycle-debug/pm-engine --legacy-binary /tmp/pm-rs-auto-service-debug/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --output /tmp/pm-rs-auto-cycle-debug/complete.json",
+    "python3 scripts/smoke_automation_service.py --binary /tmp/pm-rs-auto-cycle-release/pm-engine --legacy-binary /tmp/pm-rs-strategy-dispatch-release/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --output /tmp/pm-rs-auto-cycle-release/static-service-final.json",
+    "python3 scripts/smoke_strategy_dispatch.py --binary /tmp/pm-rs-auto-cycle-release/pm-engine --legacy-binary /tmp/pm-rs-multi-instrument-release/pm-engine --compat-binary /tmp/pm-rs-auto-service-release/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --crash --output /tmp/pm-rs-auto-cycle-release/recorded-compatibility.json",
+    "python3 scripts/smoke_paired.py --binary /tmp/pm-rs-auto-cycle-release/pm-engine --legacy-binary /tmp/pm-rs-auto-service-release/pm-engine --output /tmp/pm-rs-auto-cycle-release/paired-compatibility.json",
+    "python3 scripts/smoke_paired_cycle.py --binary /tmp/pm-rs-auto-cycle-release/pm-engine --offline-binary /tmp/pm-rs-auto-service-release/pm-engine --crash --output /tmp/pm-rs-auto-cycle-release/paper-cycle.json"
+  ],
+  "binaries": {
+    "debug": {
+      "reproduced": true,
+      "sha256": "ef757438df6e4e05e160d43c66987dfafcf7ea1eda2d9a35a6891a0b6cae091c"
+    },
+    "release": {
+      "reproduced": true,
+      "sha256": "1821496ac657f815d0e5ff708d74151e128bd7a952a77f9f1623548ade744c63"
+    }
+  },
+  "fixture_sha256": "ee2c3ea75d9c38bc659965d51d216113587d667b75f1684a7dcaf75804255f03",
+  "stream_peer_sha256": "e777ea6c6c2adc86c5489e7eae3af68fe7c6970446e452704670e60777490ac9",
+  "artifacts": {
+    "README.md": "9d08b95c5d2d458bdf8c6fdab01b4795d559724fc9e3c591741e6b0f35d39178",
+    "debug-cycle-timeout.log": "7c94888601ab3d84d88cc381daa26422adb10959eadacdfc8fe6ab8a9c301ef0",
+    "default-ci.log": "6a25098d2e3937823f066b67e3024e7731ce96bdbe4a2c3108c3c1b1490fcfee",
+    "paired-compatibility.json": "440eb64aaca5f3d36db1860bf092e7f3de019000474d359f3d3ea6464f1cb46c",
+    "paper-cycle.json": "892849b964e3ab9f9c4f4fcb1568216687aa1d758bb7ed0ab2f7c0f0433b9f37",
+    "preliminary-barrier-fixture.patch": "18a2bc7a60fd41295b4d10b74d4fa30db449c0bdd25a5c6f4c17db571de28c3d",
+    "preliminary-control-debug.log": "af7a2de3eb8b8ede3b01d87bbbc7992a30e251aa461194aba721da1c7dba3ff1",
+    "preliminary-control-fixture.patch": "f796f6bca81e4beb2866cf90f6de4adb4fdf08eba26d721b8368cff5f8f2006b",
+    "preliminary-control-release.log": "71d336c9613be0b7fc693b530dfd76548ac5b342dcdb5e262769114bc8ab42ff",
+    "preliminary-fixtures.json": "56561d1935a6b5adf810da27a7150630168bf2f08c5dfb850cd855a78ed3c145",
+    "preliminary-restart-failure.log": "ebfae5b49077579b916d7e9daf464c4d422b1181e779ab0cc30f70a8dd41fb35",
+    "preliminary-restart-fixture.patch": "62decad26c60b3e3ce4b07a3810e3d237a554ef0db90a2512958c0d6bd24132a",
+    "preliminary-static-failure.log": "fcc094246bef9a1c4646c84d7c1a6093930df7ad49e01f5f2eff6da55e4840cc",
+    "recorded-compatibility.json": "b545e40b2b59cdae3e38d324d3f136bb529d251c53463dfcb567a843c331f8c9",
+    "release-cycle.json": "b93c90619c8ec83ea367b709ea83d26b411e047ae4d5c886416a0762ff54c405",
+    "release-cycle.log": "86db155935e399f5f5d0bfb6241069af13db45e385682b6f2de5d9c54404c1dc",
+    "release-unit.log": "af3825742f1da1379a1bdaed59668cd86bf99d7052670a40f0593e3b9c88021f",
+    "reproduced-binaries.json": "1d7ff2173ce2c8fe1e25dfd42d02a081ea4a4af62671bbc121e367b24d5eb6d1",
+    "restart-scan-diagnostic.json": "e422fbfd923053d28e6df3aed2fa95930dcc6040a73c7070469c50e28d50ace6",
+    "static-service.json": "020aee50eb8c829772c82352d0f83f84eb7ea46110ee0183883b35caa18b61ba"
+  },
+  "log_normalization": {
+    "rule": "trailing whitespace and blank EOF lines removed; substantive output unchanged",
+    "raw_sha256": {
+      "default-ci.log": "0f192afbd1abf95def901f15b495581169924eb0198bef062c222113ba3e6dc6",
+      "release-unit.log": "6406c42351686bd40258cd5fc0bbb787a832051fb6c3b5ec1aa461ce199a6beb"
+    }
+  },
+  "python": "/opt/homebrew/bin/python3.14",
+  "preliminary_fixture_patches_verified": true
+}

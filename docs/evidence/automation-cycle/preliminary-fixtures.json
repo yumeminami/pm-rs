@@ -1,0 +1,14 @@
+{
+  "preliminary-barrier-fixture.patch": {
+    "fixture_sha256": "5c304978a8154055f7a81443dfff505269875b86aa1dd5764c253c3383fc5378",
+    "final_fixture_sha256": "ee2c3ea75d9c38bc659965d51d216113587d667b75f1684a7dcaf75804255f03"
+  },
+  "preliminary-control-fixture.patch": {
+    "fixture_sha256": "e23da2d2485994e9c4228002cd231fdfc31139b82648101fa077e181a41b2493",
+    "final_fixture_sha256": "ee2c3ea75d9c38bc659965d51d216113587d667b75f1684a7dcaf75804255f03"
+  },
+  "preliminary-restart-fixture.patch": {
+    "fixture_sha256": "c5092b3b7d3678e61f9965cd45d312e640048dd667181e31bc20647621d49cb6",
+    "final_fixture_sha256": "ee2c3ea75d9c38bc659965d51d216113587d667b75f1684a7dcaf75804255f03"
+  }
+}

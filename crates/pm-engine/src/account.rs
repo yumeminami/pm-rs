@@ -376,7 +376,7 @@ impl<Data: Context> ExecutionAccount<Data> {
         self.retired_through = through;
         Ok(())
     }
-    #[cfg(feature = "paired-paper")]
+    #[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
     pub fn register(&mut self, instrument: InstrumentId) -> Result<()> {
         Ok(self.ledger.register(instrument)?)
     }

@@ -20,6 +20,7 @@ import strategy_stream_peer as ws
 from urllib.parse import urlsplit, parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from datetime import datetime, timezone
 from socketserver import TCPServer
 
 p = argparse.ArgumentParser()
@@ -27,6 +28,7 @@ p.add_argument('--binary',type=Path,required=True)
 p.add_argument('--legacy-binary',type=Path,required=True)
 p.add_argument('--sdk-python',type=Path,required=True)
 p.add_argument('--output',type=Path,required=True)
+p.add_argument('--cycle',action='store_true',help='Discover and qualify new instruments, then cross a real 5-minute boundary')
 a = p.parse_args()
 root = Path(__file__).resolve().parents[1]
 row = next(r for r in json.loads((root/'docs/evidence/signing/portfolio_vectors.json').read_text())['rows']
@@ -49,12 +51,36 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
     env = dict(os.environ,CREDENTIALS_DIRECTORY=str(keys)); env.pop('PM_ENGINE_PAUSE_AT',None)
     orders, errors, servers, processes = {}, [], [], []
     counts = dict(post=0,get=0,delete=0,receipts=0,sdk=0,pages=0)
+    settled_at = None
+    bad_bootstrap = False
     cancel_confirmed = False
     delay_clock = False
     clock_entered, clock_release = threading.Event(), threading.Event()
     start = int(time.time())-100
+    if a.cycle:
+        start = int(time.time())//300*300
+        if time.time()-start > 90:
+            print(json.dumps(dict(waiting_for_maker_window_seconds=round(start+300-time.time(),2))),flush=True)
+            while time.time() < start+300: time.sleep(.5)
+            start += 300
+    def cycle_tokens(at): return [str(int(t)+((at-start)//300)*(1<<128)) for t in tokens]
+    def cycle_condition(at): return '0x'+format(int(cycle_tokens(at)[0]),'064x')
+    def market_time(token):
+        return start+((int(token)-int(tokens[0]))//(1<<128))*300 if a.cycle else start
+    def metadata(at):
+        value=dict(id=str(1+(at-start)//300),slug='btc-updown-5m-'+str(at),version='v2',conditionId=cycle_condition(at),
+            positionIds=cycle_tokens(at),clobTokenIds=cycle_tokens(at),outcomes=['Up','Down'],outcomePrices=['0.5','0.5'],negRisk=False,
+            orderPriceMinTickSize='0.01',orderMinSize='1',endDate=datetime.fromtimestamp(at+300,timezone.utc).isoformat().replace('+00:00','Z'),
+            active=True,acceptingOrders=True,enableOrderBook=True,closed=False)
+        if bad_bootstrap: value['version']='v1'; value.pop('positionIds')
+        return value
     ws.start_s, ws.tokens, ws.ticks = start, tokens, {t:'0.01' for t in tokens}
     ws.condition = '0x'+'03'*32
+    if a.cycle:
+        ws.tokens = [t for at in (start,start+300,start+600) for t in cycle_tokens(at)]
+        ws.ticks = {t:'0.01' for t in ws.tokens}
+        ws.conditions = {t:cycle_condition(market_time(t)) for t in ws.tokens}
+        ws.condition = cycle_condition(start)
     oracle_error = (work/'oracle-error.log').open('w+')
     oracle = subprocess.Popen([str(a.sdk_python),str(root/'scripts/verify_strategy_request.py'),'--stream'],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=oracle_error,text=True,bufsize=1)
@@ -69,6 +95,16 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         return line
     assert oracle_line().strip()=='READY'
     sample = dict(height=99,hash='0x'+'03'*32,timestamp=int(time.time())-2,cash=10_000_000)
+    def block(height):
+        digest='0x'+f'{height-96:02x}'*32 if height<=101 else '0x'+format(height,'064x')
+        timestamp=sample['timestamp'] if not a.cycle or height<100 or settled_at is None else settled_at+max(0,height-101)*2
+        return dict(number=hex(height),hash=digest,timestamp=hex(timestamp))
+    def block_height(digest):
+        if digest==sample['hash']: return 99
+        if digest=='0x'+'04'*32: return 100
+        if digest=='0x'+'05'*32: return 101
+        height=int(digest,16); assert height>=102 and a.cycle
+        return height
     def receipt(o):
         index=tokens.index(o['token'])+1
         block,tx='0x'+f'{3+index:02x}'*32,'0x'+f'{0x32+index:02x}'*32
@@ -78,7 +114,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         return dict(transactionHash=tx,blockHash=block,blockNumber=hex(99+index),status='0x1',logs=logs)
     def trade(o):
         return dict(id='fill-'+o['digest'][2:18],taker_order_id='0x'+'77'*32,asset_id=o['token'],side='SELL',
-            size='1',price='0.40',status='TRADE_STATUS_MINED',match_time=str(start+100),owner='other-owner',
+            size='1',price='0.40',status='TRADE_STATUS_MINED',match_time=str(o.get('match_time',start+100)),owner='other-owner',
             maker_address='0x'+'66'*20,trader_side='MAKER',transaction_hash=receipt(o)['transactionHash'],
             maker_orders=[dict(order_id=o['digest'],owner=creds['api_key'],maker_address=f['maker'],
                 asset_id=o['token'],side='BUY',matched_amount='1',price='0.40')])
@@ -96,6 +132,8 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         def respond(self):
             body=self.rfile.read(int(self.headers.get('Content-Length','0')))
             path=urlsplit(self.path)
+            if path.path.startswith('/markets/slug/btc-updown-5m-') and a.cycle:
+                self.send(metadata(int(path.path.rsplit('-',1)[1]))); return
             if path.path=='/time':
                 if delay_clock:
                     clock_entered.set()
@@ -113,10 +151,10 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                 counts[self.command.lower()]+=1
                 if self.command=='POST':
                     request=json.loads(body); fields=request['order']; token=fields['tokenId']
-                    assert token in tokens and request['postOnly'] and request['orderType']=='GTD'
+                    assert token in ws.tokens and request['postOnly'] and request['orderType']=='GTD'
                     assert fields['maker']==f['maker'] and fields['side']=='BUY' and request['owner']==creds['api_key']
                     assert int(fields['makerAmount'])==400_000 and int(fields['takerAmount'])==1_000_000
-                    assert int(fields['expiration'])==start+300 and int(fields['salt'])>0
+                    assert int(fields['expiration'])==market_time(token)+300+(60 if a.cycle else 0) and int(fields['salt'])>0
                     oracle.stdin.write(json.dumps(dict(request=request,fixture=row))+'\n'); oracle.stdin.flush()
                     digest=json.loads(oracle_line())['digest']; counts['sdk']+=1
                     assert digest not in orders,'POST was resent'
@@ -128,7 +166,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                 o=orders[path.path.rsplit('/',1)[1]]
                 self.send(dict(id=o['digest'],status='MATCHED' if o['filled'] else ('CANCELED' if o['cancel'] and cancel_confirmed else 'LIVE'),
                     asset_id=o['token'],side='BUY',price='0.40',original_size='1',size_matched='1' if o['filled'] else '0',
-                    expiration=str(start+300),owner=creds['api_key'],maker_address=f['maker'],order_type='GTD')); return
+                    expiration=str(o['request']['order']['expiration']),owner=creds['api_key'],maker_address=f['maker'],order_type='GTD')); return
             req=json.loads(body); method,params=req['method'],req['params']
             if method=='eth_chainId': result='0x89'
             elif method=='eth_getTransactionReceipt':
@@ -136,21 +174,24 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                 counts['receipts']+=1
             elif method=='eth_getBlockByNumber':
                 height=(101 if sum(o['filled'] for o in orders.values())==2 else 99) if params[0]=='finalized' else int(params[0],16)
-                result=dict(number=hex(height),hash='0x'+f'{height-96:02x}'*32,timestamp=hex(sample['timestamp']))
+                if a.cycle and params[0]=='finalized' and height==101:
+                    height+=max(0,(int(time.time())-settled_at)//2)
+                result=block(height)
             else:
                 assert self.path=='/rpc' and method=='eth_call'
-                selected=params[1]['blockHash']; assert params[1]['requireCanonical'] and selected in (sample['hash'],'0x'+'05'*32)
+                selected=params[1]['blockHash']; assert params[1]['requireCanonical']
+                height=block_height(selected)
                 data=params[0]['data']; selector=data[2:10]
                 assert selector in ('70a08231','00fdd58e','dd62ed3e','e985e9c5') and data[10:74]==f['maker'][2:].rjust(64,'0')
                 assert params[0]['to']==(pusd if selector in ('70a08231','dd62ed3e') else positions)
-                filled=selected!=sample['hash']
-                result='0x'+word({'70a08231':9_196_000 if filled else sample['cash'],'dd62ed3e':5_000_000,'e985e9c5':1,'00fdd58e':1_000_000 if filled else 0}[selector])
+                filled=min(2,max(0,height-99))
+                result='0x'+word({'70a08231':sample['cash']-402_000*filled,'dd62ed3e':5_000_000,'e985e9c5':1,'00fdd58e':1_000_000 if str(int(data[-64:],16)) in tokens[:filled] else 0}[selector])
             self.send(dict(jsonrpc='2.0',id=req['id'],result=result))
     class Server(ThreadingHTTPServer):
         def server_bind(self):
             TCPServer.server_bind(self); self.server_name,self.server_port=self.server_address
     def invoke(binary,*args,refuse=None):
-        proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=20)
+        proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=60 if a.cycle and args[0] in ('info','auto-resimulate') else 20)
         assert not errors and not ws.errors,(errors,ws.errors)
         if refuse:
             assert proc.returncode!=0 and refuse in proc.stderr,(proc.stdout,proc.stderr)
@@ -175,6 +216,11 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             if predicate(state): return state
             assert time.monotonic()<deadline,('scenario deadline',counts,{k:state[k] for k in ('cash_micros','financial_pending','orders','maintenance')})
             time.sleep(.04)
+    def pending_pair(state,cash):
+        sent=set(list(orders)[-2:])
+        held={o['hash']:o['held'] for o in state['orders'] if o['hash'] in sent}
+        assert len(sent)==2 and held=={digest:408_192 for digest in sent},('pending pair reserve',counts,held)
+        assert sum(o['held'] for o in state['orders'])>=816_384 and state['cash_micros']==cash
     def start_service():
         proc=subprocess.Popen([str(a.binary.resolve()),'serve',str(work/'account'),str(work/'service.json')],
             env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
@@ -194,25 +240,44 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         identity_file=work/'identity.json'; identity_file.write_text(json.dumps(identity))
         portfolio=work/'portfolio.json'; portfolio.write_text(json.dumps(dict(version=1,instruments=[dict(token=t,tick='0.01') for t in tokens])))
         providers=work/'providers.json'; providers.write_text(json.dumps(dict(providers=[o+'/rpc' for o in origins[1:3]])))
-        run('init-portfolio',10_000_000,portfolio,identity_file,clob)
-        run('check-clock')
-        for token in tokens:
-            for _ in range(2): run('reconcile-balances',token,providers)
-            run('check-authorizations',token,providers)
+        if not a.cycle:
+            run('init-portfolio',10_000_000,portfolio,identity_file,clob)
+            run('check-clock')
+            for token in tokens:
+                for _ in range(2): run('reconcile-balances',token,providers)
+                run('check-authorizations',token,providers)
         config=dict(paired_version=1,policy='r4-local-fixed-v1',parameter_ref='service-fixture',cash_micros=10_000_000,optimistic=False,
-            markets=[dict(id=1,symbol='btc',start_s=start,quote_start_s=start,quote_end_s=start+300,up=tokens[0],down=tokens[1],tick_pips=100,min_qty_micros=1_000_000)],
+            markets=[dict(id=1,symbol='btc',start_s=start,quote_start_s=start,quote_end_s=start+300-(20 if a.cycle else 0),up=tokens[0],down=tokens[1],tick_pips=100,min_qty_micros=1_000_000)],
             params=dict(shrink_ppt=10**12,delta_ppt=20*10**9,maker_edge_ppt=50*10**9,taker_edge_ppt=50*10**9,fee_rate_ppt=64*10**9,
                 base_qty_micros=1_000_000,market_net_micros=100_000_000,market_cost_micros=100_000_000,total_net_micros=200_000_000,total_cost_micros=100_000_000))
-        path=work/'strategy.json'; path.write_text(json.dumps(config)); run('auto-bind',path)
+        path=work/'strategy.json'
+        if a.cycle: config['markets']=[]
+        path.write_text(json.dumps(config))
+        if not a.cycle: run('auto-bind',path)
         ws_origin=origins[3].replace('http:','ws:')
         service=dict(version=1,socket='ctl.sock',poll_ms=100,transport=dict(kind='clob',config='clob.json'),
             maintenance=dict(version=1,providers=[o+'/rpc' for o in origins[1:3]],balances_ms=500,authorizations_ms=1000,discovery_ms=300,receipt_ms=100),
             strategy_sources=dict(version=1,credentials_file=reference_key.name,
                 reference=dict(version=1,endpoint=ws_origin+'/ws',symbols=['btcusd']),
                 markets=[dict(market=1,source=dict(version=1,endpoint=ws_origin+'/ws/market',condition_id=ws.condition))]))
-        (work/'service.json').write_text(json.dumps(service)); process=start_service()
-        state=wait(lambda s: all(b['book']['snapshot_available'] for b in s['strategy_stream']['recorded_sources']['books'])
+        if a.cycle:
+            service['strategy_sources']['markets']=[]
+            service['strategy_sources']['cycle']=dict(gamma_origin=origins[0],data_origin=origins[0],market_endpoint=ws_origin+'/ws/market',
+                quote_delay_s=0,quote_cutoff_s=20,settlement_delay_ms=1000)
+        (work/'service.json').write_text(json.dumps(service))
+        if a.cycle:
+            source_file=work/'sources.json'; source_file.write_text(json.dumps(service['strategy_sources']))
+            bad_bootstrap=True
+            run('auto-cycle-init',path,source_file,identity_file,clob,refuse='cycle bootstrap metadata rejected')
+            assert not list((work/'account').glob('*.pmj')), 'invalid bootstrap wrote account records'
+            bad_bootstrap=False
+            initial=run('auto-cycle-init',path,source_file,identity_file,clob)
+            assert initial['automation']['paused'] and initial['cash_micros']==10_000_000 and len(initial['instruments'])==2
+        process=start_service()
+        state=wait(lambda s: len(s['strategy_stream']['recorded_sources']['books'])==(4 if a.cycle else 2) and all(b['book']['snapshot_available'] for b in s['strategy_stream']['recorded_sources']['books'])
             and s['strategy_stream']['recorded_sources']['reference_ready'])
+        if a.cycle:
+            wait(lambda s: len(s['instruments'])==4 and all(v['balances'] is not None and v['authorizations'] is not None for v in s['instruments']))
         assert state['runtime']['paused'] and state['automation']['paused'] and counts['post']==0
         delay_clock=True
         command('resume','fixture-first-pair')
@@ -226,30 +291,58 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         ws.enabled[tokens[0]]=True
         wait(lambda s: counts['post']==2)
         command('pause','check cancellation evidence'); state=wait(lambda s: counts['delete']==2)
-        assert sum(o['held'] for o in state['orders'])==816_384 and state['cash_micros']==10_000_000
+        pending_pair(state,10_000_000)
+        wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
         cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
         command('resume','fixture-second-pair'); wait(lambda s: counts['post']==4)
         cancel_confirmed=False
         ws.enabled[tokens[0]]=False
         next(p for p in reversed(ws.peers) if p.token==tokens[0] and not p.closed.is_set()).commands.put('close')
         state=wait(lambda s: counts['delete']==4)
-        assert counts['post']==4 and sum(o['held'] for o in state['orders'])==816_384
+        assert counts['post']==4
+        pending_pair(state,10_000_000)
+        wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
         cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
         time.sleep(.35); assert counts['post']==4
         ws.enabled[tokens[0]]=True
-        wait(lambda s: counts['post']==6)
+        before_kill=wait(lambda s: counts['post']==6)
+        a.output.with_suffix('.before-kill.json').write_text(json.dumps(dict(counts=counts,state=before_kill),indent=2))
         process.kill(); assert process.wait(5)==-9
         before_posts=counts['post']; session=2; cancel_confirmed=False; process=start_service()
         state=wait(lambda s: s['strategy_stream']['startup_queries_remaining']==0 and counts['delete']==6)
         assert counts['post']==before_posts and state['runtime']['paused'] and state['automation']['paused']
-        assert sum(o['held'] for o in state['orders'])==816_384
+        a.output.with_suffix('.restart.json').write_text(json.dumps(dict(counts=counts,state=state),indent=2))
+        live_hashes=set(list(orders)[-2:])
+        live_ids={o['id'] for o in state['orders'] if o['hash'] in live_hashes}
+        assert len(live_ids)==2 and all(o['held']==408_192 for o in state['orders'] if o['id'] in live_ids)
+        startup_extra_hold=sum(o['held'] for o in state['orders'])-816_384
+        assert startup_extra_hold>=0 and state['cash_micros']==10_000_000
+        # Startup scans may temporarily re-hold canceled historical orders. Wait
+        # for those read rounds; DELETE counts are not a financial scan barrier.
+        state=wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
+        assert all(o['held']==408_192 for o in state['orders'] if o['id'] in live_ids)
         cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
         command('resume','fixture-final-pair'); wait(lambda s: counts['post']==8)
         cancel_confirmed=False; command('pause','settle final pair')
-        for o in list(orders.values())[-2:]: o['filled']=True
+        settled_at=int(time.time())
+        for o in list(orders.values())[-2:]: o['filled']=True; o['match_time']=int(time.time())
         state=wait(lambda s: s['cash_micros']==9_196_000 and not s['financial_pending'] and all(o['held']==0 for o in s['orders']))
         assert counts['post']==8 and counts['sdk']==8 and state['cash_fees_micros']==4000
-        assert {v['token']:v['inventory_micros'] for v in state['instruments']}=={t:1_000_000 for t in tokens}
+        assert {v['token']:v['inventory_micros'] for v in state['instruments']}=={t:(1_000_000 if t in tokens else 0) for t in (tokens+cycle_tokens(start+300) if a.cycle else tokens)}
+        if a.cycle:
+            print(json.dumps(dict(waiting_for_rollover_seconds=round(start+300-time.time(),2),counts=counts)),flush=True)
+            wait(lambda s: time.time()>=start+300 and all(b['binding']['market']!=1 for b in s['strategy_stream']['recorded_sources']['books']),timeout=310)
+            command('resume','fixture-next-window')
+            state=wait(lambda s: counts['post']>=10,timeout=30)
+            assert counts['post']==10 and counts['sdk']==10 and state['cash_micros']==9_196_000
+            assert {o['token'] for o in list(orders.values())[-2:]}==set(cycle_tokens(start+300))
+            assert all(int(o['request']['order']['expiration'])==start+660 for o in list(orders.values())[-2:])
+            assert max(o['id'] for o in state['orders'])>8
+            before_cancel=counts['delete']
+            command('pause','check next-window holds'); wait(lambda s: counts['delete']==before_cancel+2)
+            state=info(); pending_pair(state,9_196_000)
+            wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
+            cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
         command('cancel-all'); wait(lambda s: not s['runtime']['cancel_all'])
         command('shutdown','fixture complete'); assert process.wait(5)==0,process.stderr.read()
         final=run('info')
@@ -260,10 +353,10 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         assert before==[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
         assert all(secret.encode() not in b for b in before for secret in ws.secrets.values())
         report=dict(engine_sha256=hashlib.sha256(a.binary.read_bytes()).hexdigest(),counts=counts,
-            continuous_authenticated_service=True,shared_hold_micros=816_384,cash_micros=final['cash_micros'],cash_fees_micros=4000,
+            continuous_authenticated_service=True,automatic_cycle=a.cycle,real_window_rollover=a.cycle,metadata_checked=a.cycle,shared_hold_micros=816_384,cash_micros=final['cash_micros'],cash_fees_micros=4000,
             inventories=[v['inventory_micros'] for v in final['instruments']],
             disconnect_before_prepared=True,disconnect_cancels=True,reconnect_resnapshots=True,pause_holds_until_evidence=True,
-            restart_paused_without_resend=True,offline_resimulation=True,old_reader_refused=True,
+            restart_paused_without_resend=True,startup_extra_hold_micros=startup_extra_hold,offline_resimulation=True,old_reader_refused=True,
             reference_secrets_absent_from_journal=True,production_placement_qualified=final['live_placement_qualified'])
         a.output.parent.mkdir(parents=True,exist_ok=True); a.output.write_text(json.dumps(report,indent=2)+'\n'); print(json.dumps(report))
     finally:

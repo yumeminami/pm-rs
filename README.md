@@ -53,8 +53,10 @@ Existing signed transport and recovery handle both legs; the read worker
 rotates over their qualifications. [Portfolio initialization and commands](docs/MULTI_INSTRUMENT_ACCOUNT.md).
 The `auto-strategy` service now connects reference prices and both public books
 to the same policy and authenticated account, with durable decisions and bounded
-automatic dispatch. Live instrument rollover and full evidence-gated
-revival/quarantine rules still need integration. [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
+automatic dispatch. Discovery-driven bootstrap and bounded authenticated
+market rollover now use this same account. Full evidence-gated revival/quarantine,
+retirement and sustained operation still need integration.
+[Automatic market rollover](docs/AUTOMATION_CYCLE.md). [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
 [shared order risk](docs/SHARED_ORDER_RISK.md) and
 [shared order lifecycle](docs/SHARED_ORDER_LIFECYCLE.md), and
 [shared account transactions](docs/SHARED_EXECUTION_ACCOUNT.md).
@@ -129,7 +131,8 @@ Authenticated GTD input accepts `"post_only":true` for maker-only execution.
 The same checked submission type is used by manual and paired paper execution;
 FAK/FOK cannot use this flag. The durable receipt and outbound request must
 agree, including after restart. See [maker instructions and recovery](docs/POST_ONLY_EXECUTION.md).
-The common automatic paper/live account owner and production qualification remain unfinished.
+The common execution account and automatic dispatch are implemented; production
+qualification and faithful paper calibration remain unfinished.
 
 `init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json` creates format 4 for
 owner signing, or format 5 when identity includes `"wallet_signer":"session_key"`.
@@ -459,6 +462,9 @@ Startup pauses, clears old inputs and queries sent orders before explicit resume
 disconnects and pauses cancel unsigned work and request cancellation of sent orders.
 See [recorded-input commands](docs/STRATEGY_DISPATCH.md) and the
 [continuous service contract and configuration](docs/AUTOMATION_SERVICE.md).
+[Discovery-driven initialization and rollover](docs/AUTOMATION_CYCLE.md) add
+new windows to that same cash/inventory owner, with metadata and actual-write
+market gates.
 This integration is verified with independent loopback peers and does not qualify
 production operation or establish sustained performance.
 

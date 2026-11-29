@@ -59,8 +59,8 @@ without credentials; policy resimulation is separate and network-free.
 
 Connect the authenticated owner to the existing streaming sources and control
 loop, including input gaps, pause/restart and qualification. Fixed registered
-markets are the first routing case; live registration/rollover, full quarantine
-and revival, real execution calibration, sustained operation, Linux and the
+markets are the first routing case; discovery-driven registration/rollover is now
+connected by `AUTOMATION_CYCLE.md`. Full quarantine and revival, real execution calibration, sustained operation, Linux and the
 remaining planned release roots remain part of the full goal. Production
 placement stays held until the existing live qualification requirements are met.
 
@@ -99,8 +99,9 @@ explicit dispatcher remains available for recorded-input experiments. The
 to the existing reference/book workers. It commits `restart` before accepting
 new data, abandons unsigned work, queries sent orders, and requires explicit
 resume. Stream enrollment requires source-provenance records thereafter; direct
-normalized book/reference injection is rejected. Dynamic live rollover,
-retirement beyond the resident bound and per-asset parameter updates remain
+normalized book/reference injection is rejected. Dynamic rollover now uses the
+recorded cycle inputs described in `AUTOMATION_CYCLE.md`. Retirement beyond the
+resident bound and per-asset parameter updates remain
 integration work. None of these gaps is removed from the full project goal.
 
 R12: this change exceeds 400 net lines because the two actual runtime adapters,

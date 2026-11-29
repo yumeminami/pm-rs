@@ -1,0 +1,10 @@
+{
+  "debug": {
+    "reproduced": true,
+    "sha256": "ef757438df6e4e05e160d43c66987dfafcf7ea1eda2d9a35a6891a0b6cae091c"
+  },
+  "release": {
+    "reproduced": true,
+    "sha256": "1821496ac657f815d0e5ff708d74151e128bd7a952a77f9f1623548ade744c63"
+  }
+}

@@ -1,5 +1,6 @@
 //! Policy planning on the authenticated account's actual money and reservations.
 //! No writer or send capability is copied. See docs/STRATEGY_DISPATCH.md.
+pub mod cycle;
 mod runtime;
 mod signals;
 mod snapshot;

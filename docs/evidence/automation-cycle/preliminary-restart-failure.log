@@ -1,0 +1,6 @@
+{"waiting_for_maker_window_seconds": 151.78}
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 285, in <module>
+    ws.enabled[tokens[0]]=True
+           ^^^^^^^^^^^^^^^^^^^
+AssertionError

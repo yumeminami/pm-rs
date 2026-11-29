@@ -4,6 +4,12 @@
 #[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
 pub mod clock;
 pub mod config;
+#[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
+pub mod cycle_source;
+#[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
+pub mod lifecycle;
+#[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
+pub mod lifecycle_worker;
 pub mod source_binding;
 #[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
 pub mod stream_credentials;
@@ -53,6 +59,7 @@ pub struct Lane {
     pub order_count: usize,
     pub cash_budget: i64,
     pub taker_enabled: bool,
+    pub send_window: [bool; 2],
 }
 pub trait Runtime {
     fn valuations(&mut self) -> Result<Vec<Valuation>>;
@@ -73,6 +80,15 @@ fn propose(
     let lane = runtime
         .lane(spec.market, spec.leg)?
         .ok_or(Error::Invalid("inactive strategy lane"))?;
+    if !lane
+        .send_window
+        .get(usize::from(spec.kind != Kind::Maker))
+        .copied()
+        .unwrap_or(false)
+    {
+        step.reason.push_str(":market_window");
+        return Ok(());
+    }
     if lane.order_count >= 512
         || !spec.price_pips.is_multiple_of(lane.tick_pips)
         || spec.ready_ms >= spec.expires_ms

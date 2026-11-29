@@ -81,7 +81,7 @@ impl Account {
                 "automation dispatch stale book",
             )?;
         }
-        Ok(())
+        self.check_cycle_order(input, now)
     }
     pub fn automation_action(&self) -> Result<Option<(u64, bool)>> {
         let state = self.automation_state()?;
@@ -285,6 +285,18 @@ impl Account {
             self.identity.protocol_version != 3 || spec.kind == Kind::Maker,
             "budget FOK requires explicit risk profile",
         )?;
+        require(
+            self.cycle_window(
+                spec.market,
+                spec.leg,
+                if spec.kind == Kind::Maker {
+                    pm_types::OrderType::Gtd
+                } else {
+                    pm_types::OrderType::Fok
+                },
+            ),
+            "automation cycle order held",
+        )?;
         let instrument = market.token(spec.leg)?;
         let asset = self.instrument(instrument)?;
         let tick = asset
@@ -333,7 +345,14 @@ impl Account {
             .into(),
             post_only: spec.kind == Kind::Maker,
             expiration: if spec.kind == Kind::Maker {
-                spec.expires_ms / 1000
+                if state.cycle.is_some() {
+                    market
+                        .start_s
+                        .checked_add(360)
+                        .ok_or(Error::Invalid("automation wire expiration"))?
+                } else {
+                    spec.expires_ms / 1000
+                }
             } else {
                 0
             },
@@ -497,6 +516,10 @@ impl Runtime for Account {
             order_count: self.execution.orders().len(),
             cash_budget: self.strategy_budget(market, leg)?,
             taker_enabled: self.identity.protocol_version != 3,
+            send_window: [
+                self.cycle_window(market, leg, pm_types::OrderType::Gtd),
+                self.cycle_window(market, leg, pm_types::OrderType::Fok),
+            ],
         }))
     }
     fn apply(&mut self, market: u64, leg: Leg, op: &Op) -> Result<()> {

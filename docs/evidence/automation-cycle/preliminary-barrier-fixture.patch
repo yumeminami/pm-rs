@@ -1,0 +1,62 @@
+--- a/scripts/smoke_automation_service.py
++++ b/scripts/smoke_automation_service.py
+@@ -191,7 +191,7 @@
+         def server_bind(self):
+             TCPServer.server_bind(self); self.server_name,self.server_port=self.server_address
+     def invoke(binary,*args,refuse=None):
+-        proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=60 if a.cycle and args[0] in ('info','auto-resimulate') else 20)
++        proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=20)
+         assert not errors and not ws.errors,(errors,ws.errors)
+         if refuse:
+             assert proc.returncode!=0 and refuse in proc.stderr,(proc.stdout,proc.stderr)
+@@ -216,11 +216,6 @@
+             if predicate(state): return state
+             assert time.monotonic()<deadline,('scenario deadline',counts,{k:state[k] for k in ('cash_micros','financial_pending','orders','maintenance')})
+             time.sleep(.04)
+-    def pending_pair(state,cash):
+-        sent=set(list(orders)[-2:])
+-        held={o['hash']:o['held'] for o in state['orders'] if o['hash'] in sent}
+-        assert len(sent)==2 and held=={digest:408_192 for digest in sent},('pending pair reserve',counts,held)
+-        assert sum(o['held'] for o in state['orders'])>=816_384 and state['cash_micros']==cash
+     def start_service():
+         proc=subprocess.Popen([str(a.binary.resolve()),'serve',str(work/'account'),str(work/'service.json')],
+             env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+@@ -291,17 +286,14 @@
+         ws.enabled[tokens[0]]=True
+         wait(lambda s: counts['post']==2)
+         command('pause','check cancellation evidence'); state=wait(lambda s: counts['delete']==2)
+-        pending_pair(state,10_000_000)
+-        wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
++        assert sum(o['held'] for o in state['orders'])==816_384 and state['cash_micros']==10_000_000
+         cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
+         command('resume','fixture-second-pair'); wait(lambda s: counts['post']==4)
+         cancel_confirmed=False
+         ws.enabled[tokens[0]]=False
+         next(p for p in reversed(ws.peers) if p.token==tokens[0] and not p.closed.is_set()).commands.put('close')
+         state=wait(lambda s: counts['delete']==4)
+-        assert counts['post']==4
+-        pending_pair(state,10_000_000)
+-        wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
++        assert counts['post']==4 and sum(o['held'] for o in state['orders'])==816_384
+         cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
+         time.sleep(.35); assert counts['post']==4
+         ws.enabled[tokens[0]]=True
+@@ -332,7 +324,7 @@
+         if a.cycle:
+             print(json.dumps(dict(waiting_for_rollover_seconds=round(start+300-time.time(),2),counts=counts)),flush=True)
+             wait(lambda s: time.time()>=start+300 and all(b['binding']['market']!=1 for b in s['strategy_stream']['recorded_sources']['books']),timeout=310)
+-            command('resume','fixture-next-window')
++            command('resume','discover next market in original account')
+             state=wait(lambda s: counts['post']>=10,timeout=30)
+             assert counts['post']==10 and counts['sdk']==10 and state['cash_micros']==9_196_000
+             assert {o['token'] for o in list(orders.values())[-2:]}==set(cycle_tokens(start+300))
+@@ -340,8 +332,7 @@
+             assert max(o['id'] for o in state['orders'])>8
+             before_cancel=counts['delete']
+             command('pause','check next-window holds'); wait(lambda s: counts['delete']==before_cancel+2)
+-            state=info(); pending_pair(state,9_196_000)
+-            wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
++            state=info(); assert sum(o['held'] for o in state['orders'])==816_384 and state['cash_micros']==9_196_000
+             cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
+         command('cancel-all'); wait(lambda s: not s['runtime']['cancel_all'])
+         command('shutdown','fixture complete'); assert process.wait(5)==0,process.stderr.read()

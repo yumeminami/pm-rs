@@ -762,7 +762,23 @@ impl Engine {
                     expected: &expected,
                     stop: &self.stop,
                 };
-                let result = if let Some(market) = &self.account.instrument(instrument)?.market {
+                let metadata = self
+                    .account
+                    .instrument(instrument)?
+                    .market
+                    .as_ref()
+                    .map(|m| m.meta())
+                    .transpose()?;
+                #[cfg(feature = "auto-strategy")]
+                let metadata = if metadata.is_some() {
+                    metadata
+                } else {
+                    self.account.cycle_metadata(
+                        instrument,
+                        crate::strategy_runtime::clock::Clock::new(0)?.now()?,
+                    )?
+                };
+                let result = if let Some(metadata) = metadata {
                     let clock = self
                         .time_lease
                         .as_ref()
@@ -774,7 +790,7 @@ impl Engine {
                         clock,
                         pm_venue::MarketOrder {
                             intent: input.intent()?,
-                            metadata: market.meta()?,
+                            metadata,
                         },
                     )
                 } else if let Some(clock) = &self.time_lease {
@@ -1021,6 +1037,16 @@ pub fn run(args: Vec<String>) -> Result<String> {
     #[cfg(feature = "paper")]
     if command.starts_with("paper-") {
         return crate::paper::run(command, dir, &rest);
+    }
+    #[cfg(feature = "auto-strategy")]
+    if let ("auto-cycle-init", [strategy, sources, identity, clob]) = (command, rest.as_slice()) {
+        return automation_service::initialize(
+            dir,
+            Path::new(strategy),
+            Path::new(sources),
+            Path::new(identity),
+            Path::new(clob),
+        );
     }
     if let ("init-portfolio", [cash, assets, identity, config]) = (command, rest.as_slice()) {
         let portfolio = crate::instruments::read(Path::new(assets))?;

@@ -1,0 +1,12 @@
+{"waiting_for_rollover_seconds": 238.18, "counts": {"post": 8, "get": 43, "delete": 7, "receipts": 4, "sdk": 8, "pages": 63}}
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 335, in <module>
+    command('resume','discover next market in original account')
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 211, in command
+    return invoke(ctl,action,work/'ctl.sock',session,'auto-'+str(request),*args)['data']
+           ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 199, in invoke
+    assert proc.returncode==0,(args,proc.stdout,proc.stderr)
+           ^^^^^^^^^^^^^^^^^^
+AssertionError: (('resume', PosixPath('/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-auto-service-8m9dfzo9/ctl.sock'), 2, 'auto-6', 'discover next market in original account'), '', 'invalid control request\n')

@@ -464,7 +464,67 @@ impl Maintenance {
         }
         Ok(())
     }
+    fn enroll(&mut self, engine: &mut Engine) -> Result<()> {
+        let ids = engine
+            .account
+            .instrument_ids()
+            .filter(|id| !self.balances_due.contains_key(id))
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let primary = engine.account.instrument(engine.account.primary.id)?;
+        let balances = primary
+            .balances
+            .as_ref()
+            .ok_or(Error::Invalid("maintenance primary balances"))?
+            .binding
+            .clone();
+        let authorizations = primary
+            .authorizations
+            .as_ref()
+            .ok_or(Error::Invalid("maintenance primary authorizations"))?
+            .binding
+            .clone();
+        for id in ids {
+            let asset = engine.account.instrument(id)?;
+            require(
+                asset
+                    .balances
+                    .as_ref()
+                    .is_none_or(|b| b.binding == balances)
+                    && asset
+                        .authorizations
+                        .as_ref()
+                        .is_none_or(|a| a.binding == authorizations),
+                "maintenance admission providers differ",
+            )?;
+            if engine.account.instrument(id)?.balances.is_none() {
+                engine.record_balances_for(
+                    id,
+                    BalanceEvent::Bind {
+                        at: transport::timestamp()?,
+                        binding: balances.clone(),
+                    },
+                )?;
+            }
+            if engine.account.instrument(id)?.authorizations.is_none() {
+                engine.record_authorizations_for(
+                    id,
+                    AuthEvent::Bind {
+                        at: transport::timestamp()?,
+                        binding: authorizations.clone(),
+                    },
+                )?;
+            }
+            let now = Instant::now();
+            self.balances_due.insert(id, now);
+            self.authorizations_due.insert(id, now);
+        }
+        Ok(())
+    }
     pub(super) fn advance(&mut self, engine: &mut Engine) -> Result<()> {
+        self.enroll(engine)?;
         if let Some(done) = self.worker.take()? {
             let (job, started) = self
                 .pending

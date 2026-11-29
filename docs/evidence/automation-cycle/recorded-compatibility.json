@@ -1,0 +1,32 @@
+{
+  "engine_sha256": "1821496ac657f815d0e5ff708d74151e128bd7a952a77f9f1623548ade744c63",
+  "counts": {
+    "post": 2,
+    "get": 10,
+    "delete": 0,
+    "receipts": 12,
+    "sdk": 2
+  },
+  "cash_micros": 9236000,
+  "cash_fees_micros": 4000,
+  "available_cash_micros": 4236000,
+  "inventories": [
+    1000000,
+    1000000
+  ],
+  "signed_makers": 2,
+  "shared_hold_micros": 816384,
+  "v3_takers_held": true,
+  "offline_resimulation": true,
+  "no_resend": true,
+  "old_reader_refused": true,
+  "response_commit_sigkill": true,
+  "source_commit_sigkills": [
+    "before-automation-commit",
+    "after-automation-commit"
+  ],
+  "unsigned_recovery_no_lookup": true,
+  "production_placement_qualified": false,
+  "recorded_input_prior_reader_equal": true,
+  "prior_reader_sha256": "b9140873f18c5a7e3db0ffffd1e2a61bc06f8db6e324cf23a665058516a6b11d"
+}

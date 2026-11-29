@@ -21,6 +21,7 @@ app_pings = control_pongs = 0
 start_s = 0
 condition = "0x" + "03" * 32
 tokens, ticks, enabled = [], {}, {}
+conditions = {}
 secrets = {k: "synthetic-stream-" + k for k in ("api_key", "secret", "passphrase", "chainlink_api_key")}
 
 def stamp():
@@ -34,7 +35,7 @@ def packet(payload, opcode=1):
 
 
 def snapshot(token):
-    return dict(event_type="book", market=condition, asset_id=token, timestamp=str(stamp()),
+    return dict(event_type="book", market=conditions.get(token, condition), asset_id=token, timestamp=str(stamp()),
                 bids=[dict(price="0.4", size="20")], asks=[dict(price="0.6", size="20")],
                 tick_size=ticks[token])
 

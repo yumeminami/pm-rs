@@ -151,6 +151,7 @@ impl crate::strategy_runtime::Runtime for State {
             order_count: self.execution.orders().len(),
             cash_budget: self.execution_budget(market)?,
             taker_enabled: true,
+            send_window: [true; 2],
         }))
     }
     fn apply(&mut self, market: u64, leg: Leg, operation: &Op) -> Result<()> {

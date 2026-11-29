@@ -1,0 +1,23 @@
+{"waiting_for_rollover_seconds": 264.22, "counts": {"post": 8, "get": 43, "delete": 7, "receipts": 4, "sdk": 8, "pages": 64}}
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 348, in <module>
+    final=run('info')
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 201, in run
+    def run(action,*args,**kw): return invoke(a.binary.resolve(),action,work/'account',*args,**kw)
+                                       ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 194, in invoke
+    proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=60 if a.cycle and args[0] in ('info','auto-resimulate') else 20)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.8_2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 557, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.8_2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1221, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.8_2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 2154, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.8_2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1268, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['/private/tmp/pm-rs-auto-cycle-debug/pm-engine', 'info', '/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-auto-service-93cpq7fw/account']' timed out after 60 seconds

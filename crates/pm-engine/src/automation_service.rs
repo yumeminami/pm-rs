@@ -19,6 +19,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "automation_bootstrap.rs"]
+mod bootstrap;
+pub(super) use bootstrap::initialize;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Market {
@@ -32,6 +36,8 @@ pub(super) struct Config {
     reference: ReferenceConfig,
     credentials_file: String,
     markets: Vec<Market>,
+    #[serde(default)]
+    cycle: Option<crate::strategy_runtime::cycle_source::CycleConfig>,
 }
 pub(super) struct Feed {
     reference: ReferenceStream,
@@ -41,6 +47,14 @@ pub(super) struct Feed {
     recovery: BTreeSet<u64>,
     last_dispatch: Instant,
     dispatch_reason: &'static str,
+    cycle: Option<CycleFeed>,
+}
+struct CycleFeed {
+    config: crate::strategy_runtime::cycle_source::CycleConfig,
+    worker: crate::strategy_runtime::lifecycle_worker::Worker,
+    last: Instant,
+    last_clock: Instant,
+    cursor: usize,
 }
 fn sources(account: &Account) -> Result<&Sources> {
     account
@@ -56,12 +70,50 @@ impl Feed {
     pub(super) fn new(engine: &mut Engine, config: Config, base: &Path, uid: u32) -> Result<Self> {
         require(
             config.version == 1
-                && !config.markets.is_empty()
+                && (if config.cycle.is_some() {
+                    config.markets.is_empty()
+                } else {
+                    !config.markets.is_empty()
+                })
                 && config.markets.len() <= 8
                 && !config.credentials_file.is_empty()
                 && config.credentials_file.len() <= 4096,
             "automation stream configuration",
         )?;
+        let clock = Clock::new(0)?;
+        require(
+            config.cycle.is_some()
+                || engine
+                    .account
+                    .automation
+                    .as_ref()
+                    .is_none_or(|s| s.cycle.is_none()),
+            "automation cycle sources required",
+        )?;
+        let cycle = if let Some(c) = config.cycle {
+            let policy = c.policy(&config.reference)?;
+            engine.automation_event(
+                clock.now()?,
+                Source::Cycle {
+                    source: Box::new(crate::automation::cycle::Input::Start {
+                        policy: policy.clone(),
+                    }),
+                },
+            )?;
+            engine.refresh_clock(true)?;
+            Some(CycleFeed {
+                worker: crate::strategy_runtime::lifecycle_worker::Worker::new(
+                    &policy,
+                    c.lifecycle_proxy.as_deref(),
+                )?,
+                config: c,
+                last: Instant::now(),
+                last_clock: Instant::now(),
+                cursor: 0,
+            })
+        } else {
+            None
+        };
         let state = engine
             .account
             .automation
@@ -93,9 +145,11 @@ impl Feed {
                 readers.push((m.source.clone(), token));
             }
         }
-        bindings.check_mode(&state.config, false)?;
+        if cycle.is_some() {
+            bindings.books = state.cycle_books()?;
+        }
+        bindings.check_mode(&state.config, cycle.is_some())?;
         let secrets = credentials(&base.join(config.credentials_file), uid)?;
-        let clock = Clock::new(0)?;
         let session = engine
             .account
             .runtime
@@ -129,7 +183,101 @@ impl Feed {
             recovery,
             last_dispatch: Instant::now(),
             dispatch_reason: "startup-paused",
+            cycle,
         })
+    }
+    fn advance_cycle(&mut self, engine: &mut Engine) -> Result<bool> {
+        let Some(cycle) = &mut self.cycle else {
+            return Ok(false);
+        };
+        let mut changed = false;
+        if let Some(d) = cycle.worker.take()? {
+            engine.automation_event(
+                self.clock.now()?,
+                Source::Cycle {
+                    source: Box::new(crate::automation::cycle::Input::Reply {
+                        reply: d.reply,
+                        received_ms: d.received_ms,
+                        age_ms: millis(d.received.elapsed())?,
+                    }),
+                },
+            )?;
+            changed = true;
+        }
+        if cycle.last_clock.elapsed() >= Duration::from_secs(10) {
+            engine.refresh_clock(true)?;
+            cycle.last_clock = Instant::now();
+        }
+        if !cycle.worker.pending && cycle.last.elapsed() >= Duration::from_secs(2) {
+            let policy = &engine
+                .account
+                .automation
+                .as_ref()
+                .and_then(|s| s.cycle.as_ref())
+                .ok_or(Error::Invalid("automation cycle state"))?
+                .policy;
+            let requests = policy.discovery(self.clock.now()?)?;
+            let index = cycle
+                .cursor
+                .checked_rem(requests.len())
+                .ok_or(Error::Invalid("automation discovery schedule"))?;
+            cycle.worker.submit(
+                requests
+                    .get(index)
+                    .ok_or(Error::Invalid("automation discovery index"))?
+                    .clone(),
+            )?;
+            cycle.cursor = index.saturating_add(1);
+            cycle.last = Instant::now();
+        }
+        let wanted = engine
+            .account
+            .automation
+            .as_ref()
+            .ok_or(Error::Invalid("automation state"))?
+            .cycle_books()?;
+        let old = sources(&engine.account)?.bindings.books.clone();
+        if wanted != old {
+            self.record(
+                engine,
+                StreamInput::Books {
+                    books: wanted.clone(),
+                },
+            )?;
+            let mut previous: Vec<_> = std::mem::take(&mut self.books)
+                .into_iter()
+                .map(Some)
+                .collect();
+            let mut resets = vec![self.resets.first().copied().flatten()];
+            let config = &self
+                .cycle
+                .as_ref()
+                .ok_or(Error::Invalid("automation cycle source"))?
+                .config;
+            for binding in wanted {
+                if let Some(i) = old.iter().position(|b| *b == binding) {
+                    self.books.push(
+                        previous
+                            .get_mut(i)
+                            .and_then(Option::take)
+                            .ok_or(Error::Invalid("automation reader ownership"))?,
+                    );
+                    resets.push(self.resets.get(i.saturating_add(1)).copied().flatten());
+                } else {
+                    self.books.push(MarketStream::start(
+                        &config.source(binding.book.condition),
+                        pm_types::InstrumentId::new(binding.book.instrument)?,
+                    )?);
+                    resets.push(None);
+                }
+            }
+            self.resets = resets;
+            // Unmatched workers are dropped after publishing the committed binding
+            // order. No queued old-token frame can be assigned a new source index.
+            drop(previous);
+            changed = true;
+        }
+        Ok(changed)
     }
     pub(super) fn recovered(&self) -> bool {
         self.recovery.is_empty()
@@ -186,7 +334,8 @@ impl Feed {
         }
     }
     pub(super) fn advance(&mut self, engine: &mut Engine) -> Result<bool> {
-        let mut changed = self.links(engine)?;
+        let cycle_changed = self.advance_cycle(engine)?;
+        let mut changed = self.links(engine)? || cycle_changed;
         if let Some(delivery) = self.reference.take()? {
             self.links(engine)?;
             self.record(
@@ -252,6 +401,9 @@ impl Feed {
         }
         self.last_dispatch = Instant::now();
         self.links(engine)?;
+        if self.cycle.is_some() {
+            engine.check_runtime_clock()?;
+        }
         engine.tick_balances()?;
         engine.tick_authorizations()?;
         engine.automation_event(self.clock.now()?, Source::Clock)?;
@@ -329,7 +481,10 @@ impl Feed {
             Err(Error::Invalid(
                 "automation live links held"
                 | "automation dispatch held"
-                | "automation dispatch stale book",
+                | "automation dispatch stale book"
+                | "automation cycle metadata held"
+                | "automation cycle clock held"
+                | "automation cycle order held",
             )) => {
                 self.dispatch_reason = "source-changed-before-prepared";
             }
@@ -342,6 +497,7 @@ impl Feed {
             serde_json::json!({"enabled":true,"strategy_driven":true,"current_links":self.observed()?,
             "recorded_sources":sources(account)?.view()?,"startup_queries_remaining":self.recovery.len(),
             "dispatch_reason":self.dispatch_reason,"local_clock":self.clock.view(),
+            "cycle":account.automation.as_ref().and_then(|s| s.cycle.as_ref()),
             "production_qualified":false}),
         )
     }

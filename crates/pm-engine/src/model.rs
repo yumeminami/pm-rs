@@ -290,7 +290,11 @@ impl Account {
             execution: crate::account::ExecutionAccount::new(
                 Micros::new(opening.cash),
                 &opening_assets,
-                opening_assets.len(),
+                if opening.version == 6 {
+                    crate::instruments::LIMIT
+                } else {
+                    opening_assets.len()
+                },
                 4096,
                 None,
             )?,

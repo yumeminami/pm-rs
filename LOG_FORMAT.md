@@ -1239,3 +1239,28 @@ these source variants refuse the new records without rewriting them. Runtime
 control commits precede the corresponding automation restart/pause/resume; either
 pause gate blocks placement after a crash between the two commits. No source
 record carries a send permit or authenticates a replayed connection.
+
+
+Authenticated rollover adds `input.kind: "cycle"`, with a `start` policy or
+`reply` containing the original bounded `LifecycleReply`, receipt milliseconds
+and monotonic queue age. Discovery is restricted to current/next policy windows.
+The optional cycle state is omitted for old accounts, preserving their digests.
+New instrument registrations are derived within the same automation transaction;
+format-6 opening remains immutable and its original instruments remain registered.
+A rejected discovery records its fault without admitting either outcome; identity
+conflicts latch the cycle hold. Public resolution never credits this account.
+
+A stream `books` event must equal the cycle's eligible binding set at that exact
+recorded time. Matching trackers retain identity/generation; removed projections
+are cleared and added trackers require snapshots. Restart fences cycle session
+readiness as well as stream state. Older readers refuse these new variants.
+`auto-cycle-init` validates all pure records before writing opening, enrollment,
+cycle policy and initial discoveries under one durable commit. No partial
+bootstrap publishes a send capability. Replayed metadata is data only; a running
+service still obtains a fresh exchange clock lease and new discoveries.
+
+Only cycle-enrolled strategies use the actual market end plus 60 seconds as GTD
+wire expiry. Strategy quote deadlines retain their cancellation meaning. The
+shared market window check restricts new maker sends by 125 seconds, and the venue
+repeats the same intent/metadata check at actual writes. Legacy recorded-input
+experiments retain their prior terms and exact replay behavior.

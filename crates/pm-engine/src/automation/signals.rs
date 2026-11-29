@@ -29,6 +29,9 @@ pub enum Input {
         config: Config,
         namespace: [u8; 32],
     },
+    Cycle {
+        source: Box<super::cycle::Input>,
+    },
     Clock,
     Pause,
     Resume,
@@ -124,6 +127,8 @@ pub struct State {
     pub decisions: Decisions,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sources: Option<super::streams::Sources>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cycle: Option<super::cycle::Cycle>,
     pub(super) references: BTreeMap<Symbol, Reference>,
     pub(super) books: BTreeMap<u64, [Book; 2]>,
     pub(super) orders: BTreeMap<u64, Planned>,
@@ -148,7 +153,10 @@ impl State {
             .ok_or(Error::Invalid("automation book"))
     }
     pub(super) fn fresh(&self, market: u64) -> bool {
-        self.sources.as_ref().is_none_or(|s| s.ready(market))
+        self.cycle
+            .as_ref()
+            .is_none_or(|c| c.ready(market, self.now))
+            && self.sources.as_ref().is_none_or(|s| s.ready(market))
             && [Leg::Up, Leg::Down].iter().all(|leg| {
                 self.book(market, *leg).is_ok_and(|b| {
                     b.at.is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
@@ -210,6 +218,7 @@ impl Account {
                     steps: Vec::new(),
                 },
                 sources: None,
+                cycle: None,
                 references: [Symbol::Btc, Symbol::Eth]
                     .into_iter()
                     .map(|s| (s, Reference::default()))
@@ -251,11 +260,14 @@ impl Account {
         state.sequence = event.sequence;
         state.now = event.at_ms;
         match &event.input {
-            Input::Bind { .. } | Input::Clock => {}
+            Input::Bind { .. } | Input::Clock | Input::Cycle { .. } => {}
             Input::Pause => state.paused = true,
             Input::Resume => state.paused = false,
             Input::Restart => {
                 state.paused = true;
+                if let Some(cycle) = &mut state.cycle {
+                    cycle.restart();
+                }
                 if let Some(sources) = &mut state.sources {
                     sources.fence();
                 }
@@ -323,6 +335,9 @@ impl Account {
                     .get_mut(market)
                     .ok_or(Error::Invalid("automation book"))? = [Book::default(), Book::default()];
             }
+        }
+        if let Input::Cycle { source } = &event.input {
+            self.ingest_cycle(source)?;
         }
         // Local reservations can be abandoned. Real cancellations only queue work;
         // elapsed time is never treated as exchange cancellation evidence.

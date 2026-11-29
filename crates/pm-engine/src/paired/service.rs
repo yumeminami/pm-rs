@@ -30,59 +30,7 @@ struct Config {
     #[serde(default)]
     cycle: Option<CycleConfig>,
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CycleConfig {
-    gamma_origin: String,
-    data_origin: String,
-    market_endpoint: String,
-    #[serde(default)]
-    market_proxy: Option<String>,
-    #[serde(default)]
-    lifecycle_proxy: Option<String>,
-    quote_delay_s: u64,
-    quote_cutoff_s: u64,
-    settlement_delay_ms: u64,
-}
-impl CycleConfig {
-    fn source(&self, condition: [u8; 32]) -> StreamConfig {
-        StreamConfig {
-            version: 1,
-            endpoint: self.market_endpoint.clone(),
-            condition_id: format!("0x{}", hex::encode(condition)),
-            proxy: self.market_proxy.clone(),
-        }
-    }
-    fn policy(&self, reference: &ReferenceConfig) -> Result<super::cycle::Policy> {
-        pm_feeds::LifecycleClient::with_proxy(
-            &self.gamma_origin,
-            &self.data_origin,
-            self.lifecycle_proxy.as_deref(),
-        )?;
-        let p = super::cycle::Policy {
-            version: 2,
-            symbols: reference
-                .symbols
-                .iter()
-                .map(|s| match s {
-                    pm_feeds::ReferenceSymbol::Btc => super::config::Symbol::Btc,
-                    pm_feeds::ReferenceSymbol::Eth => super::config::Symbol::Eth,
-                })
-                .collect(),
-            gamma_origin: self.gamma_origin.clone(),
-            data_origin: self.data_origin.clone(),
-            book_provider: self
-                .source([3; 32])
-                .binding(pm_types::InstrumentId::from_decimal_str("1")?)?
-                .provider,
-            quote_delay_s: self.quote_delay_s,
-            quote_cutoff_s: self.quote_cutoff_s,
-            settlement_delay_ms: self.settlement_delay_ms,
-        };
-        p.check()?;
-        Ok(p)
-    }
-}
+use crate::strategy_runtime::cycle_source::CycleConfig;
 fn ms(d: Duration) -> Result<u64> {
     u64::try_from(d.as_millis()).map_err(|_| Error::Invalid("paired duration"))
 }

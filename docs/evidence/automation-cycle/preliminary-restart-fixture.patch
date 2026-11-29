@@ -1,0 +1,163 @@
+--- a/scripts/smoke_automation_service.py
++++ b/scripts/smoke_automation_service.py
+@@ -51,8 +51,6 @@
+     env = dict(os.environ,CREDENTIALS_DIRECTORY=str(keys)); env.pop('PM_ENGINE_PAUSE_AT',None)
+     orders, errors, servers, processes = {}, [], [], []
+     counts = dict(post=0,get=0,delete=0,receipts=0,sdk=0,pages=0)
+-    settled_at = None
+-    bad_bootstrap = False
+     cancel_confirmed = False
+     delay_clock = False
+     clock_entered, clock_release = threading.Event(), threading.Event()
+@@ -72,7 +70,6 @@
+             positionIds=cycle_tokens(at),clobTokenIds=cycle_tokens(at),outcomes=['Up','Down'],outcomePrices=['0.5','0.5'],negRisk=False,
+             orderPriceMinTickSize='0.01',orderMinSize='1',endDate=datetime.fromtimestamp(at+300,timezone.utc).isoformat().replace('+00:00','Z'),
+             active=True,acceptingOrders=True,enableOrderBook=True,closed=False)
+-        if bad_bootstrap: value['version']='v1'; value.pop('positionIds')
+         return value
+     ws.start_s, ws.tokens, ws.ticks = start, tokens, {t:'0.01' for t in tokens}
+     ws.condition = '0x'+'03'*32
+@@ -95,16 +92,6 @@
+         return line
+     assert oracle_line().strip()=='READY'
+     sample = dict(height=99,hash='0x'+'03'*32,timestamp=int(time.time())-2,cash=10_000_000)
+-    def block(height):
+-        digest='0x'+f'{height-96:02x}'*32 if height<=101 else '0x'+format(height,'064x')
+-        timestamp=sample['timestamp'] if not a.cycle or height<100 or settled_at is None else settled_at+max(0,height-101)*2
+-        return dict(number=hex(height),hash=digest,timestamp=hex(timestamp))
+-    def block_height(digest):
+-        if digest==sample['hash']: return 99
+-        if digest=='0x'+'04'*32: return 100
+-        if digest=='0x'+'05'*32: return 101
+-        height=int(digest,16); assert height>=102 and a.cycle
+-        return height
+     def receipt(o):
+         index=tokens.index(o['token'])+1
+         block,tx='0x'+f'{3+index:02x}'*32,'0x'+f'{0x32+index:02x}'*32
+@@ -174,24 +161,21 @@
+                 counts['receipts']+=1
+             elif method=='eth_getBlockByNumber':
+                 height=(101 if sum(o['filled'] for o in orders.values())==2 else 99) if params[0]=='finalized' else int(params[0],16)
+-                if a.cycle and params[0]=='finalized' and height==101:
+-                    height+=max(0,(int(time.time())-settled_at)//2)
+-                result=block(height)
++                result=dict(number=hex(height),hash='0x'+f'{height-96:02x}'*32,timestamp=hex(sample['timestamp']))
+             else:
+                 assert self.path=='/rpc' and method=='eth_call'
+-                selected=params[1]['blockHash']; assert params[1]['requireCanonical']
+-                height=block_height(selected)
++                selected=params[1]['blockHash']; assert params[1]['requireCanonical'] and selected in (sample['hash'],'0x'+'05'*32)
+                 data=params[0]['data']; selector=data[2:10]
+                 assert selector in ('70a08231','00fdd58e','dd62ed3e','e985e9c5') and data[10:74]==f['maker'][2:].rjust(64,'0')
+                 assert params[0]['to']==(pusd if selector in ('70a08231','dd62ed3e') else positions)
+-                filled=min(2,max(0,height-99))
+-                result='0x'+word({'70a08231':sample['cash']-402_000*filled,'dd62ed3e':5_000_000,'e985e9c5':1,'00fdd58e':1_000_000 if str(int(data[-64:],16)) in tokens[:filled] else 0}[selector])
++                filled=selected!=sample['hash']
++                result='0x'+word({'70a08231':9_196_000 if filled else sample['cash'],'dd62ed3e':5_000_000,'e985e9c5':1,'00fdd58e':1_000_000 if filled and str(int(data[-64:],16)) in tokens else 0}[selector])
+             self.send(dict(jsonrpc='2.0',id=req['id'],result=result))
+     class Server(ThreadingHTTPServer):
+         def server_bind(self):
+             TCPServer.server_bind(self); self.server_name,self.server_port=self.server_address
+     def invoke(binary,*args,refuse=None):
+-        proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=60 if a.cycle and args[0] in ('info','auto-resimulate') else 20)
++        proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=20)
+         assert not errors and not ws.errors,(errors,ws.errors)
+         if refuse:
+             assert proc.returncode!=0 and refuse in proc.stderr,(proc.stdout,proc.stderr)
+@@ -216,11 +200,6 @@
+             if predicate(state): return state
+             assert time.monotonic()<deadline,('scenario deadline',counts,{k:state[k] for k in ('cash_micros','financial_pending','orders','maintenance')})
+             time.sleep(.04)
+-    def pending_pair(state,cash):
+-        sent=set(list(orders)[-2:])
+-        held={o['hash']:o['held'] for o in state['orders'] if o['hash'] in sent}
+-        assert len(sent)==2 and held=={digest:408_192 for digest in sent},('pending pair reserve',counts,held)
+-        assert sum(o['held'] for o in state['orders'])>=816_384 and state['cash_micros']==cash
+     def start_service():
+         proc=subprocess.Popen([str(a.binary.resolve()),'serve',str(work/'account'),str(work/'service.json')],
+             env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+@@ -267,10 +246,6 @@
+         (work/'service.json').write_text(json.dumps(service))
+         if a.cycle:
+             source_file=work/'sources.json'; source_file.write_text(json.dumps(service['strategy_sources']))
+-            bad_bootstrap=True
+-            run('auto-cycle-init',path,source_file,identity_file,clob,refuse='cycle bootstrap metadata rejected')
+-            assert not list((work/'account').glob('*.pmj')), 'invalid bootstrap wrote account records'
+-            bad_bootstrap=False
+             initial=run('auto-cycle-init',path,source_file,identity_file,clob)
+             assert initial['automation']['paused'] and initial['cash_micros']==10_000_000 and len(initial['instruments'])==2
+         process=start_service()
+@@ -291,40 +266,26 @@
+         ws.enabled[tokens[0]]=True
+         wait(lambda s: counts['post']==2)
+         command('pause','check cancellation evidence'); state=wait(lambda s: counts['delete']==2)
+-        pending_pair(state,10_000_000)
+-        wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
++        assert sum(o['held'] for o in state['orders'])==816_384 and state['cash_micros']==10_000_000
+         cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
+         command('resume','fixture-second-pair'); wait(lambda s: counts['post']==4)
+         cancel_confirmed=False
+         ws.enabled[tokens[0]]=False
+         next(p for p in reversed(ws.peers) if p.token==tokens[0] and not p.closed.is_set()).commands.put('close')
+         state=wait(lambda s: counts['delete']==4)
+-        assert counts['post']==4
+-        pending_pair(state,10_000_000)
+-        wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
++        assert counts['post']==4 and sum(o['held'] for o in state['orders'])==816_384
+         cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
+         time.sleep(.35); assert counts['post']==4
+         ws.enabled[tokens[0]]=True
+-        before_kill=wait(lambda s: counts['post']==6)
+-        a.output.with_suffix('.before-kill.json').write_text(json.dumps(dict(counts=counts,state=before_kill),indent=2))
++        wait(lambda s: counts['post']==6)
+         process.kill(); assert process.wait(5)==-9
+         before_posts=counts['post']; session=2; cancel_confirmed=False; process=start_service()
+         state=wait(lambda s: s['strategy_stream']['startup_queries_remaining']==0 and counts['delete']==6)
+         assert counts['post']==before_posts and state['runtime']['paused'] and state['automation']['paused']
+-        a.output.with_suffix('.restart.json').write_text(json.dumps(dict(counts=counts,state=state),indent=2))
+-        live_hashes=set(list(orders)[-2:])
+-        live_ids={o['id'] for o in state['orders'] if o['hash'] in live_hashes}
+-        assert len(live_ids)==2 and all(o['held']==408_192 for o in state['orders'] if o['id'] in live_ids)
+-        startup_extra_hold=sum(o['held'] for o in state['orders'])-816_384
+-        assert startup_extra_hold>=0 and state['cash_micros']==10_000_000
+-        # Startup scans may temporarily re-hold canceled historical orders. Wait
+-        # for those read rounds; DELETE counts are not a financial scan barrier.
+-        state=wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
+-        assert all(o['held']==408_192 for o in state['orders'] if o['id'] in live_ids)
++        assert sum(o['held'] for o in state['orders'])==816_384
+         cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
+         command('resume','fixture-final-pair'); wait(lambda s: counts['post']==8)
+         cancel_confirmed=False; command('pause','settle final pair')
+-        settled_at=int(time.time())
+         for o in list(orders.values())[-2:]: o['filled']=True; o['match_time']=int(time.time())
+         state=wait(lambda s: s['cash_micros']==9_196_000 and not s['financial_pending'] and all(o['held']==0 for o in s['orders']))
+         assert counts['post']==8 and counts['sdk']==8 and state['cash_fees_micros']==4000
+@@ -332,16 +293,14 @@
+         if a.cycle:
+             print(json.dumps(dict(waiting_for_rollover_seconds=round(start+300-time.time(),2),counts=counts)),flush=True)
+             wait(lambda s: time.time()>=start+300 and all(b['binding']['market']!=1 for b in s['strategy_stream']['recorded_sources']['books']),timeout=310)
+-            command('resume','fixture-next-window')
++            command('resume','discover next market in original account')
+             state=wait(lambda s: counts['post']>=10,timeout=30)
+             assert counts['post']==10 and counts['sdk']==10 and state['cash_micros']==9_196_000
+             assert {o['token'] for o in list(orders.values())[-2:]}==set(cycle_tokens(start+300))
+             assert all(int(o['request']['order']['expiration'])==start+660 for o in list(orders.values())[-2:])
+             assert max(o['id'] for o in state['orders'])>8
+-            before_cancel=counts['delete']
+-            command('pause','check next-window holds'); wait(lambda s: counts['delete']==before_cancel+2)
+-            state=info(); pending_pair(state,9_196_000)
+-            wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
++            command('pause','check next-window holds'); wait(lambda s: counts['delete']==10)
++            state=info(); assert sum(o['held'] for o in state['orders'])==816_384 and state['cash_micros']==9_196_000
+             cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
+         command('cancel-all'); wait(lambda s: not s['runtime']['cancel_all'])
+         command('shutdown','fixture complete'); assert process.wait(5)==0,process.stderr.read()
+@@ -356,7 +315,7 @@
+             continuous_authenticated_service=True,automatic_cycle=a.cycle,real_window_rollover=a.cycle,metadata_checked=a.cycle,shared_hold_micros=816_384,cash_micros=final['cash_micros'],cash_fees_micros=4000,
+             inventories=[v['inventory_micros'] for v in final['instruments']],
+             disconnect_before_prepared=True,disconnect_cancels=True,reconnect_resnapshots=True,pause_holds_until_evidence=True,
+-            restart_paused_without_resend=True,startup_extra_hold_micros=startup_extra_hold,offline_resimulation=True,old_reader_refused=True,
++            restart_paused_without_resend=True,offline_resimulation=True,old_reader_refused=True,
+             reference_secrets_absent_from_journal=True,production_placement_qualified=final['live_placement_qualified'])
+         a.output.parent.mkdir(parents=True,exist_ok=True); a.output.write_text(json.dumps(report,indent=2)+'\n'); print(json.dumps(report))
+     finally:

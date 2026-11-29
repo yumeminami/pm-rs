@@ -28,8 +28,9 @@ signing. Known pre-Prepared readiness failures hold dispatch; journal failures
 stop the service. Existing synchronous authenticated calls can delay control
 until their bounded timeout; this change does not claim a latency guarantee.
 
-Static enrolled portfolios are the first continuous routing case. Dynamic live
-rollover, order retirement, parameter deployment, full revival/quarantine,
+Static enrolled portfolios remain supported. [Automatic rollover](AUTOMATION_CYCLE.md)
+adds discovery and qualification in the same account. Order retirement,
+parameter deployment, full revival/quarantine,
 execution calibration, sustained operation and Linux remain in the full goal.
 V3 automatic budget FOK stays held under the existing share-limit profile.
 
