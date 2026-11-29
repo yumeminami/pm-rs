@@ -1,0 +1,88 @@
+{
+  "complete": true,
+  "end_reason": "time_limit",
+  "discarded_deliveries": 0,
+  "mode": "chainlink",
+  "records": 128,
+  "segments": 1,
+  "payload_sha256": "542bbf1fd4d86acd99779a734c0b48a122a501a1fde957bdb271ab70db414f2c",
+  "first_observed_ns": 1795965536562966117,
+  "last_observed_ns": 1795965544649589680,
+  "elapsed_mono_ns": 8086623340,
+  "utc_regressions": 0,
+  "discovery_responses": 2,
+  "discovery_failures": 0,
+  "markets": 2,
+  "books": {
+    "btc-updown-5m-1795965300/0": {
+      "fold_errors": {},
+      "max_owner_delay_ns": 5345505,
+      "frames": 27,
+      "connections": 1,
+      "gaps": 0,
+      "snapshots": 27,
+      "invalid_frames": 0,
+      "first_received_ns": 1795965536573089861,
+      "last_received_ns": 1795965544508321909,
+      "max_arrival_gap_ns": 320479565
+    },
+    "btc-updown-5m-1795965300/1": {
+      "fold_errors": {
+        "market stream JSON": 1
+      },
+      "max_owner_delay_ns": 14381786,
+      "frames": 29,
+      "connections": 2,
+      "gaps": 1,
+      "snapshots": 27,
+      "invalid_frames": 1,
+      "first_received_ns": 1795965536573205790,
+      "last_received_ns": 1795965544627801959,
+      "max_arrival_gap_ns": 324220473
+    },
+    "btc-updown-5m-1795965600/0": {
+      "fold_errors": {},
+      "max_owner_delay_ns": 7787148,
+      "frames": 16,
+      "connections": 1,
+      "gaps": 0,
+      "snapshots": 16,
+      "invalid_frames": 0,
+      "first_received_ns": 1795965540047843590,
+      "last_received_ns": 1795965544646269868,
+      "max_arrival_gap_ns": 317749123
+    },
+    "btc-updown-5m-1795965600/1": {
+      "fold_errors": {},
+      "max_owner_delay_ns": 5640357,
+      "frames": 16,
+      "connections": 1,
+      "gaps": 0,
+      "snapshots": 16,
+      "invalid_frames": 0,
+      "first_received_ns": 1795965540049740274,
+      "last_received_ns": 1795965544648589038,
+      "max_arrival_gap_ns": 316494030
+    }
+  },
+  "reference_series": {
+    "btcusd/price.crypto": {
+      "frames": 8,
+      "points": 58,
+      "snapshots": 2,
+      "max_live_age_ms": 1,
+      "max_arrival_gap_ns": 1355003819
+    },
+    "btcusd/price.crypto.twap": {
+      "frames": 8,
+      "points": 8,
+      "snapshots": 2,
+      "max_live_age_ms": 1,
+      "max_arrival_gap_ns": 1355053619
+    }
+  },
+  "reference_generations": 2,
+  "reference_terminal_observations": 0,
+  "strategy_qualified": false,
+  "fill_calibrated": false
+}

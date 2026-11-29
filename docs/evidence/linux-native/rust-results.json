@@ -1,0 +1,1280 @@
+[
+  {
+    "name": "rust-debug-00-intervals",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01763749122619629,
+    "stdout_sha256": "4275611b9ed5311d0f4fd11b63f672a1cb2604ffbc1837a8b181e784e28d0b39",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-01-pm_clock",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.017538070678710938,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-02-classify",
+    "passed": 23,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 2.423722743988037,
+    "stdout_sha256": "35e6bdc9b9d3d81b6909164493b914b42db2f69ec7213ac0d304a4ad042865a0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-03-classify_matrix",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.033284902572631836,
+    "stdout_sha256": "97fa31c3bb2cd2f983e8750d077b8cb8460011407e01d29a85df904b6e08b270",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-04-classify_reference",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 3.5747408866882324,
+    "stdout_sha256": "583b7ce30d92da64978e76ed0dc904a271f69a28855ddfbd6cfb118d6ba31e68",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-05-codec",
+    "passed": 10,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 1.9781465530395508,
+    "stdout_sha256": "ca03f71aa129b076f5feea62c4c2c97c26d1b8f59610dfe8d8d5e1c4cb3870f3",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-06-frame_harness",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 1,
+    "elapsed_seconds": 6.777521848678589,
+    "stdout_sha256": "0e12ffe537dbbea58b85696dc3ca4f8ec6d16be175a471bc77ca769a6eef58ab",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-07-pm_codec",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.0338747501373291,
+    "stdout_sha256": "4fc38877c523bc9c0e7b1a186e37a946e606c6e7ffadef540f7447aea07dadc9",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-08-sha256",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.11672663688659668,
+    "stdout_sha256": "e9729c99cfca5a35f8652fa688fb1dcdcc2ad94316c846cdb1a2aff38e254f28",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-09-pm-ctl",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.017706871032714844,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-10-pm_ctl",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.03395867347717285,
+    "stdout_sha256": "7ce4f16dfcefc72b5306db617928171dbc16340036e8a74d89d8f0683ec8b9b9",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-11-crash",
+    "passed": 73,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 64.2598295211792,
+    "stdout_sha256": "05b66fb8f494cd0bcd2ff7c0e175dfb8baf8f3af762ec72ae7511413400c56c8",
+    "stderr_sha256": "6faa6dfa78bfc0d96078f60a18d407c62ef0f7af3618a1b732f29e91f4cb7fa9"
+  },
+  {
+    "name": "rust-debug-12-pm-engine",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01761770248413086,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-13-pm_engine",
+    "passed": 247,
+    "failed": 0,
+    "ignored": 11,
+    "elapsed_seconds": 363.3184518814087,
+    "stdout_sha256": "e920bd3c8358d73e13cb2e7f9bb9a87d27035221209780ab1e6a4ca7e9e97bd7",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-14-validation",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.2670571804046631,
+    "stdout_sha256": "ec7bd5b961150656aa153317a8e7c14200191e967b742f96597f0e6d351ff013",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-15-vectors",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 2.82938814163208,
+    "stdout_sha256": "be84615c4962983992ae5316cd721684060ec7eaf5ed43751638115c7faf077d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-16-book",
+    "passed": 7,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.06611442565917969,
+    "stdout_sha256": "f37a1a4c96f96f82700028e1fa1350eb85fca07475b6afa0d3ca8aae1aec9da1",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-17-http",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 5.534501791000366,
+    "stdout_sha256": "b736f21f3ce2bd5875fc0721b99a45242be91794fbd84fa9c404fc511fa37f20",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-18-lifecycle",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.06630110740661621,
+    "stdout_sha256": "d6d47421db0a88fc96a6702d0a52cb3f0495526b4bfbc7a2d77d968c12011af0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-19-market",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.16670775413513184,
+    "stdout_sha256": "659874fdf67fc62c4b39172baaecbb4512cb788823f1e3647de9f898e530e7f3",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-20-pm_feeds",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.26651477813720703,
+    "stdout_sha256": "111162b0d843b0248746a796f031140ae4db42803a4e2f9ed5eff64b5984c770",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-21-reference",
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.03393983840942383,
+    "stdout_sha256": "e9e087a3d9521b73a96860ca98c4968cd08935f44b92be5b387b88234b4df0ab",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-22-cut",
+    "passed": 7,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.3165590763092041,
+    "stdout_sha256": "18a994d424c005bc91354522390c536dab091e916476e749c3b83d700f12afce",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-23-journal",
+    "passed": 61,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 8.190285205841064,
+    "stdout_sha256": "f7e8c63e10e4557287c82a5be17b14daec917f5724b92601c44f6974abe68782",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-24-order_segments",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 56.604771852493286,
+    "stdout_sha256": "0f40b56da4500006f3e2671d226992d2d0196157bd54fdf6c2bd781081ebe482",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-25-order_segments_kill",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.9693734645843506,
+    "stdout_sha256": "7b49c7817ae73be9f2d5148e0a9a7ad95a7500bdb3ca5b3d7699062e0f34c223",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-26-pm_journal",
+    "passed": 25,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 2.6219820976257324,
+    "stdout_sha256": "21ea026615c3cff18f833436d55c398d2caf193360c36f1b4ce3a9350396006a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-27-process",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.06675505638122559,
+    "stdout_sha256": "2f5bd7fa6d1b7157c46c05d8e8d4583c984d420c95538abc1df11ae450e36265",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-28-segmented_kill",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.5672881603240967,
+    "stdout_sha256": "057e0ff8d149394ac430df05305ec99dae8381422089631e72bc8e08279a3764",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-29-stop",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.11615419387817383,
+    "stdout_sha256": "66369e0c9c4f92bc5e1953d88d5120b376fd4e6fb4f7c3c97ff208219cc1b4c8",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-30-torn_kill",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 1,
+    "elapsed_seconds": 1.1700022220611572,
+    "stdout_sha256": "bcfb1ee81bab6284e70e93907f9e373ddfa781b6a0ab8100e5220353f0049d30",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-31-conversion",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.017865657806396484,
+    "stdout_sha256": "ab837816968ee3898c398d1aaba43518552139352d0b6564ddd5bbf0c90b9cad",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-32-execution_change",
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018077850341796875,
+    "stdout_sha256": "c2ffe1b63803e1c40e9632cce48c9fd43afd2f8bf86d852cb0ca8974a4835588",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-33-execution_identity",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.0178983211517334,
+    "stdout_sha256": "57368b165811bdb32d1c0e31e9ac00a688f44a861fea2e592c12b458f1619b9b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-34-inventory_history",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.03391838073730469,
+    "stdout_sha256": "db2f4e506169fcb2aa9c0f33469c38b77185fc37fa3d9d7d4cc4e8152cf14c02",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-35-ledger",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.017885923385620117,
+    "stdout_sha256": "a29e34dfe9be213081d27dff8fa470e0cb14f0ad73326bf1f454d796d606b5ea",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-36-pm_ledger",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01796865463256836,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-37-portfolio",
+    "passed": 12,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.0340726375579834,
+    "stdout_sha256": "e414c4fb5873342c4f8b461a6a38d894e9fb471aa93cb08e3feb0223eb5fc20e",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-38-settlement",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018339872360229492,
+    "stdout_sha256": "4b8aeaacb7b0559810578589d3722717c3f581d299cbdb19934628c665342d5c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-39-terminal_history",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.034281253814697266,
+    "stdout_sha256": "31cca359813aad29b5b3a1b8270b43ab8932b63aa2162ab100a779a84538a25d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-40-held",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 41.82920789718628,
+    "stdout_sha256": "74a196985b47f510d8e1af0910dc384f1f135fd2c4869f49f8b4f45512a3ff2d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-41-knobs",
+    "passed": 10,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 1.2200658321380615,
+    "stdout_sha256": "6125c4a4f37175d9b0647fe260b572fea6bc23fd7e7ba2170815aa36c64a6c73",
+    "stderr_sha256": "ea04d82ad16c3a13847c76dfd0b5e9eadd4ca25f1ab4a321d870559b1f748ba7"
+  },
+  {
+    "name": "rust-debug-42-pm-mock-exchange",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.017963647842407227,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-43-pm_mock_exchange",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.034323930740356445,
+    "stdout_sha256": "1ccaf98c2595503bcd4437c7ee0183a311efd26f2bbb998cb1db7e30d3d4bd60",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-44-venue",
+    "passed": 19,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 15.21212363243103,
+    "stdout_sha256": "a55c4103df058b57a63f6270d61da6f6824fea2aa4c48db23cf96ce2606b418b",
+    "stderr_sha256": "df6e33591861a6aaa0973c025dbf95fa86f04ce189d1d50e341c6ae9c354174b"
+  },
+  {
+    "name": "rust-debug-45-market",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018091440200805664,
+    "stdout_sha256": "cbd8d41421dd241ccafeaf50eeb10eee084227cf82cf45fb31850a2d8820aef0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-46-order_owner",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018326759338378906,
+    "stdout_sha256": "d02602c5027a21a8bd636c33a6a751a5b949bd3233eed9c61cf7882e18b32b01",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-47-orders",
+    "passed": 7,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018452167510986328,
+    "stdout_sha256": "4d92733d4092d7913d63caf84647d15bdce80ced919aefdf5c313c73059074fd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-48-pm_oms",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018073320388793945,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-49-sim",
+    "passed": 11,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.21689438819885254,
+    "stdout_sha256": "963bb89bb581bca62dbd50c2f52eb71771849a3f30e15cb394c8efec2f5db77d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-50-strategy",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018445491790771484,
+    "stdout_sha256": "6e8650ad98d501fe0038ef25efe3bf2d19c4f085c3335ffbfce32b97a97f58b9",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-51-strategy_policy",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018163204193115234,
+    "stdout_sha256": "b0daf15c3c6d3cdc42cac35fec26d77798ac7c8d309f4d80118b61790dbd7db6",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-52-pm_reconcile",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018585920333862305,
+    "stdout_sha256": "7329148bd36025ebb179ba7aea64949417086dc0d98abfd59142790d96c521b3",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-53-pm-recorder",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.0183718204498291,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-54-pm_recorder",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.21688342094421387,
+    "stdout_sha256": "e4d10e2da5293a85e5e90bd0092cf9474a83e5cf2acbaba92f7ad036a093c2bd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-55-order",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.019350290298461914,
+    "stdout_sha256": "8fa15cfd3eb873985ed1cad924c2138c961d9a7f37284135e44b99f31d997e6a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-56-pm_risk",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01922297477722168,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-57-reservation",
+    "passed": 7,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018520355224609375,
+    "stdout_sha256": "f3e33f8fe11523ce0d89b174113977ebe61ca3c63c651f2caf82cfd7be7ea135",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-58-pm_sign",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01941657066345215,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-59-book",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.11836767196655273,
+    "stdout_sha256": "532d398def49f70856b5a43c341da74a05774563913ed13088acd68f91d24aab",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-60-pm_types",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018462181091308594,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-61-types",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018590688705444336,
+    "stdout_sha256": "ba7429e3ec081f88e70b2976f36fbcad7a43dd9a794f062715adabb41c81a26c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-62-asset_discovery",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.31801366806030273,
+    "stdout_sha256": "754857923bdf51889c62b9255f2262cf43304bfad5a1e6a6a632baf8a43fc423",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-63-discovery",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.1676015853881836,
+    "stdout_sha256": "b16b14a0c8bdf963c0a7d77e8b05dcee12623321f86cd060235660bb7e6ba862",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-64-discovery_batches",
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 2.1736721992492676,
+    "stdout_sha256": "98948e15b60d5b11e79ff3c174b499f7ca493785f8a65ef9726297239be714bc",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-65-pm_venue",
+    "passed": 31,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.6685025691986084,
+    "stdout_sha256": "b91530bd13253e87b1d8d47ad98cca49e820e463696ab8b2e767fdf54993692b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-66-receipts",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.06711411476135254,
+    "stdout_sha256": "641b7ad56c781b01abd2fbd08fad1f98ed1d90cdf56e3894e80d576af5db22b2",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-67-rpc",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 3.1769533157348633,
+    "stdout_sha256": "640c55ffbdd3ec6b72dff6afd189435a4d9ad0e6978c48a3107fdd34a50d4247",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-68-time",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 2.2238504886627197,
+    "stdout_sha256": "59a4af251ec18c18a5ab4ee72134add6ad295824bd1a2f5911c18af8c19d8b76",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-69-tls",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.06686902046203613,
+    "stdout_sha256": "cdadf0742954a13948df6e32507d0235146c6aeaf991044c3efa3a358b9baca0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-debug-70-trades",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.03475689888000488,
+    "stdout_sha256": "3ef91a7b3402ad0fcb57bf9c44c9cdce70ff0ee6e346bda1636d1d6dc326b756",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-00-intervals",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018888473510742188,
+    "stdout_sha256": "4275611b9ed5311d0f4fd11b63f672a1cb2604ffbc1837a8b181e784e28d0b39",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-01-pm_clock",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018795251846313477,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-02-classify",
+    "passed": 23,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.11729979515075684,
+    "stdout_sha256": "6df0be84b8c3aad9fb536c65387b32f05810cb5b58a9f52a5a3e795a21804179",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-03-classify_matrix",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018606901168823242,
+    "stdout_sha256": "75e42bcded516b4da4812cf513376c6eb27e936df25dfbca0f2548fa6e3c5677",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-04-classify_reference",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.21755504608154297,
+    "stdout_sha256": "5039195fc66d6411760a3ed777ba7dc4ecdeda73814d9625d8fc949083eb3bf9",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-05-codec",
+    "passed": 10,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.16734719276428223,
+    "stdout_sha256": "e48b04e985b968d20d5b961c624b2aa03c7201cb591bec999b1bf8c642b41304",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-06-frame_harness",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 1,
+    "elapsed_seconds": 0.16754961013793945,
+    "stdout_sha256": "14cb135a4718746c1ac9940f5c2bcb2cbbc9a7f21f93a999ee2633e4d977d8b4",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-07-pm_codec",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018718957901000977,
+    "stdout_sha256": "b6d525bae64aee8b3c3743e287d7ebb9bd6e725d1b28fb73ab137c270f649059",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-08-sha256",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.011065244674682617,
+    "stdout_sha256": "90114019f8420d0d58c2ff04e8f280cdfae149b6ee4c3d326cf741a8d881a20a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-09-pm-ctl",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018917560577392578,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-10-pm_ctl",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.018919944763183594,
+    "stdout_sha256": "7aaa45163447ec5b7f971ceba9bf0e070e7f1a3baca3113af139d5862bdc943b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-11-crash",
+    "passed": 73,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 55.89605903625488,
+    "stdout_sha256": "6dab0db78330012d39733c9b3b211c0cb109005d38d355e7015fe4193f3dc10a",
+    "stderr_sha256": "6faa6dfa78bfc0d96078f60a18d407c62ef0f7af3618a1b732f29e91f4cb7fa9"
+  },
+  {
+    "name": "rust-release-12-pm-engine",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.0036284923553466797,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-13-pm_engine",
+    "passed": 247,
+    "failed": 0,
+    "ignored": 11,
+    "elapsed_seconds": 83.89541029930115,
+    "stdout_sha256": "52fd6e9070185e1c3435e445f2d6ad10dd986cc3d70068bed60e3bf78659a17d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-14-validation",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.11807560920715332,
+    "stdout_sha256": "f803256a8e94a0825a8ffce9cde6e97f2ea94443af18be76d0c71a91867c81a2",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-15-vectors",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.1800985336303711,
+    "stdout_sha256": "da071540f937a04bc3b545e76393b4a5950ba767241c8d82110198aba5b5bdeb",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-16-book",
+    "passed": 7,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.03521227836608887,
+    "stdout_sha256": "3ad066de78565993d710c96298d70b4541cfc670e6f69ebdc555546af764ac07",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-17-http",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 5.482856273651123,
+    "stdout_sha256": "59c856db6dfa5b805e561a0f55cbd8262693965f3d1a3cef5103130995497109",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-18-lifecycle",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.0351407527923584,
+    "stdout_sha256": "8dd9dcb3e81c84467f729b9cf10e808ade0bd2de1583f619e2f423192e3b4a88",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-19-market",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.03515505790710449,
+    "stdout_sha256": "e8e859708e9621d6c8740cb798e51e228bc2c07e6a1242de0b9560b1009790fd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-20-pm_feeds",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.1709606647491455,
+    "stdout_sha256": "96c3c4b8bc1fcf830e452ea4410cd04ac41bbe43493ba1ccec30312de2704870",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-21-reference",
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.005037784576416016,
+    "stdout_sha256": "9f82d47eb13d2dd6b9e2f5ffedc7fd595ca35c7d9fe55452c83b85894ed7737b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-22-cut",
+    "passed": 7,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.31810855865478516,
+    "stdout_sha256": "8f14f2b354a231daea1142e5c618d3ca0b23746d8c22f733f20058f8e31c8775",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-23-journal",
+    "passed": 61,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 3.5272181034088135,
+    "stdout_sha256": "9139f62803ff678835cce36824c6cfa2809374973b72e1bfa958a3fd65c1a100",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-24-order_segments",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 6.297343492507935,
+    "stdout_sha256": "7e7c947aae10999aef1954ca62c2145f9a1c9f77bc42cbf29f651b4dfafc75b8",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-25-order_segments_kill",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.9197864532470703,
+    "stdout_sha256": "b995ab87d77576d0fb083070740ebd91567937d9d083411d8c00747d0961d5e5",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-26-pm_journal",
+    "passed": 25,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 2.423859119415283,
+    "stdout_sha256": "dd8c6a98528e5feb096fd074331e838134467808e7eafc45db470820bf3474ab",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-27-process",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.06790494918823242,
+    "stdout_sha256": "2ca14710fae9a92f60390e379b17244b3deb6f8ac715262bb9bfc97c0f4bccaf",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-28-segmented_kill",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.5693323612213135,
+    "stdout_sha256": "057e0ff8d149394ac430df05305ec99dae8381422089631e72bc8e08279a3764",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-29-stop",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.11877179145812988,
+    "stdout_sha256": "66369e0c9c4f92bc5e1953d88d5120b376fd4e6fb4f7c3c97ff208219cc1b4c8",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-30-torn_kill",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 1,
+    "elapsed_seconds": 1.121525764465332,
+    "stdout_sha256": "fd2b955d5308f1c2c623fba8d348e9cad2d52ae2c05dab220b7d060b7893e58d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-31-conversion",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01954960823059082,
+    "stdout_sha256": "ab837816968ee3898c398d1aaba43518552139352d0b6564ddd5bbf0c90b9cad",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-32-execution_change",
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.019562244415283203,
+    "stdout_sha256": "c2ffe1b63803e1c40e9632cce48c9fd43afd2f8bf86d852cb0ca8974a4835588",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-33-execution_identity",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.019226551055908203,
+    "stdout_sha256": "57368b165811bdb32d1c0e31e9ac00a688f44a861fea2e592c12b458f1619b9b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-34-inventory_history",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01952815055847168,
+    "stdout_sha256": "8133ed4463a6c27792dbb6292af6b4244be4a567621bf906cb86178ef909e174",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-35-ledger",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.019595861434936523,
+    "stdout_sha256": "a29e34dfe9be213081d27dff8fa470e0cb14f0ad73326bf1f454d796d606b5ea",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-36-pm_ledger",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.019733667373657227,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-37-portfolio",
+    "passed": 12,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.019428253173828125,
+    "stdout_sha256": "78093c3f2badd9bc386a7858df3cb6f8ae49d0e2433d9fbcc62396800d956514",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-38-settlement",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.020116090774536133,
+    "stdout_sha256": "4b8aeaacb7b0559810578589d3722717c3f581d299cbdb19934628c665342d5c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-39-terminal_history",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01982593536376953,
+    "stdout_sha256": "a87e8e9470d8fd180745956ad0fef5d495d85a66aca6ef9e9cac5050b7a559f4",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-40-held",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 10.244838237762451,
+    "stdout_sha256": "a9c8bf40d3d14052bfca10b53ababdb9bd76f7d784a6029b40b5ce4f0bbc2d9d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-41-knobs",
+    "passed": 10,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 1.1710288524627686,
+    "stdout_sha256": "ef2c450a52dcd54ab38631e8b90108d861f3216a0f3503507a76dcce844125cb",
+    "stderr_sha256": "ea04d82ad16c3a13847c76dfd0b5e9eadd4ca25f1ab4a321d870559b1f748ba7"
+  },
+  {
+    "name": "rust-release-42-pm-mock-exchange",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.02137613296508789,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-43-pm_mock_exchange",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.02083277702331543,
+    "stdout_sha256": "571c8edefcb07a010bc9c2baa5d294d612918a9e14d95162407f240ea49d0635",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-44-venue",
+    "passed": 19,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 7.588090419769287,
+    "stdout_sha256": "584cb01f62a93c71d0c438374965b978a8cb1736678223b128dc8066770ffbfd",
+    "stderr_sha256": "6a4136d30adb8f386c647ee89d383cd24aeb446b3a1c85d4d09d1324402dbcc9"
+  },
+  {
+    "name": "rust-release-45-market",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.019873380661010742,
+    "stdout_sha256": "cbd8d41421dd241ccafeaf50eeb10eee084227cf82cf45fb31850a2d8820aef0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-46-order_owner",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.020071744918823242,
+    "stdout_sha256": "d02602c5027a21a8bd636c33a6a751a5b949bd3233eed9c61cf7882e18b32b01",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-47-orders",
+    "passed": 7,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.012896537780761719,
+    "stdout_sha256": "4d92733d4092d7913d63caf84647d15bdce80ced919aefdf5c313c73059074fd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-48-pm_oms",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01987457275390625,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-49-sim",
+    "passed": 11,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.07142496109008789,
+    "stdout_sha256": "4448f42f9a0649957cd520c14161bdef20a1099590bf3b0f15161a94da5abf15",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-50-strategy",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.021776914596557617,
+    "stdout_sha256": "6e8650ad98d501fe0038ef25efe3bf2d19c4f085c3335ffbfce32b97a97f58b9",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-51-strategy_policy",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01994800567626953,
+    "stdout_sha256": "b0daf15c3c6d3cdc42cac35fec26d77798ac7c8d309f4d80118b61790dbd7db6",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-52-pm_reconcile",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.020423412322998047,
+    "stdout_sha256": "7329148bd36025ebb179ba7aea64949417086dc0d98abfd59142790d96c521b3",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-53-pm-recorder",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.023652076721191406,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-54-pm_recorder",
+    "passed": 5,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.1694178581237793,
+    "stdout_sha256": "9aefa8de314dd513228e3fa0819cc7fd56b00673a9b3a4b65011740e6b1e6693",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-55-order",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.020728111267089844,
+    "stdout_sha256": "8fa15cfd3eb873985ed1cad924c2138c961d9a7f37284135e44b99f31d997e6a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-56-pm_risk",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01215219497680664,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-57-reservation",
+    "passed": 7,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.020219087600708008,
+    "stdout_sha256": "f3e33f8fe11523ce0d89b174113977ebe61ca3c63c651f2caf82cfd7be7ea135",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-58-pm_sign",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.011985063552856445,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-59-book",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.036538124084472656,
+    "stdout_sha256": "b8dbce1cdc0cb787eb367ae67b05abce90bea60ea5b6b999c998b1f23886256f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-60-pm_types",
+    "passed": 0,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01230311393737793,
+    "stdout_sha256": "df166913f47ff1f04202cae9b31df67ed272d692d99a0023a8117dc3029100dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-61-types",
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.01275181770324707,
+    "stdout_sha256": "ba7429e3ec081f88e70b2976f36fbcad7a43dd9a794f062715adabb41c81a26c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-62-asset_discovery",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.17007923126220703,
+    "stdout_sha256": "b327bdfa9d18dcebd76982e0eefdd18f2f1ab03cd1bd146006434e9982a1df4f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-63-discovery",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.1190042495727539,
+    "stdout_sha256": "5edb5b471a06626a7206f40ea2f380dad013af9797d0e86b310beb6bae026036",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-64-discovery_batches",
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.3695957660675049,
+    "stdout_sha256": "69bd2994cc52c6f098f36ad79fd8f29a9e5abf78d282fac3960a3c8b550077c1",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-65-pm_venue",
+    "passed": 31,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.16892313957214355,
+    "stdout_sha256": "0236438850293d52bc8976ad22e2b29b86e624cee1e4bac49f129390ae05f500",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-66-receipts",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.024105310440063477,
+    "stdout_sha256": "66ebac392e03476779161591ad5052b509b30a8d20da5705ba16b9b82d64583d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-67-rpc",
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 3.127150297164917,
+    "stdout_sha256": "5b139a48eec0d2bdce138346e4a04a33fc724bac3b0b8a74ccbfd277720289ec",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-68-time",
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 2.1743276119232178,
+    "stdout_sha256": "53751b0bee7d1069ec15776a895fae4cbbff511f0c656373a953ffc4bfbbafa0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-69-tls",
+    "passed": 1,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.03717350959777832,
+    "stdout_sha256": "69b2186bacf74fbcaae6e97f304c604a2dcae4458d4c75c2a0fbd359c6e7ddc7",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "rust-release-70-trades",
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "elapsed_seconds": 0.02100849151611328,
+    "stdout_sha256": "ad054ba29704ef5d80b53b5ae454359a7ca00cf25932969bf876f972b4fdc22b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

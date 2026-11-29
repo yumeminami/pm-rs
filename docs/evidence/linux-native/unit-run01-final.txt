@@ -1,0 +1,11 @@
+MainPID=0
+Result=exit-code
+ExecMainStartTimestamp=Sun 2026-11-29 14:47:08 UTC
+ExecMainExitTimestamp=Sun 2026-11-29 14:55:49 UTC
+ExecMainStatus=1
+ControlGroup=
+MemoryPeak=400883712
+CPUUsageNSec=399066794000
+Id=pm-rs-native-226483e.service
+ActiveState=failed
+SubState=failed

@@ -1,0 +1,27 @@
+{
+  "live": false,
+  "calls": {
+    "post": 1,
+    "get": 4,
+    "delete": 1
+  },
+  "sessions": 3,
+  "cross_process_write_fence": true,
+  "cash_micros": 10000000,
+  "held": 0,
+  "stop_exit": 78,
+  "binaries": {
+    "pm-engine": {
+      "bytes": 38948544,
+      "sha256": "96b54e130fb26d66aaea09c2ea82f800e7d6781c48be72ce75c00e4cb5096e1a"
+    },
+    "pm-ctl": {
+      "bytes": 2337520,
+      "sha256": "8c1d797b600f1857261592f656bb8e545ac280ea09259d7f52f5523dcda6188a"
+    },
+    "pm-mock-exchange": {
+      "bytes": 1391768,
+      "sha256": "135e9c6022d185402c0c6dd6158d4fcad16ec0c40152fbd275a352f2221b0a55"
+    }
+  }
+}

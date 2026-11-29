@@ -1,0 +1,4 @@
+# Preserve byte-exact command output, including libtest's protocol-line prefix.
+*.stdout -whitespace
+*.stderr -whitespace
+*.log -whitespace

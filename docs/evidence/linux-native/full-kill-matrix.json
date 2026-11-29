@@ -1,0 +1,104 @@
+{
+  "passed": true,
+  "complete": true,
+  "manifest_sha256": "d4f996787a7406418473c247e34d7ff758311849cfcdd53eb9d34d1eb37544e3",
+  "profiles": [
+    {
+      "profile": "debug",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/torn_kill-fbc871aa55929b5a",
+        "--exact",
+        "kill_full_matrix",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+        "--format=terse"
+      ],
+      "complete": true,
+      "binary_sha256": "08b84515b96a406c43ea916daeeb9e99a4624a72930cfaec97dc02f17fa9a44f",
+      "exit_code": 0,
+      "elapsed_seconds": 40.32064155297121,
+      "matrix": [
+        {
+          "size": 64,
+          "per": 10,
+          "kills": 500,
+          "ok": 427,
+          "refused": 0,
+          "violations": 0,
+          "skipped": 73,
+          "dropped": 0
+        },
+        {
+          "size": 4000,
+          "per": 50,
+          "kills": 300,
+          "ok": 263,
+          "refused": 0,
+          "violations": 0,
+          "skipped": 37,
+          "dropped": 1
+        },
+        {
+          "size": 300000,
+          "per": 10,
+          "kills": 300,
+          "ok": 277,
+          "refused": 0,
+          "violations": 0,
+          "skipped": 23,
+          "dropped": 2
+        }
+      ]
+    },
+    {
+      "profile": "release",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/torn_kill-00d81be2cdfa01e4",
+        "--exact",
+        "kill_full_matrix",
+        "--ignored",
+        "--nocapture",
+        "--test-threads=1",
+        "--format=terse"
+      ],
+      "complete": true,
+      "binary_sha256": "26cb653ae1853e435656b2e0968c4dc39334cf21f565154eb78f95e6327ca435",
+      "exit_code": 0,
+      "elapsed_seconds": 61.31374718999723,
+      "matrix": [
+        {
+          "size": 64,
+          "per": 10,
+          "kills": 500,
+          "ok": 421,
+          "refused": 0,
+          "violations": 0,
+          "skipped": 79,
+          "dropped": 0
+        },
+        {
+          "size": 4000,
+          "per": 50,
+          "kills": 300,
+          "ok": 267,
+          "refused": 0,
+          "violations": 0,
+          "skipped": 33,
+          "dropped": 4
+        },
+        {
+          "size": 300000,
+          "per": 10,
+          "kills": 300,
+          "ok": 279,
+          "refused": 0,
+          "violations": 0,
+          "skipped": 21,
+          "dropped": 9
+        }
+      ]
+    }
+  ],
+  "real_orders": false
+}

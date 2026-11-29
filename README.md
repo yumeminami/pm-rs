@@ -98,6 +98,11 @@ Its bounded segmented files support strict read-only verification/export;
 The [bounded capture replay adapter](docs/CAPTURE_REPLAY.md) preserves recorded
 availability and source fences while feeding the same shared account and Python
 audit. Qualified real reference input and independent fill calibration remain open.
+The [native Linux acceptance](docs/evidence/linux-native/README.md) now verifies
+both profiles under resource limits, reproduces the frozen macOS account state,
+and exercises recorder/control/stream recovery plus a separate full SIGKILL matrix.
+Packaged replay works without Git, and crash-test protocol output is stable under
+one CPU. Production supervision and sustained qualification remain open.
 Long-duration operation,
 execution calibration and live qualification remain incomplete.
 Authenticated execution, manual paper and paired paper now use the same

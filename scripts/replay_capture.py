@@ -13,6 +13,19 @@ from capture_projection import admission, catalog, project, require, sha256
 from compare_paired_audit import compare
 
 
+def source_revision():
+    root = Path(__file__).resolve().parents[1]
+    def git(*arguments):
+        result = subprocess.run(['git','-C',str(root),*arguments],capture_output=True,text=True,timeout=10)
+        return result.stdout.strip() if result.returncode == 0 else None
+    try:
+        top = git('rev-parse','--show-toplevel')
+        revision = git('rev-parse','HEAD') if top and Path(top).resolve() == root else None
+    except (OSError, subprocess.TimeoutExpired):
+        revision = None
+    return dict(base_commit=revision,source_revision_mode='git_checkout' if revision else 'unavailable_in_package')
+
+
 def run(capture, output, recorder, engine, parameters, cash_micros, diagnostic):
     capture, output = capture.resolve(), output.resolve()
     require(capture != output and capture not in output.parents, 'output must be outside capture')
@@ -25,7 +38,7 @@ def run(capture, output, recorder, engine, parameters, cash_micros, diagnostic):
         require(result.returncode == 0, f'{args[0]} failed: {result.stderr[-2000:]}')
         return json.loads(result.stdout)
     started = time.monotonic()
-    provenance = dict(base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
+    provenance = dict(**source_revision(),
         recorder_sha256=sha256(recorder), engine_sha256=sha256(engine),
         parameters_sha256=sha256(parameters), scripts_sha256={name:sha256(Path(__file__).with_name(name))
             for name in ('replay_capture.py','capture_projection.py','compare_paired_audit.py')},

@@ -29,6 +29,13 @@ projection, each input's original capture ordinal, account/journal, replay audit
 and Python comparison. No network or credentials are used during replay. The
 recorder and engine binaries must remain unchanged during the command.
 
+Source provenance is resolved from this script's repository root, independently
+of the caller's working directory. Extracted packages without `.git` report
+`base_commit: null` and `source_revision_mode: unavailable_in_package`; they can
+still replay. Preserve the independently verified package manifest to identify
+their source revision. An unrelated caller/parent checkout is never used as the
+package's revision. Script and binary SHA-256 values remain in every result.
+
 ## Timing and coverage conventions
 
 Capture ordinal controls availability; events are never sorted by source time.

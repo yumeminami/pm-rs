@@ -103,9 +103,17 @@ fn child_check() {
 )]
 fn child(name: &str, dir: &common::Dir) -> std::process::Command {
     let mut cmd = std::process::Command::new(env::current_exe().unwrap());
-    cmd.args(["--exact", name, "--nocapture"])
-        .env(DIR, &dir.0)
-        .env("PM_JOURNAL_KILL_RUN", "7");
+    // The serial pretty harness prefixes the first protocol line with the test
+    // name. Terse output preserves whole ACK/CHECK lines even under one CPU.
+    cmd.args([
+        "--exact",
+        name,
+        "--nocapture",
+        "--test-threads=1",
+        "--format=terse",
+    ])
+    .env(DIR, &dir.0)
+    .env("PM_JOURNAL_KILL_RUN", "7");
     cmd
 }
 
@@ -160,10 +168,12 @@ fn matrix(rounds: [usize; 3]) {
             let check = child("child_check", &d).output().unwrap();
             assert!(check.status.success(), "{check:?}");
             let stdout = String::from_utf8(check.stdout).unwrap();
-            let result = stdout
-                .lines()
-                .find_map(|s| s.strip_prefix("CHECK "))
-                .unwrap();
+            let result = stdout.lines().find_map(|s| s.strip_prefix("CHECK "));
+            assert!(
+                result.is_some(),
+                "child checker omitted CHECK line: {stdout:?}"
+            );
+            let result = result.unwrap();
             let fields: Vec<_> = result.split_whitespace().collect();
             match fields.as_slice() {
                 ["ok", last, walked, len, offset, end, "[]", drop_flag @ ("dropped_torn=true" | "dropped_torn=false")]

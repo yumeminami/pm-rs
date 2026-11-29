@@ -1,0 +1,9 @@
+MainPID=864867
+MemoryCurrent=101806080
+Id=polybot-manager.service
+ActiveState=active
+
+MainPID=864874
+MemoryCurrent=50839552
+Id=polybot-clrecord.service
+ActiveState=active

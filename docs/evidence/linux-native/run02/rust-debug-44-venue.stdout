@@ -1,0 +1,31 @@
+
+running 19 tests
+test acknowledged_posts_survive_sigkill ... ok
+test book_and_posts_ignore_intent ... ok
+test durable_order_lifecycle_and_request_log ... ok
+test failed_attempt_prevents_post ... ok
+test failed_outcome_append_prevents_acknowledgement ... ok
+test framed_requests_reload_and_failed_snapshot ... ok
+test idle_client_expires ... ok
+test init_refuses_corrupt_snapshot ... ok
+test market_uses_condition_id_when_omitted_and_preserves_explicit_value ... ok
+test official_buy_outcome_at_status_line ... ok
+test sell_economics_and_envelope_survive_restart ... ok
+test short_body_expires ... ok
+test slow_list_reader_expires ... ok
+test snapshot_error_exits_after_500 ... ok
+test snapshot_rejects_corruption_and_lost_state ... ok
+test state_has_one_serving_process ... ok
+test trace_mock_fsync ... 
+running 1 test
+test trace_mock_fsync ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.06s
+
+ATT FLOG WTMP FTMP REN FDIR WTMP FTMP REN FDIR OUT FLOG SEND ATT FLOG WTMP FTMP REN FDIR OUT FLOG SEND
+ok
+test trickling_headers_cannot_extend_the_deadline ... ok
+test zero_timeout_refuses_startup ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.17s
+

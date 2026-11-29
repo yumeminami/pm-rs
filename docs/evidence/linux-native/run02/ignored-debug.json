@@ -1,0 +1,54 @@
+[
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::automation_commands::tests::budget_tests::automatic_budget_process_fixture ... ignored, external SIGKILL matrix supplies its directory and operation"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::automation_commands::tests::cost_tests::cost_release_process_fixture ... ignored, external SIGKILL matrix supplies directory and operation"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::automation_commands::tests::history_tests::executions::authenticated_owner_exceeds_4096_receipts_and_replays_exactly ... ignored, explicit 4128-receipt owner capacity/recovery run; not continuous service"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::automation_commands::tests::history_tests::executions::execution_service_seed ... ignored, explicit seeded-account fixture for the independent continuous-service check"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::automation_commands::tests::market_history_tests::market_history_crosses_original_instrument_capacity ... ignored, isolated 132-window capacity and replay acceptance"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::automation_commands::tests::market_history_tests::market_history_process_fixture ... ignored, external SIGKILL matrix supplies directory and operation"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::automation_commands::tests::parameter_tests::automatic_parameters_process_fixture ... ignored, external SIGKILL matrix supplies its directory and operation"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::automation_commands::tests::redemption_tests::redemption_work_process_fixture ... ignored, process oracle supplies its own directory and operation"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline ... ignored, 512-order HTTP admission/deadline measurement runs in isolation in both profiles"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::maintenance::tests::commits::discovery_batch_process_fixture ... ignored, independent process oracle supplies directory and mode"
+  },
+  {
+    "executable": "rust-debug-13-pm_engine",
+    "test": "test engine::tests::redemptions::generate_redemption_seed ... ignored, independent process fixture supplies directory and loopback providers"
+  },
+  {
+    "executable": "rust-debug-30-torn_kill",
+    "test": "test kill_full_matrix ... ignored"
+  },
+  {
+    "executable": "rust-debug-06-frame_harness",
+    "test": "test random_differential_full ... ignored, opt-in 600k-decode random loop; run with --ignored"
+  }
+]

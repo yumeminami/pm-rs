@@ -1,0 +1,14 @@
+[
+  {
+    "profile": "debug",
+    "exit_code": 0,
+    "elapsed_seconds": 1.267061086022295,
+    "binary_sha256": "08b84515b96a406c43ea916daeeb9e99a4624a72930cfaec97dc02f17fa9a44f"
+  },
+  {
+    "profile": "release",
+    "exit_code": 0,
+    "elapsed_seconds": 1.0666401570197195,
+    "binary_sha256": "26cb653ae1853e435656b2e0968c4dc39334cf21f565154eb78f95e6327ca435"
+  }
+]

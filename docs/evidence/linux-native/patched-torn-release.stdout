@@ -1,0 +1,12 @@
+
+running 7 tests
+test child_check ... ok
+test child_writer ... ok
+test crash_between_auto_cut_steps ... ok
+test kill_full_matrix ... ignored
+test kill_smoke ... ok
+test placement_hold_survives_sigkill_after_truncate ... ok
+test second_tear_crash_keeps_original_hold ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.06s
+

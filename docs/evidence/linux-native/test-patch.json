@@ -1,0 +1,30 @@
+{
+  "parent_manifest_sha256": "b63e28c1c9bcd40193cf2fd41f70dffd97a108c2f61b2a160acd3f7253cb66cd",
+  "manifest_sha256": "d4f996787a7406418473c247e34d7ff758311849cfcdd53eb9d34d1eb37544e3",
+  "archive": {
+    "bytes": 1521063,
+    "sha256": "29fda0dafa7c9e245fbe5b1e77cbff8899098f1c6c5040ed206019a862f86b9d"
+  },
+  "files": {
+    "target/x86_64-unknown-linux-gnu/debug/deps/torn_kill-fbc871aa55929b5a": {
+      "bytes": 2356704,
+      "sha256": "08b84515b96a406c43ea916daeeb9e99a4624a72930cfaec97dc02f17fa9a44f"
+    },
+    "target/x86_64-unknown-linux-gnu/release/deps/torn_kill-00d81be2cdfa01e4": {
+      "bytes": 1377824,
+      "sha256": "26cb653ae1853e435656b2e0968c4dc39334cf21f565154eb78f95e6327ca435"
+    },
+    "source/crates/pm-journal/tests/torn_kill.rs": {
+      "bytes": 11421,
+      "sha256": "64488eee3585e7b5848fe805534d0a4c7f2f4968cc6fe64357cfd12213659f49"
+    },
+    "source/docs/LINUX_ACCEPTANCE_DESIGN.md": {
+      "bytes": 4759,
+      "sha256": "39d96dd163813c8dc7ae9b42d43934709a286a64f4ceca68a833c6d1a76284f7"
+    },
+    "bundle-manifest.json": {
+      "bytes": 432033,
+      "sha256": "d4f996787a7406418473c247e34d7ff758311849cfcdd53eb9d34d1eb37544e3"
+    }
+  }
+}

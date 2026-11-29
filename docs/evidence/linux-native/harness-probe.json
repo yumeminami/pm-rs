@@ -1,0 +1,25 @@
+{
+  "writer_prefix": [
+    "\n",
+    "running 1 test\n",
+    "test child_writer ... ACK 11\n"
+  ],
+  "results": [
+    {
+      "arguments": [],
+      "exit_code": 0,
+      "stdout": "\nrunning 1 test\ntest child_check ... CHECK ok 11 11 1255 1255 1255 [] dropped_torn=false\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s\n\n",
+      "stderr": "",
+      "protocol_line_found": false
+    },
+    {
+      "arguments": [
+        "--format=terse"
+      ],
+      "exit_code": 0,
+      "stdout": "\nrunning 1 test\nCHECK ok 11 11 1255 1255 1255 [] dropped_torn=false\n.\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s\n\n",
+      "stderr": "",
+      "protocol_line_found": true
+    }
+  ]
+}

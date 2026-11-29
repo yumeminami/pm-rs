@@ -20,7 +20,7 @@ repository are our implementation baseline, not FVM's private source code.
 | Maker and taker execution | Authenticated V3 automatic budget FOK and paired cash-budget simulation; pinned SDK amounts/signatures, improved-price accounting, durable taken state and crash recovery | Live acceptance and independent fill calibration |
 | Reusable money | Verified fill/redemption, explicit strategy cost release, crash recovery and next-window signatures under a tight cost ceiling | External tool integration and additional required redemption routes |
 | Continuous market operation | Automatic discovery and rollover; authenticated order/execution and opt-in closed-market history; 132-window capacity, commit-boundary crashes and both continuous service profiles | Bounded recovery time, sustained resource measurements and backlog/reconciliation operation |
-| Operations | Durable control/read maintenance; independent bounded continuous recorder; bounded capture-to-strategy adapter with explicit chronology | Qualified reference access and ready real-input evaluation, Linux supervision/metrics, full reconciliation/revival and sustained runs |
+| Operations | Durable control/read maintenance; independent bounded continuous recorder; bounded capture-to-strategy adapter with explicit chronology; native Linux process/recovery acceptance under resource limits | Qualified reference access and ready real-input evaluation, production supervision/metrics, independent emergency shutdown, full reconciliation/revival and sustained runs |
 | FVM-level trading result | Not established | Same input/clock and risk constraints, independent fill calibration and fresh evaluation data |
 
 Implement and validate the remaining capabilities in the existing shared account.
@@ -70,3 +70,14 @@ and corrected recorder queue backpressure. The repeat retained 231,330 entries
 across rollover with zero observed transport gaps or shutdown discards, but still
 reported invalid book observations and had no reference input. Acquisition
 coverage is now measurable; strategy qualification remains unestablished.
+
+The [native Linux acceptance](evidence/linux-native/README.md) now verifies both
+profiles in an isolated unprivileged systemd unit, with the same frozen account
+digest as macOS. Each profile completes 731 Rust tests; a separate 2,200-attempt
+SIGKILL matrix checks 1,934 existing journals without a recovery violation.
+Two portability defects were fixed: packaged replay's dependence on the caller's
+Git directory, and serial libtest output breaking crash-harness message framing.
+Existing Python services remain unchanged. This is bounded synthetic/offline
+acceptance, not deployed trading supervision, sustained operation or FVM-level
+trading qualification. Independent emergency shutdown and reconciliation remain
+implementation work alongside the missing real-input and calibration evidence.

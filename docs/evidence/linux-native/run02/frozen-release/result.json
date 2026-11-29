@@ -1,0 +1,22 @@
+{
+  "status": "compared",
+  "comparison_matches": true,
+  "conformance_status": "compared_ready_inputs",
+  "counts": {
+    "model": 130,
+    "decisions": 130,
+    "policy": 508,
+    "policy_with_fair_value": 372,
+    "policy_with_reservations": 369,
+    "policy_with_inventory": 404,
+    "model_compared": 93,
+    "model_ready": 93
+  },
+  "state_sha256": "d40eb91c9dab2d96f94161c6d7b3b76480f1b0a583f6101a9b1f5746b5b20e3b",
+  "sequence": 130,
+  "elapsed_seconds": 0.90283672203077,
+  "source_payload_sha256": "b522a8a57eeb9741c6e8ea0e207134df0aa83c5e917045520f06fb53fbf50856",
+  "strategy_qualified": false,
+  "fvm_qualified": false,
+  "fill_calibrated": false
+}

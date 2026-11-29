@@ -1,0 +1,8 @@
+
+running 1 test
+RESULT size=64 per=10 kills=500 ok=427 refused=0 violations=0 skipped=73 dropped=0
+RESULT size=4000 per=50 kills=300 ok=263 refused=0 violations=0 skipped=37 dropped=1
+RESULT size=300000 per=10 kills=300 ok=277 refused=0 violations=0 skipped=23 dropped=2
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 40.31s
+

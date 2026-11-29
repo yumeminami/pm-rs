@@ -1,0 +1,15 @@
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.60s
+     Running tests/torn_kill.rs (target/release/deps/torn_kill-f9d7e73efb60f3ea)
+
+running 7 tests
+test child_check ... ok
+test child_writer ... ok
+test crash_between_auto_cut_steps ... ok
+test kill_full_matrix ... ignored
+test kill_smoke ... ok
+test placement_hold_survives_sigkill_after_truncate ... ok
+test second_tear_crash_keeps_original_hold ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.93s
+

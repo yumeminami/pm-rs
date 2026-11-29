@@ -1,0 +1,1993 @@
+{
+  "version": 1,
+  "complete": true,
+  "passed": true,
+  "source_base_commit": "226483e19680b21125f1461f82bf3eecb87bd07b",
+  "bundle_manifest_sha256": "d4f996787a7406418473c247e34d7ff758311849cfcdd53eb9d34d1eb37544e3",
+  "system": "Linux-7.0.0-1014-aws-x86_64-with-glibc2.39",
+  "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+  "uid": 1000,
+  "profiles": [
+    "debug",
+    "release"
+  ],
+  "checks": [
+    {
+      "name": "projection-tests",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/test_capture_projection.py"
+      ],
+      "started_unix": 1795964688.5435772,
+      "complete": true,
+      "pid": 1501014,
+      "exit_code": 0,
+      "elapsed_seconds": 0.1651308536529541
+    },
+    {
+      "name": "frozen-debug",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/replay_capture.py",
+        "fixtures/capture-replay/capture",
+        "--parameters",
+        "fixtures/capture-replay/parameters.json",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/frozen-debug",
+        "--recorder",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-recorder",
+        "--engine",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine",
+        "--diagnostic"
+      ],
+      "started_unix": 1795964688.710276,
+      "complete": true,
+      "pid": 1501015,
+      "exit_code": 0,
+      "elapsed_seconds": 2.775622844696045
+    },
+    {
+      "name": "frozen-release",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/replay_capture.py",
+        "fixtures/capture-replay/capture",
+        "--parameters",
+        "fixtures/capture-replay/parameters.json",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/frozen-release",
+        "--recorder",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-recorder",
+        "--engine",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine",
+        "--diagnostic"
+      ],
+      "started_unix": 1795964691.4867194,
+      "complete": true,
+      "pid": 1501025,
+      "exit_code": 0,
+      "elapsed_seconds": 1.0200541019439697
+    },
+    {
+      "name": "rust-debug-00-intervals",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/intervals-8cbc9dce80c485f1",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964692.5076377,
+      "complete": true,
+      "pid": 1501035,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01763749122619629
+    },
+    {
+      "name": "rust-debug-01-pm_clock",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_clock-c9394901e3342437",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964692.5268636,
+      "complete": true,
+      "pid": 1501039,
+      "exit_code": 0,
+      "elapsed_seconds": 0.017538070678710938
+    },
+    {
+      "name": "rust-debug-02-classify",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/classify-fac06733286fad8b",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964692.5460188,
+      "complete": true,
+      "pid": 1501040,
+      "exit_code": 0,
+      "elapsed_seconds": 2.423722743988037
+    },
+    {
+      "name": "rust-debug-03-classify_matrix",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/classify_matrix-dc3251d1e9e28638",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964694.9713256,
+      "complete": true,
+      "pid": 1501065,
+      "exit_code": 0,
+      "elapsed_seconds": 0.033284902572631836
+    },
+    {
+      "name": "rust-debug-04-classify_reference",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/classify_reference-4d2bf2a031287cb5",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964695.0063162,
+      "complete": true,
+      "pid": 1501067,
+      "exit_code": 0,
+      "elapsed_seconds": 3.5747408866882324
+    },
+    {
+      "name": "rust-debug-05-codec",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/codec-ff29c9eb9a45daa9",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964698.582967,
+      "complete": true,
+      "pid": 1501069,
+      "exit_code": 0,
+      "elapsed_seconds": 1.9781465530395508
+    },
+    {
+      "name": "rust-debug-06-frame_harness",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/frame_harness-1944f75a553a0dd2",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964700.563359,
+      "complete": true,
+      "pid": 1501081,
+      "exit_code": 0,
+      "elapsed_seconds": 6.777521848678589
+    },
+    {
+      "name": "rust-debug-07-pm_codec",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_codec-7ce6379be0c0e1ca",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964707.342597,
+      "complete": true,
+      "pid": 1501260,
+      "exit_code": 0,
+      "elapsed_seconds": 0.0338747501373291
+    },
+    {
+      "name": "rust-debug-08-sha256",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/sha256-dddccc5466733723",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964707.3784857,
+      "complete": true,
+      "pid": 1501263,
+      "exit_code": 0,
+      "elapsed_seconds": 0.11672663688659668
+    },
+    {
+      "name": "rust-debug-09-pm-ctl",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_ctl-f2e62755b1d7b400",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964707.4971642,
+      "complete": true,
+      "pid": 1501265,
+      "exit_code": 0,
+      "elapsed_seconds": 0.017706871032714844
+    },
+    {
+      "name": "rust-debug-10-pm_ctl",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_ctl-26935e7d78b16782",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964707.5166087,
+      "complete": true,
+      "pid": 1501266,
+      "exit_code": 0,
+      "elapsed_seconds": 0.03395867347717285
+    },
+    {
+      "name": "rust-debug-11-crash",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/crash-bec57e7f3b4a65e7",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964707.5523646,
+      "complete": true,
+      "pid": 1501269,
+      "exit_code": 0,
+      "elapsed_seconds": 64.2598295211792
+    },
+    {
+      "name": "rust-debug-12-pm-engine",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_engine-c20e5fd5952b75d2",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964771.8140194,
+      "complete": true,
+      "pid": 1503213,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01761770248413086
+    },
+    {
+      "name": "rust-debug-13-pm_engine",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_engine-50d454546490af87",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795964771.8334444,
+      "complete": true,
+      "pid": 1503214,
+      "exit_code": 0,
+      "elapsed_seconds": 363.3184518814087
+    },
+    {
+      "name": "rust-debug-14-validation",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/validation-f0a4d4ed56f5bd0d",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965135.1551573,
+      "complete": true,
+      "pid": 1504770,
+      "exit_code": 0,
+      "elapsed_seconds": 0.2670571804046631
+    },
+    {
+      "name": "rust-debug-15-vectors",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/vectors-2ad7dcec99fa05c5",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965135.4240248,
+      "complete": true,
+      "pid": 1504772,
+      "exit_code": 0,
+      "elapsed_seconds": 2.82938814163208
+    },
+    {
+      "name": "rust-debug-16-book",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/book-90a8818b8672f966",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965138.2552693,
+      "complete": true,
+      "pid": 1504781,
+      "exit_code": 0,
+      "elapsed_seconds": 0.06611442565917969
+    },
+    {
+      "name": "rust-debug-17-http",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/http-587424ea19981079",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965138.3232276,
+      "complete": true,
+      "pid": 1504789,
+      "exit_code": 0,
+      "elapsed_seconds": 5.534501791000366
+    },
+    {
+      "name": "rust-debug-18-lifecycle",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/lifecycle-c79a104c4cfd5ad2",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965143.8596606,
+      "complete": true,
+      "pid": 1504808,
+      "exit_code": 0,
+      "elapsed_seconds": 0.06630110740661621
+    },
+    {
+      "name": "rust-debug-19-market",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/market-d152be9045f4121b",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965143.9281752,
+      "complete": true,
+      "pid": 1504817,
+      "exit_code": 0,
+      "elapsed_seconds": 0.16670775413513184
+    },
+    {
+      "name": "rust-debug-20-pm_feeds",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_feeds-1bb6874b78038def",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965144.0967178,
+      "complete": true,
+      "pid": 1504824,
+      "exit_code": 0,
+      "elapsed_seconds": 0.26651477813720703
+    },
+    {
+      "name": "rust-debug-21-reference",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/reference-d3fc78028116434b",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965144.3652017,
+      "complete": true,
+      "pid": 1504831,
+      "exit_code": 0,
+      "elapsed_seconds": 0.03393983840942383
+    },
+    {
+      "name": "rust-debug-22-cut",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/cut-93ff8344a150fc69",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965144.4010565,
+      "complete": true,
+      "pid": 1504836,
+      "exit_code": 0,
+      "elapsed_seconds": 0.3165590763092041
+    },
+    {
+      "name": "rust-debug-23-journal",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/journal-a72f4ecc10ed8660",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965144.7198253,
+      "complete": true,
+      "pid": 1504844,
+      "exit_code": 0,
+      "elapsed_seconds": 8.190285205841064
+    },
+    {
+      "name": "rust-debug-24-order_segments",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/order_segments-4561c634011dbd19",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965152.912149,
+      "complete": true,
+      "pid": 1504907,
+      "exit_code": 0,
+      "elapsed_seconds": 56.604771852493286
+    },
+    {
+      "name": "rust-debug-25-order_segments_kill",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/order_segments_kill-5707b2fa492a7fd4",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965209.5188556,
+      "complete": true,
+      "pid": 1505152,
+      "exit_code": 0,
+      "elapsed_seconds": 0.9693734645843506
+    },
+    {
+      "name": "rust-debug-26-pm_journal",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_journal-330e3340946d2f87",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965210.490232,
+      "complete": true,
+      "pid": 1505185,
+      "exit_code": 0,
+      "elapsed_seconds": 2.6219820976257324
+    },
+    {
+      "name": "rust-debug-27-process",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/process-161a002f69aa507e",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965213.1143568,
+      "complete": true,
+      "pid": 1505211,
+      "exit_code": 0,
+      "elapsed_seconds": 0.06675505638122559
+    },
+    {
+      "name": "rust-debug-28-segmented_kill",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/segmented_kill-7bfa32ea0120e8ec",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965213.183008,
+      "complete": true,
+      "pid": 1505218,
+      "exit_code": 0,
+      "elapsed_seconds": 0.5672881603240967
+    },
+    {
+      "name": "rust-debug-29-stop",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/stop-336bb45b116d31c7",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965213.7523515,
+      "complete": true,
+      "pid": 1505245,
+      "exit_code": 0,
+      "elapsed_seconds": 0.11615419387817383
+    },
+    {
+      "name": "rust-debug-30-torn_kill",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/torn_kill-fbc871aa55929b5a",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965213.8705938,
+      "complete": true,
+      "pid": 1505251,
+      "exit_code": 0,
+      "elapsed_seconds": 1.1700022220611572
+    },
+    {
+      "name": "rust-debug-31-conversion",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/conversion-db87501d18be6a55",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.0428734,
+      "complete": true,
+      "pid": 1505343,
+      "exit_code": 0,
+      "elapsed_seconds": 0.017865657806396484
+    },
+    {
+      "name": "rust-debug-32-execution_change",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/execution_change-f60101a1c038dc1d",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.0628905,
+      "complete": true,
+      "pid": 1505347,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018077850341796875
+    },
+    {
+      "name": "rust-debug-33-execution_identity",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/execution_identity-6505592ea0feda6f",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.0830786,
+      "complete": true,
+      "pid": 1505352,
+      "exit_code": 0,
+      "elapsed_seconds": 0.0178983211517334
+    },
+    {
+      "name": "rust-debug-34-inventory_history",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/inventory_history-ded30528f7dcde34",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.1030152,
+      "complete": true,
+      "pid": 1505356,
+      "exit_code": 0,
+      "elapsed_seconds": 0.03391838073730469
+    },
+    {
+      "name": "rust-debug-35-ledger",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/ledger-66cbd42718b63e82",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.1389372,
+      "complete": true,
+      "pid": 1505359,
+      "exit_code": 0,
+      "elapsed_seconds": 0.017885923385620117
+    },
+    {
+      "name": "rust-debug-36-pm_ledger",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_ledger-b2eb5fec56370b2f",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.1589007,
+      "complete": true,
+      "pid": 1505363,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01796865463256836
+    },
+    {
+      "name": "rust-debug-37-portfolio",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/portfolio-aed5f445536b9e54",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.1788282,
+      "complete": true,
+      "pid": 1505364,
+      "exit_code": 0,
+      "elapsed_seconds": 0.0340726375579834
+    },
+    {
+      "name": "rust-debug-38-settlement",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/settlement-c7d85aa4959849ad",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.2149467,
+      "complete": true,
+      "pid": 1505377,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018339872360229492
+    },
+    {
+      "name": "rust-debug-39-terminal_history",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/terminal_history-e3ab6945c0b77c9a",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.235333,
+      "complete": true,
+      "pid": 1505386,
+      "exit_code": 0,
+      "elapsed_seconds": 0.034281253814697266
+    },
+    {
+      "name": "rust-debug-40-held",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/held-5e0d319a94d5deda",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965215.2719278,
+      "complete": true,
+      "pid": 1505390,
+      "exit_code": 0,
+      "elapsed_seconds": 41.82920789718628
+    },
+    {
+      "name": "rust-debug-41-knobs",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/knobs-714acdd31a89d6d5",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965257.103875,
+      "complete": true,
+      "pid": 1505869,
+      "exit_code": 0,
+      "elapsed_seconds": 1.2200658321380615
+    },
+    {
+      "name": "rust-debug-42-pm-mock-exchange",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_mock_exchange-f58b81fa95bc9f47",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965258.3261154,
+      "complete": true,
+      "pid": 1505898,
+      "exit_code": 0,
+      "elapsed_seconds": 0.017963647842407227
+    },
+    {
+      "name": "rust-debug-43-pm_mock_exchange",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_mock_exchange-3bfc1b887586fd54",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965258.346397,
+      "complete": true,
+      "pid": 1505899,
+      "exit_code": 0,
+      "elapsed_seconds": 0.034323930740356445
+    },
+    {
+      "name": "rust-debug-44-venue",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/venue-1e5c606b11f8a24f",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965258.3829098,
+      "complete": true,
+      "pid": 1505903,
+      "exit_code": 0,
+      "elapsed_seconds": 15.21212363243103
+    },
+    {
+      "name": "rust-debug-45-market",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/market-8edd7de1fccd73d4",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.597308,
+      "complete": true,
+      "pid": 1506080,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018091440200805664
+    },
+    {
+      "name": "rust-debug-46-order_owner",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/order_owner-4593a75f1a2c6cc8",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.6176307,
+      "complete": true,
+      "pid": 1506084,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018326759338378906
+    },
+    {
+      "name": "rust-debug-47-orders",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/orders-e2b7cb0ec09527ba",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.638025,
+      "complete": true,
+      "pid": 1506091,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018452167510986328
+    },
+    {
+      "name": "rust-debug-48-pm_oms",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_oms-3f5b08abe3211151",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.6588094,
+      "complete": true,
+      "pid": 1506099,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018073320388793945
+    },
+    {
+      "name": "rust-debug-49-sim",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/sim-9dcdf7d7b27ce522",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.6790218,
+      "complete": true,
+      "pid": 1506100,
+      "exit_code": 0,
+      "elapsed_seconds": 0.21689438819885254
+    },
+    {
+      "name": "rust-debug-50-strategy",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/strategy-a35929fe49d41d29",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.898421,
+      "complete": true,
+      "pid": 1506112,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018445491790771484
+    },
+    {
+      "name": "rust-debug-51-strategy_policy",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/strategy_policy-df2445436b3fb4f1",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.9191117,
+      "complete": true,
+      "pid": 1506116,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018163204193115234
+    },
+    {
+      "name": "rust-debug-52-pm_reconcile",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_reconcile-b77de965899a300a",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.9396744,
+      "complete": true,
+      "pid": 1506125,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018585920333862305
+    },
+    {
+      "name": "rust-debug-53-pm-recorder",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_recorder-cf14bfa6d2e25ed1",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.9606206,
+      "complete": true,
+      "pid": 1506132,
+      "exit_code": 0,
+      "elapsed_seconds": 0.0183718204498291
+    },
+    {
+      "name": "rust-debug-54-pm_recorder",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_recorder-ae6517d0263311d6",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965273.9812915,
+      "complete": true,
+      "pid": 1506133,
+      "exit_code": 0,
+      "elapsed_seconds": 0.21688342094421387
+    },
+    {
+      "name": "rust-debug-55-order",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/order-0a7a053061294b03",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.200575,
+      "complete": true,
+      "pid": 1506139,
+      "exit_code": 0,
+      "elapsed_seconds": 0.019350290298461914
+    },
+    {
+      "name": "rust-debug-56-pm_risk",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_risk-5c09fd972697682b",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.2223148,
+      "complete": true,
+      "pid": 1506148,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01922297477722168
+    },
+    {
+      "name": "rust-debug-57-reservation",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/reservation-1104d7ca1967157c",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.2440693,
+      "complete": true,
+      "pid": 1506149,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018520355224609375
+    },
+    {
+      "name": "rust-debug-58-pm_sign",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_sign-4bd5e2ca96d8a718",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.2652209,
+      "complete": true,
+      "pid": 1506157,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01941657066345215
+    },
+    {
+      "name": "rust-debug-59-book",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/book-c56e08369f8d4b53",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.2870748,
+      "complete": true,
+      "pid": 1506158,
+      "exit_code": 0,
+      "elapsed_seconds": 0.11836767196655273
+    },
+    {
+      "name": "rust-debug-60-pm_types",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_types-f8615abcb23a5743",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.408235,
+      "complete": true,
+      "pid": 1506162,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018462181091308594
+    },
+    {
+      "name": "rust-debug-61-types",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/types-810e960851fa4f11",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.429176,
+      "complete": true,
+      "pid": 1506163,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018590688705444336
+    },
+    {
+      "name": "rust-debug-62-asset_discovery",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/asset_discovery-26d1c4219562e3cd",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.4502406,
+      "complete": true,
+      "pid": 1506172,
+      "exit_code": 0,
+      "elapsed_seconds": 0.31801366806030273
+    },
+    {
+      "name": "rust-debug-63-discovery",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/discovery-1c4edf72ab84e43d",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.7714489,
+      "complete": true,
+      "pid": 1506183,
+      "exit_code": 0,
+      "elapsed_seconds": 0.1676015853881836
+    },
+    {
+      "name": "rust-debug-64-discovery_batches",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/discovery_batches-2405de57ed55cff8",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965274.941543,
+      "complete": true,
+      "pid": 1506190,
+      "exit_code": 0,
+      "elapsed_seconds": 2.1736721992492676
+    },
+    {
+      "name": "rust-debug-65-pm_venue",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/pm_venue-6ee6142d2f76b210",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965277.1178074,
+      "complete": true,
+      "pid": 1506204,
+      "exit_code": 0,
+      "elapsed_seconds": 0.6685025691986084
+    },
+    {
+      "name": "rust-debug-66-receipts",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/receipts-0f77c03b1219778e",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965277.7888951,
+      "complete": true,
+      "pid": 1506239,
+      "exit_code": 0,
+      "elapsed_seconds": 0.06711411476135254
+    },
+    {
+      "name": "rust-debug-67-rpc",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/rpc-8f7a50b80fb86773",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965277.8585498,
+      "complete": true,
+      "pid": 1506246,
+      "exit_code": 0,
+      "elapsed_seconds": 3.1769533157348633
+    },
+    {
+      "name": "rust-debug-68-time",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/time-6b606b2c16b1c0c3",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965281.0381107,
+      "complete": true,
+      "pid": 1506255,
+      "exit_code": 0,
+      "elapsed_seconds": 2.2238504886627197
+    },
+    {
+      "name": "rust-debug-69-tls",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/tls-052984ea54a8af7a",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.2647321,
+      "complete": true,
+      "pid": 1506274,
+      "exit_code": 0,
+      "elapsed_seconds": 0.06686902046203613
+    },
+    {
+      "name": "rust-debug-70-trades",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/deps/trades-275060f464aeca6f",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.3341188,
+      "complete": true,
+      "pid": 1506277,
+      "exit_code": 0,
+      "elapsed_seconds": 0.03475689888000488
+    },
+    {
+      "name": "rust-release-00-intervals",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/intervals-4a6cf39b8f3ba820",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.3714721,
+      "complete": true,
+      "pid": 1506284,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018888473510742188
+    },
+    {
+      "name": "rust-release-01-pm_clock",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_clock-db565af5cd567454",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.3930242,
+      "complete": true,
+      "pid": 1506288,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018795251846313477
+    },
+    {
+      "name": "rust-release-02-classify",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/classify-e9fc0e499f2538f5",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.414487,
+      "complete": true,
+      "pid": 1506289,
+      "exit_code": 0,
+      "elapsed_seconds": 0.11729979515075684
+    },
+    {
+      "name": "rust-release-03-classify_matrix",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/classify_matrix-09c71734cdd50bd0",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.534485,
+      "complete": true,
+      "pid": 1506313,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018606901168823242
+    },
+    {
+      "name": "rust-release-04-classify_reference",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/classify_reference-c0a50d06e734ac6e",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.5557399,
+      "complete": true,
+      "pid": 1506315,
+      "exit_code": 0,
+      "elapsed_seconds": 0.21755504608154297
+    },
+    {
+      "name": "rust-release-05-codec",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/codec-139046b76edd5150",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.7759929,
+      "complete": true,
+      "pid": 1506317,
+      "exit_code": 0,
+      "elapsed_seconds": 0.16734719276428223
+    },
+    {
+      "name": "rust-release-06-frame_harness",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/frame_harness-9f8f0ef70b490370",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965283.9460988,
+      "complete": true,
+      "pid": 1506328,
+      "exit_code": 0,
+      "elapsed_seconds": 0.16754961013793945
+    },
+    {
+      "name": "rust-release-07-pm_codec",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_codec-c52f8a4d3e0aa096",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965284.1165156,
+      "complete": true,
+      "pid": 1506332,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018718957901000977
+    },
+    {
+      "name": "rust-release-08-sha256",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/sha256-10040f57dba20769",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965284.137961,
+      "complete": true,
+      "pid": 1506335,
+      "exit_code": 0,
+      "elapsed_seconds": 0.011065244674682617
+    },
+    {
+      "name": "rust-release-09-pm-ctl",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_ctl-26b68df84a94b1c1",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965284.1519117,
+      "complete": true,
+      "pid": 1506337,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018917560577392578
+    },
+    {
+      "name": "rust-release-10-pm_ctl",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_ctl-93e1944499263e66",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965284.173519,
+      "complete": true,
+      "pid": 1506338,
+      "exit_code": 0,
+      "elapsed_seconds": 0.018919944763183594
+    },
+    {
+      "name": "rust-release-11-crash",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/crash-5e873c659250321b",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965284.195531,
+      "complete": true,
+      "pid": 1506341,
+      "exit_code": 0,
+      "elapsed_seconds": 55.89605903625488
+    },
+    {
+      "name": "rust-release-12-pm-engine",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_engine-9bd199e3c6e8ceec",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965340.0945067,
+      "complete": true,
+      "pid": 1508283,
+      "exit_code": 0,
+      "elapsed_seconds": 0.0036284923553466797
+    },
+    {
+      "name": "rust-release-13-pm_engine",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_engine-3fe1264d9a896155",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965340.100692,
+      "complete": true,
+      "pid": 1508284,
+      "exit_code": 0,
+      "elapsed_seconds": 83.89541029930115
+    },
+    {
+      "name": "rust-release-14-validation",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/validation-7bec38e23c9494c4",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965423.9991834,
+      "complete": true,
+      "pid": 1508856,
+      "exit_code": 0,
+      "elapsed_seconds": 0.11807560920715332
+    },
+    {
+      "name": "rust-release-15-vectors",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/vectors-1f4630441b4373ee",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965424.1228788,
+      "complete": true,
+      "pid": 1508861,
+      "exit_code": 0,
+      "elapsed_seconds": 0.1800985336303711
+    },
+    {
+      "name": "rust-release-16-book",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/book-c5c3916e16740307",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965424.3058677,
+      "complete": true,
+      "pid": 1508872,
+      "exit_code": 0,
+      "elapsed_seconds": 0.03521227836608887
+    },
+    {
+      "name": "rust-release-17-http",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/http-bb272b35c4be96f7",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965424.3443384,
+      "complete": true,
+      "pid": 1508880,
+      "exit_code": 0,
+      "elapsed_seconds": 5.482856273651123
+    },
+    {
+      "name": "rust-release-18-lifecycle",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/lifecycle-073f247118fe710a",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965429.830239,
+      "complete": true,
+      "pid": 1509014,
+      "exit_code": 0,
+      "elapsed_seconds": 0.0351407527923584
+    },
+    {
+      "name": "rust-release-19-market",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/market-8693d6fefc2e2838",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965429.8689477,
+      "complete": true,
+      "pid": 1509023,
+      "exit_code": 0,
+      "elapsed_seconds": 0.03515505790710449
+    },
+    {
+      "name": "rust-release-20-pm_feeds",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_feeds-3a40df1daa414eb5",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965429.9081461,
+      "complete": true,
+      "pid": 1509030,
+      "exit_code": 0,
+      "elapsed_seconds": 0.1709606647491455
+    },
+    {
+      "name": "rust-release-21-reference",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/reference-6d94502a0039d0e1",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965430.082528,
+      "complete": true,
+      "pid": 1509037,
+      "exit_code": 0,
+      "elapsed_seconds": 0.005037784576416016
+    },
+    {
+      "name": "rust-release-22-cut",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/cut-16e01fcc4c04f856",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965430.0908976,
+      "complete": true,
+      "pid": 1509042,
+      "exit_code": 0,
+      "elapsed_seconds": 0.31810855865478516
+    },
+    {
+      "name": "rust-release-23-journal",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/journal-3184ef538e086974",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965430.412128,
+      "complete": true,
+      "pid": 1509050,
+      "exit_code": 0,
+      "elapsed_seconds": 3.5272181034088135
+    },
+    {
+      "name": "rust-release-24-order_segments",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/order_segments-54a95bd942716021",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965433.9425852,
+      "complete": true,
+      "pid": 1509112,
+      "exit_code": 0,
+      "elapsed_seconds": 6.297343492507935
+    },
+    {
+      "name": "rust-release-25-order_segments_kill",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/order_segments_kill-43f9771cc7ffd74e",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965440.2438662,
+      "complete": true,
+      "pid": 1509129,
+      "exit_code": 0,
+      "elapsed_seconds": 0.9197864532470703
+    },
+    {
+      "name": "rust-release-26-pm_journal",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_journal-f463e3bf19a8138b",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965441.166986,
+      "complete": true,
+      "pid": 1509162,
+      "exit_code": 0,
+      "elapsed_seconds": 2.423859119415283
+    },
+    {
+      "name": "rust-release-27-process",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/process-3e0df65df4166b48",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965443.5941346,
+      "complete": true,
+      "pid": 1509188,
+      "exit_code": 0,
+      "elapsed_seconds": 0.06790494918823242
+    },
+    {
+      "name": "rust-release-28-segmented_kill",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/segmented_kill-26bc03bcf5daeeb1",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965443.6661289,
+      "complete": true,
+      "pid": 1509195,
+      "exit_code": 0,
+      "elapsed_seconds": 0.5693323612213135
+    },
+    {
+      "name": "rust-release-29-stop",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/stop-bf642764fc966199",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965444.239345,
+      "complete": true,
+      "pid": 1509222,
+      "exit_code": 0,
+      "elapsed_seconds": 0.11877179145812988
+    },
+    {
+      "name": "rust-release-30-torn_kill",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/torn_kill-00d81be2cdfa01e4",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965444.3615828,
+      "complete": true,
+      "pid": 1509229,
+      "exit_code": 0,
+      "elapsed_seconds": 1.121525764465332
+    },
+    {
+      "name": "rust-release-31-conversion",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/conversion-e9e916b4b0d20ee7",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.486356,
+      "complete": true,
+      "pid": 1509325,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01954960823059082
+    },
+    {
+      "name": "rust-release-32-execution_change",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/execution_change-05f2c14d36de2473",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.5091906,
+      "complete": true,
+      "pid": 1509329,
+      "exit_code": 0,
+      "elapsed_seconds": 0.019562244415283203
+    },
+    {
+      "name": "rust-release-33-execution_identity",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/execution_identity-4692f59bf39cf508",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.532231,
+      "complete": true,
+      "pid": 1509334,
+      "exit_code": 0,
+      "elapsed_seconds": 0.019226551055908203
+    },
+    {
+      "name": "rust-release-34-inventory_history",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/inventory_history-c39590f0dc670c75",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.5548892,
+      "complete": true,
+      "pid": 1509338,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01952815055847168
+    },
+    {
+      "name": "rust-release-35-ledger",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/ledger-2be7fa2ac277cbc8",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.5776176,
+      "complete": true,
+      "pid": 1509341,
+      "exit_code": 0,
+      "elapsed_seconds": 0.019595861434936523
+    },
+    {
+      "name": "rust-release-36-pm_ledger",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_ledger-46b77b6106754bc8",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.6006444,
+      "complete": true,
+      "pid": 1509345,
+      "exit_code": 0,
+      "elapsed_seconds": 0.019733667373657227
+    },
+    {
+      "name": "rust-release-37-portfolio",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/portfolio-074342c89b111f46",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.623685,
+      "complete": true,
+      "pid": 1509346,
+      "exit_code": 0,
+      "elapsed_seconds": 0.019428253173828125
+    },
+    {
+      "name": "rust-release-38-settlement",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/settlement-f1e8a17c6bb420df",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.6465707,
+      "complete": true,
+      "pid": 1509359,
+      "exit_code": 0,
+      "elapsed_seconds": 0.020116090774536133
+    },
+    {
+      "name": "rust-release-39-terminal_history",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/terminal_history-5666638e3ab765ee",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.6701422,
+      "complete": true,
+      "pid": 1509368,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01982593536376953
+    },
+    {
+      "name": "rust-release-40-held",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/held-ca5ed74cc0f5d198",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965445.693423,
+      "complete": true,
+      "pid": 1509372,
+      "exit_code": 0,
+      "elapsed_seconds": 10.244838237762451
+    },
+    {
+      "name": "rust-release-41-knobs",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/knobs-adc78d84a8135133",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965455.9416726,
+      "complete": true,
+      "pid": 1509730,
+      "exit_code": 0,
+      "elapsed_seconds": 1.1710288524627686
+    },
+    {
+      "name": "rust-release-42-pm-mock-exchange",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_mock_exchange-e807e852169c17a1",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965457.1170397,
+      "complete": true,
+      "pid": 1509759,
+      "exit_code": 0,
+      "elapsed_seconds": 0.02137613296508789
+    },
+    {
+      "name": "rust-release-43-pm_mock_exchange",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_mock_exchange-0e7314b9c2ed16ab",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965457.141948,
+      "complete": true,
+      "pid": 1509760,
+      "exit_code": 0,
+      "elapsed_seconds": 0.02083277702331543
+    },
+    {
+      "name": "rust-release-44-venue",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/venue-2b411b0b8c201ba2",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965457.1665058,
+      "complete": true,
+      "pid": 1509764,
+      "exit_code": 0,
+      "elapsed_seconds": 7.588090419769287
+    },
+    {
+      "name": "rust-release-45-market",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/market-3744a81dab7db080",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.7586358,
+      "complete": true,
+      "pid": 1509941,
+      "exit_code": 0,
+      "elapsed_seconds": 0.019873380661010742
+    },
+    {
+      "name": "rust-release-46-order_owner",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/order_owner-7099f17c3122239f",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.782399,
+      "complete": true,
+      "pid": 1509945,
+      "exit_code": 0,
+      "elapsed_seconds": 0.020071744918823242
+    },
+    {
+      "name": "rust-release-47-orders",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/orders-75fd624f615cba20",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.8060362,
+      "complete": true,
+      "pid": 1509952,
+      "exit_code": 0,
+      "elapsed_seconds": 0.012896537780761719
+    },
+    {
+      "name": "rust-release-48-pm_oms",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_oms-aea1e4662e8d7b56",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.8229887,
+      "complete": true,
+      "pid": 1509960,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01987457275390625
+    },
+    {
+      "name": "rust-release-49-sim",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/sim-73f6c777ed19aa14",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.846536,
+      "complete": true,
+      "pid": 1509961,
+      "exit_code": 0,
+      "elapsed_seconds": 0.07142496109008789
+    },
+    {
+      "name": "rust-release-50-strategy",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/strategy-2059c63131c82074",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.9215808,
+      "complete": true,
+      "pid": 1509973,
+      "exit_code": 0,
+      "elapsed_seconds": 0.021776914596557617
+    },
+    {
+      "name": "rust-release-51-strategy_policy",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/strategy_policy-380b3ae3c2d9457a",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.9480689,
+      "complete": true,
+      "pid": 1509977,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01994800567626953
+    },
+    {
+      "name": "rust-release-52-pm_reconcile",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_reconcile-134aa6b61420330a",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.9724758,
+      "complete": true,
+      "pid": 1509986,
+      "exit_code": 0,
+      "elapsed_seconds": 0.020423412322998047
+    },
+    {
+      "name": "rust-release-53-pm-recorder",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_recorder-652c116aa014967f",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965464.997939,
+      "complete": true,
+      "pid": 1509993,
+      "exit_code": 0,
+      "elapsed_seconds": 0.023652076721191406
+    },
+    {
+      "name": "rust-release-54-pm_recorder",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_recorder-7bd3acaf0995f5e0",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.0267148,
+      "complete": true,
+      "pid": 1509994,
+      "exit_code": 0,
+      "elapsed_seconds": 0.1694178581237793
+    },
+    {
+      "name": "rust-release-55-order",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/order-ec410151b672db2f",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.1999636,
+      "complete": true,
+      "pid": 1510000,
+      "exit_code": 0,
+      "elapsed_seconds": 0.020728111267089844
+    },
+    {
+      "name": "rust-release-56-pm_risk",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_risk-8a11e4aa2d603737",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.2247229,
+      "complete": true,
+      "pid": 1510009,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01215219497680664
+    },
+    {
+      "name": "rust-release-57-reservation",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/reservation-6bec2406964115a9",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.2407537,
+      "complete": true,
+      "pid": 1510010,
+      "exit_code": 0,
+      "elapsed_seconds": 0.020219087600708008
+    },
+    {
+      "name": "rust-release-58-pm_sign",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_sign-de70fb0948c11ff7",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.2651198,
+      "complete": true,
+      "pid": 1510018,
+      "exit_code": 0,
+      "elapsed_seconds": 0.011985063552856445
+    },
+    {
+      "name": "rust-release-59-book",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/book-5fc58bef3db7d107",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.280934,
+      "complete": true,
+      "pid": 1510019,
+      "exit_code": 0,
+      "elapsed_seconds": 0.036538124084472656
+    },
+    {
+      "name": "rust-release-60-pm_types",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_types-10cb5a01189fa190",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.3216784,
+      "complete": true,
+      "pid": 1510023,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01230311393737793
+    },
+    {
+      "name": "rust-release-61-types",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/types-af5cb62fbe1f4619",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.3377674,
+      "complete": true,
+      "pid": 1510024,
+      "exit_code": 0,
+      "elapsed_seconds": 0.01275181770324707
+    },
+    {
+      "name": "rust-release-62-asset_discovery",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/asset_discovery-c62eb89d2ce2aadc",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.3543744,
+      "complete": true,
+      "pid": 1510033,
+      "exit_code": 0,
+      "elapsed_seconds": 0.17007923126220703
+    },
+    {
+      "name": "rust-release-63-discovery",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/discovery-6eedafe066acd621",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.5283723,
+      "complete": true,
+      "pid": 1510044,
+      "exit_code": 0,
+      "elapsed_seconds": 0.1190042495727539
+    },
+    {
+      "name": "rust-release-64-discovery_batches",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/discovery_batches-8e6f78cff8445197",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965465.6519232,
+      "complete": true,
+      "pid": 1510051,
+      "exit_code": 0,
+      "elapsed_seconds": 0.3695957660675049
+    },
+    {
+      "name": "rust-release-65-pm_venue",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/pm_venue-9dd117f18dac6259",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965466.0258448,
+      "complete": true,
+      "pid": 1510065,
+      "exit_code": 0,
+      "elapsed_seconds": 0.16892313957214355
+    },
+    {
+      "name": "rust-release-66-receipts",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/receipts-2c3f04b628448d4c",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965466.1989791,
+      "complete": true,
+      "pid": 1510100,
+      "exit_code": 0,
+      "elapsed_seconds": 0.024105310440063477
+    },
+    {
+      "name": "rust-release-67-rpc",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/rpc-b875755597cd0ab9",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965466.228437,
+      "complete": true,
+      "pid": 1510107,
+      "exit_code": 0,
+      "elapsed_seconds": 3.127150297164917
+    },
+    {
+      "name": "rust-release-68-time",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/time-d6e759905fdcb891",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965469.3596637,
+      "complete": true,
+      "pid": 1510116,
+      "exit_code": 0,
+      "elapsed_seconds": 2.1743276119232178
+    },
+    {
+      "name": "rust-release-69-tls",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/tls-b50a5aa015107563",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965471.5380359,
+      "complete": true,
+      "pid": 1510135,
+      "exit_code": 0,
+      "elapsed_seconds": 0.03717350959777832
+    },
+    {
+      "name": "rust-release-70-trades",
+      "command": [
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/deps/trades-9b630c68b1d764d8",
+        "--test-threads=1"
+      ],
+      "started_unix": 1795965471.5795083,
+      "complete": true,
+      "pid": 1510138,
+      "exit_code": 0,
+      "elapsed_seconds": 0.02100849151611328
+    },
+    {
+      "name": "runtime-debug",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_runtime.py",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine"
+      ],
+      "started_unix": 1795965471.605136,
+      "complete": true,
+      "pid": 1510145,
+      "exit_code": 0,
+      "elapsed_seconds": 0.9718401432037354
+    },
+    {
+      "name": "recorder-debug",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_recorder.py",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-recorder",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/recorder-debug.json"
+      ],
+      "started_unix": 1795965472.5800328,
+      "complete": true,
+      "pid": 1510180,
+      "exit_code": 0,
+      "elapsed_seconds": 17.782355070114136
+    },
+    {
+      "name": "paired-parameters-debug",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_paired_stream.py",
+        "--parameters",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine",
+        "--offline-binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/paired-parameters-debug.json"
+      ],
+      "started_unix": 1795965490.3647819,
+      "complete": true,
+      "pid": 1510400,
+      "exit_code": 0,
+      "elapsed_seconds": 7.94606876373291
+    },
+    {
+      "name": "paired-budget-debug",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_paired_stream.py",
+        "--budget",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine",
+        "--offline-binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/paired-budget-debug.json"
+      ],
+      "started_unix": 1795965498.3129714,
+      "complete": true,
+      "pid": 1510552,
+      "exit_code": 0,
+      "elapsed_seconds": 7.092181205749512
+    },
+    {
+      "name": "paired-crash-debug",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_paired_stream.py",
+        "--parameters",
+        "--crash",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine",
+        "--offline-binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/paired-crash-debug.json"
+      ],
+      "started_unix": 1795965505.4082987,
+      "complete": true,
+      "pid": 1510671,
+      "exit_code": 0,
+      "elapsed_seconds": 4.887962818145752
+    },
+    {
+      "name": "runtime-release",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_runtime.py",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine"
+      ],
+      "started_unix": 1795965510.298868,
+      "complete": true,
+      "pid": 1510796,
+      "exit_code": 0,
+      "elapsed_seconds": 0.8227384090423584
+    },
+    {
+      "name": "recorder-release",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_recorder.py",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-recorder",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/recorder-release.json"
+      ],
+      "started_unix": 1795965511.1237087,
+      "complete": true,
+      "pid": 1510832,
+      "exit_code": 0,
+      "elapsed_seconds": 10.463406562805176
+    },
+    {
+      "name": "paired-parameters-release",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_paired_stream.py",
+        "--parameters",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine",
+        "--offline-binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/paired-parameters-release.json"
+      ],
+      "started_unix": 1795965521.5899262,
+      "complete": true,
+      "pid": 1510875,
+      "exit_code": 0,
+      "elapsed_seconds": 4.680944204330444
+    },
+    {
+      "name": "paired-budget-release",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_paired_stream.py",
+        "--budget",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine",
+        "--offline-binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/paired-budget-release.json"
+      ],
+      "started_unix": 1795965526.2744498,
+      "complete": true,
+      "pid": 1511011,
+      "exit_code": 0,
+      "elapsed_seconds": 7.545713901519775
+    },
+    {
+      "name": "paired-crash-release",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_paired_stream.py",
+        "--parameters",
+        "--crash",
+        "--binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine",
+        "--offline-binary",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/paired-crash-release.json"
+      ],
+      "started_unix": 1795965533.8226655,
+      "complete": true,
+      "pid": 1511181,
+      "exit_code": 0,
+      "elapsed_seconds": 2.575932025909424
+    },
+    {
+      "name": "capture-replay",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/smoke_capture_replay.py",
+        "--recorder",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-recorder",
+        "--output",
+        "/private/tmp/pm-rs-linux-226483e/reports/run02/live-loopback",
+        "--engine",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/debug/pm-engine",
+        "--engine",
+        "/private/tmp/pm-rs-linux-226483e/target/x86_64-unknown-linux-gnu/release/pm-engine"
+      ],
+      "started_unix": 1795965536.4012527,
+      "complete": true,
+      "pid": 1511307,
+      "exit_code": 0,
+      "elapsed_seconds": 15.33775782585144
+    }
+  ],
+  "rust_tests": {
+    "debug": {
+      "passed": 731,
+      "failed": 0,
+      "ignored": 13,
+      "executables": 71,
+      "doctests_run": false
+    },
+    "release": {
+      "passed": 731,
+      "failed": 0,
+      "ignored": 13,
+      "executables": 71,
+      "doctests_run": false
+    }
+  },
+  "real_orders": false,
+  "real_reference_access": false,
+  "fvm_qualified": false,
+  "bundle_unchanged": true,
+  "elapsed_seconds": 866.9523818599992
+}

@@ -1,0 +1,1 @@
+{"complete": true, "archive_bytes": 189868286, "archive_sha256": "0682b72a8094aa6e4e164a86ad8962a3337a13f3ddd54182fca38557c7dd59c9", "manifest_sha256": "b63e28c1c9bcd40193cf2fd41f70dffd97a108c2f61b2a160acd3f7253cb66cd", "files": 1776, "tests": {"debug": 71, "release": 71}}

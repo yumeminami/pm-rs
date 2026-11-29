@@ -1,0 +1,124 @@
+{
+  "passed": true,
+  "binary_sha256": "d65771b7dadbf2d46ef7f48526a8af53bdd70c51641629f6dedbf779bc6cb211",
+  "normal": {
+    "complete": true,
+    "end_reason": "time_limit",
+    "discarded_deliveries": 0,
+    "mode": "chainlink",
+    "records": 701,
+    "segments": 1,
+    "payload_sha256": "548291f74323e25f0f6e5d8ed2a0a5be532b930bae458c850262fbaa216c6120",
+    "first_observed_ns": 1795965472710245930,
+    "last_observed_ns": 1795965481778103844,
+    "elapsed_mono_ns": 9067857783,
+    "utc_regressions": 0,
+    "discovery_responses": 1,
+    "discovery_failures": 0,
+    "markets": 1,
+    "books": {
+      "btc-updown-5m-1795965300/0": {
+        "fold_errors": {
+          "market stream JSON": 1
+        },
+        "max_owner_delay_ns": 40422408,
+        "frames": 432,
+        "connections": 2,
+        "gaps": 1,
+        "snapshots": 31,
+        "invalid_frames": 1,
+        "first_received_ns": 1795965472723519886,
+        "last_received_ns": 1795965481723896152,
+        "max_arrival_gap_ns": 319558559
+      },
+      "btc-updown-5m-1795965300/1": {
+        "fold_errors": {},
+        "max_owner_delay_ns": 36111397,
+        "frames": 230,
+        "connections": 1,
+        "gaps": 0,
+        "snapshots": 30,
+        "invalid_frames": 0,
+        "first_received_ns": 1795965472727419231,
+        "last_received_ns": 1795965481558886946,
+        "max_arrival_gap_ns": 325063293
+      }
+    },
+    "reference_series": {
+      "btcusd/price.crypto": {
+        "frames": 10,
+        "points": 60,
+        "snapshots": 2,
+        "max_live_age_ms": 5,
+        "max_arrival_gap_ns": 1017251485
+      },
+      "btcusd/price.crypto.twap": {
+        "frames": 10,
+        "points": 10,
+        "snapshots": 2,
+        "max_live_age_ms": 14,
+        "max_arrival_gap_ns": 1031021997
+      }
+    },
+    "reference_generations": 2,
+    "reference_terminal_observations": 0,
+    "strategy_qualified": false,
+    "fill_calibrated": false
+  },
+  "bounded": {
+    "complete": true,
+    "end_reason": "byte_limit",
+    "discarded_deliveries": 133,
+    "mode": "books_only",
+    "records": 162,
+    "segments": 1,
+    "payload_sha256": "65468b4f9528cc3d025f3f432fb948319dc578a01c983afe88514ed0d393aa4d",
+    "first_observed_ns": 1795965484249460510,
+    "last_observed_ns": 1795965486153049222,
+    "elapsed_mono_ns": 1903587635,
+    "utc_regressions": 0,
+    "discovery_responses": 1,
+    "discovery_failures": 0,
+    "markets": 1,
+    "books": {
+      "btc-updown-5m-1795965300/0": {
+        "fold_errors": {
+          "market stream JSON": 79
+        },
+        "max_owner_delay_ns": 1531968862,
+        "frames": 80,
+        "connections": 1,
+        "gaps": 0,
+        "snapshots": 1,
+        "invalid_frames": 79,
+        "first_received_ns": 1795965484310366147,
+        "last_received_ns": 1795965484463640655,
+        "max_arrival_gap_ns": 26483314
+      },
+      "btc-updown-5m-1795965300/1": {
+        "fold_errors": {
+          "market stream JSON": 74
+        },
+        "max_owner_delay_ns": 1697927134,
+        "frames": 75,
+        "connections": 1,
+        "gaps": 0,
+        "snapshots": 1,
+        "invalid_frames": 74,
+        "first_received_ns": 1795965484313034541,
+        "last_received_ns": 1795965484671398211,
+        "max_arrival_gap_ns": 202232742
+      }
+    },
+    "reference_series": {},
+    "reference_generations": 0,
+    "reference_terminal_observations": 0,
+    "strategy_qualified": false,
+    "fill_calibrated": false
+  },
+  "sigkill": true,
+  "readonly_damage_cases": 5,
+  "secret_canaries_absent": true,
+  "burst_frames_per_first_connection": 200,
+  "live_feeds_tested": false
+}
