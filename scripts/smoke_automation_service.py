@@ -33,10 +33,12 @@ p.add_argument('--history',action='store_true',help='Create over 512 automatic s
 p.add_argument('--cycle',action='store_true',help='Discover and qualify new instruments, then cross a real 5-minute boundary')
 p.add_argument('--redemption',action='store_true',help='With --cycle, export durable work, report an external transaction and recover its receipt across SIGKILL')
 p.add_argument('--parameters',action='store_true',help='Update effective profiles in the paused funded account and verify changed signed sizes after resume')
+p.add_argument('--cost-release',action='store_true',help='With --redemption, verify next-window signed orders under a tight shared cost ceiling')
 p.add_argument('--retain-account',type=Path,help='Copy the stopped synthetic account before offline checks; destination must not exist')
 a = p.parse_args()
 if a.history and a.cycle: p.error('--history and --cycle are separate scenarios')
 if a.redemption and not a.cycle: p.error('--redemption requires --cycle')
+if a.cost_release and not a.redemption: p.error('--cost-release requires --redemption')
 if a.parameters and (a.history or a.cycle): p.error('--parameters is a separate scenario')
 if a.retain_account and a.retain_account.exists(): p.error('--retain-account destination already exists')
 restart_copy = a.retain_account.with_name(a.retain_account.name+'-before-restart') if a.history and a.retain_account else None
@@ -248,7 +250,8 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=60 if (a.cycle or a.history) and args[0] in ('info','auto-resimulate','sync-trades') else 20)
         assert not errors and not ws.errors,(errors,ws.errors)
         if refuse:
-            assert proc.returncode!=0 and refuse in proc.stdout+proc.stderr,(proc.stdout,proc.stderr)
+            expected=(refuse,) if isinstance(refuse,str) else refuse
+            assert proc.returncode!=0 and any(code in proc.stdout+proc.stderr for code in expected),(proc.stdout,proc.stderr)
             return
         assert proc.returncode==0,(args,proc.stdout,proc.stderr)
         return json.loads(proc.stdout)
@@ -313,6 +316,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             markets=[dict(id=1,symbol='btc',start_s=start,quote_start_s=start,quote_end_s=start+300-(20 if a.cycle else 0),up=tokens[0],down=tokens[1],tick_pips=100,min_qty_micros=1_000_000)],
             params=dict(shrink_ppt=10**12,delta_ppt=20*10**9,maker_edge_ppt=50*10**9,taker_edge_ppt=50*10**9,fee_rate_ppt=64*10**9,
                 base_qty_micros=1_000_000,market_net_micros=100_000_000,market_cost_micros=100_000_000,total_net_micros=200_000_000,total_cost_micros=100_000_000))
+        if a.cost_release: config['params']['total_cost_micros']=1_000_000
         path=work/'strategy.json'
         if a.cycle: config['markets']=[]
         path.write_text(json.dumps(config))
@@ -553,6 +557,15 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                         result_retried=True,stale_session_refused=True,changed_transaction_refused=True,
                         pending_survived_sigkill=True,no_pending_reexport=True,receipt_unavailable_did_not_credit=True,
                         pre_work_reader_compatible=True,verified_conversion_exactly_once=True)
+                    if a.cost_release:
+                        state=wait(lambda s: len(s['automation'].get('released_strategy_costs',[]))==2)
+                        released=state['automation']['released_strategy_costs']
+                        assert {str(int.from_bytes(bytes(r['instrument']),'big')) for r in released}==set(tokens)
+                        assert sum(r['cost_micros'] for r in released)==804_000
+                        assert all(r['transaction']==list(bytes.fromhex(redemption_tx[2:])) for r in released)
+                        redemption_report['strategy_cost_release']=dict(shared_limit_micros=1_000_000,
+                            released_micros=804_000,instruments=2,remaining_before_release_micros=196_000,
+                            minimum_next_quote_cost_micros=400_000)
                 command('resume','fixture-next-window')
                 state=wait(lambda s: counts['post']>=10,timeout=30)
                 assert counts['post']==10 and counts['sdk']==10 and state['cash_micros']==final_cash
@@ -581,7 +594,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         final=run('info')
         key.unlink(); api.unlink(); reference_key.unlink(); clob.unlink()
         before=[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
-        invoke(a.legacy_binary.resolve(),'info',work/'account',refuse='automation cycle discovery only' if a.redemption else 'Json')
+        invoke(a.legacy_binary.resolve(),'info',work/'account',refuse=('Json','automation cycle discovery only') if a.cost_release else ('automation cycle discovery only' if a.redemption else 'Json'))
         assert run('auto-resimulate')==final
         assert before==[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
         assert all(secret.encode() not in b for b in before for secret in ws.secrets.values())

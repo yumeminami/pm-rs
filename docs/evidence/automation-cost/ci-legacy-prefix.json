@@ -1,0 +1,6 @@
+{
+  "status": "passed",
+  "scope": "CI e839bf8 pre-work reader accepts cost fixture prefix",
+  "legacy_binary_sha256": "98bb3da24bca3de8ef110009375a7b5590e2c3753dccc309f915ff9a8fed60f2",
+  "summary_sha256": "8793546fac99d8f802a696de593218fb3cb82666e32996f900403ae3f0ebf307"
+}

@@ -41,6 +41,11 @@ The read worker verifies and books receipts, then refreshes funds for later
 windows. Public resolution and a reported transaction hash never credit cash.
 [Request/result workflow and remaining limits](docs/AUTOMATION_REDEMPTION.md).
 [Local acceptance and retained failures](docs/evidence/automation-redemption/README.md).
+Verified converted legs now release their original acquisition cost from strategy
+risk usage through explicit durable events. Turnover, cash, fees and financial
+qualification remain intact. Both service profiles exercise the next window
+under a one-unit collateral cost ceiling. [Cost release and limits](docs/AUTOMATION_COST_RELEASE.md)
+and [local acceptance](docs/evidence/automation-cost/README.md).
 Authenticated automatic accounts now accept complete BTC/ETH parameter revisions
 through local control after pause and definitive order drain. The same cash,
 inventory and historical fees remain; resumed orders use the recorded effective

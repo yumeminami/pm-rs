@@ -1,5 +1,6 @@
 //! Policy planning on the authenticated account's actual money and reservations.
 //! No writer or send capability is copied. See docs/STRATEGY_DISPATCH.md.
+mod costs;
 pub mod cycle;
 mod digest_cache;
 mod parameters;
@@ -13,6 +14,7 @@ use crate::{
     strategy_runtime::{self, Decisions, Runtime},
     Result,
 };
+pub use costs::Release as CostRelease;
 pub(crate) use digest_cache::DigestCache;
 use serde::{Deserialize, Serialize};
 pub use signals::{Event, Input, State};

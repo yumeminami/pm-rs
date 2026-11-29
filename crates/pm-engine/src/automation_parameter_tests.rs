@@ -9,7 +9,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 
 // The production helper reads wall time; this fixture records the same control
 // and strategy transitions on its explicit historical clock.
-fn control(e: &mut Engine, action: Action, at: u64) {
+pub(super) fn control(e: &mut Engine, action: Action, at: u64) {
     let record = crate::runtime_control::plan(
         e.account.runtime.as_ref(),
         RuntimeState {

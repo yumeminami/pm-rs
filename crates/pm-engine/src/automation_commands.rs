@@ -34,11 +34,19 @@ impl Engine {
         let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
         self.account.automation_sendable(input, now)
     }
+    pub(super) fn release_automation_cost(&mut self, at_ms: u64) -> Result<bool> {
+        let Some(release) = self.account.next_automation_cost_release()? else {
+            return Ok(false);
+        };
+        self.automation_event(at_ms, Source::ReleaseCost { release })?;
+        Ok(true)
+    }
     pub(super) fn dispatch_automation(&mut self, route: Transport<'_>) -> Result<bool> {
         let Some(_) = &self.account.automation else {
             return Ok(false);
         };
         let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
+        self.release_automation_cost(now)?;
         self.automation_event(now, Source::Clock)?;
         let Some((id, cancel)) = self.account.automation_action()? else {
             return Ok(false);

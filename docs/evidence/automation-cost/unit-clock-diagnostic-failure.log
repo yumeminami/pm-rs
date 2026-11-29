@@ -1,0 +1,28 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.26s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-9f97fe5fb7c58b5c)
+
+running 5 tests
+test engine::automation_commands::tests::cost_tests::cost_release_process_fixture ... ignored, external SIGKILL matrix supplies directory and operation
+test engine::automation_commands::tests::cost_tests::cost_release_reopens_actual_next_window_policy_room_under_tight_shared_limit ... FAILED
+test engine::automation_commands::tests::cost_tests::cost_release_requires_verified_conversion_and_exact_identity_amount_once ... ok
+test engine::automation_commands::tests::cost_tests::cost_release_survives_execution_retirement_and_preserves_pending_financial_gates ... ok
+test engine::automation_commands::tests::cost_tests::cost_release_partial_and_zero_proceeds_preserve_losses_and_other_leg_risk ... ok
+
+failures:
+
+---- engine::automation_commands::tests::cost_tests::cost_release_reopens_actual_next_window_policy_room_under_tight_shared_limit stdout ----
+
+thread 'engine::automation_commands::tests::cost_tests::cost_release_reopens_actual_next_window_policy_room_under_tight_shared_limit' (30697527) panicked at crates/pm-engine/src/automation_cost_tests.rs:317:5:
+assertion `left == right` failed: decisions={"valuations":[{"market":1,"fair_value_ppt":null,"reason":"outside_quote_window","probability_ppt":null,"reference_micros":null,"spot_micros":null,"sigma_ppt":null},{"market":2,"fair_value_ppt":500000000000,"reason":"ready","probability_ppt":524844089017,"reference_micros":100000000000,"spot_micros":100008000000,"sigma_ppt":79996800}],"steps":[{"market":2,"leg":"up","taker":false,"reason":"Quoted:market_window","operations":[]},{"market":2,"leg":"down","taker":false,"reason":"Quoted:market_window","operations":[]},{"market":2,"leg":"up","taker":true,"reason":"budget_fok_requires_explicit_risk_profile","operations":[]},{"market":2,"leg":"down","taker":true,"reason":"budget_fok_requires_explicit_risk_profile","operations":[]}]} budget=1000000
+  left: 2
+ right: 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    engine::automation_commands::tests::cost_tests::cost_release_reopens_actual_next_window_policy_room_under_tight_shared_limit
+
+test result: FAILED. 3 passed; 1 failed; 1 ignored; 0 measured; 219 filtered out; finished in 1.11s
+
+error: test failed, to rerun pass `-p pm-engine --lib`

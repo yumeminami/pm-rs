@@ -413,6 +413,7 @@ impl Feed {
         }
         engine.tick_balances()?;
         engine.tick_authorizations()?;
+        engine.release_automation_cost(self.clock.now()?)?;
         engine.automation_event(self.clock.now()?, Source::Clock)?;
         if engine
             .account

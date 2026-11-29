@@ -36,6 +36,9 @@ pub enum Input {
     Pause,
     Resume,
     Restart,
+    ReleaseCost {
+        release: super::CostRelease,
+    },
     Parameters {
         expected: [u8; 32],
         document: Box<crate::strategy_runtime::parameters::Document>,
@@ -138,6 +141,8 @@ pub struct State {
     pub cycle: Option<super::cycle::Cycle>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parameters: Option<crate::strategy_runtime::parameters::Applied>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cost_releases: Vec<super::CostRelease>,
     pub(super) references: BTreeMap<Symbol, Reference>,
     pub(super) books: BTreeMap<u64, [Book; 2]>,
     pub(super) orders: BTreeMap<u64, Planned>,
@@ -159,6 +164,14 @@ impl State {
             "policy":self.config.policy,"parameter_ref":self.parameter_ref()});
         if let (Some(parameters), Some(fields)) = (&self.parameters, view.as_object_mut()) {
             fields.insert("effective_parameters".into(), serde_json::json!(parameters));
+        }
+        if !self.cost_releases.is_empty() {
+            if let Some(fields) = view.as_object_mut() {
+                fields.insert(
+                    "released_strategy_costs".into(),
+                    serde_json::json!(self.cost_releases),
+                );
+            }
         }
         view
     }
@@ -243,6 +256,7 @@ impl Account {
                 sources: None,
                 cycle: None,
                 parameters: None,
+                cost_releases: Vec::new(),
                 references: [Symbol::Btc, Symbol::Eth]
                     .into_iter()
                     .map(|s| (s, Reference::default()))
@@ -284,7 +298,11 @@ impl Account {
         state.sequence = event.sequence;
         state.now = event.at_ms;
         match &event.input {
-            Input::Bind { .. } | Input::Clock | Input::Cycle { .. } | Input::Parameters { .. } => {}
+            Input::Bind { .. }
+            | Input::Clock
+            | Input::Cycle { .. }
+            | Input::Parameters { .. }
+            | Input::ReleaseCost { .. } => {}
             Input::Pause => state.paused = true,
             Input::Resume => state.paused = false,
             Input::Restart => {
@@ -362,6 +380,9 @@ impl Account {
         }
         if let Input::Cycle { source } = &event.input {
             self.ingest_cycle(source)?;
+        }
+        if let Input::ReleaseCost { release } = &event.input {
+            self.release_automation_cost(release)?;
         }
         if let Input::Parameters {
             expected,

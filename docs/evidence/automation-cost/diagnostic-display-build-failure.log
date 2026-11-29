@@ -1,0 +1,19 @@
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error[E0277]: `balances::View` doesn't implement `std::fmt::Display`
+  --> crates/pm-engine/src/maintenance_tests.rs:76:5
+   |
+76 | /     assert!(
+77 | |         engine.account.balance_budget().unwrap().is_some(),
+78 | |         "{}",
+79 | |         engine.account.primary.balances.as_ref().unwrap().view()
+80 | |     );
+   | |_____^ unsatisfied trait bound
+   |
+help: the trait `std::fmt::Display` is not implemented for `balances::View`
+  --> crates/pm-engine/src/balances.rs:43:1
+   |
+43 | pub struct View {
+   | ^^^^^^^^^^^^^^^
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `pm-engine` (lib test) due to 1 previous error

@@ -1,0 +1,239 @@
+{
+  "date": "2026-11-29",
+  "source_base": "12774e90d244c4dcf0ad891b19d5d342f0605726",
+  "source_patch_sha256": "09a4377aadc528c41f367c7ffa35663d19ed0df29f6dff6f668f4137b1a8ce22",
+  "patch_command": "git diff --cached --binary -- .github crates fixtures scripts",
+  "source_patch_scope": "Final source, CI and scripts; documentation/evidence excluded. Includes immutable-block test fixture correction.",
+  "builds": {
+    "debug": {
+      "pm-engine": "3cf7c7d2729ddd137b29e3c7bda14aa223aaac8eed197b6be237015a5d19a5c6",
+      "pm-ctl": "53f95241645f7f801856c4ea2d7f1ff7935d1c576060bd0ca21dd252bb8db996",
+      "tests": "1f453e4985f32f218e4d6db9970acf93437716533f4f03f4afc73a5830c34211"
+    },
+    "release": {
+      "pm-engine": "3ebf95a9b05ccfa32bffa17ec301296e6bce0d2ea91fafea459a03f7a642d131",
+      "pm-ctl": "26a5821ab969fc5ffd32a8977168d33048928d16550edf7f9680a3d6fd4a83ff",
+      "tests": "4e09d8eebe5526944a768a42a3541229b58b18be0e80b952a775e386f852e9ce"
+    }
+  },
+  "environment": {
+    "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+    "machine": "Mac16,12 / Apple M4 / 16 GiB / 10 logical CPUs",
+    "os_build": "26B118",
+    "rust": "1.93.0",
+    "python": "3.14.8",
+    "sdk": "polymarket-client==0.20.1",
+    "production_features": [
+      "auto-strategy"
+    ],
+    "test_features": "all-features"
+  },
+  "checks": {
+    "debug": {
+      "passed": 300,
+      "failed": 0,
+      "ignored": 8,
+      "log": "test-debug.log",
+      "crash_report": "crash-debug.json",
+      "service_report": "service-debug.json",
+      "retained_account": "/tmp/pm-rs-auto-cost-debug-account",
+      "retained_files": {
+        "seg-00000000000000000001.pmj": {
+          "bytes": 30007673,
+          "sha256": "c3a18f83dff452947c85fd555f4ed957ca4abf40a470f63869918ca72464c0b3"
+        },
+        "LOCK": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "release": {
+      "passed": 300,
+      "failed": 0,
+      "ignored": 8,
+      "log": "test-release.log",
+      "crash_report": "crash-release.json",
+      "service_report": "service-release.json",
+      "retained_account": "/tmp/pm-rs-auto-cost-release-account",
+      "retained_files": {
+        "seg-00000000000000000001.pmj": {
+          "bytes": 31717954,
+          "sha256": "62e3cf39dfae020804ecdfd43791af4423ec1d27cb4e76e3ac716a6565d84f45"
+        },
+        "LOCK": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    }
+  },
+  "clippy": {
+    "all_targets": true,
+    "warnings": "denied",
+    "features": [
+      "default",
+      "auto-strategy",
+      "all-features"
+    ]
+  },
+  "syntax": {
+    "python_ast": "passed",
+    "bash_n": "passed"
+  },
+  "ignored_tests": "Occurrences per configuration. The cost process fixture is explicitly exercised in both two-case SIGKILL matrices. Other ignored fixtures were not all repeated.",
+  "default_tests": "Default production behavior is unchanged; current default Clippy includes all targets. Default full test suite last ran in the parameter milestone (99 passed, 2 ignored). The corrected maintenance fixture ran in both current all-feature suites.",
+  "ci_recipe": "scripts/ci_redemption_work.sh",
+  "ci_execution": "Local component runs passed; wrapper and Linux job were not executed. CI uses auto-strategy,fault-injection test executables and its pre-work reader; separate ci-legacy-prefix.json verifies that reader accepts the cost fixture prefix.",
+  "recovery": {
+    "account": "/tmp/pm-rs-execution-service-release-v4-account",
+    "journal_bytes": 32011192,
+    "reference_sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+    "reference_artifact": "../automation-redemption/recovery-release/info.json",
+    "deadline_seconds": 60,
+    "profiles": {
+      "debug": {
+        "report": "recovery-debug/results.json",
+        "seconds": {
+          "info": 57.649303667014465,
+          "auto-resimulate": 57.75443120812997
+        }
+      },
+      "release": {
+        "report": "recovery-release/results.json",
+        "seconds": {
+          "info": 6.287493917159736,
+          "auto-resimulate": 6.1558093330822885
+        }
+      }
+    },
+    "conditions": "Warm filesystem caches, sequential profiles, no concurrent builds/profilers/services. Debug margin remains small; no speedup claimed."
+  },
+  "service_conditions": "Profiles ran concurrently after builds/recovery measurements with independent synthetic peers/accounts. Real five-minute boundary; no latency/throughput claim.",
+  "production_placement_qualified": false,
+  "live_orders_sent": 0,
+  "live_chain_transactions": 0,
+  "commands": [
+    "cargo fmt --all -- --check",
+    "cargo clippy -p pm-engine -p pm-ctl --all-features --all-targets --locked -- -D warnings",
+    "cargo clippy -p pm-engine -p pm-ctl --all-targets --locked -- -D warnings",
+    "cargo clippy -p pm-engine -p pm-ctl --all-targets --features auto-strategy --locked -- -D warnings",
+    "bash -n scripts/ci_redemption_work.sh",
+    "cargo test -p pm-engine -p pm-ctl --all-features --locked",
+    "cargo test -p pm-engine --lib --all-features --locked --no-run --message-format=json",
+    "cargo build -p pm-engine -p pm-ctl --features auto-strategy --locked",
+    "/opt/homebrew/bin/python3.14 scripts/smoke_automation_cost.py --binary /tmp/pm-rs-auto-cost-validation/debug/pm-engine --tests /tmp/pm-rs-auto-cost-validation/debug/tests --legacy-binary /tmp/pm-rs-auto-parameters-validation/debug/pm-engine --output /tmp/pm-rs-auto-cost-validation/crash-debug.json",
+    "/opt/homebrew/bin/python3.14 scripts/measure_automation_recovery.py --binary /tmp/pm-rs-auto-cost-validation/debug/pm-engine --account /tmp/pm-rs-execution-service-release-v4-account --reference /tmp/pm-rs-history-values-measure/service-reference.json --output /tmp/pm-rs-auto-cost-validation/recovery-debug",
+    "/opt/homebrew/bin/python3.14 scripts/smoke_automation_service.py --cycle --redemption --cost-release --binary /tmp/pm-rs-auto-cost-validation/debug/pm-engine --legacy-binary /tmp/pm-rs-auto-parameters-validation/debug/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --output /tmp/pm-rs-auto-cost-validation/service-debug.json --retain-account /tmp/pm-rs-auto-cost-debug-account",
+    "cargo test --release -p pm-engine -p pm-ctl --all-features --locked",
+    "cargo test --release -p pm-engine --lib --all-features --locked --no-run --message-format=json",
+    "cargo build --release -p pm-engine -p pm-ctl --features auto-strategy --locked",
+    "/opt/homebrew/bin/python3.14 scripts/smoke_automation_cost.py --binary /tmp/pm-rs-auto-cost-validation/release/pm-engine --tests /tmp/pm-rs-auto-cost-validation/release/tests --legacy-binary /tmp/pm-rs-auto-parameters-validation/release/pm-engine --output /tmp/pm-rs-auto-cost-validation/crash-release.json",
+    "/opt/homebrew/bin/python3.14 scripts/measure_automation_recovery.py --binary /tmp/pm-rs-auto-cost-validation/release/pm-engine --account /tmp/pm-rs-execution-service-release-v4-account --reference /tmp/pm-rs-history-values-measure/service-reference.json --output /tmp/pm-rs-auto-cost-validation/recovery-release",
+    "/opt/homebrew/bin/python3.14 scripts/smoke_automation_service.py --cycle --redemption --cost-release --binary /tmp/pm-rs-auto-cost-validation/release/pm-engine --legacy-binary /tmp/pm-rs-auto-parameters-validation/release/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --output /tmp/pm-rs-auto-cost-validation/service-release.json --retain-account /tmp/pm-rs-auto-cost-release-account"
+  ],
+  "retained_failures": "Two initial next-window unit attempts lacked a fresh venue clock; updated fixture supplies verified current-window clock evidence. One Release suite exposed an existing wall-time-dependent fixed-block timestamp fixture; it now reuses immutable proof. Initial string-slice lint and diagnostic Display compilation errors were corrected. All final gates reran after source corrections.",
+  "log_normalization": {
+    "rule": "Trailing whitespace/blank EOF removed; substantive output unchanged. Raw files remain in /tmp.",
+    "files": {
+      "test-debug.log": {
+        "raw_sha256": "21efbaebce1e8c7039e6d2d2d6eec39df69767a2542eec75485e14dcff5ef601",
+        "stored_sha256": "9a691c05b084781b658629526a3d4e0cfe19fb8f841038f04fdfc033cc9c82ba"
+      },
+      "test-release.log": {
+        "raw_sha256": "8abd3b18155fd6d3533366ea595ba2ca929dd5b1e49fc7196e93b656e35d6e7a",
+        "stored_sha256": "61dd5a30c62b9d8e59ffcbc7916514da8cd90c2d596e87c9eec8dabfcde5b36c"
+      },
+      "clippy-default.log": {
+        "raw_sha256": "e16cf4b2442470c9db59188265c523ef4998c54fb877c25a3471c470ce7a87de",
+        "stored_sha256": "e16cf4b2442470c9db59188265c523ef4998c54fb877c25a3471c470ce7a87de"
+      },
+      "clippy-auto-strategy.log": {
+        "raw_sha256": "29ecfda158a8a0d070eccb7ca45345444f704030972d4092836f043af9315f00",
+        "stored_sha256": "29ecfda158a8a0d070eccb7ca45345444f704030972d4092836f043af9315f00"
+      },
+      "fmt.log": {
+        "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stored_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "clippy-all-features.log": {
+        "raw_sha256": "7fe526f560d3eac51f53511398acce36521054f924135cbf6eb4a636c838779e",
+        "stored_sha256": "7fe526f560d3eac51f53511398acce36521054f924135cbf6eb4a636c838779e"
+      },
+      "unit-old-clock-failure.log": {
+        "raw_sha256": "52dcb53b2c083e69df2ee74a30cb4bab07c9aeef7d3827b4177304356e9d7c86",
+        "stored_sha256": "52dcb53b2c083e69df2ee74a30cb4bab07c9aeef7d3827b4177304356e9d7c86"
+      },
+      "unit-clock-diagnostic-failure.log": {
+        "raw_sha256": "a40bda1841827c6872639a1b2a8f3c85978019da4e7a3a9d633d1e67a5ec2e89",
+        "stored_sha256": "a40bda1841827c6872639a1b2a8f3c85978019da4e7a3a9d633d1e67a5ec2e89"
+      },
+      "initial-string-slice-lint.log": {
+        "raw_sha256": "fd643ab8a2553f9daee980779bdcca6019e1336370265873837a4feb57994773",
+        "stored_sha256": "fd643ab8a2553f9daee980779bdcca6019e1336370265873837a4feb57994773"
+      },
+      "release-immutable-block-fixture-failure.log": {
+        "raw_sha256": "10606d665a14c9a7e92a2e230ad8466d7454dc1bc495805d5e27785fe919b090",
+        "stored_sha256": "10606d665a14c9a7e92a2e230ad8466d7454dc1bc495805d5e27785fe919b090"
+      },
+      "diagnostic-display-build-failure.log": {
+        "raw_sha256": "bf48a1f99408c59711cd056376103e5c9ef30ea1d63e686d0ea25ec1dbea13f2",
+        "stored_sha256": "bf48a1f99408c59711cd056376103e5c9ef30ea1d63e686d0ea25ec1dbea13f2"
+      },
+      "crash-debug.log": {
+        "raw_sha256": "1b1f1830b59726b8814e743df78d03803ec954dff3144da5143744c45e41e545",
+        "stored_sha256": "1b1f1830b59726b8814e743df78d03803ec954dff3144da5143744c45e41e545"
+      },
+      "service-debug.log": {
+        "raw_sha256": "737aec7e835d68e9e9b6a9b94d80efccb38db84e9710a15d12611ed781b215ba",
+        "stored_sha256": "737aec7e835d68e9e9b6a9b94d80efccb38db84e9710a15d12611ed781b215ba"
+      },
+      "crash-release.log": {
+        "raw_sha256": "10cc3a0cc33cff70e0b7ad2d6e4b1ce138ed9c5edc238d2d32cf901600bb9247",
+        "stored_sha256": "10cc3a0cc33cff70e0b7ad2d6e4b1ce138ed9c5edc238d2d32cf901600bb9247"
+      },
+      "service-release.log": {
+        "raw_sha256": "68736f6b85d3b1e9e529c51341d12644a6a701a300563e20501efb13cdf28362",
+        "stored_sha256": "68736f6b85d3b1e9e529c51341d12644a6a701a300563e20501efb13cdf28362"
+      }
+    }
+  },
+  "remaining_limits": [
+    "No Linux execution, live qualification, calibrated fills, FVM profitability comparison or 72-hour run.",
+    "Market/instrument registry and release list remain bounded at 128/256; authenticated retirement and bounded long-run recovery remain open.",
+    "Automatic V3 taker still requires explicit budget risk integration; parameter/deployment provenance and fresh strategy evaluation remain open."
+  ],
+  "artifact_sha256": {
+    "README.md": "a440a78f9b8bf952d87c4d684cbe516218187d479310416ec7537c15d957b9f4",
+    "ci-legacy-prefix.json": "dff0618ddbb67c9642eec0d199912e7641d9d6cd627855f50983642f58ad3d49",
+    "clippy-all-features.log": "7fe526f560d3eac51f53511398acce36521054f924135cbf6eb4a636c838779e",
+    "clippy-auto-strategy.log": "29ecfda158a8a0d070eccb7ca45345444f704030972d4092836f043af9315f00",
+    "clippy-default.log": "e16cf4b2442470c9db59188265c523ef4998c54fb877c25a3471c470ce7a87de",
+    "crash-debug.json": "d985bc492ca78422fc34a2eeefe401241d2bb635d70a5cbba8f6b0aac2f17c45",
+    "crash-debug.log": "1b1f1830b59726b8814e743df78d03803ec954dff3144da5143744c45e41e545",
+    "crash-release.json": "e7702bb70c44405a9ef4c2ad4f41a6c3fe0fc8e5079e9f0f85aa8f906a54a935",
+    "crash-release.log": "10cc3a0cc33cff70e0b7ad2d6e4b1ce138ed9c5edc238d2d32cf901600bb9247",
+    "diagnostic-display-build-failure.log": "bf48a1f99408c59711cd056376103e5c9ef30ea1d63e686d0ea25ec1dbea13f2",
+    "fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "initial-string-slice-lint.log": "fd643ab8a2553f9daee980779bdcca6019e1336370265873837a4feb57994773",
+    "recovery-debug/auto-resimulate.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recovery-debug/auto-resimulate.time": "d4067bffc7dceeea4bc2242773b2c4d9401c04a0a3c59aad1784c15d749a7446",
+    "recovery-debug/info.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recovery-debug/info.time": "45f3fdde18702366b97c24a478cccd3a244da857ffa78823170ee9d8f621a28d",
+    "recovery-debug/results.json": "8ebc8b2299ca99fdd45a8ea88ec8ea72396bf7b4461cd769042900039c9db6f8",
+    "recovery-release/auto-resimulate.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recovery-release/auto-resimulate.time": "09c4dbc531be5af9872724059e82b22bd07607753b4cb3d2b39b720530661590",
+    "recovery-release/info.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "recovery-release/info.time": "5e2b22e300ea0185c2c8d20471133dd4bf0655d106d1522f4ffdbd1a9ae217db",
+    "recovery-release/results.json": "76ae623e4a05bc191feb1e704400b6962241bfe62f6d06f4c7589be952f79515",
+    "release-immutable-block-fixture-failure.log": "10606d665a14c9a7e92a2e230ad8466d7454dc1bc495805d5e27785fe919b090",
+    "service-debug.json": "5433a5a97e58338347b5b3888c8bbcd4c1c023a81411d375241908ee148a2201",
+    "service-debug.log": "737aec7e835d68e9e9b6a9b94d80efccb38db84e9710a15d12611ed781b215ba",
+    "service-release.json": "57106af0d3db8739448a5a083c671713fb53fed46e4595342acc9e5f38afad0e",
+    "service-release.log": "68736f6b85d3b1e9e529c51341d12644a6a701a300563e20501efb13cdf28362",
+    "test-debug.log": "9a691c05b084781b658629526a3d4e0cfe19fb8f841038f04fdfc033cc9c82ba",
+    "test-release.log": "61dd5a30c62b9d8e59ffcbc7916514da8cd90c2d596e87c9eec8dabfcde5b36c",
+    "unit-clock-diagnostic-failure.log": "a40bda1841827c6872639a1b2a8f3c85978019da4e7a3a9d633d1e67a5ec2e89",
+    "unit-old-clock-failure.log": "52dcb53b2c083e69df2ee74a30cb4bab07c9aeef7d3827b4177304356e9d7c86"
+  }
+}

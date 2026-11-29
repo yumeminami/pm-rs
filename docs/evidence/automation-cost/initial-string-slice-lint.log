@@ -1,0 +1,11 @@
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error: indexing into a string may panic if the index is within a UTF-8 character
+   --> crates/pm-engine/src/automation_cost_tests.rs:135:64
+    |
+135 | ...                   serde_json::json!(format!("{}{}", &value[..66], "00".repeat(32)));
+    |                                                          ^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#string_slice
+    = note: requested on the command line with `-D clippy::string-slice`
+
+error: could not compile `pm-engine` (lib test) due to 1 previous error

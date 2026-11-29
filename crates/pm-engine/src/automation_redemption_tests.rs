@@ -71,7 +71,7 @@ fn reply(e: &mut Engine, request: LifecycleRequest, body: serde_json::Value, at:
     )
     .unwrap();
 }
-fn discover(e: &mut Engine, next: bool, at: u64) {
+pub(super) fn discover(e: &mut Engine, next: bool, at: u64) {
     let body = metadata(next);
     reply(
         e,

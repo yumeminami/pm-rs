@@ -18,7 +18,7 @@ repository are our implementation baseline, not FVM's private source code.
 | Pricing and dual-leg decisions | Pinned Python component comparisons; shared policy | Recorded real-input comparison and independently frozen strategy evaluation |
 | Different BTC/ETH settings | Shared document in paired and authenticated owners; paused control update, signed-size change and crash recovery | Deployment provenance and parameter selection on recorded/forward inputs |
 | Maker and taker execution | Signed maker protocol fixture; fixed-share and cash-budget execution primitives | Explicit V3 strategy budget risk profile and connected taker acceptance |
-| Reusable money | Verified fill/redemption, crash recovery and next-window protocol fixture | External tool integration and additional required redemption routes |
+| Reusable money | Verified fill/redemption, explicit strategy cost release, crash recovery and next-window signatures under a tight cost ceiling | External tool integration and additional required redemption routes |
 | Continuous market operation | Automatic discovery and rollover; order/execution history | Authenticated market/instrument retirement and bounded long-run resources |
 | Operations | Durable control and read maintenance | Linux deployment, recorder/metrics integration, full reconciliation/revival and sustained runs |
 | FVM-level trading result | Not established | Same input/clock and risk constraints, independent fill calibration and fresh evaluation data |
@@ -32,10 +32,11 @@ separate requirements. The user's direction does not supply missing observations
 of FVM's private decisions or remove the need for forward validation.
 
 The [authenticated parameter milestone](evidence/automation-parameters/README.md)
-connects the existing per-symbol contract to the running owner. Next release
-strategy cost after verified redemption: the current projection still counts
-historical acquisition cost after inventory conversion, so repeated windows can
-exhaust the risk ceiling despite returned cash. Then close the cash-budget taker
-and continuous-market gaps,
-with recorded real-input comparison alongside those changes. Production release
+connects the existing per-symbol contract to the running owner. The
+[cost-release milestone](evidence/automation-cost/README.md) now releases only
+verified converted holdings' original costs, retaining exact money and old replay.
+Next connect the automatic V3 budget taker with explicit cash/fee and share-target
+semantics; price improvement must not be misrepresented as a hard share ceiling.
+Then close authenticated market/instrument retirement and bounded long-run recovery,
+with recorded real-input comparisons alongside those changes. Production release
 still requires the project's actual execution and operational qualification.

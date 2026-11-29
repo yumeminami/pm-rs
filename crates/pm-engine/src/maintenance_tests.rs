@@ -49,24 +49,35 @@ fn scheduler_delay_cannot_turn_old_evidence_into_fresh_funds() {
     };
     let aged = Instant::now().checked_sub(Duration::from_secs(9)).unwrap();
     let proof = evidence(&engine);
-    work.complete(&mut engine, job.clone(), Outcome::Balances(proof), aged)
-        .unwrap();
+    work.complete(
+        &mut engine,
+        job.clone(),
+        Outcome::Balances(proof.clone()),
+        aged,
+    )
+    .unwrap();
     assert_eq!(
         engine.account.primary.balances.as_ref().unwrap().rpc_fault,
         Some(pm_venue::BalanceRpcFault::Deadline)
     );
     assert!(engine.account.balance_budget().unwrap().is_none());
+    // A fixed block hash/height has one immutable timestamp. Rebuilding the
+    // fixture from wall time could change that timestamp across a second and
+    // correctly trigger a conflict, unrelated to scheduler-age qualification.
     for _ in 0..2 {
-        let proof = evidence(&engine);
         work.complete(
             &mut engine,
             job.clone(),
-            Outcome::Balances(proof),
+            Outcome::Balances(proof.clone()),
             Instant::now(),
         )
         .unwrap();
     }
-    assert!(engine.account.balance_budget().unwrap().is_some());
+    assert!(
+        engine.account.balance_budget().unwrap().is_some(),
+        "{}",
+        serde_json::to_string(&engine.account.primary.balances.as_ref().unwrap().view()).unwrap()
+    );
     let state = engine.account.summary(false).unwrap();
     drop(work);
     drop(engine);

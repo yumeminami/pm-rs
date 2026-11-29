@@ -17,6 +17,7 @@ for profile in debug release; do
     set --
     if [[ $profile == release ]]; then set -- --release; fi
     cargo test "$@" -p pm-engine -p pm-ctl --features auto-strategy,fault-injection --locked redemption
+    cargo test "$@" -p pm-engine --features auto-strategy,fault-injection --locked cost_release
     cargo test "$@" -p pm-engine --lib --features auto-strategy,fault-injection --locked \
         --no-run --message-format=json > "$reports/$profile-artifacts.jsonl"
     cargo build "$@" -p pm-engine -p pm-ctl --features auto-strategy --locked
@@ -41,7 +42,10 @@ for profile in release debug; do
     python3 scripts/smoke_redemption_work.py --binary "$reports/$profile/pm-engine" \
         --tests "$reports/$profile/tests" --legacy-binary "$PM_REDEMPTION_WORK_LEGACY_ENGINE" \
         --output "$reports/crash-$profile.json"
-    python3 scripts/smoke_automation_service.py --cycle --redemption --binary "$reports/$profile/pm-engine" \
+    python3 scripts/smoke_automation_cost.py --binary "$reports/$profile/pm-engine" \
+        --tests "$reports/$profile/tests" --legacy-binary "$PM_REDEMPTION_WORK_LEGACY_ENGINE" \
+        --output "$reports/cost-crash-$profile.json"
+    python3 scripts/smoke_automation_service.py --cycle --redemption --cost-release --binary "$reports/$profile/pm-engine" \
         --legacy-binary "$PM_REDEMPTION_WORK_LEGACY_ENGINE" --sdk-python "$PM_AUTO_SDK_PYTHON" \
         --output "$reports/service-$profile.json"
 done

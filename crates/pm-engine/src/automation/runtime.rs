@@ -115,26 +115,7 @@ impl Account {
             .map(|m| {
                 let up = m.token(Leg::Up)?;
                 let down = m.token(Leg::Down)?;
-                let retired = self
-                    .history
-                    .as_ref()
-                    .map_or(Ok(0), |h| h.executions.cost(&[up, down]))?;
-                let cost = self
-                    .execution
-                    .book()
-                    .trades()
-                    .filter(|(_, row)| {
-                        [up, down].contains(&row.instrument())
-                            && row.trade().state() != Some(pm_ledger::Settlement::Reversed)
-                    })
-                    .try_fold(retired, |sum, (_, row)| {
-                        let e = row.trade().execution();
-                        require(
-                            e.side() == pm_types::Side::Buy,
-                            "automation unexpected sell",
-                        )?;
-                        plus(sum, plus(e.gross_cash()?.micros(), e.cash_fee().micros())?)
-                    })?;
+                let cost = self.automation_open_cost(&[up, down])?;
                 Ok(s::Position {
                     market: m.id,
                     up_micros: self.execution.book().ledger(up)?.inventory()?.micros(),
