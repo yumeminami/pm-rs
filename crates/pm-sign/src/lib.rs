@@ -251,7 +251,7 @@ impl EoaSigner {
 /// Sign the exact timestamp + method + path + outbound body. Base64 belongs to
 /// the HTTP edge; this primitive never serializes or normalizes the request.
 pub fn hmac(secret: &[u8], parts: &[&[u8]]) -> Result<Word, SignError> {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     let mut mac = Hmac::<sha2::Sha256>::new_from_slice(secret).map_err(|_| SignError::Key)?;
     for part in parts {
         mac.update(part);

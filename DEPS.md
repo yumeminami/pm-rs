@@ -1,5 +1,27 @@
 # Release dependencies
 
+## Recovery SHA-256 backend
+
+The codec now pins `sha2 =0.11.2`, without defaults or extra features, for the
+measured ARM64 recovery bottleneck. This MIT/Apache-2.0, no_std dependency is
+already in the normal graph through k256 0.14.0, so the substitution adds no
+package. Its default backend performs runtime CPU detection and falls back to
+software. No assembly build dependency or forced target feature is added.
+The signer also reuses the already locked `hmac =0.13.0` and SHA-256 0.11.2
+with defaults disabled. Keeping HMAC 0.12 and a second direct SHA-256 version
+failed the existing 16-direct-package budget; that rule and its limit are
+unchanged. HMAC 0.13 is MIT/Apache-2.0, no_std, and requires Rust 1.85. Its
+separate `KeyInit` import is the only wrapper API change. Historical milestone
+counts below describe their original graphs. See the
+[contract and validation design](docs/RECOVERY_SHA256.md).
+
+The resulting default workspace graph measured by `scripts/dep_count.sh` has
+16 direct third-party package versions and 97 normal-edge packages for the
+x86_64 Linux target, including 83 third-party packages. Both original ceilings
+pass and aws-lc-rs is absent. This is graph inspection on macOS, not Linux
+execution or a complete release-root qualification; pm-kill and pm-recorder
+remain absent. The lockfile removes the old SHA-256 and HMAC package entries.
+
 ## Authenticated portfolios
 
 Format-6 engine accounts add bounded instrument qualification and scoped control
@@ -114,9 +136,10 @@ headers, reusing pm-sign's primitive rather than writing another encoder.
 The integration audit rejected the initial k256 0.13.4 and Tokio 1.48.0 pins.
 [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html)
 requires crypto-bigint >=0.7.6, outside elliptic-curve 0.13's permitted range;
-k256 0.14 upgrades that curve stack. Its newer digest dependencies coexist with
-the core's pinned SHA-256 implementation rather than changing the core for graph
-deduplication. [RUSTSEC-2026-0386](https://rustsec.org/advisories/RUSTSEC-2026-0386.html)
+k256 0.14 upgrades that curve stack. Its newer digest dependencies initially
+coexisted with the core's older SHA-256 pin; the measured recovery change above
+now reuses that newer SHA-256 and the already locked HMAC version.
+[RUSTSEC-2026-0386](https://rustsec.org/advisories/RUSTSEC-2026-0386.html)
 requires a patched Tokio line. No advisory is suppressed. Signer byte vectors,
 process crash tests and cargo-deny gate these upgrades.
 
@@ -255,7 +278,8 @@ the four release roots.
 | Dev only, planned | trybuild | The journal PR tests that invalid SendPermit use fails to compile (2.2). |
 | Host tool | cargo-deny | Installed in user space on the dev host. CI checks policy without linking the tool. |
 
-One SHA-256 implementation serves request_sha256, segment SHA-256 and later pm-sign.
+At M0, one SHA-256 implementation was planned for request_sha256, segment SHA-256
+and later pm-sign. The recovery change above supersedes that shared version pin.
 RustCrypto sha2 and a smoke test of NIST vectors in pm-codec replace P6c's separate
 implementation PR, full CAVP suite and differentials. P9 adds incremental
 update/finalize when segment hashing needs it. Release use of Keccak is planned in pm-sign.

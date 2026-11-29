@@ -49,7 +49,7 @@ dep() {
 sha2_dep() {
     dep "$1" "$2" sha2 ../../vendor/sha2 "$3"
 }
-pinned='version = "=0.10.9", default-features = false'
+pinned='version = "=0.11.2", default-features = false'
 external_sha2() {
     # Cargo requires normal and dev declarations of sha2 to use the same source.
     sed -i '/^sha2 = /d' "$root/crates/pm-codec/Cargo.toml"
@@ -63,15 +63,15 @@ external_sha2 "$pinned"
 check
 controls=$((controls + 1))
 source_error='pm-codec: core requires sha2 from registry+https://github.com/rust-lang/crates.io-index'
-pin_error='pm-codec: core requires sha2 pinned to =0.10.9'
+pin_error='pm-codec: core requires sha2 pinned to =0.11.2'
 reject "$source_error" sha2_dep pm-codec dependencies "$pinned"
 reject "$source_error" external_sha2 "git = \"https://github.com/RustCrypto/hashes\", $pinned"
 reject 'pm-codec: core forbids a [patch] entry for sha2' override_sha2 '[patch.crates-io]' 'sha2 = { path = "vendor/sha2" }'
-reject 'pm-codec: core forbids a [replace] entry for sha2' override_sha2 '[replace]' '"sha2:0.10.9" = { path = "vendor/sha2" }'
-reject "$pin_error" external_sha2 'version = "0.10", default-features = false'
-reject "$pin_error" external_sha2 'version = "0.10.9", default-features = false'
-reject "$pin_error" external_sha2 'version = "=0.11.2", default-features = false'
-reject 'pm-codec: core requires sha2 with default-features = false' external_sha2 'version = "=0.10.9"'
+reject 'pm-codec: core forbids a [replace] entry for sha2' override_sha2 '[replace]' '"sha2:0.11.2" = { path = "vendor/sha2" }'
+reject "$pin_error" external_sha2 'version = "0.11", default-features = false'
+reject "$pin_error" external_sha2 'version = "0.11.2", default-features = false'
+reject "$pin_error" external_sha2 'version = "=0.10.9", default-features = false'
+reject 'pm-codec: core requires sha2 with default-features = false' external_sha2 'version = "=0.11.2"'
 reject 'pm-codec: core requires sha2 without extra features' external_sha2 "$pinned, features = [\"oid\"]"
 reject 'pm-codec: core forbids normal dependency sha2' sha2_dep pm-codec dependencies "$pinned, optional = true"
 reject 'pm-codec: core forbids normal dependency sha2' sha2_dep pm-codec 'target."cfg(windows)".dependencies' "$pinned"

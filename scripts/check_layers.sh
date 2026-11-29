@@ -96,8 +96,8 @@ for name, package in members.items():
               and not dep["optional"] and dep["target"] is None):
             if dep.get("source") != registry:
                 errors.append(f"{name}: core requires sha2 from {registry}")
-            if dep["req"] != "=0.10.9":
-                errors.append(f"{name}: core requires sha2 pinned to =0.10.9")
+            if dep["req"] != "=0.11.2":
+                errors.append(f"{name}: core requires sha2 pinned to =0.11.2")
             if dep["uses_default_features"]:
                 errors.append(f"{name}: core requires sha2 with default-features = false")
             if dep["features"]:

@@ -6,7 +6,7 @@ resolver = "2"
 members = ["crates/pm-types", "crates/pm-codec", "crates/pm-clock", "crates/pm-journal", "crates/pm-oms", "crates/pm-risk", "crates/pm-ledger", "crates/pm-reconcile", "crates/pm-mock-exchange", "crates/pm-sign", "crates/pm-engine", "crates/pm-venue", "crates/pm-feeds", "crates/pm-ctl"]
 
 [workspace.dependencies]
-sha2 = { version = "=0.10.9", default-features = false }
+sha2 = { version = "=0.11.2", default-features = false }
 
 [workspace.package]
 edition = "2021"

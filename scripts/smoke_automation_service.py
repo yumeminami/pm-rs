@@ -347,7 +347,10 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
             cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
         command('cancel-all'); wait(lambda s: not s['runtime']['cancel_all'])
-        command('shutdown','fixture complete'); assert process.wait(5)==0,process.stderr.read()
+        command('shutdown','fixture complete')
+        shutdown_output,shutdown_error=process.communicate(timeout=5)
+        assert process.returncode==0,shutdown_error
+        assert json.loads(shutdown_output)['cash_micros']==9_196_000
         if a.retain_account:
             shutil.copytree(work/'account',a.retain_account)
             retained=[f for f in a.retain_account.rglob('*') if f.is_file()]

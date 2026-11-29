@@ -1,0 +1,19 @@
+{"case": "history", "profile": "debug", "operation": "info", "seconds": 57.481, "exit_code": 0, "binary_sha256": "ec9e4b2bbe06d33e4c544cddf87f49f73f1d45fb7f27d9b85ac1aafb2d4b515e", "stdout_sha256": "0cedccf11daddbdd2af7b2c2f1fa1cf5c21e3ec6026db1ac3c49e91752ae9fdd", "expected_sha256": "0cedccf11daddbdd2af7b2c2f1fa1cf5c21e3ec6026db1ac3c49e91752ae9fdd", "matches_reference": true, "journal_unchanged": true, "journals": [{"name": "seg-00000000000000000001.pmj", "bytes": 17288960, "sha256": "58a052fdf8ed18aa801095971ae7e26357e4a89129a3983e75f5c4d8f9b3abe4"}]}
+Traceback (most recent call last):
+  File "/tmp/pm-rs-measure-sha-recovery.py", line 43, in <module>
+    r = subprocess.run([str(binary), operation, str(account)],
+                       capture_output=True, timeout=60)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.8_2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 557, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.8_2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1221, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.8_2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 2154, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.8_2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1268, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['/tmp/pm-rs-sha-history-debug/pm-engine', 'auto-resimulate', '/tmp/pm-rs-sha-recovery-results/history-debug-auto-resimulate']' timed out after 60 seconds
