@@ -1,0 +1,67 @@
+{
+  "status": "failed-before-fix",
+  "counts": {
+    "post": 0,
+    "get": 0,
+    "delete": 0,
+    "sdk": 0,
+    "receipts": 0,
+    "pages": 132
+  },
+  "book_period_ms": 300,
+  "pending_latency_ms": 250,
+  "order_count": 68,
+  "unsigned_orders": 68,
+  "decision_reasons": {
+    "SubmittedPending": 68,
+    "LatencyWait": 264,
+    "FokFailed": 67,
+    "SubmittedPending:budget_funding_or_size": 43
+  },
+  "final_decisions": {
+    "steps": [
+      {
+        "leg": "up",
+        "market": 1,
+        "operations": [],
+        "reason": "PriceOrEdge",
+        "taker": false
+      },
+      {
+        "leg": "down",
+        "market": 1,
+        "operations": [],
+        "reason": "PriceOrEdge",
+        "taker": false
+      },
+      {
+        "leg": "up",
+        "market": 1,
+        "operations": [],
+        "reason": "InsufficientEdge",
+        "taker": true
+      },
+      {
+        "leg": "down",
+        "market": 1,
+        "operations": [],
+        "reason": "LatencyWait",
+        "taker": true
+      }
+    ],
+    "valuations": [
+      {
+        "fair_value_ppt": 700000000000,
+        "market": 1,
+        "probability_ppt": 527412449317,
+        "reason": "ready",
+        "reference_micros": 100000000000,
+        "sigma_ppt": 79425807,
+        "spot_micros": 100008000000
+      }
+    ]
+  },
+  "journal_sha256": "1c31563719edb5abae5ebf047362d341a91de7743d99d82a36ea97e3571e55cd",
+  "original_report_sha256": "06e5484c9483dbb2153937a86b5a250b1fed0f56fbb9f3e44910f10193b45584",
+  "fix": "Keep the existing unsigned budget reservation until a post-latency depth snapshot arrives; no venue freshness/risk bound relaxed."
+}

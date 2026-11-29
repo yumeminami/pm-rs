@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_taker.py", line 215, in <module>
+    command('auto-configure',old['sha256'],write('parameters.json',document))
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_taker.py", line 161, in command
+    return invoke(ctl,action,work/'ctl.sock',session,'budget-'+str(request_id),*args)['data']
+           ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_taker.py", line 153, in invoke
+    assert result.returncode==0,(args,result.stdout,result.stderr)
+           ^^^^^^^^^^^^^^^^^^^^
+AssertionError: (('auto-configure', PosixPath('/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-auto-taker-ivflj22v/ctl.sock'), 1, 'budget-1', '6d20463aa320b52477e7fa180f6ab88c07680cd27907aa1184b4ed70183ba404', PosixPath('/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-auto-taker-ivflj22v/parameters.json')), '{"version":1,"request_id":"budget-1","ok":false,"code":"parameter-update-rejected","data":null}\n', '')

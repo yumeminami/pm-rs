@@ -24,6 +24,8 @@ pub struct Document {
     pub total_net_micros: i64,
     pub total_cost_micros: i64,
     pub profiles: [Profile; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v3_budget_taker: Option<super::budget::Profile>,
 }
 impl Document {
     pub fn opening(config: &Config) -> Self {
@@ -44,6 +46,7 @@ impl Document {
                 market_net_micros: p.market_net_micros,
                 market_cost_micros: p.market_cost_micros,
             }),
+            v3_budget_taker: None,
         }
     }
     pub fn parse(bytes: &[u8]) -> Result<Self> {
@@ -72,6 +75,16 @@ impl Document {
         )?;
         for symbol in [Symbol::Btc, Symbol::Eth] {
             self.params(symbol)?.check()?;
+        }
+        if let Some(budget) = &self.v3_budget_taker {
+            budget.check()?;
+            for profile in &self.profiles {
+                require(
+                    budget.limits(profile.symbol).is_none()
+                        || budget.fee_rate_bound_ppt >= profile.fee_rate_ppt,
+                    "automatic budget fee bound below policy rate",
+                )?;
+            }
         }
         require(
             serde_json::to_vec(self)?.len() <= pm_ctl::PAIRED_DOCUMENT_LIMIT,

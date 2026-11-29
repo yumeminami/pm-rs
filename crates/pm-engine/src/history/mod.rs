@@ -142,6 +142,9 @@ impl Cache {
         // Any failure after attachment prevents this owner from doing more work.
         self.poisoned = true;
         let order = account.execution.detach_historical(lease.entry.input.id)?;
+        if let Some(s) = &mut account.automation {
+            s.remember_budget_take(&order, lease.entry.strategy.as_ref())?;
+        }
         let entry = Entry::capture(&order, lease.entry.strategy.clone())?;
         if entry != lease.entry {
             let bytes = entry.bytes()?;
@@ -303,6 +306,7 @@ impl Cache {
                 let order = account.execution.archive_terminal(*id)?;
                 state(account)?.revise(&order, *digest, true)?;
                 if let Some(s) = &mut account.automation {
+                    s.remember_budget_take(&order, entry.strategy.as_ref())?;
                     s.retire_metadata(*id);
                 }
                 return Ok((vec![Update { old: None, entry }], None));

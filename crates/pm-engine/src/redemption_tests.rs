@@ -58,15 +58,15 @@ pub(in crate::engine) fn signed(e: &mut Engine, id: u64, token: &str, size: &str
         Some(pm_venue::RequestBinding::prepared(seq, &receipt));
     hash
 }
-pub(in crate::engine) fn fill(
-    e: &mut Engine,
+pub(in crate::engine) fn fill_receipt(
+    e: &Engine,
     id: u64,
     hash: [u8; 32],
     token: &str,
     size: u64,
     cash: u64,
     fee: u64,
-) {
+) -> ReceiptEvidence {
     let value: serde_json::Value =
         serde_json::from_str(include_str!("../../../fixtures/ctf_v2_receipts.json")).unwrap();
     let mut proof: ReceiptEvidence = serde_json::from_value(value["buy"].clone()).unwrap();
@@ -97,15 +97,33 @@ pub(in crate::engine) fn fill(
         log["data"] = json!(format!("0x{}", hex::encode(words.concat())));
         reading.receipt = reply.to_string();
     }
+    proof
+}
+pub(in crate::engine) fn fill(
+    e: &mut Engine,
+    id: u64,
+    hash: [u8; 32],
+    token: &str,
+    size: u64,
+    cash: u64,
+    fee: u64,
+) {
+    let proof = fill_receipt(e, id, hash, token, size, cash, fee);
     e.apply_receipt(id, proof).unwrap();
     let o = &e.account.execution.orders()[&id];
+    let original = if o.input.buy_budget.is_some() {
+        let n = o.intent.signed_shares().micros();
+        format!("{}.{:06}", n / 1_000_000, n % 1_000_000)
+    } else {
+        o.input.size.clone()
+    };
     let matched = if size.is_multiple_of(1_000_000) {
         (size / 1_000_000).to_string()
     } else {
         format!("{}.{:06}", size / 1_000_000, size % 1_000_000)
     };
     let body = serde_json::to_vec(&json!({"id":format!("0x{}",hex::encode(hash)),"status":"CANCELED",
-        "asset_id":o.input.token,"side":o.input.side,"price":o.input.price,"original_size":o.input.size,
+        "asset_id":o.input.token,"side":o.input.side,"price":o.input.price,"original_size":original,
         "size_matched":matched,"expiration":o.input.expiration.to_string(),"owner":o.owner_ref,
         "maker_address":format!("0x{}",hex::encode(o.identity.maker)),"order_type":o.input.order_type})).unwrap();
     let binding = e.account.opening.clob.as_ref().unwrap();

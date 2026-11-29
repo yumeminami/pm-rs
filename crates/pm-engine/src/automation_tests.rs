@@ -6,6 +6,8 @@
 )]
 use super::*;
 use crate::strategy_runtime::config::{Config, Leg, Market, Params, Symbol};
+#[path = "automation_budget_tests.rs"]
+mod budget_tests;
 #[path = "automation_cost_tests.rs"]
 mod cost_tests;
 #[path = "automation_cycle_tests.rs"]

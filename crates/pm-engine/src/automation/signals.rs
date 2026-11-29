@@ -121,7 +121,8 @@ impl Book {
         }
     }
 }
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Planned {
     pub spec: Spec,
     pub cancel_requested: bool,
@@ -143,11 +144,41 @@ pub struct State {
     pub parameters: Option<crate::strategy_runtime::parameters::Applied>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cost_releases: Vec<super::CostRelease>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) budget_taken: BTreeSet<[u8; 32]>,
     pub(super) references: BTreeMap<Symbol, Reference>,
     pub(super) books: BTreeMap<u64, [Book; 2]>,
     pub(super) orders: BTreeMap<u64, Planned>,
 }
 impl State {
+    pub(crate) fn remember_budget_take(
+        &mut self,
+        order: &crate::model::Order,
+        metadata: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        if order.input.buy_budget.is_none()
+            || (order.executed().gross == 0 && order.executed().reversed == 0)
+        {
+            return Ok(());
+        }
+        let Some(metadata) = metadata else {
+            return Ok(());
+        };
+        let plan: Planned = serde_json::from_value(metadata.clone())?;
+        let instrument = self.market(plan.spec.market)?.token(plan.spec.leg)?;
+        require(
+            plan.spec.kind == crate::strategy_runtime::Kind::Fok
+                && plan.spec.id == order.input.id
+                && instrument == order.intent.instrument(),
+            "historical budget strategy identity",
+        )?;
+        require(
+            self.budget_taken.contains(&instrument.bytes()) || self.budget_taken.len() < 256,
+            "historical budget strategy bound",
+        )?;
+        self.budget_taken.insert(instrument.bytes());
+        Ok(())
+    }
     pub(crate) fn history_metadata(&self, id: u64) -> Result<Option<serde_json::Value>> {
         self.orders
             .get(&id)
@@ -170,6 +201,14 @@ impl State {
                 fields.insert(
                     "released_strategy_costs".into(),
                     serde_json::json!(self.cost_releases),
+                );
+            }
+        }
+        if !self.budget_taken.is_empty() {
+            if let Some(fields) = view.as_object_mut() {
+                fields.insert(
+                    "budget_taken_instruments".into(),
+                    serde_json::json!(self.budget_taken),
                 );
             }
         }
@@ -257,6 +296,7 @@ impl Account {
                 cycle: None,
                 parameters: None,
                 cost_releases: Vec::new(),
+                budget_taken: BTreeSet::new(),
                 references: [Symbol::Btc, Symbol::Eth]
                     .into_iter()
                     .map(|s| (s, Reference::default()))

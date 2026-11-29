@@ -33,6 +33,8 @@ adds discovery and qualification in the same account. Order retirement,
 parameter deployment, full revival/quarantine,
 execution calibration, sustained operation and Linux remain in the full goal.
 V3 automatic budget FOK stays held under the existing share-limit profile.
+The explicit [cash-budget profile](AUTOMATION_BUDGET_TAKER.md) enables it through
+the same owner with nominal share targets and separately reserved fees.
 
 Verification uses loopback WebSocket peers, independently checked signed CLOB
 requests and existing receipt accounting. Exercise startup pause, both outcome

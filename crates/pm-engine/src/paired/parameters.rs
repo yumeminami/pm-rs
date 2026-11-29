@@ -29,6 +29,10 @@ impl State {
     }
     pub fn configure(&mut self, expected: [u8; 32], document: &Document) -> Result<()> {
         document.check()?;
+        require(
+            document.v3_budget_taker.is_none(),
+            "budget profile requires authenticated V3 owner",
+        )?;
         require(self.paused, "paired parameters require pause")?;
         require(
             self.execution.orders().values().all(|o| !o.active()),

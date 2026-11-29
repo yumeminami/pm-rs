@@ -265,8 +265,11 @@ impl Account {
                 && spec.ready_ms < spec.expires_ms,
             "automation order boundary",
         )?;
+        let budget_limits = state.budget_for_market(spec.market)?;
         require(
-            self.identity.protocol_version != 3 || spec.kind == Kind::Maker,
+            self.identity.protocol_version != 3
+                || spec.kind == Kind::Maker
+                || budget_limits.is_some(),
             "budget FOK requires explicit risk profile",
         )?;
         require(
@@ -290,10 +293,26 @@ impl Account {
             .transpose()?
             .unwrap_or(asset.tick);
         pm_types::price_on_market_tick(Price::new(spec.price_pips), tick)?;
-        let cap = plus(
-            shared::cost(spec.qty_micros, self.strategy_unit(spec)?)?,
-            8192,
-        )?;
+        let budget = budget_limits
+            .filter(|_| spec.kind != Kind::Maker)
+            .map(|limits| {
+                limits
+                    .plan(
+                        spec.qty_micros,
+                        spec.price_pips,
+                        tick.pips(),
+                        market.min_qty_micros,
+                    )?
+                    .ok_or(Error::Invalid("automation budget amount"))
+            })
+            .transpose()?;
+        let cap = match &budget {
+            Some(plan) => plan.hold,
+            None => plus(
+                shared::cost(spec.qty_micros, self.strategy_unit(spec)?)?,
+                8192,
+            )?,
+        };
         require(
             cap <= self.strategy_budget(spec.market, spec.leg)?,
             "automation unfunded order",
@@ -319,8 +338,16 @@ impl Account {
             },
             side: "BUY".into(),
             price: format!("0.{:04}", spec.price_pips),
-            size: decimal(spec.qty_micros),
-            buy_budget: None,
+            size: if budget.is_some() {
+                String::new()
+            } else {
+                decimal(spec.qty_micros)
+            },
+            buy_budget: budget.as_ref().map(|plan| crate::model::BuyBudgetInput {
+                version: 1,
+                cash: decimal(plan.budget.cash().micros()),
+                tick: format!("0.{:04}", tick.pips()),
+            }),
             order_type: if spec.kind == Kind::Maker {
                 "GTD"
             } else {
@@ -342,13 +369,16 @@ impl Account {
             },
             salt,
             timestamp_ms: state.now,
-            cash_fee_cap: cap
-                .checked_sub(bounded_notional(
+            cash_fee_cap: if let Some(plan) = &budget {
+                plan.fee_cap
+            } else {
+                cap.checked_sub(bounded_notional(
                     Price::new(spec.price_pips),
                     spec.qty_micros,
                     true,
                 )?)
-                .ok_or(Error::Invalid("automation fee cap"))?,
+                .ok_or(Error::Invalid("automation fee cap"))?
+            },
             share_fee_cap: 0,
         };
         let intent = input.intent()?;
@@ -469,16 +499,21 @@ impl Runtime for Account {
                 })
             })
             .transpose()?;
-        let taken = state.orders.iter().any(|(id, p)| {
-            p.spec.market == market
-                && p.spec.leg == leg
-                && p.spec.kind == Kind::Fok
-                && self
+        let budget_taker = state.budget_for_market(market)?;
+        let mut taken =
+            budget_taker.is_some() && state.budget_taken.contains(&m.token(leg)?.bytes());
+        for (id, p) in &state.orders {
+            if p.spec.market == market && p.spec.leg == leg && p.spec.kind == Kind::Fok {
+                let o = self
                     .execution
                     .orders()
                     .get(id)
-                    .is_some_and(|o| o.executed().gross > 0 || o.executed().reversed > 0)
-        });
+                    .ok_or(Error::Invalid("automation taker order"))?;
+                taken |= o.executed().gross > 0
+                    || o.executed().reversed > 0
+                    || (budget_taker.is_some() && cash(o)? > 0);
+            }
+        }
         let asset = self.instrument(m.token(leg)?)?;
         Ok(Some(Lane {
             market: m.clone(),
@@ -499,7 +534,8 @@ impl Runtime for Account {
                 .unwrap_or(asset.tick.pips()),
             order_count: self.execution.orders().len(),
             cash_budget: self.strategy_budget(market, leg)?,
-            taker_enabled: self.identity.protocol_version != 3,
+            taker_enabled: self.identity.protocol_version != 3 || budget_taker.is_some(),
+            budget_taker,
             send_window: [
                 self.cycle_window(market, leg, pm_types::OrderType::Gtd),
                 self.cycle_window(market, leg, pm_types::OrderType::Fok),

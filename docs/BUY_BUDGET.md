@@ -84,6 +84,11 @@ relevant release validation, record exact skips and environmental limits.
 
 ## Implemented evidence
 
+The [automatic strategy integration](AUTOMATION_BUDGET_TAKER.md) now uses this
+primitive under an explicit cash-risk profile; its
+[acceptance record](evidence/automation-budget-taker/README.md) includes continuous
+service, independent SDK signing and crash recovery.
+
 The explicit input, typed reservation/signing, independent venue validation,
 gross-cash accounting, share progress, conservative release and compatible
 replay are implemented. [Recorded validation](evidence/budget/README.md) covers

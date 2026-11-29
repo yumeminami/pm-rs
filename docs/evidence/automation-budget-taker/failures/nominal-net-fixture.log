@@ -1,0 +1,45 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.95s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-1803e00fa6a0849b)
+
+running 6 tests
+test engine::automation_commands::tests::budget_tests::automatic_budget_checks_cash_depth_after_price_improvement ... FAILED
+test engine::automation_commands::tests::budget_tests::automatic_budget_configuration_is_explicit_strict_and_legacy_bytes_unchanged ... ok
+test engine::automation_commands::tests::budget_tests::automatic_budget_improved_price_receipt_exceeds_target_without_false_alarm ... FAILED
+test engine::automation_commands::tests::budget_tests::automatic_budget_pending_promotes_once_and_signed_cash_survives_replay ... FAILED
+test engine::automation_commands::tests::budget_tests::automatic_budget_real_cash_or_fee_violation_is_booked_then_alarms ... FAILED
+test engine::automation_commands::tests::budget_tests::automatic_budget_rounds_cash_down_and_fits_worst_price_improvement_fees ... ok
+
+failures:
+
+---- engine::automation_commands::tests::budget_tests::automatic_budget_checks_cash_depth_after_price_improvement stdout ----
+
+thread 'engine::automation_commands::tests::budget_tests::automatic_budget_checks_cash_depth_after_price_improvement' (30817434) panicked at crates/pm-engine/src/automation_budget_tests.rs:53:5:
+assertion failed: plans(&e).iter().any(|p| p.kind == Kind::WaitingTake)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- engine::automation_commands::tests::budget_tests::automatic_budget_improved_price_receipt_exceeds_target_without_false_alarm stdout ----
+
+thread 'engine::automation_commands::tests::budget_tests::automatic_budget_improved_price_receipt_exceeds_target_without_false_alarm' (30817442) panicked at crates/pm-engine/src/automation_budget_tests.rs:53:5:
+assertion failed: plans(&e).iter().any(|p| p.kind == Kind::WaitingTake)
+
+---- engine::automation_commands::tests::budget_tests::automatic_budget_pending_promotes_once_and_signed_cash_survives_replay stdout ----
+
+thread 'engine::automation_commands::tests::budget_tests::automatic_budget_pending_promotes_once_and_signed_cash_survives_replay' (30817446) panicked at crates/pm-engine/src/automation_budget_tests.rs:53:5:
+assertion failed: plans(&e).iter().any(|p| p.kind == Kind::WaitingTake)
+
+---- engine::automation_commands::tests::budget_tests::automatic_budget_real_cash_or_fee_violation_is_booked_then_alarms stdout ----
+
+thread 'engine::automation_commands::tests::budget_tests::automatic_budget_real_cash_or_fee_violation_is_booked_then_alarms' (30817456) panicked at crates/pm-engine/src/automation_budget_tests.rs:53:5:
+assertion failed: plans(&e).iter().any(|p| p.kind == Kind::WaitingTake)
+
+
+failures:
+    engine::automation_commands::tests::budget_tests::automatic_budget_checks_cash_depth_after_price_improvement
+    engine::automation_commands::tests::budget_tests::automatic_budget_improved_price_receipt_exceeds_target_without_false_alarm
+    engine::automation_commands::tests::budget_tests::automatic_budget_pending_promotes_once_and_signed_cash_survives_replay
+    engine::automation_commands::tests::budget_tests::automatic_budget_real_cash_or_fee_violation_is_booked_then_alarms
+
+test result: FAILED. 2 passed; 4 failed; 0 ignored; 0 measured; 171 filtered out; finished in 1.48s
+
+error: test failed, to rerun pass `-p pm-engine --lib`

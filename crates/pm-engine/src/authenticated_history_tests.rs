@@ -40,10 +40,16 @@ pub(super) fn sign(e: &mut Engine, id: u64) -> [u8; 32] {
         Some(pm_venue::RequestBinding::prepared(seq, &receipt));
     hash
 }
-fn cancel_reply(e: &Engine, id: u64) -> Reply {
+pub(super) fn cancel_reply(e: &Engine, id: u64) -> Reply {
     let o = &e.account.execution.orders()[&id];
+    let original = if o.input.buy_budget.is_some() {
+        let n = o.intent.signed_shares().micros();
+        format!("{}.{:06}", n / 1_000_000, n % 1_000_000)
+    } else {
+        o.input.size.clone()
+    };
     let body = serde_json::to_vec(&json!({"id":format!("0x{}",hex::encode(o.hash)),"status":"CANCELED",
-        "asset_id":o.input.token,"side":o.input.side,"price":o.input.price,"original_size":o.input.size,
+        "asset_id":o.input.token,"side":o.input.side,"price":o.input.price,"original_size":original,
         "size_matched":"0","expiration":o.input.expiration.to_string(),"owner":o.owner_ref,
         "maker_address":format!("0x{}",hex::encode(o.identity.maker)),"order_type":o.input.order_type})).unwrap();
     let binding = e.account.opening.clob.as_ref().unwrap();

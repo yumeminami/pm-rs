@@ -39,7 +39,7 @@ pub(super) fn control(e: &mut Engine, action: Action, at: u64) {
     )
     .unwrap();
 }
-fn ready() -> (Directory, Engine) {
+pub(super) fn ready() -> (Directory, Engine) {
     let dir = Directory(std::env::temp_dir().join(format!(
         "pm-auto-parameters-{}-{}",
         std::process::id(),
@@ -146,7 +146,7 @@ fn hash(e: &Engine) -> [u8; 32] {
         .hash()
         .unwrap()
 }
-fn update(e: &mut Engine, d: Document) {
+pub(super) fn update(e: &mut Engine, d: Document) {
     e.record_automation(event(e, hash(e), d)).unwrap();
 }
 #[test]

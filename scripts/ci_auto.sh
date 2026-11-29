@@ -37,6 +37,12 @@ PY
     python3 scripts/smoke_automation_parameters.py --binary "target/$profile/pm-engine" \
         --tests "$reports/$profile-tests" --legacy-binary "$PM_AUTO_LEGACY_ENGINE" \
         --output "$reports/parameters-crash-$profile.json"
+    python3 scripts/smoke_automation_budget.py --binary "target/$profile/pm-engine" \
+        --tests "$reports/$profile-tests" --legacy-binary "$PM_AUTO_LEGACY_ENGINE" \
+        --output "$reports/budget-crash-$profile.json"
+    python3 scripts/smoke_automation_taker.py --binary "target/$profile/pm-engine" \
+        --legacy-binary "$PM_AUTO_LEGACY_ENGINE" --sdk-python "$PM_AUTO_SDK_PYTHON" \
+        --output "$reports/taker-$profile.json"
     if [[ $profile == debug ]]; then
         python3 scripts/smoke_automation_service.py --binary "target/$profile/pm-engine" \
             --legacy-binary "$PM_AUTO_LEGACY_ENGINE" --sdk-python "$PM_AUTO_SDK_PYTHON" \

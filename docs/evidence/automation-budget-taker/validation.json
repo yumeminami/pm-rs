@@ -1,0 +1,214 @@
+{
+  "status": "passed",
+  "date_utc": "2026-11-29T10:48:53.487468+00:00",
+  "base_commit": "3a1d8dd1da50cba87dac157b28555c3671f5800d",
+  "code_patch_sha256": "510f92b76cfd7d5f323ef1f5f7e2874c43ca6fda362069145d35ee05b28fdf5b",
+  "source_files": {
+    "crates/pm-engine/src/authenticated_history_tests.rs": "b8f30d194a37d07dbe1c8d8cd697ff31eedb54e48ec1c15251e8e83e0fecbf1f",
+    "crates/pm-engine/src/automation/parameters.rs": "b5317795fd8483206b073d8a96d622eba17d8907d203e4a9ed1a463be50e0112",
+    "crates/pm-engine/src/automation/runtime.rs": "afdff3a0c834ca1c7004ca6d76626542431e5db828858d9780e93b2e93b99402",
+    "crates/pm-engine/src/automation/signals.rs": "b02659a9b39a54dffe47a3680e93d917f19a13010fe90e4610d4c0ca6d3d6fa3",
+    "crates/pm-engine/src/automation_budget_tests.rs": "c5fec199a8757237913d1e3b316b3b0d8cf9d92b14d7e461fdd286497c9e8939",
+    "crates/pm-engine/src/automation_parameter_tests.rs": "bc595fe529a98ddd838ec3f9c247c8c03f83596fcd1514e8c9351ae382d4a530",
+    "crates/pm-engine/src/automation_tests.rs": "339026b56128f15b214d0822da4cabf68a71055b80390ab67381cc862d245891",
+    "crates/pm-engine/src/history/mod.rs": "8ef16288c86db235c0b367c0fcb1e653acfbd29eaeccd6dc21e5c4cb3dbb3891",
+    "crates/pm-engine/src/paired/decisions.rs": "3260b516856ebeba32b4f2186601e62faa37e95a34f9cdcd87dc33c853b42ef6",
+    "crates/pm-engine/src/paired/parameter_tests.rs": "a252842b806a759e486cfd0b2948f92e4a8bf9a4e74fa7354421311d2213d6c5",
+    "crates/pm-engine/src/paired/parameters.rs": "0637e58b6b300d1ed3ad5c4a550e27e3e6f5e93dff4f9266ad7a4b04c7bac652",
+    "crates/pm-engine/src/redemption_tests.rs": "88fc04677cf376aea7e887daffab75ebaa8d47599580499145a52dc6d1c68bf6",
+    "crates/pm-engine/src/strategy_runtime/budget.rs": "d1631adcacf655d9e625c237de4856f4367f3b0b450f77c3f9965a53552cede9",
+    "crates/pm-engine/src/strategy_runtime/mod.rs": "3dfd37964f0f7ddee004ef283d55e287004f209aa25c3fa03f257f497ce7191a",
+    "crates/pm-engine/src/strategy_runtime/parameters.rs": "321d77527eb9f303debe658b9d2b5dfc897513b862d7c357049d1e4b1f6e91ba",
+    "scripts/ci_auto.sh": "463db5204defbb8f6081503fbeaf972d90223674d7a731c066f11866344389c3",
+    "scripts/smoke_automation_budget.py": "adee192139020d1c3122ed015822e2c595df3e85cdcabac37e29d7ace90b84b5",
+    "scripts/smoke_automation_taker.py": "46a11fb82d75880406c12c85b339dacb000d2f6da85e32b8b7616ecdde963ae5",
+    "scripts/verify_strategy_request.py": "cd0a098e0f97c98e810987b1c07cae9d8eabc72fcaf11f4e58ef6b1e2d5e14d6"
+  },
+  "environment": {
+    "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.14.8",
+    "rust": "1.93.0",
+    "sdk": "polymarket-client==0.20.1",
+    "network": "loopback peers and offline pinned SDK; no live venue"
+  },
+  "tests": {
+    "debug": {
+      "passed": 311,
+      "failed": 0,
+      "ignored": 9
+    },
+    "release": {
+      "passed": 311,
+      "failed": 0,
+      "ignored": 9
+    }
+  },
+  "clippy": [
+    "default",
+    "auto-strategy",
+    "paired-paper",
+    "all-features"
+  ],
+  "binaries": {
+    "debug": {
+      "pm-engine": "07805a0b24ee530d0b2c39cfb050aee8af9f8871ff6c997c6797ee5c89b30edb",
+      "pm-ctl": "53f95241645f7f801856c4ea2d7f1ff7935d1c576060bd0ca21dd252bb8db996",
+      "tests": "ceeced8097d9ad64c9fa0e3b07dbce09e3012269b31e331b5b59cd55d687045a"
+    },
+    "release": {
+      "pm-engine": "62a4fc0caaf264b91eccb095712e23d9adf92b2577fb6b7d62f2ed3da160c3c9",
+      "pm-ctl": "26a5821ab969fc5ffd32a8977168d33048928d16550edf7f9680a3d6fd4a83ff",
+      "tests": "ccccc20101f2bed5a563340704f18bd88737b081012081eb7842a21989c66284"
+    }
+  },
+  "acceptance": {
+    "real_sigkill_per_profile": 5,
+    "automation_commit_boundaries": 2,
+    "history_commit_boundaries": 2,
+    "service_restart": 1,
+    "legacy_prefix_exact": true,
+    "offline_replay_and_resimulation_exact": true,
+    "independent_sdk": true,
+    "service_gross_cash_micros": 400000,
+    "service_fee_cap_micros": 48192,
+    "service_actual_fee_micros": 30000,
+    "service_nominal_shares_micros": 2000000,
+    "service_received_shares_micros": 4000000,
+    "service_final_cash_micros": 9570000
+  },
+  "artifacts": [
+    {
+      "path": "fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "clippy-default.log",
+      "sha256": "2461b00c8697c4189b2de92ca6fb05b5d72273c78a0a47b1ce4e83ccca077b70",
+      "bytes": 72
+    },
+    {
+      "path": "clippy-auto-strategy.log",
+      "sha256": "813ff5e8445f43be753c94d69b331dc80b7282583705e10fcc58bf972f941092",
+      "bytes": 152
+    },
+    {
+      "path": "clippy-paired-paper.log",
+      "sha256": "d86caf4d981f21a24f09b5cc016be2744c7ad67388d6acae425ffc310fcd2ecc",
+      "bytes": 152
+    },
+    {
+      "path": "clippy-all.log",
+      "sha256": "fa9607711345b8e77bd0411ddc8858a794a6c8e5bad888f92d42c75a365e54c7",
+      "bytes": 152
+    },
+    {
+      "path": "design-comments.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "test-debug.log",
+      "sha256": "0216dc554abe6ec59d62f722d75080bf0fc8e7eed409710d880a790d26facb14",
+      "bytes": 35767
+    },
+    {
+      "path": "test-release.log",
+      "sha256": "3b16b82789525e8b3f9392424a723007b472c1f32cb8a3345a4affdcfc9e479b",
+      "bytes": 35653
+    },
+    {
+      "path": "build-debug.log",
+      "sha256": "8c233a54790c4800d3dd585436af679aa838da259bfdb129412e2d51cdb75cdc",
+      "bytes": 72
+    },
+    {
+      "path": "build-release.log",
+      "sha256": "45c05795ec5bbc95dc1dc7efb678bc102f029913222cfea7577fad5e2e09f658",
+      "bytes": 155
+    },
+    {
+      "path": "crash-debug.json",
+      "sha256": "fa9acd1031f447460c282d4a86660345d95dab28fe77746c3208e167b775456b",
+      "bytes": 1559
+    },
+    {
+      "path": "crash-release.json",
+      "sha256": "560a655c02d1bc85da044b3ae52414f5ab4acd8f554f3bacd70d150df7b669a0",
+      "bytes": 1559
+    },
+    {
+      "path": "service-debug.json",
+      "sha256": "7586069389c825da70f063cb7b91ae65dbab9bbba932757135682e96fb587cbe",
+      "bytes": 760
+    },
+    {
+      "path": "service-release.json",
+      "sha256": "043b1fde308b9363dde531e77c09888729cbc1ce30337e92aeaab8768f868829",
+      "bytes": 760
+    },
+    {
+      "path": "failures/journal-fixture-sidecar.log",
+      "sha256": "b1c1dc5c55fe5c091f9312caf515df78f8d2875d4c7f026be1367b740001547f",
+      "bytes": 565,
+      "explanation": "Strict journal validation rejected an extra fixture JSON file; derive the test order ID from its recorded strategy context instead. No journal allowlist widened."
+    },
+    {
+      "path": "failures/depth-phase-lock.json",
+      "sha256": "8b562d811dc71cb421cc1a3dfdd12fc7207ec0f6da7eb548dd897e9e341f4135",
+      "bytes": 1629,
+      "explanation": "Production defect: clock ticks consumed the pending reservation before new depth, repeatedly preventing FOK. Added an explicit budget-only depth wait and deterministic regression test."
+    },
+    {
+      "path": "failures/compile-initial.log",
+      "sha256": "d24536ab28ec727342f43ab91b9705a7c9cac7b8cab6870d084819717eea409a",
+      "bytes": 1925,
+      "explanation": "Tests initially used private routing fields and a nonexistent Intent accessor; fixed to use serialized metadata and signed_shares."
+    },
+    {
+      "path": "failures/nominal-net-fixture.log",
+      "sha256": "eaec15baabf8ca0fc825f4b43d35dd7af9216da85f389677374f103b177e2815",
+      "bytes": 3454,
+      "explanation": "Fixture enabled a maker that consumed its own two-share net target. Disable ETH makers explicitly in the taker fixture; production risk limits unchanged."
+    },
+    {
+      "path": "failures/clippy-arithmetic.log",
+      "sha256": "ae64035949307a9240efbbc8aa5fbdee2905a182a9952a33399dbfbf6e8c198a",
+      "bytes": 3633,
+      "explanation": "Replaced unchecked arithmetic and casts with checked operations/conversions."
+    },
+    {
+      "path": "failures/clippy-paired-field.log",
+      "sha256": "9114fdca62aca00f273f80df4b93a24a22608a357f1b70a09618ede8c0dbfa9d",
+      "bytes": 644,
+      "explanation": "Gate the authenticated-only fee-cap field in the paired-only build."
+    },
+    {
+      "path": "failures/venv-symlink.log",
+      "sha256": "af9fc5d89e42142a88ff6e4cb8f3f8bd2dfd65bf383ea0febf728ce73affb3f4",
+      "bytes": 661,
+      "explanation": "Resolving the Python executable symlink bypassed its venv. Preserve the venv entry point."
+    },
+    {
+      "path": "failures/control-approval-id.log",
+      "sha256": "d284d33a9196c640175a01c31b3ea84510980388760e7efab392bd9e5e9aa93b",
+      "bytes": 903,
+      "explanation": "Fixture used spaces in a resume approval identifier; use the required identifier syntax."
+    },
+    {
+      "path": "failures/startup-scan-refusal.log",
+      "sha256": "10fada5deac05845c5f4e500e02fbbe58b79f24188014099578a76e718d91d85",
+      "bytes": 1180,
+      "explanation": "A startup financial scan correctly rejected parameter publication. Retry only the explicit rejection with the same expected fingerprint; no gate weakened."
+    }
+  ],
+  "limits": [
+    "No claim of live venue acceptance, FVM behavior replication or profitability.",
+    "Explicit cash-risk / nominal-share-target contract; no hard received-share ceiling.",
+    "Fee rate bound is configured, not attested by live market metadata.",
+    "Paired fixed-share simulation rejects this extension; cash-budget paper performance model remains absent.",
+    "Authenticated instrument/market retirement, sustained Linux operation and forward strategy validation remain open.",
+    "No new throughput or recovery-latency claim."
+  ]
+}

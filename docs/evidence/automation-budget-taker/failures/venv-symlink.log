@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_taker.py", line 84, in <module>
+    assert oracle_line().strip()=='READY'
+           ~~~~~~~~~~~^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_taker.py", line 82, in oracle_line
+    oracle_log.seek(0); raise AssertionError(oracle_log.read())
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/verify_strategy_request.py", line 14, in <module>
+    from eth_account import Account
+ModuleNotFoundError: No module named 'eth_account'
+

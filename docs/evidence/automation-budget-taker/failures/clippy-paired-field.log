@@ -1,0 +1,16 @@
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error: field `fee_cap` is never read
+  --> crates/pm-engine/src/strategy_runtime/budget.rs:32:9
+   |
+30 | pub struct Plan {
+   |            ---- field in this struct
+31 |     pub budget: BuyBudget,
+32 |     pub fee_cap: i64,
+   |         ^^^^^^^
+   |
+   = note: `-D dead-code` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(dead_code)]`
+
+error: could not compile `pm-engine` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `pm-engine` (lib test) due to 1 previous error

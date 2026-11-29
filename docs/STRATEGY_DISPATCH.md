@@ -30,13 +30,14 @@ on restart and require fresh inputs before another decision cycle.
 ## Explicit execution semantics
 
 Legacy paper profiles keep fixed-share FOK behavior and exact replay bytes.
-A new explicit profile must model V3 BUY FOK as a cash budget in both adapters.
-Its target/minimum shares and worst-case reserved inventory are different
-quantities. Do not silently reinterpret a share target as a maximum fill.
-Until that risk profile is explicitly chosen, V3 automatic taker proposals are
-held with a recorded reason. An execution price floor is not assumed to impose
-a maximum fill quantity. Existing net-share limits remain unchanged. V2 fixed
-share FOK and V3 maker GTD retain their existing execution semantics.
+The authenticated owner supports an explicit [V3 budget profile](AUTOMATION_BUDGET_TAKER.md).
+Its target/minimum shares and possible received inventory are different
+quantities. This profile opts into nominal share targets and hard cash controls;
+there is no assumed minimum execution price or hard received-share ceiling.
+Without that selection V3 automatic taker proposals remain held with a recorded
+reason. The paired adapter rejects this extension until it has an explicit cash
+execution model; its fixed-share simulation cannot validate budget performance.
+V2 fixed-share FOK and V3 maker GTD retain their existing execution semantics.
 
 Planning uses a fallible, bounded snapshot of the authenticated account data.
 It copies no writer, clock lease, credentials or send permit, and refuses legacy

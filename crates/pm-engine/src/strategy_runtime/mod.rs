@@ -1,6 +1,7 @@
 //! One ordered policy loop for paper and authenticated account adapters.
 //! Every lane observes prior operations; proposals never manufacture fills or sends.
 //! Ownership, persistence and V3 execution semantics: docs/STRATEGY_DISPATCH.md.
+pub mod budget;
 #[cfg(any(feature = "paired-stream", feature = "auto-strategy"))]
 pub mod clock;
 pub mod config;
@@ -60,6 +61,7 @@ pub struct Lane {
     pub order_count: usize,
     pub cash_budget: i64,
     pub taker_enabled: bool,
+    pub budget_taker: Option<budget::Limits>,
     pub send_window: [bool; 2],
 }
 pub trait Runtime {
@@ -71,6 +73,56 @@ fn push(runtime: &mut impl Runtime, step: &mut Step, op: Op) -> Result<()> {
     runtime.apply(step.market, step.leg, &op)?;
     step.operations.push(op);
     Ok(())
+}
+fn propose_budget(
+    runtime: &mut impl Runtime,
+    step: &mut Step,
+    mut spec: Spec,
+    resize: bool,
+    lane: &Lane,
+    limits: budget::Limits,
+) -> Result<()> {
+    let quantity = (spec
+        .qty_micros
+        .min(limits.affordable(lane.cash_budget, spec.price_pips)?)
+        / 10_000)
+        .checked_mul(10_000)
+        .ok_or(Error::Invalid("automatic budget grid"))?;
+    if quantity < lane.market.min_qty_micros || (!resize && quantity != spec.qty_micros) {
+        step.reason.push_str(":budget_funding_or_size");
+        return Ok(());
+    }
+    let Some(plan) = limits.plan(
+        quantity,
+        spec.price_pips,
+        lane.tick_pips,
+        lane.market.min_qty_micros,
+    )?
+    else {
+        step.reason.push_str(":budget_cash_grid_or_minimum");
+        return Ok(());
+    };
+    if spec.kind == Kind::Fok
+        && lane
+            .book
+            .ask_pips
+            .zip(lane.book.ask_size_micros)
+            .is_none_or(|(ask, depth)| {
+                i128::from(depth)
+                    .checked_mul(i128::from(ask))
+                    .and_then(|n| n.checked_div(10_000))
+                    .is_none_or(|cash| cash < i128::from(plan.budget.cash().micros()))
+            })
+    {
+        step.reason.push_str(":budget_cash_depth");
+        return Ok(());
+    }
+    require(plan.hold <= lane.cash_budget, "automatic budget rounding")?;
+    if quantity != spec.qty_micros {
+        step.reason.push_str(":budget_size_adapted");
+    }
+    spec.qty_micros = quantity;
+    push(runtime, step, Op::Place { spec })
 }
 fn propose(
     runtime: &mut impl Runtime,
@@ -96,6 +148,9 @@ fn propose(
     {
         step.reason.push_str(":execution_boundary");
         return Ok(());
+    }
+    if let Some(limits) = lane.budget_taker.filter(|_| spec.kind != Kind::Maker) {
+        return propose_budget(runtime, step, spec, resize, &lane, limits);
     }
     let unit = i64::from(spec.price_pips)
         .checked_mul(100_000_000)
@@ -164,6 +219,21 @@ pub fn decide(runtime: &mut impl Runtime) -> Result<Decisions> {
             };
             if taker && !lane.taker_enabled {
                 step.reason = "budget_fok_requires_explicit_risk_profile".into();
+                steps.push(step);
+                continue;
+            }
+            // A clock tick is not new executable depth. Retain the unsigned
+            // budget reservation until the post-latency snapshot arrives.
+            if taker
+                && lane.budget_taker.is_some()
+                && !lane.taken
+                && v.fair_value_ppt.is_some()
+                && lane.pending.is_some_and(|pending| {
+                    lane.now >= pending.ready_ms
+                        && lane.book.depth_at_ms.is_none_or(|at| at < pending.ready_ms)
+                })
+            {
+                step.reason = "budget_waiting_for_depth".into();
                 steps.push(step);
                 continue;
             }

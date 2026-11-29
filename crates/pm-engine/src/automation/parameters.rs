@@ -23,6 +23,17 @@ impl State {
             |p| p.document.params(symbol),
         )
     }
+    pub(super) fn budget_for_market(
+        &self,
+        market: u64,
+    ) -> Result<Option<crate::strategy_runtime::budget::Limits>> {
+        let symbol = self.market(market)?.symbol;
+        Ok(self
+            .parameters
+            .as_ref()
+            .and_then(|p| p.document.v3_budget_taker.as_ref())
+            .and_then(|p| p.limits(symbol)))
+    }
 }
 impl Account {
     pub(super) fn configure_automation(
@@ -33,6 +44,10 @@ impl Account {
         request_id: &str,
     ) -> Result<()> {
         document.check()?;
+        require(
+            document.v3_budget_taker.is_none() || self.identity.protocol_version == 3,
+            "budget profile requires authenticated V3 owner",
+        )?;
         let state = self.automation_state()?;
         require(
             pm_ctl::valid_id(request_id)

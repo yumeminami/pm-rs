@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "engine_sha256": "07805a0b24ee530d0b2c39cfb050aee8af9f8871ff6c997c6797ee5c89b30edb",
+  "configure_attempts": 1,
+  "counts": {
+    "post": 1,
+    "get": 8,
+    "delete": 1,
+    "sdk": 1,
+    "receipts": 2,
+    "pages": 14
+  },
+  "continuous_authenticated_service": true,
+  "independent_sdk": true,
+  "real_sigkill": true,
+  "restart_paused_without_resend": true,
+  "gross_cash_micros": 400000,
+  "reserved_fee_cap_micros": 48192,
+  "nominal_shares_micros": 2000000,
+  "actual_shares_micros": 4000000,
+  "cash_micros": 9570000,
+  "cash_fees_micros": 30000,
+  "duplicate_discovery_exact": true,
+  "offline_resimulation": true,
+  "legacy_prefix_compatible": true,
+  "old_reader_refused": true,
+  "production_placement_qualified": false
+}

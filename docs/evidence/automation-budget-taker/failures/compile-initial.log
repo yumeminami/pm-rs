@@ -1,0 +1,46 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error[E0616]: field `orders` of struct `signals::State` is private
+  --> crates/pm-engine/src/automation_budget_tests.rs:58:10
+   |
+58 |         .orders
+   |          ^^^^^^ private field
+
+error[E0616]: field `orders` of struct `signals::State` is private
+  --> crates/pm-engine/src/automation_budget_tests.rs:68:10
+   |
+68 |         .orders
+   |          ^^^^^^ private field
+
+error[E0616]: field `orders` of struct `signals::State` is private
+   --> crates/pm-engine/src/automation_budget_tests.rs:181:10
+    |
+181 |         .orders
+    |          ^^^^^^ private field
+
+error[E0599]: no method named `quantity` found for struct `pm_types::Intent` in the current scope
+   --> crates/pm-engine/src/automation_budget_tests.rs:202:40
+    |
+202 |     assert_eq!(input.intent().unwrap().quantity().micros(), 2_000_000);
+    |                                        ^^^^^^^^ method not found in `pm_types::Intent`
+
+error[E0616]: field `orders` of struct `signals::State` is private
+   --> crates/pm-engine/src/automation_budget_tests.rs:210:14
+    |
+210 |             .orders
+    |              ^^^^^^ private field
+
+error[E0616]: field `orders` of struct `signals::State` is private
+   --> crates/pm-engine/src/automation_budget_tests.rs:225:15
+    |
+225 |     assert!(s.orders.values().all(|p| p.spec.kind != Kind::Fok));
+    |               ^^^^^^ private field
+
+error[E0599]: no method named `quantity` found for struct `pm_types::Intent` in the current scope
+   --> crates/pm-engine/src/redemption_tests.rs:103:26
+    |
+103 |         let n = o.intent.quantity().micros();
+    |                          ^^^^^^^^ method not found in `pm_types::Intent`
+
+Some errors have detailed explanations: E0599, E0616.
+For more information about an error, try `rustc --explain E0599`.
+error: could not compile `pm-engine` (lib test) due to 7 previous errors

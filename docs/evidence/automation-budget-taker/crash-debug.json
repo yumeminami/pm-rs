@@ -1,0 +1,44 @@
+{
+  "status": "passed",
+  "binary_sha256": "07805a0b24ee530d0b2c39cfb050aee8af9f8871ff6c997c6797ee5c89b30edb",
+  "tests_sha256": "ceeced8097d9ad64c9fa0e3b07dbce09e3012269b31e331b5b59cd55d687045a",
+  "legacy_sha256": "3cf7c7d2729ddd137b29e3c7bda14aa223aaac8eed197b6be237015a5d19a5c6",
+  "real_sigkill": true,
+  "cases": [
+    {
+      "killed": "before-commit",
+      "recovered_fok": 0,
+      "cash_micros": 9150000,
+      "actual_shares_micros": 4000000,
+      "repeated_finish_no_append": true,
+      "offline_resimulation_exact": true,
+      "legacy_refused": true,
+      "journal_sha256": "4efcfa18b7cf2c01d02f06cbf3ae1aa030af6ef0212bb900a4d83c398260a690"
+    },
+    {
+      "killed": "after-commit",
+      "recovered_fok": 1,
+      "cash_micros": 9150000,
+      "actual_shares_micros": 4000000,
+      "repeated_finish_no_append": true,
+      "offline_resimulation_exact": true,
+      "legacy_refused": true,
+      "journal_sha256": "4efcfa18b7cf2c01d02f06cbf3ae1aa030af6ef0212bb900a4d83c398260a690"
+    },
+    {
+      "killed": "before-history-commit",
+      "taken_instruments": 1,
+      "repeated_finish_no_append": true,
+      "offline_resimulation_exact": true,
+      "journal_sha256": "dacecf36ea1ebbb4f933422d2e747442591e6058fb0b140c4e4ea7932aa8a9c4"
+    },
+    {
+      "killed": "after-history-commit",
+      "taken_instruments": 1,
+      "repeated_finish_no_append": true,
+      "offline_resimulation_exact": true,
+      "journal_sha256": "dacecf36ea1ebbb4f933422d2e747442591e6058fb0b140c4e4ea7932aa8a9c4"
+    }
+  ],
+  "prefix_compatible": true
+}
