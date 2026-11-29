@@ -89,16 +89,16 @@ fn open_refuses_symlinked_lock() {
 #[test]
 fn kind_table_boundaries() {
     let (_dir, mut w) = fresh("kinds");
-    for (seq, kind) in (2..).zip([1, 2, 17, 256, 259, 512, 515]) {
+    for (seq, kind) in (2..).zip([1, 2, 17, 256, 259, 260, 512, 515]) {
         assert_eq!(w.append(kind, 0, 0, b""), Ok(seq));
         assert_eq!(commit(&mut w), (seq, seq));
     }
-    assert_eq!(w.append(768, 0, 0, b""), Ok(9));
+    assert_eq!(w.append(768, 0, 0, b""), Ok(10));
     assert!(w.commit().unwrap().is_none());
-    let unknown = [0, 18, 255, 260, 511, 516, 767, 769, 1023, 1025, 65535];
+    let unknown = [0, 18, 255, 261, 511, 516, 767, 769, 1023, 1025, 65535];
     let unknown = unknown.map(|k| (k, J::UnknownKind));
     let reserved = [3, 8, 1024].map(|k| (k, J::WrongKind));
-    for (seq, (kind, error)) in (10..).zip(unknown.into_iter().chain(reserved)) {
+    for (seq, (kind, error)) in (11..).zip(unknown.into_iter().chain(reserved)) {
         assert_eq!(w.append(kind, 0, 0, b""), Err(error));
         assert_eq!(w.append(6, 0, 0, b""), Ok(seq));
     }

@@ -47,8 +47,8 @@ pub use open::{
     Cut, CutKind, DroppedTorn, LiveBound, OpenError, OpenReport, OperatorAck, PlacementHold,
 };
 pub use writer::{
-    Committed, JournalError, OrderRead, RecordedSync, SegmentError, SegmentedWriter, Writer,
-    WriterId,
+    Committed, FactArchive, JournalError, OrderRead, RecordedSync, SegmentError, SegmentedWriter,
+    Writer, WriterId,
 };
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]

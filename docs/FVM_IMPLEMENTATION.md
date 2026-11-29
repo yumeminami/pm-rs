@@ -20,7 +20,7 @@ repository are our implementation baseline, not FVM's private source code.
 | Maker and taker execution | Authenticated V3 automatic budget FOK and paired cash-budget simulation; pinned SDK amounts/signatures, improved-price accounting, durable taken state and crash recovery | Live acceptance and independent fill calibration |
 | Reusable money | Verified fill/redemption, explicit strategy cost release, crash recovery and next-window signatures under a tight cost ceiling | External tool integration and additional required redemption routes |
 | Continuous market operation | Automatic discovery and rollover; authenticated order/execution and opt-in closed-market history; 132-window capacity, commit-boundary crashes and both continuous service profiles | Bounded recovery time, sustained resource measurements and backlog/reconciliation operation |
-| Operations | Durable control and read maintenance | Linux deployment, recorder/metrics integration, full reconciliation/revival and sustained runs |
+| Operations | Durable control/read maintenance; independent bounded continuous recorder with read-only verification and process-failure tests | Qualified reference access, capture-to-strategy replay, Linux supervision/metrics, full reconciliation/revival and sustained runs |
 | FVM-level trading result | Not established | Same input/clock and risk constraints, independent fill calibration and fresh evaluation data |
 
 Implement and validate the remaining capabilities in the existing shared account.
@@ -52,3 +52,16 @@ valuations, so ready-model real-input parity remains open. Obtain qualified
 continuous observations rather than fitting around these missing inputs, and
 continue measured recovery and sustained operation. Production release still requires the project's
 actual execution and operational qualification.
+
+The [independent recorder](RECORDER_RUNBOOK.md) now follows current/next markets,
+records raw public books and exact validated reference facts, and preserves
+receipt clocks and observed connection interruptions. A complete file means clean
+closure only. Books-only operation addresses the old five-second polling gap but
+cannot supply missing Chainlink spot/TWAP input. The recorded-data adapter, ready
+valuation comparison and independent fill calibration remain next work; no
+reference access or FVM-level behavior is inferred from synthetic feed tests.
+The [first real capture and repeat](evidence/continuous-recorder/README.md) exposed
+and corrected recorder queue backpressure. The repeat retained 231,330 entries
+across rollover with zero observed transport gaps or shutdown discards, but still
+reported invalid book observations and had no reference input. Acquisition
+coverage is now measurable; strategy qualification remains unestablished.

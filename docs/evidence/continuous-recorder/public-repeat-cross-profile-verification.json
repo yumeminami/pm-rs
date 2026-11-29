@@ -1,0 +1,15 @@
+{
+  "debug": {
+    "exit_code": 0,
+    "elapsed_seconds": 52.21520774997771,
+    "same_report": true,
+    "binary_sha256": "83e7b537a80e8c66c8ede5b6e77fb6b0230727d697c2265ab7c5c4a0ae8f138a"
+  },
+  "release": {
+    "exit_code": 0,
+    "elapsed_seconds": 3.201096416916698,
+    "same_report": true,
+    "binary_sha256": "e5ddaf1e30777a326a86436d7e0de7c060a6ebbf30e1d9fb1773c9ce47b58277"
+  },
+  "archive_unchanged": true
+}

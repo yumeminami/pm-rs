@@ -200,7 +200,16 @@ impl BookTracker {
         self.apply_with_facts(event).map(|_| ())
     }
     pub fn apply_with_facts(&mut self, event: &StreamEvent) -> Result<Vec<MarketFact>> {
+        self.apply_diagnosed(event).map(|(facts, _)| facts)
+    }
+    /// Same fold and readiness contract, with a static parser fault for offline
+    /// data-quality inspection. No peer strings or extra state enter the digest.
+    pub fn apply_diagnosed(
+        &mut self,
+        event: &StreamEvent,
+    ) -> Result<(Vec<MarketFact>, Option<&'static str>)> {
         let mut facts = Vec::new();
+        let mut fault = None;
         match event {
             StreamEvent::Connected { generation } => {
                 require(*generation > self.generation, "book connection generation")?;
@@ -251,10 +260,13 @@ impl BookTracker {
                         *self = next;
                         facts = parsed;
                     }
-                    Err(_) => self.invalidate("invalid-market-message"),
+                    Err(Error::Field(reason) | Error::Transport(reason)) => {
+                        fault = Some(reason);
+                        self.invalidate("invalid-market-message");
+                    }
                 }
             }
         }
-        Ok(facts)
+        Ok((facts, fault))
     }
 }

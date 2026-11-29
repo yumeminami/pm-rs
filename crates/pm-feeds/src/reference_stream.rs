@@ -1,6 +1,8 @@
 //! Bounded authenticated reader. Only sanitized facts cross into the owner queue.
 //! Status becomes offline before retry or parking; queued facts do not prove liveness.
 mod config;
+use crate::reference_source::Endpoint;
+use crate::ReferenceConfig;
 use crate::{
     stream_proxy::Proxy,
     ws::{Connection, DialError},
@@ -9,8 +11,7 @@ use crate::{
     Error, ReferenceFact, ReferenceFault, ReferenceParser, ReferenceSymbol, Result, PING_RID,
     REFERENCE_FRAME_LIMIT,
 };
-use config::Endpoint;
-pub use config::{ReferenceConfig, ReferenceCredentials};
+pub use config::ReferenceCredentials;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use std::{
@@ -317,6 +318,18 @@ async fn run(
     );
 }
 impl ReferenceStream {
+    pub fn request_stop(&mut self) {
+        self.requests.take();
+    }
+    /// Join before draining; the queue stays bounded at its transport capacity.
+    pub fn finish(&mut self) -> Result<Vec<ReferenceDelivery>> {
+        self.request_stop();
+        if let Some(join) = self.join.take() {
+            join.join()
+                .map_err(|_| Error::Transport("reference worker panicked"))?;
+        }
+        Ok(self.events.try_iter().collect())
+    }
     pub fn start(config: &ReferenceConfig, credentials: ReferenceCredentials) -> Result<Self> {
         config.binding()?;
         let endpoint = Endpoint::new(&config.endpoint)?;

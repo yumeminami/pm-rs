@@ -155,7 +155,13 @@ class Peer(BaseHTTPRequestHandler):
                     last_reference = time.monotonic()
                 while not self.outgoing.empty():
                     payload, opcode = self.outgoing.get_nowait()
-                    self.connection.sendall(packet(payload, opcode))
+                    # A bounded recorder may apply TCP backpressure while draining
+                    # its queue. The short polling timeout is not a write deadline.
+                    self.connection.settimeout(3)
+                    try:
+                        self.connection.sendall(packet(payload, opcode))
+                    finally:
+                        self.connection.settimeout(0.02)
                     if b'"op":"authed"' in payload:
                         self.ack_sent = True
                     if opcode == 8:

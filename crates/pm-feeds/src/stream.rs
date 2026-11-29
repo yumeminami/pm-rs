@@ -1,13 +1,13 @@
 //! Bounded public reader; the service owner alone journals and folds its messages.
 //! Mutex guards status and nonblocking reset admission, never network or disk I/O.
-use crate::stream_proxy::Proxy;
+pub use crate::stream_config::StreamConfig;
 use crate::ws::Connection;
-use crate::{require, BookBinding, Error, Result, StreamEvent, FRAME_LIMIT};
+use crate::{stream_config::Endpoint, stream_proxy::Proxy};
+use crate::{Error, Result, StreamEvent, FRAME_LIMIT};
 use futures_util::{SinkExt, StreamExt};
 use pm_types::InstrumentId;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
-    net::IpAddr,
     sync::{
         mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
         Arc, Mutex,
@@ -20,88 +20,6 @@ use tokio_tungstenite::tungstenite::Message;
 const QUEUE: usize = 64;
 const WAIT: Duration = Duration::from_millis(100);
 const NETWORK: Duration = Duration::from_secs(3);
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StreamConfig {
-    pub version: u8,
-    pub endpoint: String,
-    pub condition_id: String,
-    #[serde(default)]
-    pub proxy: Option<String>,
-}
-struct Endpoint {
-    url: String,
-    host: String,
-    port: u16,
-    tls: bool,
-}
-impl Endpoint {
-    fn new(value: &str) -> Result<Self> {
-        require(
-            value.len() <= 512 && !value.contains('#'),
-            "stream endpoint",
-        )?;
-        let uri: hyper::Uri = value.parse().map_err(|_| Error::Field("stream endpoint"))?;
-        let host = uri
-            .host()
-            .ok_or(Error::Field("stream host"))?
-            .trim_matches(['[', ']'])
-            .to_ascii_lowercase();
-        require(
-            !uri.authority()
-                .ok_or(Error::Field("stream authority"))?
-                .as_str()
-                .contains('@')
-                && uri
-                    .path_and_query()
-                    .is_some_and(|p| p.as_str() == "/ws/market"),
-            "stream endpoint path/userinfo",
-        )?;
-        let tls = match uri.scheme_str() {
-            Some("wss") if host == "ws-subscriptions-clob.polymarket.com" => true,
-            Some("ws") if host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) => false,
-            _ => return Err(Error::Field("stream endpoint allowlist")),
-        };
-        let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-        require(port > 0 && (!tls || port == 443), "stream port")?;
-        let authority = if host.contains(':') {
-            format!("[{host}]:{port}")
-        } else if tls {
-            host.clone()
-        } else {
-            format!("{host}:{port}")
-        };
-        Ok(Self {
-            url: format!("{}://{authority}/ws/market", if tls { "wss" } else { "ws" }),
-            host,
-            port,
-            tls,
-        })
-    }
-}
-impl StreamConfig {
-    pub fn binding(&self, instrument: InstrumentId) -> Result<BookBinding> {
-        require(self.version == 1, "stream config version")?;
-        let endpoint = Endpoint::new(&self.endpoint)?;
-        self.proxy.as_deref().map(Proxy::parse).transpose()?;
-        let condition = hex::decode(
-            self.condition_id
-                .strip_prefix("0x")
-                .ok_or(Error::Field("stream condition"))?,
-        )
-        .map_err(|_| Error::Field("stream condition"))?
-        .try_into()
-        .map_err(|_| Error::Field("stream condition"))?;
-        let binding = BookBinding {
-            version: 1,
-            provider: pm_codec::sha256(endpoint.url.as_bytes()),
-            condition,
-            instrument: instrument.bytes(),
-        };
-        binding.validate()?;
-        Ok(binding)
-    }
-}
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ConnectionStatus {
     pub generation: u64,
@@ -166,22 +84,41 @@ fn control(requests: &Receiver<Control>, generation: u64) -> std::result::Result
         Err(TryRecvError::Disconnected) => Err(()),
     }
 }
-fn publish(
+async fn publish(
     events: &SyncSender<Delivery>,
     event: StreamEvent,
+    requests: &Receiver<Control>,
+    max_wait: Duration,
 ) -> std::result::Result<(), &'static str> {
-    events
-        .try_send(Delivery {
-            event,
-            received: Instant::now(),
-        })
-        .map_err(|_| "stream-backpressure")
+    let generation = event.generation();
+    let mut delivery = Delivery {
+        event,
+        received: Instant::now(),
+    };
+    let started = Instant::now();
+    loop {
+        match events.try_send(delivery) {
+            Ok(()) => return Ok(()),
+            Err(TrySendError::Disconnected(_)) => return Err("stream-backpressure"),
+            Err(TrySendError::Full(value)) => delivery = value,
+        }
+        if started.elapsed() >= max_wait {
+            return Err("stream-backpressure");
+        }
+        match control(requests, generation) {
+            Err(()) => return Err("stream-stopped"),
+            Ok(true) => return Err("stream-resnapshot"),
+            Ok(false) => {}
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
 }
 async fn receive(
     connection: &mut Connection,
     generation: u64,
     events: &SyncSender<Delivery>,
     requests: &Receiver<Control>,
+    publication_wait: Duration,
 ) -> std::result::Result<(), &'static str> {
     let mut sequence = 0u64;
     let mut ping = Instant::now();
@@ -227,7 +164,10 @@ async fn receive(
                         received_ns,
                         text: text.to_string(),
                     },
-                )?;
+                    requests,
+                    publication_wait,
+                )
+                .await?;
             }
             Message::Ping(_) => {
                 tokio::time::timeout(NETWORK, connection.flush())
@@ -248,6 +188,7 @@ async fn run(
     events: SyncSender<Delivery>,
     requests: Receiver<Control>,
     status: Arc<Mutex<ConnectionStatus>>,
+    publication_wait: Duration,
 ) {
     let mut generation = 0u64;
     let mut backoff_ms = 100u64;
@@ -272,12 +213,25 @@ async fn run(
                     if !update(&status, generation, true, None) {
                         break;
                     }
-                    match publish(&events, StreamEvent::Connected { generation }) {
+                    match publish(
+                        &events,
+                        StreamEvent::Connected { generation },
+                        &requests,
+                        publication_wait,
+                    )
+                    .await
+                    {
                         Err(code) => Err(code),
                         Ok(()) => {
                             let connected = Instant::now();
-                            let result =
-                                receive(&mut connection, generation, &events, &requests).await;
+                            let result = receive(
+                                &mut connection,
+                                generation,
+                                &events,
+                                &requests,
+                                publication_wait,
+                            )
+                            .await;
                             if connected.elapsed() >= Duration::from_secs(30) {
                                 backoff_ms = 100;
                             }
@@ -323,6 +277,18 @@ async fn run(
 }
 impl MarketStream {
     pub fn start(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
+        Self::start_with_wait(config, instrument, Duration::ZERO)
+    }
+    /// Recorder-only admission: the same 64-slot queue may wait up to 500 ms for
+    /// consumption before disconnecting. Receipt clocks precede this wait.
+    pub fn start_recording(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
+        Self::start_with_wait(config, instrument, Duration::from_millis(500))
+    }
+    fn start_with_wait(
+        config: &StreamConfig,
+        instrument: InstrumentId,
+        publication_wait: Duration,
+    ) -> Result<Self> {
         config.binding(instrument)?;
         let endpoint = Endpoint::new(&config.endpoint)?;
         let proxy = config.proxy.as_deref().map(Proxy::parse).transpose()?;
@@ -350,6 +316,7 @@ impl MarketStream {
                     events,
                     control,
                     worker_status,
+                    publication_wait,
                 ));
                 runtime.shutdown_background();
             })
@@ -408,12 +375,73 @@ impl MarketStream {
     pub fn request_stop(&mut self) {
         self.requests.take();
     }
+    /// Stop the producer before draining its bounded queue. Allows a recorder to
+    /// put an explicit end boundary after every delivery it actually received.
+    pub fn finish(&mut self) -> Result<Vec<Delivery>> {
+        self.request_stop();
+        if let Some(join) = self.join.take() {
+            join.join()
+                .map_err(|_| Error::Transport("stream worker panicked"))?;
+        }
+        Ok(self.events.try_iter().collect())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    #[test]
+    fn recorder_publication_wait_is_bounded_cancellable_and_keeps_receipt_time() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (events, received) = mpsc::sync_channel(1);
+            let (commands, control) = mpsc::sync_channel(1);
+            events
+                .try_send(Delivery {
+                    event: StreamEvent::Connected { generation: 1 },
+                    received: Instant::now(),
+                })
+                .unwrap();
+            let event = || StreamEvent::Connected { generation: 2 };
+            assert_eq!(
+                publish(&events, event(), &control, Duration::ZERO).await,
+                Err("stream-backpressure")
+            );
+            let consume = async {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                let at = Instant::now();
+                received.try_recv().unwrap();
+                at
+            };
+            let (result, release) = futures_util::future::join(
+                publish(&events, event(), &control, Duration::from_millis(500)),
+                consume,
+            )
+            .await;
+            assert!(result.is_ok());
+            let delivered = received.try_recv().unwrap();
+            assert!(delivered.received <= release);
+            events.try_send(delivered).unwrap();
+            assert_eq!(
+                publish(&events, event(), &control, Duration::from_millis(1)).await,
+                Err("stream-backpressure")
+            );
+            commands.try_send(Control::Reset(2)).unwrap();
+            assert_eq!(
+                publish(&events, event(), &control, Duration::from_millis(500)).await,
+                Err("stream-resnapshot")
+            );
+            drop(commands);
+            assert_eq!(
+                publish(&events, event(), &control, Duration::from_millis(500)).await,
+                Err("stream-stopped")
+            );
+        });
+    }
     #[test]
     fn stale_resets_cannot_occupy_the_current_connections_control_slot() {
         let (sender, commands) = mpsc::sync_channel(1);

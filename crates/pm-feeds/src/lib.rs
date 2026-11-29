@@ -10,6 +10,10 @@ mod market;
 mod parse;
 mod reader;
 mod reference;
+mod reference_source;
+mod stream_config;
+pub use reference_source::ReferenceConfig;
+pub use stream_config::StreamConfig;
 #[cfg(feature = "reference-stream")]
 mod reference_stream;
 pub use reference::{
@@ -19,7 +23,7 @@ pub use reference::{
 };
 #[cfg(feature = "reference-stream")]
 pub use reference_stream::{
-    ReferenceConfig, ReferenceCredentials, ReferenceDelivery, ReferenceStatus, ReferenceStream,
+    ReferenceCredentials, ReferenceDelivery, ReferenceStatus, ReferenceStream,
 };
 #[cfg(feature = "market-stream")]
 mod stream;
@@ -35,7 +39,7 @@ pub use market::{MarketBinding, MarketData, MarketFault, MarketObservation, Rout
 pub use parse::parse_market;
 pub use reader::{MarketClient, MarketRead};
 #[cfg(feature = "market-stream")]
-pub use stream::{ConnectionStatus, MarketStream, StreamConfig};
+pub use stream::{ConnectionStatus, Delivery, MarketStream};
 
 #[derive(Debug)]
 pub enum Error {

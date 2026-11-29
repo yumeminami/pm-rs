@@ -1,0 +1,199 @@
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+   Compiling pm-feeds v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-feeds)
+   Compiling pm-recorder v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-recorder)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.57s
+     Running unittests src/lib.rs (target/debug/deps/pm_feeds-6e3e243ef658aec1)
+
+running 4 tests
+test stream::tests::stale_resets_cannot_occupy_the_current_connections_control_slot ... ok
+test ws::tests::retry_after_is_a_minimum_or_an_explicit_unsupported_interval ... ok
+test reference_stream::tests::reference_origins_credentials_and_stale_reset_admission_are_bounded ... ok
+test reference_stream::tests::undrained_authenticated_queue_is_bounded_and_fenced_before_reconnect ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/book.rs (target/debug/deps/book-5786ae0e93e24c40)
+
+running 6 tests
+test public_stream_binding_rejects_credentials_redirect_targets_and_wrong_origins ... ok
+test generations_and_gaps_require_a_new_snapshot_and_exact_local_sequence ... ok
+test parser_versions_preserve_legacy_replay_and_new_frames_are_atomic ... ok
+test raw_snapshot_batch_delta_and_prints_keep_exact_units ... ok
+test malformed_relevant_inputs_remove_readiness_and_cannot_partly_apply ... ok
+test captured_public_frames_match_every_durable_book_decision ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/http.rs (target/debug/deps/http-cdc0b9c830f74956)
+
+running 5 tests
+test only_fixed_gamma_or_numeric_loopback_origins_and_canonical_ids_are_allowed ... ok
+test public_get_preserves_bounded_raw_and_projection_without_credentials ... ok
+test schema_http_redirect_and_body_faults_cannot_be_success ... ok
+test lifecycle_connect_cannot_supply_plaintext_results_redirect_or_wait_without_bound ... ok
+test silent_peer_is_bounded_by_the_whole_call_deadline ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.21s
+
+     Running tests/lifecycle.rs (target/debug/deps/lifecycle-3ea65843335514a4)
+
+running 8 tests
+test lifecycle_origins_and_paths_are_fixed_and_credential_free ... ok
+test condition_result_has_explicit_units_and_preserves_outcome_order ... ok
+test lifecycle_proxy_requires_an_explicit_numeric_loopback_and_public_tls_origins ... ok
+test captured_public_discovery_response_matches_the_live_parser_contract ... ok
+test captured_public_result_binds_to_the_original_discovery_without_inventing_fields ... ok
+test discovery_requires_exact_window_and_respects_metadata_token_order ... ok
+test malformed_or_ambiguous_terminal_results_never_produce_payouts ... ok
+test optional_type_needs_bound_standard_binary_metadata_and_preserves_legacy_behavior ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/market.rs (target/debug/deps/market-bf63cae3eb767ac0)
+
+running 6 tests
+test public_samples_preserve_the_version_route_and_closed_time_precision ... ok
+test identifiers_follow_version_even_when_both_fields_are_present ... ok
+test exact_numeric_lexemes_dates_and_duplicate_keys_are_checked ... ok
+test array_shapes_can_mix_and_outcome_order_never_reverses_the_selected_instrument ... ok
+test arbitrary_bytes_are_bounded_errors_without_panics ... ok
+test missing_null_empty_unknown_or_ambiguous_fields_never_default_to_valid_rules ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/reference.rs (target/debug/deps/reference-da855f8de581a987)
+
+running 4 tests
+test exact_decimal_prices_round_once_with_ties_even_and_no_float_fallback ... ok
+test empty_snapshots_are_barriers_not_invented_prices_and_control_text_is_not_retained ... ok
+test interleaved_symbols_share_channel_sequence_and_have_separate_snapshot_barriers ... ok
+test provider_fallback_ack_binding_data_drops_and_causality_fence_connections ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/pm_journal-c88dcc2281dd4b3b)
+
+running 25 tests
+test reader::tests::bad_crc_does_not_skip_to_a_later_valid_record ... ok
+test reader::tests::io_errors_are_not_eof_or_repairable_torn_frames ... ok
+test backup::stream::tests::failed_or_zero_write_never_completes_the_copy ... ok
+test reader::tests::every_incomplete_boundary_refuses_and_poison_is_terminal ... ok
+test reader::tests::malicious_length_or_magic_never_allocates_or_reads_payload ... ok
+test reader::tests::short_interrupted_reads_match_slice_decoder ... ok
+test writer::segmented::tests::canonical_manifest_detects_byte_changes_and_noncanonical_rows ... ok
+test backup::stream::tests::multi_chunk_hash_and_copy_match_whole_file ... ok
+test reader::tests::maximum_payload_and_repeated_frames_bound_the_reused_allocation ... ok
+test writer::segmented::tests::failed_order_publication_poisons_every_typed_append_and_commit ... ok
+test backup::stream::tests::source_changed_during_copy_never_publishes_or_truncates ... ok
+test open::tests::cut_zero_backs_up_whole_segment ... ok
+test writer::segmented::tests::fact_archive_is_read_only_and_excludes_writers ... ok
+test writer::tests::failed_io_poisons_typed_appends ... ok
+test open::stream_tests::streaming_preserves_private_prepared_uniqueness ... ok
+test writer::segmented::tests::rejected_kinds_and_failed_publication_cannot_continue_writing ... ok
+test writer::segmented::tests::legacy_migration_preserves_bytes_and_reopens_consecutive_chain ... ok
+test writer::segmented::tests::order_rotation_overflow_and_capacity_fail_before_publication ... ok
+test writer::tests::failed_io_poisons_writer ... ok
+test writer::tests::known_offset_boundary_refuses_past_end ... ok
+test writer::segmented::tests::only_an_empty_exactly_linked_orphan_can_be_adopted ... ok
+test writer::tests::seq_exhausted_at_u64_max ... ok
+test open::stream_tests::streaming_preserves_payload_error_precedence_and_hidden_frame_refusal ... ok
+test writer::segmented::tests::corrupt_missing_and_foreign_chain_bytes_are_preserved_and_refused ... ok
+test open::stream_tests::streaming_matches_reference_at_every_final_frame_cut_and_mutation ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.73s
+
+     Running tests/cut.rs (target/debug/deps/cut-7b74255af03351ed)
+
+running 7 tests
+test open_cut_backup_verified_before_truncate ... ok
+test open_cut_replaces_stale_publish_tmp ... ok
+test open_cut_backup_matches_original ... ok
+test open_cut_writer_appends_after_cut ... ok
+test open_cut_backup_link_eexist_verified ... ok
+test open_note_mismatch_names_sidecar ... ok
+test open_cut_backup_alias_refused ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/journal.rs (target/debug/deps/journal-76a18d29730e6ccd)
+
+running 61 tests
+test application_evidence_directory_does_not_change_journal_replay ... ok
+test kind_table_boundaries ... FAILED
+test known_cleans_segment_temporaries_before_tail_refusal ... ok
+test known_on_disk_refuses_crc_and_missing_segment ... ok
+test known_on_disk_refuses_short_or_zero_region_before_valid_frame ... ok
+test c07_synced_length_flip ... ok
+test known_without_segment_refuses_durable_damage ... ok
+test open_discards_orphan_segment_tmp ... ok
+test open_fresh_refuses_nonempty_dir ... ok
+test open_genesis_payload_run_id_mismatch ... ok
+test known_on_disk_drops_partial_frame ... ok
+test append_failure_consumes_no_seq ... ok
+test open_p9a_refuses_tail_untouched ... ok
+test open_refuses_multi_segment_until_chain ... ok
+test known_refused_passthrough_seqgap_tailtoolong ... ok
+test open_refuses_symlinked_lock ... ok
+test operator_ack_rejects_blank_note ... ok
+test largest_hold_releases_first_and_checks_release_hash ... ok
+test open_segment_tmp_link_window ... ok
+test disk_exact_zero_limit ... ok
+test open_unknown_entry_refused_impostors ... ok
+test partial_prepared_is_not_inventoried ... ok
+test synced_point_after_reopen_is_clean_end ... ok
+test open_unknown_entry_refused ... ok
+test synced_point_only_after_sync ... ok
+test typed_append::cancel_rejects_malformed_targets_and_fields ... ok
+test typed_append::append_cancel_round_trips_target_and_request ... ok
+test typed_append::append_prepared_persists_signed_bytes_and_separate_fields ... ok
+test open_lone_nongenesis_segment_refused ... ok
+test typed_append::envelope_pairs_scheme_with_whole_signature_length_and_digest ... ok
+test typed_append::append_prepared_rejects_duplicate_intent ... ok
+test typed_append::duplicate_durable_intent_refuses_reopen ... ok
+test typed_append::duplicate_hash_refused_across_intents_and_reopen ... ok
+test typed_append::generic_append_still_rejects_prepared_and_cancel ... ok
+test typed_append::invalid_prepared_refuses_acknowledged_cut ... ok
+test typed_append::malformed_durable_cancel_refuses_reopen ... ok
+test typed_append::malformed_durable_prepared_refuses_reopen ... ok
+test typed_append::post_only_receipt_requires_canonical_version_flag_and_compatible_lifetime ... ok
+test typed_append::permit_requires_live_reservation ... ok
+test placement_hold_survives_until_release ... ok
+test typed_append::permits_require_their_durable_round ... ok
+test typed_append::order_type_boundaries_survive_reopen ... ok
+test typed_append::private_receipt_rejects_ambiguous_or_unbounded_fields ... ok
+test typed_append::post_only_receipt_survives_reopen_without_reissuing_authority ... ok
+test typed_append::prepared_fields_must_match_signed_bytes ... ok
+test typed_append::private_prepared_persists_only_receipt_and_releases_exact_bytes_once ... ok
+test typed_append::token_and_signature_digest_must_match_the_reserved_request ... ok
+test typed_append::reopen_recovers_every_prepared_intent ... ok
+test typed_append::reopen_decodes_without_issuing_permits ... ok
+test typed_append::release_wrong_writer_refused ... ok
+test typed_append::replay_decodes_typed_owned_prepared_and_cancel ... ok
+test second_tear_groups_immutable_evidence ... ok
+test zero_in_middle_refuses ... ok
+test writer_lock_refuses_second_open ... ok
+test held_prepared_requires_reconciliation ... ok
+test zero_then_valid_refuses ... ok
+test typed_append::typed_append_malformed_consumes_no_seq ... ok
+test disk_suffix_pins ... ok
+test zero_tail_at_eof_recovers ... ok
+test typed_append::round_full_leaves_intent_available ... ok
+test c11_page_boundary_tears ... ok
+
+failures:
+
+---- kind_table_boundaries stdout ----
+
+thread 'kind_table_boundaries' (31301193) panicked at crates/pm-journal/tests/journal.rs:102:9:
+assertion `left == right` failed
+  left: Ok(13)
+ right: Err(UnknownKind)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    kind_table_boundaries
+
+test result: FAILED. 60 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.30s
+
+error: test failed, to rerun pass `-p pm-journal --test journal`

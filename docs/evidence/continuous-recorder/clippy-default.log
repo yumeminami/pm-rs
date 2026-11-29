@@ -1,0 +1,9 @@
+    Checking pm-codec v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-codec)
+    Checking pm-sign v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-sign)
+    Checking pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+    Checking pm-feeds v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-feeds)
+    Checking pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Checking pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+    Checking pm-recorder v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-recorder)
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.15s

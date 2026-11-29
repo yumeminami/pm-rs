@@ -12,5 +12,6 @@ pm-mock-exchange test
 pm-sign sign
 pm-engine program
 pm-ctl program
+pm-recorder program
 pm-venue edge
 pm-feeds edge

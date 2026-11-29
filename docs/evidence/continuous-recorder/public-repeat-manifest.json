@@ -1,0 +1,50 @@
+{
+  "capture/LOCK": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "capture/fact-chain.manifest": {
+    "bytes": 325,
+    "sha256": "4f5b2eba9a98315be9d0f61dabe6f8d15e84e21ddfbe728c839c02f16c1bc3fd"
+  },
+  "capture/seg-00000000000000000001.pmj": {
+    "bytes": 67006133,
+    "sha256": "50eb619fd29020eb6e1bb3237920a5d95d5c1ddbbdc2299a73074aaaf520a19e"
+  },
+  "capture/seg-00000000000000000002.pmj": {
+    "bytes": 67023814,
+    "sha256": "f8c75f701d85f8b7dd4332b724912e18a7e668d4fbd8a3c93185894085b2caa6"
+  },
+  "capture/seg-00000000000000000003.pmj": {
+    "bytes": 67052124,
+    "sha256": "df149f87fec3740ed0e77a8b0ed1eb47d1a4e2729bfd7af709cfbe91c40723bc"
+  },
+  "capture/seg-00000000000000000004.pmj": {
+    "bytes": 38391536,
+    "sha256": "ee014bea170a6d8532d547608fce42d886706184e5714d7ae666dab3956d9458"
+  },
+  "config.json": {
+    "bytes": 394,
+    "sha256": "c06164f090f4c7a1f6f10ca0254c6b46ac4bce7a7121561950ea1b1ed952213e"
+  },
+  "pm-recorder": {
+    "bytes": 5436816,
+    "sha256": "e5ddaf1e30777a326a86436d7e0de7c060a6ebbf30e1d9fb1773c9ce47b58277"
+  },
+  "process.json": {
+    "bytes": 3284,
+    "sha256": "67f9034e119df2bbd8ea715c1c07cc8646fc953e076caf6325f2e221fb488ec2"
+  },
+  "provenance.json": {
+    "bytes": 40052,
+    "sha256": "e60c404a9d4832cda8ab9bfd5d4542b144d804fd3c0f680ebfc52ab7294e8f3f"
+  },
+  "stderr.log": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "stdout.json": {
+    "bytes": 3455,
+    "sha256": "70fcca237263e07f84b2c64359cf00d89d503bd70de0e95f82e09edf9715ec49"
+  }
+}

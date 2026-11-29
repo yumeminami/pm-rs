@@ -92,6 +92,42 @@ fn clean_temps(dir: &Path, paths: &[PathBuf]) -> Result<()> {
     }
     Ok(())
 }
+/// Strict inspection under the caller's shared lock. Never repairs a tail,
+/// adopts an orphan, removes a temporary or publishes a manifest.
+pub(super) fn inspect_facts(dir: &Path, run_id: u32) -> Result<(Chain, u64)> {
+    let mode = Mode::Fact;
+    let v = inventory(dir, mode)?;
+    require(v.temps.is_empty(), "unfinished chain publication")?;
+    let seals = if v.manifest {
+        parse_manifest(
+            &read_file(&dir.join(mode.manifest()), MANIFEST_LIMIT)?,
+            mode,
+        )?
+    } else {
+        Vec::new()
+    };
+    require(
+        v.finals.len() == seals.len().saturating_add(1),
+        "manifest segment count",
+    )?;
+    let mut state = ScanState::new(mode, run_id);
+    let mut active_len = 0;
+    for (index, path) in v.finals.iter().enumerate() {
+        let scanned = state.file(path, index, false)?;
+        if let Some(seal) = seals.get(index) {
+            require(*seal == scanned.seal, "sealed segment changed")?;
+        }
+        active_len = scanned.seal.bytes;
+    }
+    Ok((
+        Chain {
+            dir: dir.into(),
+            seals,
+            mode,
+        },
+        active_len,
+    ))
+}
 pub(super) fn open(dir: &Path, run_id: u32, mode: Mode) -> Result<(Writer, OpenReport)> {
     let lock = crate::open::lock(dir)?;
     let v = inventory(dir, mode)?;

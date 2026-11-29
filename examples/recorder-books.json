@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "mode": "books_only",
+  "symbols": ["btcusd", "ethusd"],
+  "gamma_origin": "https://gamma-api.polymarket.com",
+  "market_endpoint": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+  "reference_endpoint": null,
+  "duration_seconds": 3600,
+  "max_bytes": 1073741824
+}

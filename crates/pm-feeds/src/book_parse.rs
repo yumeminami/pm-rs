@@ -115,6 +115,17 @@ fn levels(values: Vec<Level>) -> Result<Vec<BookLevel>> {
         })
         .collect()
 }
+fn depth_error(error: pm_types::BookError) -> Error {
+    use pm_types::BookError::*;
+    Error::Field(match error {
+        SnapshotRequired => "depth snapshot required",
+        Timestamp => "depth timestamp regression",
+        Level => "depth invalid level",
+        Duplicate => "depth duplicate level",
+        Capacity => "depth capacity",
+        Crossed => "depth crossed",
+    })
+}
 fn hash(value: Option<String>) -> Result<Option<String>> {
     if let Some(s) = &value {
         require(
@@ -162,10 +173,7 @@ fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>)
                 let at = timestamp(&v.timestamp)?;
                 let bids = levels(v.bids)?;
                 let asks = levels(v.asks)?;
-                state
-                    .book
-                    .snapshot(at, &bids, &asks)
-                    .map_err(|_| Error::Field("stream snapshot"))?;
+                state.book.snapshot(at, &bids, &asks).map_err(depth_error)?;
                 state.source_hash = hash(v.hash)?;
                 state.observe_book();
                 facts.push(MarketFact::Snapshot { at, bids, asks });
@@ -201,10 +209,7 @@ fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>)
                 }
             }
             if let Some(c) = last {
-                state
-                    .book
-                    .changes(at, &updates)
-                    .map_err(|_| Error::Field("stream changes"))?;
+                state.book.changes(at, &updates).map_err(depth_error)?;
                 hint(
                     optional(c.best_bid.as_deref(), version),
                     true,

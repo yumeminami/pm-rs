@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "mode": "chainlink",
+  "symbols": ["btcusd", "ethusd"],
+  "gamma_origin": "https://gamma-api.polymarket.com",
+  "market_endpoint": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+  "reference_endpoint": "wss://ws-live-v2.polymarket.com/ws",
+  "duration_seconds": 3600,
+  "max_bytes": 1073741824
+}

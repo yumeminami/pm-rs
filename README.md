@@ -90,6 +90,11 @@ An [offline paired audit](docs/RECORDED_STRATEGY_AUDIT.md) now exports the actua
 pre-decision states from verified resimulation for pinned Python comparisons.
 The first legacy historical window failed input qualification and produced no
 ready model values; it does not establish real-input trading parity.
+An independent [continuous recorder](docs/RECORDER_RUNBOOK.md), with
+[real capture and failure evidence](docs/evidence/continuous-recorder/README.md), now captures both
+public books with automatic rollover and optional authenticated reference facts.
+Its bounded segmented files support strict read-only verification/export;
+`books_only` captures cannot qualify a strategy comparison.
 Long-duration operation,
 execution calibration and live qualification remain incomplete.
 Authenticated execution, manual paper and paired paper now use the same

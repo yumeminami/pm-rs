@@ -1,0 +1,35 @@
+{
+  "artifact_path": "/Users/a32107/polymarket/research/continuous_recorder/runs/20261129T133803Z",
+  "files": {
+    "LOCK": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "fact-chain.manifest": {
+      "bytes": 404,
+      "sha256": "1146a3359b87d9d0c37c28fa0dd403933194f8af800256c899b7a532dd26af24"
+    },
+    "seg-00000000000000000001.pmj": {
+      "bytes": 67018107,
+      "sha256": "c9f5249b43cc431c3dbf46d6dfc0eb6f7d33360fd8ae5b63df5bd328240269f6"
+    },
+    "seg-00000000000000000002.pmj": {
+      "bytes": 67011958,
+      "sha256": "3e62541422ae50777d7d6f79472e0e141a1965b31b6f80ea38f7d0387d125cd6"
+    },
+    "seg-00000000000000000003.pmj": {
+      "bytes": 67065943,
+      "sha256": "e92115323a60f80d65ff44ce3366baa49844c6200bee76dd56d0a4671e73eb90"
+    },
+    "seg-00000000000000000004.pmj": {
+      "bytes": 67068730,
+      "sha256": "61193a8f4d3ef4fbbbdbba3de88e08dc92c4a1cbf98f98d9571348a3b0963578"
+    },
+    "seg-00000000000000000005.pmj": {
+      "bytes": 47283060,
+      "sha256": "de74a4d280f2d43907d80959cdc0cf47954226eb758eea2873e1a41cd437a18b"
+    }
+  },
+  "raw_archive_in_git": false,
+  "reason": "The complete public archive is retained in the shared research directory; Git stores its hashes, reports, config and a source-time counterexample."
+}

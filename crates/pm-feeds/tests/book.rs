@@ -19,6 +19,51 @@ fn facts(s: &mut BookTracker, v: Value) -> Vec<pm_feeds::MarketFact> {
     .unwrap()
 }
 #[test]
+fn diagnosed_fold_preserves_facts_readiness_and_existing_state_digest() {
+    let mut ordinary = state();
+    let mut diagnosed = ordinary.clone();
+    let mut stale = snapshot();
+    stale["timestamp"] = json!("999");
+    let mut crossed = snapshot();
+    crossed["bids"][0]["price"] = json!("0.5");
+    let mut faults = Vec::new();
+    for (index, message) in [
+        snapshot(),
+        change("2"),
+        stale,
+        change("3"),
+        crossed,
+        snapshot(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let event = StreamEvent::Frame {
+            generation: 1,
+            sequence: u64::try_from(index).unwrap() + 1,
+            received_ns: 1_000_000,
+            text: message.to_string(),
+        };
+        let original = ordinary.apply_with_facts(&event).unwrap();
+        let (observed, fault) = diagnosed.apply_diagnosed(&event).unwrap();
+        assert_eq!(original, observed);
+        assert_eq!(
+            ordinary.state_digest().unwrap(),
+            diagnosed.state_digest().unwrap()
+        );
+        assert_eq!(ordinary.ready(), diagnosed.ready());
+        faults.extend(fault);
+    }
+    assert_eq!(
+        faults,
+        [
+            "depth timestamp regression",
+            "depth snapshot required",
+            "depth crossed"
+        ]
+    );
+}
+#[test]
 fn parser_versions_preserve_legacy_replay_and_new_frames_are_atomic() {
     let trade = json!({"event_type":"last_trade_price","market":format!("0x{}",hex::encode([3;32])),"asset_id":"1234","timestamp":"1002","price":"0.43","side":"buy","size":""});
     let mut legacy = state();

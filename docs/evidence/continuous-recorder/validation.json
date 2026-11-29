@@ -1,0 +1,120 @@
+{
+  "base_commit": "dc842bb6b63c5c4029ea91aba9619caf18c0f644",
+  "commands": [
+    "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+    "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "cargo test -p pm-recorder -p pm-feeds -p pm-journal --all-features --locked [--release]",
+    "cargo test -p pm-engine --all-features --locked [--release]",
+    "python3 scripts/smoke_recorder.py --binary target/{debug,release}/pm-recorder",
+    "bash scripts/check_layers.sh",
+    "bash scripts/dep_count.sh"
+  ],
+  "dependency_graph": {
+    "target": "x86_64-unknown-linux-gnu",
+    "default_direct_external": 16,
+    "default_total": 98,
+    "default_external": 83,
+    "capture_total": 113,
+    "capture_external": 98,
+    "capture_budget_exception_resolved": false
+  },
+  "whole_ci_recorder_script_run": true,
+  "retained_initial_failure": "The old kind-boundary fixture classified the newly registered CaptureBatch=260 as unassigned. The fixture now admits 260 and rejects 261; full package suites were rerun.",
+  "fvm_qualified": false,
+  "fill_calibrated": false,
+  "linux_execution_tested": false,
+  "final_engine_tests": {
+    "debug": {
+      "passed": 326,
+      "failed": 0,
+      "ignored": 11
+    },
+    "release": {
+      "passed": 326,
+      "failed": 0,
+      "ignored": 11
+    }
+  },
+  "final_recorder_ci_combined_debug_release": {
+    "passed": 450,
+    "failed": 0,
+    "ignored": 2
+  },
+  "additional_checks": [
+    "production forbidden-lint checks for pm-recorder/pm-feeds/pm-journal in both profiles",
+    "paired-stream parameter and old-reader resimulation process tests in both profiles",
+    "cargo deny check",
+    "design comments, venue terminology and tracked-target checks"
+  ],
+  "test_environment": {
+    "os": "macOS 27.2",
+    "machine": "arm64 Apple M4",
+    "rust": "1.93.0",
+    "cargo": "1.93.0",
+    "ci_python": "3.12.12",
+    "public_probe_python": "3.14.8",
+    "initial_manual_public_wrapper_python": "3.9.6"
+  },
+  "initial_probe_limitations": [
+    "46 immediate queue-backpressure gaps",
+    "book timestamp regressions/crossed depth/best-price disagreements; safeguards retained",
+    "initial JSONL export timed out at 90 seconds, corrected with a 64 KiB output buffer"
+  ],
+  "initial_tests": {
+    "tests-debug": {
+      "passed": 223,
+      "failed": 0,
+      "ignored": 1
+    },
+    "tests-release": {
+      "passed": 223,
+      "failed": 0,
+      "ignored": 1
+    },
+    "engine-debug": {
+      "passed": 326,
+      "failed": 0,
+      "ignored": 11
+    },
+    "engine-release": {
+      "passed": 326,
+      "failed": 0,
+      "ignored": 11
+    }
+  },
+  "final_recorder_tests": {
+    "debug": {
+      "passed": 225,
+      "failed": 0,
+      "ignored": 1
+    },
+    "release": {
+      "passed": 225,
+      "failed": 0,
+      "ignored": 1
+    }
+  },
+  "whole_top_level_ci_run": false,
+  "repeat_archive_verified_identically_in_both_profiles": true,
+  "repeat_capture_source_files_unchanged_at_evidence_finalization": true,
+  "implementation_patch_sha256": "c1719ec369a5f8ee4e286eadafe103a72bb7b44d4a44d29688defa331f8d6787",
+  "implementation_patch_paths": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates",
+    "scripts",
+    ".github"
+  ],
+  "log_normalization": {
+    "changes": "Trailing line whitespace and extra EOF blank lines removed from committed copies only; raw outputs retained in /tmp/pm-rs-recorder.",
+    "original_sha256": {
+      "deny-final.log": "866d045f26ac25817ec91010a31111438f8015eb72321974b7ff7813512a4bc1",
+      "engine-final-debug.log": "a0313d3e75c3b16d698b9844aef4d64a7d963e56be313b651a00665d103b04a9",
+      "engine-release.log": "51e61c47aa703e33cf47b16767dfe55d10a750e0f0806a23b07ae270a45428a7",
+      "engine-final-release.log": "525eea9b91ed6005107a7bbd4cd83bf4d0f886e892fa06a9ce82753f7e4e7c6b",
+      "tests-debug.log": "223405da8d98bf44c8c50449406b31942cd7da7fe4d5068bd63586065f80d9e0",
+      "tests-release.log": "183ac530ab46dd663102517e8f07f585f953290a1d3d1de57fdcab894fd4738b",
+      "engine-debug.log": "d87a3701377c5c9aa361741caed55b0800fc7fcd404c7c27d729a22afb67b3ba"
+    }
+  }
+}

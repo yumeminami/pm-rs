@@ -291,6 +291,39 @@ impl Writer {
 pub struct SegmentedWriter {
     writer: Writer,
 }
+
+/// Strict, read-only access to a stopped fact chain. A shared lock excludes
+/// cooperating writers. No files are created, repaired or removed, even on error.
+/// The caller must still validate the application's payload and completion marker.
+pub struct FactArchive {
+    _lock: File,
+    chain: Chain,
+    active_len: u64,
+}
+impl FactArchive {
+    pub fn open(dir: &Path, run_id: u32) -> Result<Self> {
+        require(fs::symlink_metadata(dir)?.is_dir(), "archive directory")?;
+        let path = dir.join("LOCK");
+        require(fs::symlink_metadata(&path)?.is_file(), "archive lock file")?;
+        let lock = File::open(path)?;
+        lock.try_lock_shared().map_err(|e| match e {
+            fs::TryLockError::WouldBlock => SegmentError::Open(OpenError::Locked),
+            fs::TryLockError::Error(e) => e.into(),
+        })?;
+        let (chain, active_len) = recover::inspect_facts(dir, run_id)?;
+        Ok(Self {
+            _lock: lock,
+            chain,
+            active_len,
+        })
+    }
+    pub fn reader(&self) -> impl io::Read + '_ {
+        OrderRead::new(&self.chain, self.active_len)
+    }
+    pub fn segment_count(&self) -> usize {
+        self.chain.count()
+    }
+}
 impl SegmentedWriter {
     pub fn open(dir: &Path, run_id: u32, bound: LiveBound) -> Result<(Self, OpenReport)> {
         let (writer, report) = open(dir, run_id, bound, Mode::Fact)?;

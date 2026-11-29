@@ -11,7 +11,7 @@ use std::io::{self, ErrorKind, Write};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 mod segmented;
-pub use segmented::{OrderRead, SegmentError, SegmentedWriter};
+pub use segmented::{FactArchive, OrderRead, SegmentError, SegmentedWriter};
 
 static IDS: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

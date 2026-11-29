@@ -1,5 +1,23 @@
 # Release dependencies
 
+## Independent recorder
+
+`pm-recorder` adds one program-layer workspace package and no third-party package.
+Offline validation/export use existing feed schema validators, codec and fact
+archive I/O. The opt-in `capture` feature enables the same existing WebSocket and
+reference transports. Endpoint/binding validation is now shared with offline
+readers; no protocol or crypto implementation is duplicated. `pm-recorder` is now
+a release root; `pm-kill` remains missing. Historical graph counts below describe
+their original milestones. The WebSocket-enabled release-budget issue remains
+open, with no ceiling or counting scope changed by this addition. See the
+[design](docs/RECORDER_DESIGN.md) and [operational boundary](docs/RECORDER_RUNBOOK.md).
+
+Measured on this milestone: default x86_64 Linux normal-edge workspace graph is
+98 packages, including 83 external, with 16 direct external dependencies. Enabling
+`pm-recorder/capture` gives 113 packages, including 98 external. These are graph
+measurements on macOS, not Linux execution results; the original 16/100 ceilings
+and whole-workspace counting scope are unchanged.
+
 ## Recovery encoding reuse
 
 The recovery-only order-encoding caches use serde_json 1.0.145's `RawValue`.

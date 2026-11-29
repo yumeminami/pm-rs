@@ -83,6 +83,35 @@ fn fresh(tag: &str) -> (common::Dir, SegmentedWriter) {
 fn reopen(dir: &common::Dir) -> Result<(SegmentedWriter, OpenReport)> {
     SegmentedWriter::open(&dir.0, 7, LiveBound::KnownOnDisk)
 }
+#[test]
+fn fact_archive_is_read_only_and_excludes_writers() {
+    use std::io::Read;
+    let (dir, mut log) = fresh("fact-archive");
+    log.rotate().unwrap();
+    log.commit(260, 1, 2, b"capture").unwrap();
+    assert!(FactArchive::open(&dir.0, 7).is_err());
+    let expected = (0..log.segment_count())
+        .flat_map(|i| log.read_segment(i).unwrap())
+        .collect::<Vec<_>>();
+    drop(log);
+    let archive = FactArchive::open(&dir.0, 7).unwrap();
+    assert_eq!(archive.segment_count(), 2);
+    let mut bytes = Vec::new();
+    archive.reader().read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, expected);
+    assert!(FactArchive::open(&dir.0, 7).is_ok());
+    assert!(reopen(&dir).is_err());
+    drop(archive);
+    let tail = dir.0.join(segment_name(1).unwrap());
+    let mut damaged = fs::read(&tail).unwrap();
+    damaged.push(b'X');
+    fs::write(&tail, &damaged).unwrap();
+    assert!(FactArchive::open(&dir.0, 7).is_err());
+    assert_eq!(fs::read(&tail).unwrap(), damaged);
+    fs::remove_file(dir.0.join("LOCK")).unwrap();
+    assert!(FactArchive::open(&dir.0, 7).is_err());
+    assert!(!dir.0.join("LOCK").exists());
+}
 fn facts(log: &SegmentedWriter) -> Vec<Vec<u8>> {
     let mut seq = 0;
     let mut result = Vec::new();

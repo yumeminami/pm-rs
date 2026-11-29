@@ -513,8 +513,9 @@ Facts use 1–17. Reserve 18–255 for additional facts and 0 as unassigned.
 257. MktEvent
 258. ClockSample
 259. FeedGap
+260. CaptureBatch (independent recorder, schema in `docs/RECORDER_DESIGN.md`)
 
-Reserve 260–511 for inputs.
+Reserve 261–511 for inputs.
 
 512. HeartbeatSent
 513. HeartbeatAck

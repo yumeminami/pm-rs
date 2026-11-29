@@ -1,0 +1,22 @@
+[package]
+name = "pm-recorder"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+capture = ["pm-feeds/reference-stream"]
+
+[dependencies]
+pm-types = { path = "../pm-types", version = "0.1.0" }
+pm-codec = { path = "../pm-codec", version = "0.1.0" }
+pm-journal = { path = "../pm-journal", version = "0.1.0" }
+pm-feeds = { path = "../pm-feeds", version = "0.1.0" }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
+hex = "=0.4.3"
+
+[lints]
+workspace = true

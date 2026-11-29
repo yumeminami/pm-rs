@@ -1,0 +1,42 @@
+{
+  "first": {
+    "artifact_root": "/Users/a32107/polymarket/research/continuous_recorder/runs/20261129T133803Z",
+    "records": 312308,
+    "elapsed_mono_ns": 330043787458,
+    "market_frames": 312195,
+    "markets": 4,
+    "books": 8,
+    "segments": 5,
+    "transport_gaps": 46,
+    "discarded_deliveries": 0,
+    "payload_sha256": "3a624db885ddb8ca773c8552d0ad9992e9bc3d8c7d848523af0a6ae292822ca6",
+    "invalid_frame_observations": 21266,
+    "max_owner_delay_ns": null,
+    "max_sampled_rss_kib": 8144,
+    "strategy_qualified": false,
+    "fill_calibrated": false
+  },
+  "repeat": {
+    "artifact_root": "/Users/a32107/polymarket/research/continuous_recorder/runs/20261129T140110Z",
+    "records": 231330,
+    "elapsed_mono_ns": 245025136500,
+    "market_frames": 231308,
+    "markets": 4,
+    "books": 8,
+    "segments": 4,
+    "transport_gaps": 0,
+    "discarded_deliveries": 0,
+    "payload_sha256": "9b238cff1191cc1d312c14c1a79a75c1510439c4f55ae627d4c992e094f3d7a0",
+    "invalid_frame_observations": 13479,
+    "max_owner_delay_ns": 98168542,
+    "max_sampled_rss_kib": 8416,
+    "strategy_qualified": false,
+    "fill_calibrated": false
+  },
+  "limitations": [
+    "Different live periods are not a controlled A/B comparison.",
+    "Both captures are books_only, with partial market windows and no reference data.",
+    "Five-second RSS samples are not a process high-water measurement.",
+    "No transport gaps observed does not prove complete provider delivery."
+  ]
+}

@@ -1,0 +1,6 @@
+Missing release roots: pm-kill
+R2 scope: whole workspace normal-edge graph (release graph superset)
+Direct third-party: 16 / 16 (ours)
+Plan 3.2 tree (including workspace packages): 98 / 100 (ours)
+Third-party packages in that tree: 83
+aws-lc-rs: absent
