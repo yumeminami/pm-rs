@@ -1,0 +1,11 @@
+test_availability_is_receive_time_and_exact_legacy_price_wins (test_recorded_strategy.RecordedInputTests) ... ok
+test_book_quantities_must_be_exact_and_wallet_labels_are_not_inputs (test_recorded_strategy.RecordedInputTests) ... ok
+test_default_rejects_before_opening_a_binary_or_creating_a_journal (test_recorded_strategy.RecordedInputTests) ... ok
+test_future_reference_duplicate_identity_and_token_alias_are_rejected (test_recorded_strategy.RecordedInputTests) ... ok
+test_tick_change_fences_instead_of_using_the_old_price_grid (test_recorded_strategy.RecordedInputTests) ... ok
+test_validation_cannot_run_with_python_assertions_disabled (test_recorded_strategy.RecordedInputTests) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.163s
+
+OK

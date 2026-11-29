@@ -1,0 +1,19 @@
+{
+  "engine_sha256": "2e44fa0d4cdaf7ba3dbc6385b6866c00d141a7792926f9ae309a81195ab15e2d",
+  "source_sha256": "6255454e2cf6ea33778801f74c2ef5f38185d760ed300b69d5ff5a7cee9588d7",
+  "state_sha256": "82321f79ec0b34c9d7d0404b9da87fa4da927a2cdb2a0fd3b879a879ab2c731a",
+  "events": 2021,
+  "executions": 0,
+  "counts": {
+    "model": 4042,
+    "decisions": 2021,
+    "model_compared": 851,
+    "policy": 9480,
+    "policy_with_fair_value": 0,
+    "policy_with_reservations": 0,
+    "policy_with_inventory": 0
+  },
+  "comparison_matches": true,
+  "conformance_status": "no_ready_model",
+  "qualified_for_strategy_validation": false
+}

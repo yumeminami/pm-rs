@@ -2,6 +2,7 @@
 //! A single owner commits concrete decisions before exposing their effects.
 mod archive;
 mod archive_io;
+mod audit;
 use crate::history_store as archive_store;
 #[cfg(test)]
 mod archive_tests;

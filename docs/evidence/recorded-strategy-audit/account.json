@@ -1,0 +1,181 @@
+{
+  "balances": {
+    "available_cash": 200000000,
+    "cash_fees": 0,
+    "exposure_cash": 200000000,
+    "inventories": [
+      {
+        "available": 0,
+        "exposure": 0,
+        "leg": "up",
+        "market": 1,
+        "settled": 0
+      },
+      {
+        "available": 0,
+        "exposure": 0,
+        "leg": "down",
+        "market": 1,
+        "settled": 0
+      },
+      {
+        "available": 0,
+        "exposure": 0,
+        "leg": "up",
+        "market": 2,
+        "settled": 0
+      },
+      {
+        "available": 0,
+        "exposure": 0,
+        "leg": "down",
+        "market": 2,
+        "settled": 0
+      }
+    ],
+    "reserved_cash": 0,
+    "settled_cash": 200000000
+  },
+  "calibration": "uncalibrated",
+  "clock_ms": 1795594200250,
+  "config_sha256": "0b988da01a947878f1c0a39acae8aa98d2b13e4b19d02cf66fd902e27f70630e",
+  "effective_parameters": {
+    "at_ms": 1795593779999,
+    "document": {
+      "profiles": [
+        {
+          "base_qty_micros": 5000000,
+          "delta_ppt": 10000000000,
+          "fee_rate_ppt": 50000000000,
+          "maker_edge_ppt": 10000000000,
+          "market_cost_micros": 100000000,
+          "market_net_micros": 20000000,
+          "shrink_ppt": 750000000000,
+          "symbol": "btc",
+          "taker_edge_ppt": 20000000000
+        },
+        {
+          "base_qty_micros": 5000000,
+          "delta_ppt": 10000000000,
+          "fee_rate_ppt": 10000000000,
+          "maker_edge_ppt": 10000000000,
+          "market_cost_micros": 100000000,
+          "market_net_micros": 20000000,
+          "shrink_ppt": 750000000000,
+          "symbol": "eth",
+          "taker_edge_ppt": 20000000000
+        }
+      ],
+      "reference": "legacy-recording-diagnostic-r4-constants",
+      "total_cost_micros": 200000000,
+      "total_net_micros": 40000000,
+      "version": 1
+    },
+    "previous": [
+      220,
+      55,
+      29,
+      238,
+      81,
+      173,
+      72,
+      66,
+      218,
+      196,
+      249,
+      98,
+      219,
+      231,
+      220,
+      150,
+      17,
+      198,
+      17,
+      84,
+      105,
+      59,
+      185,
+      105,
+      138,
+      226,
+      146,
+      161,
+      79,
+      141,
+      21,
+      109
+    ],
+    "revision": 1,
+    "sequence": 1,
+    "sha256": "f04aae01ff418b1aef0e8eb364dd838662190bcf698838db4e2c9e61693326bc"
+  },
+  "executions": [],
+  "finality": "explicit-simulated-evidence",
+  "input": "recorded-normalized",
+  "journal": {
+    "bytes": 2348401,
+    "input_cache_limit": 4096,
+    "segments": 1
+  },
+  "latest_decisions": {
+    "steps": [],
+    "valuations": [
+      {
+        "fair_value_ppt": null,
+        "market": 1,
+        "probability_ppt": null,
+        "reason": "outside_quote_window",
+        "reference_micros": null,
+        "sigma_ppt": null,
+        "spot_micros": null
+      },
+      {
+        "fair_value_ppt": null,
+        "market": 2,
+        "probability_ppt": null,
+        "reason": "outside_quote_window",
+        "reference_micros": null,
+        "sigma_ppt": null,
+        "spot_micros": null
+      }
+    ]
+  },
+  "live_authority": false,
+  "mode": "paired-paper",
+  "order_retention": {
+    "allocated_orders": 0,
+    "archived_orders": 0,
+    "resident_limit": 512,
+    "resident_orders": 0,
+    "through": 0
+  },
+  "orders": {},
+  "parameter_ref": "legacy-recording-diagnostic-r4-constants",
+  "paused": false,
+  "policy": "r4-local-fixed-v1",
+  "resimulation_verified": false,
+  "sequence": 2021,
+  "sources": null,
+  "state_sha256": "82321f79ec0b34c9d7d0404b9da87fa4da927a2cdb2a0fd3b879a879ab2c731a",
+  "strategy_driven": true,
+  "valuations": [
+    {
+      "fair_value_ppt": null,
+      "market": 1,
+      "probability_ppt": null,
+      "reason": "outside_quote_window",
+      "reference_micros": null,
+      "sigma_ppt": null,
+      "spot_micros": null
+    },
+    {
+      "fair_value_ppt": null,
+      "market": 2,
+      "probability_ppt": null,
+      "reason": "outside_quote_window",
+      "reference_micros": null,
+      "sigma_ppt": null,
+      "spot_micros": null
+    }
+  ]
+}

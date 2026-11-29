@@ -31,6 +31,11 @@ requires all newly computed decisions, execution changes and state digests to
 equal the journal. `paired-info` recovers using recorded decisions, without
 calling the policy. Both remain subject to the persistent parent-directory STOP.
 
+`paired-audit DIR OUTPUT.jsonl` exports the exact pre-operation policy inputs
+during verified resimulation. It requires an exclusive journal open and a new
+output outside that directory. The [audit runbook](RECORDED_STRATEGY_AUDIT.md)
+explains completion checks, Python comparison, and the separate input-quality gate.
+
 ## Input and execution contract
 
 Configuration supplies the opening cash, matching model, fixed markets, effective

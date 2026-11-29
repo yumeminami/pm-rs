@@ -1,0 +1,40 @@
+{
+  "base": "cd7e8bee5fb7c2fb412741a2dd4bfc8cef4e729a",
+  "created_at_utc": "2026-11-29T13:08:56.716787+00:00",
+  "implementation_patch_sha256": "29b0e0f900ee6506b3e8f793be7b90b938cb0368a120e657bc1976d8ae673251",
+  "commands": [
+    "cargo fmt --all -- --check",
+    "cargo clippy -p pm-engine --all-features --all-targets --locked -- -D warnings",
+    "cargo clippy -p pm-engine --features auto-strategy --all-targets --locked -- -D warnings",
+    "cargo clippy -p pm-engine --all-targets --locked -- -D warnings",
+    "cargo test -p pm-engine --all-features --locked",
+    "cargo test --release -p pm-engine --all-features --locked",
+    "cargo build -p pm-engine --features paired-paper --locked",
+    "cargo build --release -p pm-engine --features paired-paper --locked",
+    "python3 -m unittest discover -s scripts -p test_recorded_strategy.py -v",
+    "bash -n scripts/ci_paired.sh",
+    "scripts/compare_strategy_model.py and compare_strategy_policy.py with each Debug/Release binary",
+    "scripts/smoke_paired.py with each Debug/Release binary and frozen cd7e8be old writer",
+    "scripts/smoke_paired_budget.py with each Debug/Release binary and frozen ae94 baseline",
+    "scripts/smoke_paired_audit.py with each Debug/Release binary, frozen cd7e8be writer and --crash-journal",
+    "scripts/replay_recorded_strategy.py frozen source --legacy-diagnostic with each Debug/Release binary",
+    "default scripts/replay_recorded_strategy.py rejected qualification, expected exit 2",
+    "export_legacy_strategy.py executed by stdin on recorder with read-only SQLite; 1732 data rows matched first export",
+    "Python 3.14.8: all six input tests, model/policy suites, and real-audit comparison; outputs identical to Python 3.9.6"
+  ],
+  "tests": {
+    "debug": {
+      "passed": 326,
+      "failed": 0,
+      "ignored": 11
+    },
+    "release": {
+      "passed": 326,
+      "failed": 0,
+      "ignored": 11
+    }
+  },
+  "full_ci_paired_rerun": false,
+  "live_orders": false,
+  "ready_model_real_input_parity": false
+}

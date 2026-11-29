@@ -1,0 +1,43 @@
+{
+  "paired_version": 1,
+  "policy": "r4-local-fixed-v1",
+  "parameter_ref": "legacy-recording-diagnostic-opening",
+  "cash_micros": 200000000,
+  "optimistic": false,
+  "markets": [
+    {
+      "id": 1,
+      "symbol": "btc",
+      "start_s": 1795593900,
+      "quote_start_s": 1795593930,
+      "quote_end_s": 1795594170,
+      "up": "39970983646630117336882436200943647357343972284262404081721637601241384900527",
+      "down": "34326589689592068406724874279097547277832760501280838486647774825328543862154",
+      "tick_pips": 100,
+      "min_qty_micros": 5000000
+    },
+    {
+      "id": 2,
+      "symbol": "eth",
+      "start_s": 1795593900,
+      "quote_start_s": 1795593930,
+      "quote_end_s": 1795594170,
+      "up": "104474154013207708915679140658838829375554950232259622885737237311894032198950",
+      "down": "27135418440511779417151827551920136776336325774907575498637909826944540597259",
+      "tick_pips": 100,
+      "min_qty_micros": 5000000
+    }
+  ],
+  "params": {
+    "shrink_ppt": 750000000000,
+    "delta_ppt": 10000000000,
+    "maker_edge_ppt": 10000000000,
+    "taker_edge_ppt": 20000000000,
+    "fee_rate_ppt": 50000000000,
+    "base_qty_micros": 5000000,
+    "market_net_micros": 20000000,
+    "market_cost_micros": 100000000,
+    "total_net_micros": 40000000,
+    "total_cost_micros": 200000000
+  }
+}

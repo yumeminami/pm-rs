@@ -5,7 +5,6 @@ Does not import service modules, start feed threads, access DBs or send requests
 This is a decision-component comparison, not a strategy runtime or fill calibration.
 """
 import argparse
-import ast
 import contextlib
 import copy
 import hashlib
@@ -22,38 +21,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", type=Path, default=Path("target/release/pm-engine"))
 parser.add_argument("--output", type=Path)
 args = parser.parse_args()
-repo = Path(__file__).resolve().parents[1]
-source = repo / "fixtures/strategy/r4-local"
-manifest = json.loads((source / "provenance.json").read_text())
-for row in manifest["files"]:
-    assert hashlib.sha256((source / row["path"]).read_bytes()).hexdigest() == row["sha256"], row["path"]
-
-
-def functions(file, names, owner=None):
-    tree = ast.parse((source / file).read_text())
-    body = tree.body if owner is None else next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == owner).body
-    selected = [n for n in body if isinstance(n, ast.FunctionDef) and n.name in names]
-    assert {n.name for n in selected} == set(names)
-    return compile(ast.Module(body=selected, type_ignores=[]), str(source / file), "exec")
-
-
-clock = SimpleNamespace(now=0)
-ns = dict(math=math, time=SimpleNamespace(time=lambda: clock.now / 1000), STALE_SECONDS=15,
-          telemetry=SimpleNamespace(gauge=lambda *a, **kw: None))
-exec(functions("paper_bot.py", ["cdf"]), ns)
-ns["pb"] = SimpleNamespace(cdf=ns["cdf"])
-exec(functions("chainlink_feed.py", ["spot", "reference_checked", "sigma_timed", "locked_integral"], "ChainlinkFeed"), ns)
-exec(functions("dual_mm.py", ["cl_model"]), ns)
-
-
-def reference(c):
-    clock.now = c["now_ms"]
-    points = [(t, p / 1_000_000) for t, p in c["spot"]]
-    feed = SimpleNamespace(_lock=contextlib.nullcontext(), _spot={"btc/usd": points[-1]} if points else {},
-        _spot_hist={"btc/usd": points}, _twap_hist={"btc/usd": [(t, p / 1_000_000) for t, p in c["twap"]]})
-    for method in ("spot", "reference_checked", "sigma_timed", "locked_integral"):
-        setattr(feed, method, lambda *a, name=method: ns[name](feed, *a))
-    return ns["cl_model"](feed, "btc/usd", c["start_s"], c["duration_s"], c["now_ms"] // 1000)
+from strategy_oracle import model_reference as reference, model_ns as ns, source
 
 
 rng = random.Random(71327)

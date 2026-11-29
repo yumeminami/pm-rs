@@ -86,6 +86,10 @@ and terminal executions now leave the working set while retaining historical
 identity, payout checks and account totals; lifetime history can exceed 128 markets
 and 4096 fills. [Effective BTC/ETH parameters](docs/PAIRED_PARAMETERS.md) can be
 changed in the same paused account, with revisions bound to recorded decisions.
+An [offline paired audit](docs/RECORDED_STRATEGY_AUDIT.md) now exports the actual
+pre-decision states from verified resimulation for pinned Python comparisons.
+The first legacy historical window failed input qualification and produced no
+ready model values; it does not establish real-input trading parity.
 Long-duration operation,
 execution calibration and live qualification remain incomplete.
 Authenticated execution, manual paper and paired paper now use the same

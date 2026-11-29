@@ -9,12 +9,14 @@ case "$log_stress" in
 esac
 reports=$(mktemp -d)
 trap 'rm -rf "$reports"' EXIT
+python3 -m unittest discover -s scripts -p test_recorded_strategy.py -v
 cargo clippy --workspace --all-targets --features pm-engine/paired-paper,pm-engine/paper --locked -- -D warnings
 cargo test --workspace --features pm-engine/paired-paper,pm-engine/paper --locked
 cargo build -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --binary target/debug/pm-engine --output "$reports/debug.json"
 python3 scripts/smoke_paired_parameters.py --binary target/debug/pm-engine --output "$reports/parameters-debug.json"
 python3 scripts/smoke_paired_budget.py --binary target/debug/pm-engine --output "$reports/budget-debug.json"
+python3 scripts/smoke_paired_audit.py --binary target/debug/pm-engine --output "$reports/audit-debug.json"
 python3 scripts/smoke_public_resolution.py --binary target/debug/pm-engine --output "$reports/resolution-debug.json"
 python3 scripts/smoke_paired_retention.py --binary target/debug/pm-engine --output "$reports/retention-debug.json"
 python3 scripts/smoke_paired_archive.py --binary target/debug/pm-engine --output "$reports/archive-debug.json"
@@ -27,6 +29,7 @@ cargo build --release -p pm-engine --features paired-paper --locked
 python3 scripts/smoke_paired.py --output "$reports/release.json"
 python3 scripts/smoke_paired_parameters.py --binary target/release/pm-engine --output "$reports/parameters-release.json"
 python3 scripts/smoke_paired_budget.py --binary target/release/pm-engine --output "$reports/budget-release.json"
+python3 scripts/smoke_paired_audit.py --binary target/release/pm-engine --output "$reports/audit-release.json"
 python3 scripts/smoke_public_resolution.py --binary target/release/pm-engine --output "$reports/resolution-release.json"
 python3 scripts/smoke_paired_retention.py --output "$reports/retention-release.json"
 python3 scripts/smoke_paired_archive.py --output "$reports/archive-release.json"
@@ -50,6 +53,10 @@ budget = [json.loads((root/f"budget-{p}.json").read_text()) for p in ("debug", "
 for report in budget: report.pop("engine_sha256")
 assert budget[0] == budget[1]
 print("cash-budget paired debug/release states identical")
+audit = [json.loads((root/f"audit-{p}.json").read_text()) for p in ("debug", "release")]
+for report in audit: report.pop("engine_sha256")
+assert audit[0] == audit[1]
+print("paired audit debug/release observations identical")
 resolution = [json.loads((root/f"resolution-{p}.json").read_text()) for p in ("debug", "release")]
 for report in resolution: report.pop("engine_sha256")
 assert resolution[0] == resolution[1]

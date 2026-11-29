@@ -15,7 +15,7 @@ repository are our implementation baseline, not FVM's private source code.
 
 | Capability | Current evidence | Work still required |
 | --- | --- | --- |
-| Pricing and dual-leg decisions | Pinned Python component comparisons; shared policy | Recorded real-input comparison and independently frozen strategy evaluation |
+| Pricing and dual-leg decisions | Pinned Python component comparisons; shared policy; observed-state audit; one legacy recorded window correctly held on unavailable input | Qualified real-input comparison with ready valuations and independently frozen strategy evaluation |
 | Different BTC/ETH settings | Shared document in paired and authenticated owners; paused control update, signed-size change and crash recovery | Deployment provenance and parameter selection on recorded/forward inputs |
 | Maker and taker execution | Authenticated V3 automatic budget FOK and paired cash-budget simulation; pinned SDK amounts/signatures, improved-price accounting, durable taken state and crash recovery | Live acceptance and independent fill calibration |
 | Reusable money | Verified fill/redemption, explicit strategy cost release, crash recovery and next-window signatures under a tight cost ceiling | External tool integration and additional required redemption routes |
@@ -44,6 +44,11 @@ resolved assets, completed work and scheduler entries while preserving shared ca
 and cold identities. It does not bound journal growth or recovery time. The
 [paired budget milestone](evidence/paired-budget-taker/README.md) connects the same
 cash/fee contract to the paper owner without changing legacy share-order logs.
-Next close recorded real-input comparisons, then measured recovery and sustained
-operation. Production release still requires the project's
+The [recorded-input audit](evidence/recorded-strategy-audit/README.md) now exposes
+actual sequential policy inputs through the same owner. The historical recorder
+sample has mismatched spot topic provenance, batched reference arrivals and
+five-second truncated HTTP books. Its comparisons only exercise unavailable
+valuations, so ready-model real-input parity remains open. Obtain qualified
+continuous observations rather than fitting around these missing inputs, and
+continue measured recovery and sustained operation. Production release still requires the project's
 actual execution and operational qualification.

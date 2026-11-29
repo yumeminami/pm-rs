@@ -39,6 +39,13 @@ across outcomes and fixed markets; it does not duplicate independently funded ac
    for independent matching calibration. Shadow/production deployment is not
    implied by the offline work.
 
+The [paired audit](RECORDED_STRATEGY_AUDIT.md) now exports exact pre-policy
+snapshots from verified replay, including earlier legs' reservations. It compares
+the pinned functions conditionally on that same state. The first real legacy
+window contains no ready valuations after receive-time alignment; its all-invalid
+decisions do not close step 4 or establish an independently evolving Python
+runtime comparison.
+
 The first pure implementation is staged under `pm-oms::strategy`, alongside the
 existing pure simulator, with the same no_std/no-I/O/no-float enforcement and no
 new dependency. This is an explicit interim packaging choice: default graph is

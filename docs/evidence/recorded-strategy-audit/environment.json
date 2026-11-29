@@ -1,0 +1,25 @@
+{
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "rustc": "rustc 1.93.0 (254b59607 2026-01-19)\nbinary: rustc\ncommit-hash: 254b59607d4417e9dffbc307138ae5c86280fe4c\ncommit-date: 2026-01-19\nhost: aarch64-apple-darwin\nrelease: 1.93.0\nLLVM version: 21.1.8\n",
+  "cargo": "cargo 1.93.0 (083ac5135 2025-12-15)\n",
+  "binary_sha256": {
+    "debug": "2e44fa0d4cdaf7ba3dbc6385b6866c00d141a7792926f9ae309a81195ab15e2d",
+    "release": "3d174dd841f604ba466cf6bf4ed0e008a3fa009ca3294ddf7f3fc14700e1de5b",
+    "legacy_debug": "8ae91a066a18edcbb932c154c4937a565d4c25351f26c635c70636852655d8b0",
+    "legacy_release": "2426637a6cfff89e89475cd33c907624891cc96dea8897ec0c78510f98c1cf79"
+  },
+  "debug_release_checks": {
+    "smoke": true,
+    "model": true,
+    "policy": true,
+    "paired": true,
+    "budget": true,
+    "real_outputs_and_full_audit_identical": true
+  },
+  "metadata_generation_python": "3.12.12",
+  "validation_python": "3.9.6 (default, Aug 17 2026, 12:07:42) \n[Clang 21.0.0 (clang-2100.3.34.1)]",
+  "validation_python_executable": "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
+  "additional_validation_python": "Python 3.14.8",
+  "remote_export_python": "3.12.3",
+  "python_3_9_and_3_14_outputs_identical": true
+}

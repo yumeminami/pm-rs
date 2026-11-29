@@ -107,6 +107,17 @@ struct Case {
 fn cancellation(c: Option<s::Cancel>) -> Value {
     c.map_or(Value::Null, |c| json!({"id":c.id,"ready_ms":c.ready_ms}))
 }
+pub(super) fn maker_decision(d: s::MakerDecision) -> Value {
+    json!({"reason":format!("{:?}",d.reason),"cancel":cancellation(d.cancel),"keep":d.keep,
+        "place":d.place.map(|q|json!({"price_pips":q.price_pips,"qty_micros":q.qty_micros,"queue_micros":q.queue_micros,"ready_ms":q.ready_ms,"expires_ms":q.expires_ms}))})
+}
+pub(super) fn taker_decision(d: s::TakerDecision) -> Value {
+    let proposal = d.proposal.map(|p|match p {
+        s::TakeProposal::Pending {limit_pips,qty_micros,unit_cost_ppt,ready_ms} => json!({"kind":"pending","limit_pips":limit_pips,"qty_micros":qty_micros,"unit_cost_ppt":unit_cost_ppt,"ready_ms":ready_ms}),
+        s::TakeProposal::Fok {limit_pips,ask_pips,qty_micros,unit_cost_ppt} => json!({"kind":"fok_proposal","limit_pips":limit_pips,"ask_pips":ask_pips,"qty_micros":qty_micros,"unit_cost_ppt":unit_cost_ppt}),
+    });
+    json!({"reason":format!("{:?}",d.reason),"cancel":cancellation(d.cancel),"consume_pending":d.consume_pending,"proposal":proposal})
+}
 fn evaluate(c: Case) -> s::Result<Value> {
     let positions: Vec<_> = c
         .portfolio
@@ -178,10 +189,7 @@ fn evaluate(c: Case) -> s::Result<Value> {
                 old_maker,
                 expires_ms,
             )?;
-            Ok(
-                json!({"reason":format!("{:?}",d.reason),"cancel":cancellation(d.cancel),"keep":d.keep,
-                "place":d.place.map(|q|json!({"price_pips":q.price_pips,"qty_micros":q.qty_micros,"queue_micros":q.queue_micros,"ready_ms":q.ready_ms,"expires_ms":q.expires_ms}))}),
-            )
+            Ok(maker_decision(d))
         }
         Request::Taker {
             fee_rate_ppt,
@@ -210,13 +218,7 @@ fn evaluate(c: Case) -> s::Result<Value> {
                 pending,
                 already_taken,
             )?;
-            let proposal = d.proposal.map(|p|match p {
-                s::TakeProposal::Pending {limit_pips,qty_micros,unit_cost_ppt,ready_ms} => json!({"kind":"pending","limit_pips":limit_pips,"qty_micros":qty_micros,"unit_cost_ppt":unit_cost_ppt,"ready_ms":ready_ms}),
-                s::TakeProposal::Fok {limit_pips,ask_pips,qty_micros,unit_cost_ppt} => json!({"kind":"fok_proposal","limit_pips":limit_pips,"ask_pips":ask_pips,"qty_micros":qty_micros,"unit_cost_ppt":unit_cost_ppt}),
-            });
-            Ok(
-                json!({"reason":format!("{:?}",d.reason),"cancel":cancellation(d.cancel),"consume_pending":d.consume_pending,"proposal":proposal}),
-            )
+            Ok(taker_decision(d))
         }
     }
 }

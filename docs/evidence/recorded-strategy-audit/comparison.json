@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "scope": "paired-conditional-policy-audit",
+  "passed": true,
+  "conformance_status": "no_ready_model",
+  "independent_python_runtime": false,
+  "fill_calibrated": false,
+  "fvm_qualified": false,
+  "counts": {
+    "model": 4042,
+    "decisions": 2021,
+    "model_compared": 851,
+    "policy": 9480,
+    "policy_with_fair_value": 0,
+    "policy_with_reservations": 0,
+    "policy_with_inventory": 0
+  },
+  "reasons": {
+    "maker:InvalidFv": 4740,
+    "model:SigmaStale": 188,
+    "model:Spot": 663,
+    "model:outside_quote_window": 1670,
+    "model:paired_book_coverage": 1519,
+    "model:paused": 2,
+    "taker:InvalidFv": 4740
+  },
+  "adapter_reasons": {
+    "InvalidFv": 9480
+  },
+  "max_absolute_error": {
+    "probability_ppt": 0,
+    "fair_value_ppt": 0
+  },
+  "failure_count": 0,
+  "first_failures": [],
+  "complete": {
+    "kind": "complete",
+    "models": 4042,
+    "policies": 9480,
+    "resimulated": true,
+    "sequence": 2021,
+    "state_sha256": "82321f79ec0b34c9d7d0404b9da87fa4da927a2cdb2a0fd3b879a879ab2c731a",
+    "version": 1
+  },
+  "audit_sha256": "31c346396672a492915f3e57dfe58fc89351b126d1dd75c88af0d028d5e8f37e",
+  "source_manifest_sha256": "73d2f339528da0dc5326d21a69eec3d132b6e26b5647a032609afdf7541864a0"
+}

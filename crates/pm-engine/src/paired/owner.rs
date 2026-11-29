@@ -194,11 +194,21 @@ impl State {
         self.replay_archived(r, resim, &super::archive::Historical::default())
             .map(|_| ())
     }
+    #[cfg(test)]
     pub(super) fn replay_archived(
         &mut self,
         r: &Record,
         resim: bool,
         historical: &super::archive::Historical,
+    ) -> Result<Option<super::archive::Capsule>> {
+        self.replay_archived_using(r, resim, historical, &mut Self::decide)
+    }
+    fn replay_archived_using(
+        &mut self,
+        r: &Record,
+        resim: bool,
+        historical: &super::archive::Historical,
+        decide: &mut impl FnMut(&mut State) -> Result<Decisions>,
     ) -> Result<Option<super::archive::Capsule>> {
         require(
             match r.paired_event {
@@ -237,7 +247,7 @@ impl State {
         }
         if resim {
             require(
-                self.decide()? == r.decisions,
+                decide(self)? == r.decisions,
                 "paired resimulation decision mismatch",
             )?;
         } else {
@@ -308,6 +318,13 @@ impl Owner {
         })
     }
     pub fn load(dir: &Path, resim: bool) -> Result<Self> {
+        Self::load_using(dir, resim, &mut State::decide)
+    }
+    pub(super) fn load_using(
+        dir: &Path,
+        resim: bool,
+        decide: &mut impl FnMut(&mut State) -> Result<Decisions>,
+    ) -> Result<Self> {
         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
         stop.check()?;
         let (writer, report) = SegmentedWriter::open(dir, 1, LiveBound::KnownOnDisk)?;
@@ -341,7 +358,9 @@ impl Owner {
                             .ok_or(Error::Invalid("paired missing opening"))?;
                         let historical =
                             super::archive_io::historical(state, &r.input, &mut archive_index)?;
-                        if let Some(capsule) = state.replay_archived(&r, resim, &historical)? {
+                        if let Some(capsule) =
+                            state.replay_archived_using(&r, resim, &historical, decide)?
+                        {
                             let prepared =
                                 archive_index.prepare(&capsule.keys()?, capsule.bytes()?)?;
                             archive_index.publish(prepared)?;
@@ -539,6 +558,7 @@ impl Owner {
 pub fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
     let resim = command == "paired-resim";
     let owner=match (command,args) {
+        ("paired-audit",[output])=>return super::audit::run(dir,Path::new(output)),
         #[cfg(feature="paired-stream")]
         ("paired-serve",[sources,socket])=>return super::service::serve(Owner::load(dir,false)?,Path::new(sources),Path::new(socket)),
         ("paired-init",[file])=>Owner::init(dir,serde_json::from_slice(&read(Path::new(file),1_048_576)?)?)?,

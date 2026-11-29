@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "qualified_for_strategy_validation": false,
+  "source_sha256": "6255454e2cf6ea33778801f74c2ef5f38185d760ed300b69d5ff5a7cee9588d7",
+  "selection": {
+    "kind": "export_manifest",
+    "version": 1,
+    "selected_start_ms": 1795593900000,
+    "selected_end_ms": 1795594200000,
+    "warmup_start_ms": 1795593780000,
+    "source_capture_sha256": "c8d172a69b62a765907f0d69a78a2a5b74cfc8ae75d9556bfb7dc57211d8eb75",
+    "source_capture_name": "2026-11-25T08_1795583197970_77478.jsonl.gz",
+    "book_levels": 5,
+    "book_interval_seconds": 5,
+    "purpose": "historical engineering conformance only; no target wallet labels or outcomes exported",
+    "exported_at_utc": "2026-11-29T12:51:01.169701+00:00"
+  },
+  "reference_sources": {
+    "eth/usd:twap60:crypto_prices_twap_sixty": 360,
+    "btc/usd:spot:crypto_prices": 361,
+    "eth/usd:spot:crypto_prices": 361,
+    "btc/usd:twap60:crypto_prices_twap_sixty": 360
+  },
+  "reference_metrics": {
+    "eth/usd:twap60": {
+      "rows": 360,
+      "arrival_instants": 12,
+      "age_min_ms": 1519,
+      "age_median_ms": 30146,
+      "age_max_ms": 59929,
+      "max_arrival_gap_ms": 60220
+    },
+    "btc/usd:spot": {
+      "rows": 361,
+      "arrival_instants": 12,
+      "age_min_ms": 1136,
+      "age_median_ms": 29928,
+      "age_max_ms": 59928,
+      "max_arrival_gap_ms": 60220
+    },
+    "eth/usd:spot": {
+      "rows": 361,
+      "arrival_instants": 13,
+      "age_min_ms": 1157,
+      "age_median_ms": 29929,
+      "age_max_ms": 59928,
+      "max_arrival_gap_ms": 60219
+    },
+    "btc/usd:twap60": {
+      "rows": 360,
+      "arrival_instants": 12,
+      "age_min_ms": 1521,
+      "age_median_ms": 30147,
+      "age_max_ms": 59927,
+      "max_arrival_gap_ms": 60220
+    }
+  },
+  "reference_topic_mismatches": 722,
+  "book_metrics": {
+    "btc:up": {
+      "rows": 72,
+      "max_arrival_gap_ms": 5019
+    },
+    "btc:down": {
+      "rows": 72,
+      "max_arrival_gap_ms": 5012
+    },
+    "eth:up": {
+      "rows": 72,
+      "max_arrival_gap_ms": 5024
+    },
+    "eth:down": {
+      "rows": 72,
+      "max_arrival_gap_ms": 5251
+    }
+  },
+  "empty_book_sides": 40,
+  "unsupported_tick_changes": [
+    {
+      "symbol": "eth",
+      "leg": "down",
+      "at_ms": 1795594179966,
+      "tick_size": "0.001"
+    },
+    {
+      "symbol": "eth",
+      "leg": "up",
+      "at_ms": 1795594184709,
+      "tick_size": "0.001"
+    },
+    {
+      "symbol": "eth",
+      "leg": "down",
+      "at_ms": 1795594184715,
+      "tick_size": "0.001"
+    },
+    {
+      "symbol": "eth",
+      "leg": "up",
+      "at_ms": 1795594189712,
+      "tick_size": "0.001"
+    },
+    {
+      "symbol": "eth",
+      "leg": "down",
+      "at_ms": 1795594189715,
+      "tick_size": "0.001"
+    },
+    {
+      "symbol": "eth",
+      "leg": "up",
+      "at_ms": 1795594194736,
+      "tick_size": "0.001"
+    },
+    {
+      "symbol": "eth",
+      "leg": "down",
+      "at_ms": 1795594194707,
+      "tick_size": "0.001"
+    },
+    {
+      "symbol": "eth",
+      "leg": "up",
+      "at_ms": 1795594199714,
+      "tick_size": "0.001"
+    },
+    {
+      "symbol": "eth",
+      "leg": "down",
+      "at_ms": 1795594199716,
+      "tick_size": "0.001"
+    }
+  ],
+  "blockers": [
+    "legacy provider identity is not authenticated or retained in raw frames",
+    "SQLite first-timestamp deduplication lost raw sequence, repeats and exact cross-source arrival order",
+    "HTTP books are sampled and truncated; no continuous depth or sell-aggressor trade tape",
+    "original strategy evaluation clock and original account state are absent"
+  ],
+  "diagnostic_conventions": [
+    "receive time controls availability; never event-time backdating",
+    "round HTTP receive seconds up to milliseconds; reference database has only millisecond resolution",
+    "equal receive milliseconds: reference groups sorted by symbol/series, then books in export order, then clock",
+    "reference groups sort by source timestamp; grouping/order is reconstructed, not proven delivery order",
+    "dynamic tick changes in legacy HTTP rows fence both books; no price-grid substitution",
+    "250ms diagnostic scheduler; fixed r4 WVM constants, synthetic 200 dollar opening account",
+    "no target wallet labels, settlement, order-flow synthesis, gap interpolation or parameter search"
+  ],
+  "events": 2020,
+  "source_records": 1733
+}

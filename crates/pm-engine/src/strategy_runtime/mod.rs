@@ -68,6 +68,14 @@ pub trait Runtime {
     fn valuations(&mut self) -> Result<Vec<Valuation>>;
     fn lane(&self, market: u64, leg: Leg) -> Result<Option<Lane>>;
     fn apply(&mut self, market: u64, leg: Leg, operation: &Op) -> Result<()>;
+    // Offline audit only. Observe the exact pre-operation lane; never recompute
+    // it after a preceding cancellation, reservation or fill has changed it.
+    fn observe_maker(&mut self, _: &Lane, _: s::Context, _: s::MakerDecision) -> Result<()> {
+        Ok(())
+    }
+    fn observe_taker(&mut self, _: &Lane, _: s::Context, _: s::TakerDecision) -> Result<()> {
+        Ok(())
+    }
 }
 fn push(runtime: &mut impl Runtime, step: &mut Step, op: Op) -> Result<()> {
     runtime.apply(step.market, step.leg, &op)?;
@@ -251,6 +259,7 @@ pub fn decide(runtime: &mut impl Runtime) -> Result<Decisions> {
                     lane.old_maker,
                     expires_ms,
                 ))?;
+                runtime.observe_maker(&lane, context, d)?;
                 step.reason = format!("{:?}", d.reason);
                 if let Some(c) = d.cancel {
                     push(
@@ -296,6 +305,7 @@ pub fn decide(runtime: &mut impl Runtime) -> Result<Decisions> {
                     lane.pending,
                     lane.taken,
                 ))?;
+                runtime.observe_taker(&lane, context, d)?;
                 step.reason = format!("{:?}", d.reason);
                 if let Some(c) = d.cancel {
                     push(

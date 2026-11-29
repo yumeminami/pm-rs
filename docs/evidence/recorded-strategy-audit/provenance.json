@@ -1,0 +1,165 @@
+{
+  "recorders": {
+    "record_chainlink.py": {
+      "sha256": "8e08fe064d88da7e711bd5bf34440139a203636a921caaab1632462cd8f78824",
+      "source_lines": [
+        {
+          "n": 2,
+          "text": "\"\"\"Persist Polymarket RTDS Chainlink spot + 60s TWAP ticks to SQLite (BTC + ETH).\"\"\""
+        },
+        {
+          "n": 15,
+          "text": "TOPICS = (\"crypto_prices_twap_sixty\", \"crypto_prices_chainlink\")"
+        },
+        {
+          "n": 16,
+          "text": "DB_PATH = os.environ.get(\"CL_DB\", \"/opt/polybot/data/chainlink.db\")"
+        },
+        {
+          "n": 30,
+          "text": "        ts_ms INTEGER NOT NULL,"
+        },
+        {
+          "n": 33,
+          "text": "        received_ms INTEGER,"
+        },
+        {
+          "n": 34,
+          "text": "        source TEXT,"
+        },
+        {
+          "n": 35,
+          "text": "        PRIMARY KEY(symbol, kind, ts_ms)"
+        },
+        {
+          "n": 37,
+          "text": "    con.execute(\"CREATE INDEX IF NOT EXISTS idx_ticks_ts ON ticks(ts_ms)\")"
+        },
+        {
+          "n": 51,
+          "text": "    def store(self, topic, sym, row):"
+        },
+        {
+          "n": 65,
+          "text": "        kind = \"twap60\" if \"twap\" in topic else \"spot\""
+        },
+        {
+          "n": 67,
+          "text": "            \"INSERT OR IGNORE INTO ticks(symbol,kind,ts_ms,value,full_accuracy_value,\""
+        },
+        {
+          "n": 68,
+          "text": "            \"received_ms,source) VALUES(?,?,?,?,?,?,?)\","
+        },
+        {
+          "n": 70,
+          "text": "             int(time.time() * 1000), topic),"
+        },
+        {
+          "n": 87,
+          "text": "        topic = msg.get(\"topic\") or \"\""
+        },
+        {
+          "n": 100,
+          "text": "            self.store(topic, sym, row)"
+        },
+        {
+          "n": 108,
+          "text": "            for topic in TOPICS:"
+        },
+        {
+          "n": 109,
+          "text": "                subs.append({\"topic\": topic, \"type\": \"update\","
+        }
+      ]
+    },
+    "chainlink_feed.py": {
+      "sha256": "dd598aa6695b96275d1e62ebd089dff5a83c9632749c8e0606b078090f4c517f",
+      "source_lines": [
+        {
+          "n": 2,
+          "text": "\"\"\"Polymarket RTDS feed: Chainlink spot + 60s TWAP for BTC/ETH.\"\"\""
+        },
+        {
+          "n": 23,
+          "text": "class ChainlinkFeed:"
+        },
+        {
+          "n": 26,
+          "text": "        self._spot = {}          # sym -> (ts_ms, value)"
+        },
+        {
+          "n": 27,
+          "text": "        self._twap = {}          # sym -> (ts_ms, value)"
+        },
+        {
+          "n": 39,
+          "text": "            telemetry.gauge(\"polybot.chainlink.age\", (time.time() * 1000 - ts) / 1000,"
+        },
+        {
+          "n": 48,
+          "text": "            telemetry.gauge(\"polybot.chainlink.age\", (time.time() * 1000 - ts) / 1000,"
+        },
+        {
+          "n": 70,
+          "text": "        \"\"\"Per-second sigma from Chainlink spot 1s log returns.\"\"\""
+        },
+        {
+          "n": 150,
+          "text": "            # Subscribe to the public topics and filter SYMBOLS in _handle."
+        },
+        {
+          "n": 151,
+          "text": "            subs = [{\"topic\": topic, \"type\": \"*\", \"filters\": \"\"}"
+        },
+        {
+          "n": 152,
+          "text": "                    for topic in (\"crypto_prices_twap_sixty\", \"crypto_prices_chainlink\")]"
+        },
+        {
+          "n": 154,
+          "text": "            telemetry.count(\"polybot.ws.connect\", feed=\"chainlink\")"
+        },
+        {
+          "n": 177,
+          "text": "                telemetry.count(\"polybot.ws.messages\", feed=\"chainlink\")"
+        },
+        {
+          "n": 186,
+          "text": "        topic = msg.get(\"topic\") or \"\""
+        },
+        {
+          "n": 195,
+          "text": "                self._store(topic, sym, row)"
+        },
+        {
+          "n": 197,
+          "text": "        self._store(topic, sym, payload)"
+        },
+        {
+          "n": 199,
+          "text": "    def _store(self, topic, sym, row):"
+        },
+        {
+          "n": 208,
+          "text": "            if \"twap\" in topic:"
+        }
+      ]
+    }
+  },
+  "capture_protocol": {
+    "book_levels": 5,
+    "books_interval_seconds": 5.0,
+    "clocks": "Wall and monotonic request/receipt; exchange payload times unchanged, never equated to signature/matching/block times.",
+    "created_at": 1795583197.8131473,
+    "disk_limit_uncompressed_budget_bytes": 8589934592.0,
+    "end_utc": "2026-12-31T00:00:00+00:00",
+    "free_space_stop_bytes": 2147483648,
+    "next_market_prefetch": "Metadata retried every30s until available; next market books collected throughout last60s before opening.",
+    "qualification": "Data collection only, no simulated or real orders, no strategy validation; missing data remains missing.",
+    "source_sha256": "49cfc3cb961181b5bfb6df1af974208e3cd6112920812c1a805893d0cbac7298",
+    "trade_poll": "10s, fixed bounded queries, full pagination, overlap60s; checkpoint advances only on complete pages; outage backfill in300s chunks."
+  },
+  "first_export_sha256": "6255454e2cf6ea33778801f74c2ef5f38185d760ed300b69d5ff5a7cee9588d7",
+  "reusable_export_nonmanifest_rows_identical": 1732
+}
