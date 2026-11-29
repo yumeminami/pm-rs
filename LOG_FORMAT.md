@@ -1207,3 +1207,22 @@ R8 binds the writer, reader and operator's tool to the same bytes. A PR
 changing the format bumps the format/schema version as applicable and
 updates the check tool and golden samples in that same PR. Review both
 bytes and expected verdicts so a changed recovery decision is visible.
+
+### Recorded authenticated strategy decisions
+
+With `auto-strategy`, a format-6 account may enroll an exact paired market set.
+Kind 13 then accepts a distinct `automation_version: 1` payload with `event`,
+`decisions`, `before` and `after`. It cannot be combined with execution, balance,
+authorization, clock, book or market payload fields. Recovery applies its source
+input and concrete ordered operations, verifies both digests, and never runs
+policy or constructs a client. Explicit `auto-resimulate` additionally verifies
+policy output against the same prior account data. Readers without this feature
+reject the payload; PMJ1 framing and previous account records are unchanged.
+
+A recorded Place creates an unsigned common-account hold. It is not a Prepared,
+exchange hash or send permit. The later existing private Prepared must match its
+input exactly, belong to an active dispatchable strategy order, and upgrade that
+same hold. Waiting-taker reservations cannot be upgraded or receive exchange
+execution facts. Local cancellation can release an unsigned hold; sent orders
+retain the existing evidence-based release rules. These records contain no
+signatures, keys, credentials or send authority. See `docs/STRATEGY_DISPATCH.md`.

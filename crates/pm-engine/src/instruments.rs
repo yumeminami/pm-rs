@@ -28,6 +28,7 @@ impl Config {
         })
     }
 }
+#[derive(Clone)]
 pub struct State {
     pub id: InstrumentId,
     pub tick: Price,

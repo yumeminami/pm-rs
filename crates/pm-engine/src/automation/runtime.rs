@@ -1,0 +1,546 @@
+//! The second shared-policy adapter reads the real account, never paper fills.
+//! Unsigned reservations upgrade in place; sent holds wait for exchange evidence.
+//! R12: placement exceeds 100 lines to keep validation, exact input construction
+//! and the single account insertion in one auditable transaction, before publish.
+use super::signals::Planned;
+use crate::{
+    model::{bounded_notional, Account, Input, Order, OrderData},
+    require,
+    strategy_runtime::{self as shared, config::Leg, Kind, Lane, Op, Runtime, Spec, Valuation},
+    Error, Result,
+};
+use pm_oms::strategy as s;
+use pm_risk::{Hold, OrderRisk};
+use pm_types::{Micros, Price};
+
+fn plus(a: i64, b: i64) -> Result<i64> {
+    a.checked_add(b)
+        .ok_or(Error::Invalid("automation money overflow"))
+}
+fn cash(order: &Order) -> Result<i64> {
+    match order.hold()? {
+        Hold::Cash(n) => Ok(n.micros()),
+        _ => Err(Error::Invalid("automation buy-only order")),
+    }
+}
+fn decimal(n: i64) -> String {
+    format!("{}.{:06}", n / 1_000_000, n % 1_000_000)
+}
+impl Account {
+    pub fn automation_preparable(&self, input: &Input) -> Result<()> {
+        let state = self.automation_state()?;
+        let planned = state
+            .orders
+            .get(&input.id)
+            .ok_or(Error::Invalid("unplanned strategy Prepared"))?;
+        require(
+            planned.spec.kind != Kind::WaitingTake && !planned.cancel_requested,
+            "local-only strategy reservation",
+        )
+    }
+    pub fn automation_sendable(&self, input: &Input, now: u64) -> Result<()> {
+        let state = self.automation_state()?;
+        let plan = state
+            .orders
+            .get(&input.id)
+            .ok_or(Error::Invalid("automation dispatch metadata"))?;
+        let order = self
+            .execution
+            .orders()
+            .get(&input.id)
+            .ok_or(Error::Invalid("automation dispatch identity"))?;
+        require(
+            order.unsigned
+                && order.core().active()
+                && order.input == *input
+                && !plan.cancel_requested
+                && plan.spec.kind != Kind::WaitingTake
+                && !state.paused
+                && now >= plan.spec.ready_ms
+                && now >= state.now
+                && now.saturating_sub(state.now) <= 2000
+                && state.market(plan.spec.market)?.quoting(now)
+                && state
+                    .decisions
+                    .valuations
+                    .iter()
+                    .any(|v| v.market == plan.spec.market && v.fair_value_ppt.is_some()),
+            "automation dispatch held",
+        )?;
+        for leg in [Leg::Up, Leg::Down] {
+            require(
+                state
+                    .book(plan.spec.market, leg)?
+                    .at
+                    .is_some_and(|at| at <= now && now.saturating_sub(at) <= 2000),
+                "automation dispatch stale book",
+            )?;
+        }
+        Ok(())
+    }
+    pub fn automation_action(&self) -> Result<Option<(u64, bool)>> {
+        let state = self.automation_state()?;
+        for (id, plan) in &state.orders {
+            let order = self
+                .execution
+                .orders()
+                .get(id)
+                .ok_or(Error::Invalid("automation dispatch order"))?;
+            if plan.cancel_requested
+                && !order.unsigned
+                && !order.terminal()
+                && order.cancel_request.is_none()
+                && pm_oms::apply(Some(order.state()), pm_oms::OrderEvent::CancelCommitted).is_ok()
+            {
+                return Ok(Some((*id, true)));
+            }
+        }
+        for (id, order) in self.execution.orders() {
+            if self.automation_sendable(&order.input, state.now).is_ok() {
+                return Ok(Some((*id, false)));
+            }
+        }
+        Ok(None)
+    }
+    fn strategy_positions(&self) -> Result<Vec<s::Position>> {
+        self.automation_state()?
+            .config
+            .markets
+            .iter()
+            .map(|m| {
+                let up = m.token(Leg::Up)?;
+                let down = m.token(Leg::Down)?;
+                let cost = self
+                    .execution
+                    .book()
+                    .trades()
+                    .filter(|(_, row)| {
+                        [up, down].contains(&row.instrument())
+                            && row.trade().state() != Some(pm_ledger::Settlement::Reversed)
+                    })
+                    .try_fold(0, |sum, (_, row)| {
+                        let e = row.trade().execution();
+                        require(
+                            e.side() == pm_types::Side::Buy,
+                            "automation unexpected sell",
+                        )?;
+                        plus(sum, plus(e.gross_cash()?.micros(), e.cash_fee().micros())?)
+                    })?;
+                Ok(s::Position {
+                    market: m.id,
+                    up_micros: self.execution.book().ledger(up)?.inventory()?.micros(),
+                    down_micros: self.execution.book().ledger(down)?.inventory()?.micros(),
+                    cost_micros: cost,
+                })
+            })
+            .collect()
+    }
+    fn strategy_reservations(&self) -> Result<Vec<s::Reservation>> {
+        let state = self.automation_state()?;
+        let mut result = Vec::new();
+        for (id, order) in self.execution.orders() {
+            let plan = state
+                .orders
+                .get(id)
+                .ok_or(Error::Invalid("unowned automation order"))?;
+            if cash(order)? == 0 {
+                continue;
+            }
+            let remaining = plan
+                .spec
+                .qty_micros
+                .saturating_sub(order.executed().gross)
+                .max(0);
+            if remaining > 0 {
+                result.push(s::Reservation {
+                    id: *id,
+                    market: plan.spec.market,
+                    outcome: plan.spec.leg.outcome(),
+                    remaining_micros: remaining,
+                    unit_cost_ppt: self.strategy_unit(&plan.spec)?,
+                    cancel_ready_ms: None,
+                });
+            }
+        }
+        Ok(result)
+    }
+    fn strategy_unit(&self, spec: &Spec) -> Result<i64> {
+        plus(
+            i64::from(spec.price_pips)
+                .checked_mul(100_000_000)
+                .ok_or(Error::Invalid("automation unit"))?,
+            if spec.kind == Kind::Maker {
+                0
+            } else {
+                shared::fee_unit(
+                    self.automation_state()?.config.params.fee_rate_ppt,
+                    spec.price_pips,
+                )?
+            },
+        )
+    }
+    fn strategy_budget(&self, market: u64, leg: Leg) -> Result<i64> {
+        let state = self.automation_state()?;
+        let instrument = state.market(market)?.token(leg)?;
+        let asset = self.instrument(instrument)?;
+        if asset.balances.is_none()
+            || asset.authorizations.is_none()
+            || self.alarm
+            || self.financial_pending()
+            || !self.clock_ready()
+            || !self.market_ready_for(instrument)?
+        {
+            return Ok(0);
+        }
+        let free = self
+            .authorization_budget_for(instrument)?
+            .map_or(0, |b| b.cash);
+        let positions = self.strategy_positions()?;
+        let local = positions
+            .iter()
+            .find(|p| p.market == market)
+            .ok_or(Error::Invalid("automation cost market"))?;
+        let total = positions
+            .iter()
+            .try_fold(0, |sum, p| plus(sum, p.cost_micros))?;
+        let mut local_hold = 0;
+        let mut total_hold = 0;
+        for (id, order) in self.execution.orders() {
+            let hold = cash(order)?;
+            total_hold = plus(total_hold, hold)?;
+            if state
+                .orders
+                .get(id)
+                .is_some_and(|o| o.spec.market == market)
+            {
+                local_hold = plus(local_hold, hold)?;
+            }
+        }
+        Ok(free
+            .min(
+                state
+                    .config
+                    .params
+                    .market_cost_micros
+                    .saturating_sub(plus(local.cost_micros, local_hold)?),
+            )
+            .min(
+                state
+                    .config
+                    .params
+                    .total_cost_micros
+                    .saturating_sub(plus(total, total_hold)?),
+            )
+            .max(0))
+    }
+    pub(super) fn cancel_automation_order(&mut self, id: u64) -> Result<()> {
+        let order = self
+            .execution
+            .order_mut(&id)
+            .ok_or(Error::Invalid("automation cancel order"))?;
+        if order.unsigned {
+            order.cancel_confirmed()?;
+        }
+        self.automation_mut()?
+            .orders
+            .get_mut(&id)
+            .ok_or(Error::Invalid("automation cancel metadata"))?
+            .cancel_requested = true;
+        Ok(())
+    }
+    fn strategy_place(&mut self, spec: &Spec) -> Result<()> {
+        let state = self.automation_state()?;
+        let market = state.market(spec.market)?;
+        require(
+            spec.id == state.next_id
+                && self.execution.orders().len() < 512
+                && !state.paused
+                && state.fresh(spec.market)
+                && market.quoting(state.now)
+                && spec.qty_micros >= market.min_qty_micros
+                && spec.qty_micros % 10_000 == 0
+                && spec.expires_ms
+                    == market
+                        .quote_end_s
+                        .checked_mul(1000)
+                        .ok_or(Error::Invalid("automation expiry"))?
+                && spec.ready_ms
+                    == if spec.kind == Kind::Fok {
+                        state.now
+                    } else {
+                        state
+                            .now
+                            .checked_add(s::LATENCY_MS)
+                            .ok_or(Error::Invalid("automation ready time"))?
+                    }
+                && spec.ready_ms < spec.expires_ms,
+            "automation order boundary",
+        )?;
+        require(
+            self.identity.protocol_version != 3 || spec.kind == Kind::Maker,
+            "budget FOK requires explicit risk profile",
+        )?;
+        let instrument = market.token(spec.leg)?;
+        let asset = self.instrument(instrument)?;
+        let tick = asset
+            .market
+            .as_ref()
+            .map(|m| m.meta().map(|m| m.tick))
+            .transpose()?
+            .unwrap_or(asset.tick);
+        pm_types::price_on_market_tick(Price::new(spec.price_pips), tick)?;
+        let cap = plus(
+            shared::cost(spec.qty_micros, self.strategy_unit(spec)?)?,
+            8192,
+        )?;
+        require(
+            cap <= self.strategy_budget(spec.market, spec.leg)?,
+            "automation unfunded order",
+        )?;
+        let digest = pm_codec::sha256(&serde_json::to_vec(&(
+            "automation-order-v1",
+            state.namespace,
+            spec,
+        ))?);
+        let salt = u64::from_le_bytes(
+            digest
+                .get(..8)
+                .ok_or(Error::Invalid("automation salt"))?
+                .try_into()
+                .map_err(|_| Error::Invalid("automation salt width"))?,
+        );
+        let input = Input {
+            id: spec.id,
+            token: if spec.leg == Leg::Up {
+                market.up.clone()
+            } else {
+                market.down.clone()
+            },
+            side: "BUY".into(),
+            price: format!("0.{:04}", spec.price_pips),
+            size: decimal(spec.qty_micros),
+            buy_budget: None,
+            order_type: if spec.kind == Kind::Maker {
+                "GTD"
+            } else {
+                "FOK"
+            }
+            .into(),
+            post_only: spec.kind == Kind::Maker,
+            expiration: if spec.kind == Kind::Maker {
+                spec.expires_ms / 1000
+            } else {
+                0
+            },
+            salt,
+            timestamp_ms: state.now,
+            cash_fee_cap: cap
+                .checked_sub(bounded_notional(
+                    Price::new(spec.price_pips),
+                    spec.qty_micros,
+                    true,
+                )?)
+                .ok_or(Error::Invalid("automation fee cap"))?,
+            share_fee_cap: 0,
+        };
+        let intent = input.intent()?;
+        self.identity.positions()?.check_intent(intent)?;
+        let next_id = spec
+            .id
+            .checked_add(1)
+            .ok_or(Error::Invalid("automation id exhaustion"))?;
+        self.execution.insert(Order::new(
+            OrderRisk::cash_ceiling(intent, Micros::new(cap))?,
+            OrderData {
+                unsigned: true,
+                owner_ref: self.opening.clob.as_ref().map_or_else(
+                    || crate::wire::OWNER.into(),
+                    |b| hex::encode(b.owner_sha256),
+                ),
+                prepared_request: None,
+                cancel_request: None,
+                identity: self.identity,
+                input,
+                intent,
+                hash: digest,
+                reservation: None,
+                version: self.opening.version,
+                receipt_source: None,
+                discovery: crate::discovery::DiscoveryState::default(),
+            },
+        )?)?;
+        let state = self.automation_mut()?;
+        state.orders.insert(
+            spec.id,
+            Planned {
+                spec: spec.clone(),
+                cancel_requested: false,
+            },
+        );
+        state.next_id = next_id;
+        Ok(())
+    }
+}
+impl Runtime for Account {
+    fn valuations(&mut self) -> Result<Vec<Valuation>> {
+        let state = self.automation_state()?;
+        state
+            .config
+            .markets
+            .iter()
+            .map(|m| {
+                let held = if state.paused
+                    || self
+                        .runtime
+                        .as_ref()
+                        .is_some_and(|r| r.paused || r.cancel_all)
+                {
+                    Some("paused")
+                } else if !m.quoting(state.now) {
+                    Some("outside_quote_window")
+                } else if !state.fresh(m.id) {
+                    Some("paired_book_coverage")
+                } else {
+                    None
+                };
+                let r = state
+                    .references
+                    .get(&m.symbol)
+                    .ok_or(Error::Invalid("automation reference"))?;
+                shared::valuation(
+                    m,
+                    state.now,
+                    state.config.params.shrink_ppt,
+                    &r.spot,
+                    &r.twap,
+                    state.book(m.id, Leg::Up)?.policy(),
+                    held,
+                )
+            })
+            .collect()
+    }
+    fn lane(&self, market: u64, leg: Leg) -> Result<Option<Lane>> {
+        let state = self.automation_state()?;
+        let m = state.market(market)?;
+        if state.paused
+            || !m.quoting(state.now)
+            || self
+                .runtime
+                .as_ref()
+                .is_some_and(|r| r.paused || r.cancel_all)
+        {
+            return Ok(None);
+        }
+        let active = |kind| {
+            state
+                .orders
+                .iter()
+                .find(|(id, p)| {
+                    p.spec.market == market
+                        && p.spec.leg == leg
+                        && p.spec.kind == kind
+                        && !p.cancel_requested
+                        && self
+                            .execution
+                            .orders()
+                            .get(id)
+                            .is_some_and(|o| o.core().active())
+                })
+                .map(|(id, _)| *id)
+        };
+        let pending = active(Kind::WaitingTake)
+            .map(|id| {
+                let p = state
+                    .orders
+                    .get(&id)
+                    .ok_or(Error::Invalid("automation pending order"))?;
+                Ok::<_, Error>(s::PendingTake {
+                    reservation_id: id,
+                    limit_pips: p.spec.price_pips,
+                    ready_ms: p.spec.ready_ms,
+                })
+            })
+            .transpose()?;
+        let taken = state.orders.iter().any(|(id, p)| {
+            p.spec.market == market
+                && p.spec.leg == leg
+                && p.spec.kind == Kind::Fok
+                && self
+                    .execution
+                    .orders()
+                    .get(id)
+                    .is_some_and(|o| o.executed().gross > 0 || o.executed().reversed > 0)
+        });
+        let asset = self.instrument(m.token(leg)?)?;
+        Ok(Some(Lane {
+            market: m.clone(),
+            now: state.now,
+            params: state.config.params.clone(),
+            positions: self.strategy_positions()?,
+            reservations: self.strategy_reservations()?,
+            book: state.book(market, leg)?.policy(),
+            old_maker: active(Kind::Maker),
+            pending,
+            taken,
+            next_id: state.next_id,
+            tick_pips: asset
+                .market
+                .as_ref()
+                .map(|m| m.meta().map(|m| m.tick.pips()))
+                .transpose()?
+                .unwrap_or(asset.tick.pips()),
+            order_count: self.execution.orders().len(),
+            cash_budget: self.strategy_budget(market, leg)?,
+            taker_enabled: self.identity.protocol_version != 3,
+        }))
+    }
+    fn apply(&mut self, market: u64, leg: Leg, op: &Op) -> Result<()> {
+        if let Op::Place { spec } = op {
+            require(
+                spec.market == market && spec.leg == leg,
+                "automation placement scope",
+            )?;
+            return self.strategy_place(spec);
+        }
+        let id = match op {
+            Op::Cancel { id, .. } | Op::Consume { id } | Op::Keep { id } => *id,
+            Op::Place { .. } => return Err(Error::Invalid("automation operation")),
+        };
+        let state = self.automation_state()?;
+        let plan = state
+            .orders
+            .get(&id)
+            .ok_or(Error::Invalid("automation order metadata"))?;
+        let order = self
+            .execution
+            .orders()
+            .get(&id)
+            .ok_or(Error::Invalid("automation order"))?;
+        require(
+            plan.spec.market == market && plan.spec.leg == leg && order.core().active(),
+            "automation operation scope",
+        )?;
+        match op {
+            Op::Cancel { ready_ms, .. } => {
+                require(
+                    plan.spec.kind == Kind::Maker
+                        && state.now.checked_add(s::LATENCY_MS) == Some(*ready_ms),
+                    "automation cancel timing",
+                )?;
+                self.cancel_automation_order(id)
+            }
+            Op::Keep { .. } => require(
+                plan.spec.kind == Kind::Maker && !plan.cancel_requested,
+                "automation keep identity",
+            ),
+            Op::Consume { .. } => {
+                require(
+                    plan.spec.kind == Kind::WaitingTake && order.unsigned,
+                    "automation consume identity",
+                )?;
+                self.cancel_automation_order(id)
+            }
+            Op::Place { .. } => Err(Error::Invalid("automation operation")),
+        }
+    }
+}

@@ -135,6 +135,7 @@ pub struct ExecutionStats {
 pub type Order = crate::account::Record<OrderData>;
 
 pub struct OrderData {
+    pub unsigned: bool,
     pub owner_ref: String,
     pub prepared_request: Option<pm_venue::RequestBinding>,
     pub cancel_request: Option<pm_venue::RequestBinding>,
@@ -160,6 +161,9 @@ impl From<pm_risk::ExecutionTotals> for ExecutionStats {
     }
 }
 impl crate::account::Context for OrderData {
+    fn execution_allowed(&self) -> bool {
+        !self.unsigned
+    }
     fn discovery(&self) -> pm_risk::Discovery {
         pm_risk::Discovery {
             quantity: self.discovery.quantity,
@@ -197,6 +201,8 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 }
 
 pub struct Account {
+    #[cfg(feature = "auto-strategy")]
+    pub automation: Option<crate::automation::State>,
     pub primary: crate::instruments::State,
     pub additional: BTreeMap<InstrumentId, crate::instruments::State>,
     pub runtime: Option<crate::runtime_control::State>,
@@ -273,6 +279,8 @@ impl Account {
             binding.validate()?;
         }
         Ok(Self {
+            #[cfg(feature = "auto-strategy")]
+            automation: None,
             primary,
             additional,
             runtime: None,
@@ -301,17 +309,48 @@ impl Account {
         self.available_for(self.primary.id)
     }
     pub fn available_for(&self, instrument: InstrumentId) -> Result<(i64, i64)> {
+        self.available_for_excluding(instrument, None)
+    }
+    /// Only an unsigned planned order can exclude its own hold for admission.
+    pub fn available_for_excluding(
+        &self,
+        instrument: InstrumentId,
+        excluded: Option<u64>,
+    ) -> Result<(i64, i64)> {
         self.instrument(instrument)?;
+        require(
+            excluded.is_none_or(|id| self.execution.orders().get(&id).is_some_and(|o| o.unsigned)),
+            "cannot exclude sent order risk",
+        )?;
         let available = if self.opening.version == 1 {
-            let value = self.execution.available_from(
-                instrument,
-                self.ledger.cash().micros(),
-                self.ledger.inventory().map_or(0, Qty::micros),
-            )?;
+            let value = if excluded.is_none() {
+                self.execution.available_from(
+                    instrument,
+                    self.ledger.cash().micros(),
+                    self.ledger.inventory().map_or(0, Qty::micros),
+                )?
+            } else {
+                self.execution.available_from_excluding(
+                    instrument,
+                    self.ledger.cash().micros(),
+                    self.ledger.inventory().map_or(0, Qty::micros),
+                    excluded,
+                )?
+            };
             require(value.0 >= 0 && value.1 >= 0, "negative available balance")?;
             value
         } else {
-            self.execution.available(instrument)?
+            let ledger = self.execution.book().ledger(instrument)?;
+            if excluded.is_none() {
+                self.execution.available(instrument)?
+            } else {
+                self.execution.available_from_excluding(
+                    instrument,
+                    ledger.available_cash()?.micros(),
+                    ledger.available_shares()?.micros(),
+                    excluded,
+                )?
+            }
         };
         Ok(available)
     }
@@ -323,10 +362,11 @@ impl Account {
         )?;
         self.identity.positions()?.check_intent(intent)?;
         self.market_order_allowed(input)?;
-        require(
-            !self.execution.orders().contains_key(&input.id),
-            "duplicate intent",
-        )?;
+        let existing = self.execution.orders().get(&input.id);
+        let excluded = existing
+            .filter(|o| o.unsigned && o.core().active() && o.input == *input)
+            .map(|_| input.id);
+        require(existing.is_none() || excluded.is_some(), "duplicate intent")?;
         require(
             self.opening.version >= 2 || (input.cash_fee_cap == 0 && input.share_fee_cap == 0),
             "legacy account does not support fee caps",
@@ -345,7 +385,7 @@ impl Account {
             RiskDecision::Reserved(r) => r,
             RiskDecision::Rejected(e) => return Err(e.into()),
         };
-        let (cash, shares) = self.spendable_for(intent.instrument())?;
+        let (cash, shares) = self.spendable_for_excluding(intent.instrument(), excluded)?;
         require(
             match reservation.held() {
                 Hold::Cash(n) => {
@@ -367,8 +407,21 @@ impl Account {
     }
     pub fn prepared(&mut self, input: Input, hash: [u8; 32]) -> Result<()> {
         let reservation = self.reserve(&input)?;
+        #[cfg(feature = "auto-strategy")]
+        if self.automation.is_some() {
+            self.automation_preparable(&input)?;
+        }
         self.unique_hash(&hash)?;
         let intent = input.intent()?;
+        if let Some(order) = self.execution.order_mut(&input.id) {
+            require(
+                order.unsigned && order.input == input && order.intent == intent,
+                "planned input differs",
+            )?;
+            order.unsigned = false;
+            order.hash = hash;
+            return Ok(());
+        }
         let risk = pm_risk::OrderRisk::new(
             intent,
             Micros::new(input.cash_fee_cap),
@@ -377,6 +430,7 @@ impl Account {
         self.execution.insert(Order::new(
             risk,
             OrderData {
+                unsigned: false,
                 owner_ref: self.opening.clob.as_ref().map_or_else(
                     || crate::wire::OWNER.into(),
                     |b| hex::encode(b.owner_sha256),
@@ -409,6 +463,10 @@ impl Account {
             .execution
             .order_mut(&observation.id)
             .ok_or(Error::Invalid("unknown intent"))?;
+        require(
+            !order.unsigned,
+            "unsigned order cannot receive exchange observations",
+        )?;
         require(
             observation.matched >= order.matched()
                 && (order.intent.budget().is_some()
@@ -486,6 +544,10 @@ impl Account {
             if o.input.post_only {
                 value.as_object_mut().ok_or(Error::Invalid("order summary object"))?
                     .insert("post_only".into(), serde_json::json!(true));
+            }
+            if o.unsigned {
+                value.as_object_mut().ok_or(Error::Invalid("order summary object"))?
+                    .insert("unsigned".into(), serde_json::json!(true));
             }
             if let Some(b) = o.intent.budget() {
                 let fields = value.as_object_mut().ok_or(Error::Invalid("order summary object"))?;
@@ -624,6 +686,13 @@ impl Account {
                 fields.insert("available_shares_micros".into(), serde_json::json!(0));
                 fields.insert("alarm".into(), serde_json::json!(true));
             }
+        }
+        #[cfg(feature = "auto-strategy")]
+        if let Some(automation) = &self.automation {
+            summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?
+                .insert("automation".into(), automation.view());
         }
         Ok(serde_json::to_string(&summary)?)
     }

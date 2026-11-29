@@ -1,0 +1,15 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.14s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-bf7c6cfda6cf2939)
+
+running 8 tests
+test engine::automation_commands::tests::invalid_input_or_decision_changes_never_publish_a_partial_preview ... ok
+test engine::automation_commands::tests::excluding_own_hold_before_clipping_cannot_restore_revoked_allowance ... ok
+test engine::automation_commands::tests::v3_taker_policy_is_explicitly_held_without_relaxing_share_caps ... ok
+test engine::automation_commands::tests::restart_discards_only_unsigned_work_and_keeps_allocated_ids ... ok
+test engine::automation_commands::tests::unsigned_orders_cannot_receive_financial_evidence_or_external_lookups ... ok
+test engine::automation_commands::tests::planned_hold_exclusion_cannot_overfund_or_upgrade_an_abandoned_order ... ok
+test engine::automation_commands::tests::pending_takers_are_local_reservations_and_consumption_precedes_fixed_share_fok ... ok
+test engine::automation_commands::tests::strategy_uses_real_shared_funds_and_replays_without_running_policy ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 73 filtered out; finished in 0.48s

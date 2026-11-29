@@ -446,6 +446,15 @@ not establish authenticated account trading or the live signing/hash gate.
 
 Implementation contracts and limits: [ENGINE_SLICE.md](docs/ENGINE_SLICE.md).
 
+The optional `auto-strategy` feature now runs the existing paired valuation and
+ordered policy loop against a format-6 authenticated account. Recorded inputs
+produce durable unsigned reservations; an explicit dispatcher upgrades them
+through the existing signed, journal-bound sender. Paper and authenticated
+execution share the strategy, OMS, risk and ledger components in this path.
+See [the command contract and remaining service integration](docs/STRATEGY_DISPATCH.md).
+Continuous authenticated strategy feeds and `serve` dispatch are still open;
+this recorded-input path does not qualify production operation.
+
 - Authoritative plan: [docs/RUST_REBUILD_PLAN.md](docs/RUST_REBUILD_PLAN.md) (v6.1).
 - Final plan review: [docs/reviews/plan_review_r6_final.md](docs/reviews/plan_review_r6_final.md).
 - The Python reference implementation stays in the separate repository

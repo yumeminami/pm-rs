@@ -6,6 +6,8 @@
 
 mod account;
 mod authorizations;
+#[cfg(feature = "auto-strategy")]
+mod automation;
 mod balances;
 #[cfg(feature = "market-stream")]
 mod book_feed;
@@ -29,6 +31,8 @@ mod runtime_control;
 mod strategy_cli;
 #[cfg(feature = "strategy")]
 mod strategy_decision_cli;
+#[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
+mod strategy_runtime;
 mod transport;
 mod wire;
 pub use engine::run;

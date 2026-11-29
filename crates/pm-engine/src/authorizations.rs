@@ -105,8 +105,16 @@ impl Account {
         self.authorization_summary_for(self.primary.id)
     }
     fn qualified_block(&self, instrument: InstrumentId) -> Result<BalanceBlock> {
+        self.qualified_block_excluding(instrument, None)
+    }
+    fn qualified_block_excluding(
+        &self,
+        instrument: InstrumentId,
+        excluded: Option<u64>,
+    ) -> Result<BalanceBlock> {
         require(
-            self.balance_budget_for(instrument)?.is_some(),
+            self.balance_budget_excluding(instrument, excluded)?
+                .is_some(),
             "authorization requires qualified funds",
         )?;
         let sample = self
@@ -267,6 +275,13 @@ impl Account {
         Ok(())
     }
     pub fn authorization_budget_for(&self, instrument: InstrumentId) -> Result<Option<Amounts>> {
+        self.authorization_budget_excluding(instrument, None)
+    }
+    pub fn authorization_budget_excluding(
+        &self,
+        instrument: InstrumentId,
+        excluded: Option<u64>,
+    ) -> Result<Option<Amounts>> {
         let tracking = self
             .instrument(instrument)?
             .authorizations
@@ -279,7 +294,7 @@ impl Account {
         {
             return Ok(None);
         }
-        let Some(funds) = self.balance_budget_for(instrument)? else {
+        let Some(funds) = self.balance_budget_excluding(instrument, excluded)? else {
             return Ok(None);
         };
         let balances = self
@@ -290,11 +305,12 @@ impl Account {
         let at = tracking.as_of.max(balances.state.snapshot().as_of);
         if at < completed.at
             || at.saturating_sub(completed.at) > pm_reconcile::FRESH_SECONDS
-            || self.qualified_block(instrument)? != completed.context.block
+            || self.qualified_block_excluding(instrument, excluded)? != completed.context.block
         {
             return Ok(None);
         }
-        let debts = self.balance_debts_for(instrument, completed.context.block.height)?;
+        let debts =
+            self.balance_debts_excluding(instrument, completed.context.block.height, excluded)?;
         require(debts.nonnegative(), "negative authorization debts")?;
         let mut budget = Amounts {
             cash: funds.cash.min(
@@ -320,7 +336,8 @@ impl Account {
                 else {
                     continue;
                 };
-                let debts = self.balance_debts_for(id, shared.context.block.height)?;
+                let debts =
+                    self.balance_debts_excluding(id, shared.context.block.height, excluded)?;
                 require(debts.nonnegative(), "negative shared authorization debts")?;
                 budget.cash = budget
                     .cash

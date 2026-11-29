@@ -1,0 +1,131 @@
+{
+  "baseline_comparison": {
+    "account_formats_1_to_5_both_writer_directions": true,
+    "paired_cross_reader_checks": 12,
+    "six_paired_scenarios_identical": true
+  },
+  "binaries": {
+    "authenticated_debug": {
+      "bytes": 35142200,
+      "features": [
+        "all-features"
+      ],
+      "path": "/tmp/pm-rs-strategy-dispatch-debug/pm-engine",
+      "sha256": "75761cbef0886a3087f8ceab8ef7023105f124ee3370ebbcb59cb5535725e501"
+    },
+    "authenticated_release": {
+      "bytes": 10715304,
+      "features": [
+        "auto-strategy",
+        "paired-paper",
+        "paper"
+      ],
+      "path": "/tmp/pm-rs-strategy-dispatch-release/pm-engine",
+      "sha256": "9548b41e1685e53ad2a147ef00c3f4e7692ded8eb41a3281f378206f16f4bb27"
+    },
+    "retained_default_release": {
+      "bytes": 7974312,
+      "features": [],
+      "path": "/tmp/pm-rs-multi-instrument-release/pm-engine",
+      "sha256": "13dea47c15b86bc54b4071a075a4fef3fc91a70ab96b7d36c2462b6b09ec4876"
+    },
+    "retained_paper_release": {
+      "bytes": 10717800,
+      "features": [
+        "paired-stream",
+        "paper"
+      ],
+      "path": "/tmp/pm-rs-multi-instrument-paper-release/pm-engine",
+      "sha256": "5d9c7329358d796604944b36222f2c8d7cd2b193f7d1da1eaa9393b7b687c1ff"
+    }
+  },
+  "commands": [
+    "scripts/ci.sh",
+    "cargo clippy -p pm-engine --all-targets --all-features --locked -- -D warnings",
+    "cargo test --release -p pm-engine --all-features --locked --lib",
+    "cargo test -p pm-engine --features auto-strategy --locked --lib automation_commands",
+    "cargo build -p pm-engine --all-features --locked",
+    "cargo build --release -p pm-engine --features auto-strategy,paired-paper,paper --locked",
+    "python3 scripts/smoke_strategy_dispatch.py --binary /tmp/pm-rs-strategy-dispatch-debug/pm-engine --legacy-binary /tmp/pm-rs-multi-instrument-release/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --crash --output /tmp/pm-rs-strategy-dispatch-crash.json",
+    "python3 scripts/smoke_strategy_dispatch.py --binary /tmp/pm-rs-strategy-dispatch-release/pm-engine --legacy-binary /tmp/pm-rs-multi-instrument-release/pm-engine --sdk-python /tmp/pm-rs-session-oracle/bin/python --output /tmp/pm-rs-strategy-dispatch-release-process.json",
+    "python3 scripts/smoke_paired.py --binary /tmp/pm-rs-strategy-dispatch-release/pm-engine --legacy-binary /tmp/pm-rs-multi-instrument-paper-release/pm-engine --output /tmp/pm-rs-strategy-dispatch-paired-compat.json",
+    "python3 scripts/smoke_execution_compat.py --binary /tmp/pm-rs-strategy-dispatch-release/pm-engine --legacy-binary /tmp/pm-rs-multi-instrument-release/pm-engine --venue target/debug/pm-mock-exchange --output /tmp/pm-rs-strategy-dispatch-compat.json"
+  ],
+  "environment": {
+    "CARGO_HOME": "/Users/a32107/Library/Caches/pm-rs-balance-cargo",
+    "CARGO_INCREMENTAL": "0",
+    "RUSTUP_HOME": "/tmp/pm-rs-review-rustup"
+  },
+  "files": {
+    "README.md": {
+      "bytes": 3204,
+      "sha256": "1be670a209c1db04cad48abf91b533bcdb7234b818dedd64603428470d0c348f"
+    },
+    "all-features-clippy.log": {
+      "bytes": 152,
+      "sha256": "317b350bb929ac85e4c03bfac88631246ce3433187f75f03c4582028bd76345d"
+    },
+    "authenticated-debug-crash.json": {
+      "bytes": 705,
+      "sha256": "3e01efe34fda196bb4732a9ab3ad28fd07d80c85ffa9d6cf9536fb2ad6f98311"
+    },
+    "authenticated-release.json": {
+      "bytes": 641,
+      "sha256": "97b9b83d17549a43122f4f7f80442daf1f02575cc664e222ed9f5591b7032715"
+    },
+    "automation-tests.log": {
+      "bytes": 1273,
+      "sha256": "95a3113529908b72bdc0b3f5816e9d5b2db02d8e6f068725eff9bf85831613ef"
+    },
+    "engine-release-tests.log": {
+      "bytes": 15200,
+      "sha256": "d0f2291f5f1f105e7c717f44dc591b68e699c664f865f0f137b947169ff91ea3"
+    },
+    "execution-compatibility.json": {
+      "bytes": 36613,
+      "sha256": "9c8eb83344409b79b0ade86a2eb1607f3d8cce8d5f7db39e568a494f458c66fb"
+    },
+    "paired-compatibility.json": {
+      "bytes": 2267,
+      "sha256": "ad03f828c4f426860876d03d2a143b1943c52abe56b9c4f8e745ca0c9d65ddf8"
+    },
+    "workspace-ci.log": {
+      "bytes": 132220,
+      "sha256": "c4544e5d7b441861e31a9f763391c1be9dfe5cc16a2e7988e3599bc1ab9e935f"
+    }
+  },
+  "generated_utc": "2026-11-29T00:03:03.234931+00:00",
+  "log_normalization": "Trim trailing whitespace per line and retain one final newline; raw log hashes below bind original tool output.",
+  "platform": {
+    "architecture": "aarch64",
+    "os": "macOS",
+    "rust": "1.93.0"
+  },
+  "raw_log_sha256": {
+    "all-features-clippy.log": "317b350bb929ac85e4c03bfac88631246ce3433187f75f03c4582028bd76345d",
+    "automation-tests.log": "7e157eb6503b55a642b951650b4dc235470f759525669ba0e925b31b3a9049b5",
+    "engine-release-tests.log": "a05a187156395595d997e234724b2d15acada8a46f411f5d20765b60a5c0036f",
+    "workspace-ci.log": "f8134c3153a9695e02de9e0433fbf5b6ca41547a0e86c427d8c7afec39b22406"
+  },
+  "scope": {
+    "continuous_authenticated_strategy_service": false,
+    "linux_verified": false,
+    "production_qualified": false,
+    "real_credentials": false,
+    "real_orders": false,
+    "recorded_input_authenticated_dispatch": true,
+    "v3_automatic_fok": false
+  },
+  "source": {
+    "base_commit": "ebe45e0de9780866c1004df8e17e25062b34e5a6",
+    "patch_command": "git diff --cached --binary --no-renames ebe45e0de9780866c1004df8e17e25062b34e5a6 -- . :!docs/evidence/strategy-dispatch/**",
+    "patch_sha256": "999cd310bfe25d76b1c89fedaeb7f3d31dab84082fff17156695ca6d9c5b937a"
+  },
+  "tests": {
+    "automation_minimal_feature": 8,
+    "counts_overlap": true,
+    "engine_release_all_features": 145,
+    "workspace_ignored_occurrences": 2,
+    "workspace_pass_occurrences": 556
+  }
+}

@@ -1,0 +1,309 @@
+//! Bounded source history and order routing metadata; no simulated funds or fills.
+//! Pauses/gaps abandon unsigned work and request real cancellation without release.
+//! R12: ingestion keeps the exhaustive input match and cleanup together; the
+//! long function runs only on a fallible preview, never on a live writer or sender.
+use crate::{
+    model::Account,
+    require,
+    strategy_runtime::{
+        config::{Config, Leg, Market, Symbol},
+        Decisions, Spec,
+    },
+    Error, Result,
+};
+use pm_types::{DepthBook, Price, Qty};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Event {
+    pub sequence: u64,
+    pub at_ms: u64,
+    pub input: Input,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Input {
+    Bind {
+        config: Config,
+        namespace: [u8; 32],
+    },
+    Clock,
+    Pause,
+    Resume,
+    Restart,
+    Reference {
+        symbol: Symbol,
+        twap: bool,
+        points: Vec<(u64, i64)>,
+    },
+    ReferenceGap {
+        symbol: Symbol,
+    },
+    Book {
+        market: u64,
+        leg: Leg,
+        source_ms: u64,
+        bids: Vec<(u32, i64)>,
+        asks: Vec<(u32, i64)>,
+    },
+    BookGap {
+        market: u64,
+    },
+}
+#[derive(Clone, Default, Serialize)]
+pub(super) struct Reference {
+    pub spot: Vec<(u64, i64)>,
+    pub twap: Vec<(u64, i64)>,
+}
+#[derive(Clone, Default, Serialize)]
+pub(super) struct Book {
+    pub at: Option<u64>,
+    pub bids: Vec<(u32, i64)>,
+    pub asks: Vec<(u32, i64)>,
+}
+impl Book {
+    fn set(&mut self, now: u64, at: u64, bids: &[(u32, i64)], asks: &[(u32, i64)]) -> Result<()> {
+        require(
+            at > 0
+                && at <= now
+                && self.at.is_none_or(|old| old <= at)
+                && bids.len() <= 1024
+                && asks.len() <= 1024,
+            "automation book causality/bounds",
+        )?;
+        let levels = |rows: &[(u32, i64)]| -> Result<Vec<_>> {
+            rows.iter()
+                .map(|(p, q)| Ok((Price::new(*p), Qty::new(*q)?)))
+                .collect()
+        };
+        let mut depth = DepthBook::default();
+        depth
+            .snapshot(at, &levels(bids)?, &levels(asks)?)
+            .map_err(|_| Error::Invalid("automation invalid book"))?;
+        self.at = Some(at);
+        self.bids = depth.bids().map(|(p, q)| (p.pips(), q.micros())).collect();
+        self.asks = depth.asks().map(|(p, q)| (p.pips(), q.micros())).collect();
+        Ok(())
+    }
+    pub fn policy(&self) -> pm_oms::strategy::Book {
+        let bid = self.bids.last();
+        let ask = self.asks.first();
+        pm_oms::strategy::Book {
+            bid_pips: bid.map(|v| v.0),
+            ask_pips: ask.map(|v| v.0),
+            bid_size_micros: bid.map(|v| v.1),
+            ask_size_micros: ask.map(|v| v.1),
+            depth_at_ms: self.at,
+        }
+    }
+}
+#[derive(Clone, Serialize)]
+pub(super) struct Planned {
+    pub spec: Spec,
+    pub cancel_requested: bool,
+}
+#[derive(Clone, Serialize)]
+pub struct State {
+    pub config: Config,
+    pub namespace: [u8; 32],
+    pub sequence: u64,
+    pub now: u64,
+    pub paused: bool,
+    pub next_id: u64,
+    pub decisions: Decisions,
+    pub(super) references: BTreeMap<Symbol, Reference>,
+    pub(super) books: BTreeMap<u64, [Book; 2]>,
+    pub(super) orders: BTreeMap<u64, Planned>,
+}
+impl State {
+    pub fn view(&self) -> serde_json::Value {
+        serde_json::json!({"version":1,"sequence":self.sequence,"at_ms":self.now,"paused":self.paused,
+            "next_id":self.next_id,"orders":self.orders.len(),"decisions":self.decisions,
+            "policy":self.config.policy,"parameter_ref":self.config.parameter_ref})
+    }
+    pub(super) fn market(&self, id: u64) -> Result<&Market> {
+        self.config
+            .markets
+            .iter()
+            .find(|m| m.id == id)
+            .ok_or(Error::Invalid("automation market"))
+    }
+    pub(super) fn book(&self, id: u64, leg: Leg) -> Result<&Book> {
+        self.books
+            .get(&id)
+            .and_then(|books| books.get(index(leg)))
+            .ok_or(Error::Invalid("automation book"))
+    }
+    pub(super) fn fresh(&self, market: u64) -> bool {
+        [Leg::Up, Leg::Down].iter().all(|leg| {
+            self.book(market, *leg).is_ok_and(|b| {
+                b.at.is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
+                    && !b.bids.is_empty()
+                    && !b.asks.is_empty()
+            })
+        })
+    }
+}
+fn index(leg: Leg) -> usize {
+    if leg == Leg::Up {
+        0
+    } else {
+        1
+    }
+}
+impl Account {
+    pub(super) fn ingest_automation(&mut self, event: &Event) -> Result<()> {
+        if let Input::Bind { config, namespace } = &event.input {
+            config.check()?;
+            require(
+                self.automation.is_none()
+                    && self.execution.orders().is_empty()
+                    && self.execution.book().is_empty()
+                    && !config.markets.is_empty()
+                    && !config.optimistic
+                    && config.cash_micros == self.opening.cash
+                    && *namespace != [0; 32]
+                    && event.sequence == 1
+                    && event.at_ms > 0,
+                "automation enrollment boundary",
+            )?;
+            let tokens: BTreeSet<_> = config
+                .markets
+                .iter()
+                .flat_map(|m| [m.token(Leg::Up), m.token(Leg::Down)])
+                .collect::<Result<_>>()?;
+            require(
+                tokens == self.instrument_ids().collect(),
+                "automation portfolio coverage",
+            )?;
+            for market in &config.markets {
+                for leg in [Leg::Up, Leg::Down] {
+                    require(
+                        self.instrument(market.token(leg)?)?.tick.pips() == market.tick_pips,
+                        "automation tick binding",
+                    )?;
+                }
+            }
+            self.automation = Some(State {
+                config: config.clone(),
+                namespace: *namespace,
+                sequence: 0,
+                now: 0,
+                paused: true,
+                next_id: 1,
+                decisions: Decisions {
+                    valuations: Vec::new(),
+                    steps: Vec::new(),
+                },
+                references: [Symbol::Btc, Symbol::Eth]
+                    .into_iter()
+                    .map(|s| (s, Reference::default()))
+                    .collect(),
+                books: config
+                    .markets
+                    .iter()
+                    .map(|m| (m.id, [Book::default(), Book::default()]))
+                    .collect(),
+                orders: BTreeMap::new(),
+            });
+        }
+        let state = self.automation_mut()?;
+        require(
+            state.sequence.checked_add(1) == Some(event.sequence) && event.at_ms >= state.now,
+            "automation event order",
+        )?;
+        state.sequence = event.sequence;
+        state.now = event.at_ms;
+        match &event.input {
+            Input::Bind { .. } | Input::Clock => {}
+            Input::Pause => state.paused = true,
+            Input::Resume => state.paused = false,
+            Input::Restart => {
+                state.paused = true;
+                for r in state.references.values_mut() {
+                    *r = Reference::default();
+                }
+                for books in state.books.values_mut() {
+                    *books = [Book::default(), Book::default()];
+                }
+            }
+            Input::Reference {
+                symbol,
+                twap,
+                points,
+            } => {
+                require(
+                    !points.is_empty()
+                        && points.len() <= 3600
+                        && points.iter().all(|(at, p)| {
+                            *at > 0 && *at <= state.now && (1..=10_000_000_000_000).contains(p)
+                        }),
+                    "automation reference bound/causality",
+                )?;
+                let r = state
+                    .references
+                    .get_mut(symbol)
+                    .ok_or(Error::Invalid("automation reference"))?;
+                let series = if *twap { &mut r.twap } else { &mut r.spot };
+                series.extend(points);
+                if series.len() > 3600 {
+                    series.drain(..series.len().saturating_sub(3600));
+                }
+            }
+            Input::ReferenceGap { symbol } => {
+                *state
+                    .references
+                    .get_mut(symbol)
+                    .ok_or(Error::Invalid("automation reference"))? = Reference::default();
+                for m in state.config.markets.iter().filter(|m| m.symbol == *symbol) {
+                    *state
+                        .books
+                        .get_mut(&m.id)
+                        .ok_or(Error::Invalid("automation book"))? =
+                        [Book::default(), Book::default()];
+                }
+            }
+            Input::Book {
+                market,
+                leg,
+                source_ms,
+                bids,
+                asks,
+            } => {
+                state
+                    .books
+                    .get_mut(market)
+                    .and_then(|b| b.get_mut(index(*leg)))
+                    .ok_or(Error::Invalid("automation book"))?
+                    .set(state.now, *source_ms, bids, asks)?;
+            }
+            Input::BookGap { market } => {
+                *state
+                    .books
+                    .get_mut(market)
+                    .ok_or(Error::Invalid("automation book"))? = [Book::default(), Book::default()];
+            }
+        }
+        // Local reservations can be abandoned. Real cancellations only queue work;
+        // elapsed time is never treated as exchange cancellation evidence.
+        let state = self.automation_state()?;
+        let ids: Vec<_> = state
+            .orders
+            .iter()
+            .filter_map(|(id, o)| {
+                let usable = !state.paused
+                    && state.fresh(o.spec.market)
+                    && state
+                        .market(o.spec.market)
+                        .is_ok_and(|m| m.quoting(state.now));
+                (!usable).then_some(*id)
+            })
+            .collect();
+        for id in ids {
+            self.cancel_automation_order(id)?;
+        }
+        Ok(())
+    }
+}

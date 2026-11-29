@@ -73,7 +73,7 @@ fn authorize(engine: &mut Engine, instrument: InstrumentId, at: u64) {
         )
         .unwrap();
 }
-fn ready() -> (Directory, Engine) {
+pub(in crate::engine) fn ready() -> (Directory, Engine) {
     let (dir, mut e) = opened();
     let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
     let rpc = pm_venue::BalanceRpc::new(&providers).unwrap();

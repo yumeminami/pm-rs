@@ -25,6 +25,9 @@ const SEGMENT: &str = "seg-00000000000000000001.pmj";
 
 #[path = "authorization_commands.rs"]
 mod authorization_commands;
+#[cfg(feature = "auto-strategy")]
+#[path = "automation_commands.rs"]
+mod automation_commands;
 #[path = "clock_commands.rs"]
 mod clock_commands;
 #[path = "maintenance.rs"]
@@ -66,6 +69,8 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    #[cfg(feature = "auto-strategy")]
+    Automation(Box<crate::automation::Record>),
     #[cfg(feature = "market-stream")]
     BookFeed(Box<crate::book_feed::Record>),
     Market(Box<crate::markets::Record>),
@@ -145,6 +150,9 @@ impl Engine {
     }
 
     fn load(dir: &Path) -> Result<Self> {
+        Self::load_mode(dir, false)
+    }
+    fn load_mode(dir: &Path, _resimulate: bool) -> Result<Self> {
         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
         let (writer, report) = Writer::open_live(dir, 1, LiveBound::KnownOnDisk)?;
         let bytes = fs::read(dir.join(SEGMENT))?;
@@ -226,6 +234,10 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    #[cfg(feature = "auto-strategy")]
+                    ReconcileRecord::Automation(record) => {
+                        a.apply_automation(&record, _resimulate)?
+                    }
                     #[cfg(feature = "market-stream")]
                     ReconcileRecord::BookFeed(record) => a.apply_book_feed(&record)?,
                     ReconcileRecord::Market(record) => {
@@ -429,6 +441,7 @@ impl Engine {
             .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown receipt order"))?;
+        require(!order.unsigned, "unsigned order has no exchange evidence")?;
         require(
             order.receipt_source != Some(false),
             "cannot mix receipt and normalized executions",
@@ -457,6 +470,18 @@ impl Engine {
         self.import_raw_execution(raw)
     }
     fn record_discovery(&mut self, record: DiscoveryRecord) -> Result<()> {
+        let id = match &record {
+            DiscoveryRecord::Start { id }
+            | DiscoveryRecord::Page { id, .. }
+            | DiscoveryRecord::Fault { id, .. } => *id,
+        };
+        let order = self
+            .account
+            .execution
+            .orders()
+            .get(&id)
+            .ok_or(Error::Invalid("unknown discovery order"))?;
+        require(!order.unsigned, "unsigned order has no exchange evidence")?;
         append(&mut self.writer, 6, &record)?;
         commit(&mut self.writer)?;
         checkpoint("after-discovery-commit")?;
@@ -471,6 +496,13 @@ impl Engine {
         Err(error)
     }
     fn sync_trades(&mut self, id: u64, config: &Path, providers: &Path) -> Result<()> {
+        let order = self
+            .account
+            .execution
+            .orders()
+            .get(&id)
+            .ok_or(Error::Invalid("unknown discovery order"))?;
+        require(!order.unsigned, "unsigned order has no exchange evidence")?;
         let client = transport::client(config)?;
         let credentials = client.credentials();
         require(
@@ -580,6 +612,24 @@ impl Engine {
         Ok(())
     }
     fn place(&mut self, transport: Transport<'_>, input: Input) -> Result<()> {
+        self.place_from(transport, input, false)
+    }
+    fn place_from(
+        &mut self,
+        transport: Transport<'_>,
+        input: Input,
+        _automatic: bool,
+    ) -> Result<()> {
+        #[cfg(feature = "auto-strategy")]
+        {
+            require(
+                _automatic == self.account.automation.is_some(),
+                "managed strategy owns new placements",
+            )?;
+            if _automatic {
+                self.automation_send_gate(&input)?;
+            }
+        }
         self.stop.check()?;
         let instrument = self.account.input_instrument(&input)?;
         require(
@@ -627,7 +677,11 @@ impl Engine {
         self.tick_authorizations()?;
         self.check_runtime_clock()?;
         self.check_market_order(&input)?;
-        self.account.spendable_for(instrument)?;
+        self.account.reserve(&input)?;
+        #[cfg(feature = "auto-strategy")]
+        if _automatic {
+            self.automation_send_gate(&input)?;
+        }
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;
@@ -737,14 +791,21 @@ impl Engine {
             .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown intent"))?;
-        if order.terminal() && !order.core().risk().needs_reconcile() {
+        if order.unsigned || (order.terminal() && !order.core().risk().needs_reconcile()) {
             return Ok(());
         }
         self.record_reply(transport.get(id, order.hash, self.authentication_timestamp()?)?)
     }
     fn recover(&mut self, transport: Transport<'_>) -> Result<()> {
         transport.validate(&self.account.opening)?;
-        let ids: Vec<_> = self.account.execution.orders().keys().copied().collect();
+        let ids: Vec<_> = self
+            .account
+            .execution
+            .orders()
+            .iter()
+            .filter(|(_, o)| !o.unsigned)
+            .map(|(id, _)| *id)
+            .collect();
         for id in ids {
             for _ in 0..4 {
                 self.lookup(transport, id)?;
@@ -783,6 +844,10 @@ impl Engine {
             .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown intent"))?;
+        require(
+            !order.unsigned,
+            "unsigned order requires local strategy cancellation",
+        )?;
         if order.terminal() {
             return Ok(());
         }
@@ -1015,7 +1080,15 @@ pub fn run(args: Vec<String>) -> Result<String> {
         )?;
         return engine.account.summary(false);
     }
+    #[cfg(feature = "auto-strategy")]
+    if command == "auto-resimulate" && rest.is_empty() {
+        return Engine::load_mode(dir, true)?.account.summary(false);
+    }
     let mut engine = Engine::load(dir)?;
+    #[cfg(feature = "auto-strategy")]
+    if command.starts_with("auto-") {
+        return automation_commands::run(&mut engine, command, &rest);
+    }
     match (command, rest.as_slice()) {
         ("serve", [config]) => return service::serve(engine, Path::new(config)),
         ("info", []) => {}

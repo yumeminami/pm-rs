@@ -14,6 +14,9 @@ use std::{
 };
 
 pub trait Context {
+    fn execution_allowed(&self) -> bool {
+        true
+    }
     fn discovery(&self) -> Discovery {
         Discovery::default()
     }
@@ -72,7 +75,12 @@ impl<Data: Context> Record<Data> {
     ) -> Result<()> {
         Ok(self.core.observe_state(state, matched, definitive)?)
     }
-    #[cfg(any(feature = "paper", feature = "paired-paper", test))]
+    #[cfg(any(
+        feature = "paper",
+        feature = "paired-paper",
+        feature = "auto-strategy",
+        test
+    ))]
     pub fn cancel_confirmed(&mut self) -> Result<()> {
         Ok(self.core.cancel_confirmed()?)
     }
@@ -117,6 +125,29 @@ pub struct ExecutionAccount<Data> {
     retired_through: u64,
 }
 impl<Data: Context> ExecutionAccount<Data> {
+    /// Data-only transaction preview; the caller must reject linear capabilities.
+    #[cfg(feature = "auto-strategy")]
+    pub fn snapshot_with(&self, copy: impl Fn(&Data) -> Result<Data>) -> Result<Self> {
+        let orders = self
+            .orders
+            .iter()
+            .map(|(id, order)| {
+                Ok((
+                    *id,
+                    Record {
+                        core: order.core,
+                        data: copy(&order.data)?,
+                    },
+                ))
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            ledger: self.ledger.clone(),
+            orders,
+            order_limit: self.order_limit,
+            retired_through: self.retired_through,
+        })
+    }
     pub fn new(
         cash: Micros,
         opening: &[(InstrumentId, Micros)],
@@ -172,6 +203,10 @@ impl<Data: Context> ExecutionAccount<Data> {
                 || (id <= self.retired_through && self.ledger.trade(&fact.key).is_some()),
             "missing execution owner",
         )?;
+        require(
+            owner.is_none_or(|o| o.data.execution_allowed()),
+            "unsigned order cannot own executions",
+        )?;
         let change = self.ledger.projected(
             fact.instrument,
             fact.key,
@@ -221,8 +256,19 @@ impl<Data: Context> ExecutionAccount<Data> {
         instrument: Option<InstrumentId>,
         changed: Option<(u64, &Order)>,
     ) -> Result<(i128, i128)> {
+        self.reservations_excluding(instrument, changed, None)
+    }
+    fn reservations_excluding(
+        &self,
+        instrument: Option<InstrumentId>,
+        changed: Option<(u64, &Order)>,
+        excluded: Option<u64>,
+    ) -> Result<(i128, i128)> {
         let (mut cash, mut shares) = (0i128, 0i128);
         for (&id, order) in &self.orders {
+            if excluded == Some(id) {
+                continue;
+            }
             let core = changed
                 .filter(|(other, _)| *other == id)
                 .map_or(&order.core, |(_, core)| core);
@@ -272,7 +318,18 @@ impl<Data: Context> ExecutionAccount<Data> {
         cash: i64,
         shares: i64,
     ) -> Result<(i64, i64)> {
-        let held = self.reservations_after(Some(instrument), None)?;
+        self.available_from_excluding(instrument, cash, shares, None)
+    }
+    /// Read-only admission view for upgrading one unsigned reservation. The
+    /// caller validates its ownership; every other hold remains deducted.
+    pub fn available_from_excluding(
+        &self,
+        instrument: InstrumentId,
+        cash: i64,
+        shares: i64,
+        excluded: Option<u64>,
+    ) -> Result<(i64, i64)> {
+        let held = self.reservations_excluding(Some(instrument), None, excluded)?;
         Ok((difference(cash, held.0)?, difference(shares, held.1)?))
     }
     pub fn available_after(&self, projected: &Projection) -> Result<(i64, i64)> {

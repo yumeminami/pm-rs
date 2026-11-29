@@ -6,7 +6,7 @@ use pm_venue::{DiscoveredTrade, DiscoveryPage, TradeStage};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct DiscoveryState {
     pub started: bool,
     pub cursor: Option<String>,
@@ -139,6 +139,7 @@ impl Account {
             .execution
             .order_mut(&id)
             .ok_or(Error::Invalid("unknown discovery order"))?;
+        require(!order.unsigned, "unsigned order has no exchange evidence")?;
         require(
             order.receipt_source != Some(false),
             "cannot mix discovery and normalized executions",

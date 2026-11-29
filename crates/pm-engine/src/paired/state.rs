@@ -120,30 +120,11 @@ pub struct Venue {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Maker,
-    WaitingTake,
-    Fok,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum Phase {
     Waiting,
     Live,
     Finished,
     Rejected,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Spec {
-    pub id: u64,
-    pub market: u64,
-    pub leg: Leg,
-    pub kind: Kind,
-    pub price_pips: u32,
-    pub qty_micros: i64,
-    pub ready_ms: u64,
-    pub expires_ms: u64,
 }
 pub type Order = crate::account::Record<OrderData>;
 
@@ -275,21 +256,7 @@ pub struct State {
 pub fn key(market: u64, leg: Leg) -> (u64, bool) {
     (market, leg == Leg::Up)
 }
-pub fn fee_unit(rate: i64, pips: u32) -> Result<i64> {
-    require((1..10000).contains(&pips), "paired fee price")?;
-    let value = i128::from(rate)
-        .checked_mul(i128::from(pips))
-        .and_then(|v| v.checked_mul(10_000i128.checked_sub(i128::from(pips))?))
-        .ok_or(Error::Invalid("paired fee overflow"))?;
-    i64::try_from(value / 100_000_000).map_err(|_| Error::Invalid("paired fee range"))
-}
-pub fn cost(qty: i64, unit: i64) -> Result<i64> {
-    let n = i128::from(qty)
-        .checked_mul(i128::from(unit))
-        .and_then(|v| v.checked_add(999_999_999_999))
-        .ok_or(Error::Invalid("paired cost overflow"))?;
-    i64::try_from(n / 1_000_000_000_000).map_err(|_| Error::Invalid("paired cost range"))
-}
+pub use crate::strategy_runtime::{cost, fee_unit, Kind, Spec};
 impl State {
     pub fn new(config: Config) -> Result<Self> {
         config.check()?;

@@ -294,7 +294,14 @@ impl Account {
         Ok(())
     }
     pub fn balance_budget_for(&self, instrument: InstrumentId) -> Result<Option<Amounts>> {
-        let Some(mut funds) = self.local_balance_budget_for(instrument)? else {
+        self.balance_budget_excluding(instrument, None)
+    }
+    pub fn balance_budget_excluding(
+        &self,
+        instrument: InstrumentId,
+        excluded: Option<u64>,
+    ) -> Result<Option<Amounts>> {
+        let Some(mut funds) = self.local_balance_budget_for(instrument, excluded)? else {
             return Ok(None);
         };
         if self.opening.version == 6 {
@@ -302,7 +309,7 @@ impl Account {
                 if self.instrument(id)?.balances.is_none() {
                     continue;
                 }
-                let Some(other) = self.local_balance_budget_for(id)? else {
+                let Some(other) = self.local_balance_budget_for(id, excluded)? else {
                     return Ok(None);
                 };
                 funds.cash = funds.cash.min(other.cash);
@@ -310,7 +317,11 @@ impl Account {
         }
         Ok(Some(funds))
     }
-    fn local_balance_budget_for(&self, instrument: InstrumentId) -> Result<Option<Amounts>> {
+    fn local_balance_budget_for(
+        &self,
+        instrument: InstrumentId,
+        excluded: Option<u64>,
+    ) -> Result<Option<Amounts>> {
         let tracking = self
             .instrument(instrument)?
             .balances
@@ -332,13 +343,24 @@ impl Account {
         {
             return Ok(None);
         }
-        let debts = self.balance_debts_for(instrument, sample.height)?;
-        let (cash, shares) = self.available_for(instrument)?;
+        let debts = self.balance_debts_excluding(instrument, sample.height, excluded)?;
+        let (cash, shares) = self.available_for_excluding(instrument, excluded)?;
         Ok(tracking.state.available(Amounts { cash, shares }, debts))
     }
+    #[cfg(test)]
     pub fn balance_debts_for(&self, instrument: InstrumentId, height: u64) -> Result<Amounts> {
+        self.balance_debts_excluding(instrument, height, None)
+    }
+    pub fn balance_debts_excluding(
+        &self,
+        instrument: InstrumentId,
+        height: u64,
+        excluded: Option<u64>,
+    ) -> Result<Amounts> {
         let ledger = self.execution.book().ledger(instrument)?;
-        let (held_cash, held_shares) = self.execution.available_from(instrument, 0, 0)?;
+        let (held_cash, held_shares) = self
+            .execution
+            .available_from_excluding(instrument, 0, 0, excluded)?;
         let mut debts = Amounts {
             cash: ledger
                 .settled_cash()
@@ -379,6 +401,13 @@ impl Account {
         Ok(debts)
     }
     pub fn spendable_for(&self, instrument: InstrumentId) -> Result<(i64, i64)> {
+        self.spendable_for_excluding(instrument, None)
+    }
+    pub fn spendable_for_excluding(
+        &self,
+        instrument: InstrumentId,
+        excluded: Option<u64>,
+    ) -> Result<(i64, i64)> {
         let asset = self.instrument(instrument)?;
         require(
             self.opening.version != 6
@@ -389,15 +418,15 @@ impl Account {
         require(self.clock_ready(), "exchange clock held")?;
         if self.instrument(instrument)?.authorizations.is_some() {
             let funds = self
-                .authorization_budget_for(instrument)?
+                .authorization_budget_excluding(instrument, excluded)?
                 .ok_or(Error::Invalid("authorization gate holds new orders"))?;
             return Ok((funds.cash, funds.shares));
         }
         if self.instrument(instrument)?.balances.is_none() {
-            return self.available_for(instrument);
+            return self.available_for_excluding(instrument, excluded);
         }
         let funds = self
-            .balance_budget_for(instrument)?
+            .balance_budget_excluding(instrument, excluded)?
             .ok_or(Error::Invalid("balance gate holds new orders"))?;
         Ok((funds.cash, funds.shares))
     }

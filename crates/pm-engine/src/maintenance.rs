@@ -177,12 +177,17 @@ impl Maintenance {
         })
     }
     pub(super) fn fresh(&self, account: &Account) -> bool {
-        account.execution.orders().keys().all(|id| {
-            self.scans
-                .get(id)
-                .and_then(|s| s.completed)
-                .is_some_and(|t| t.elapsed() <= Duration::from_secs(30))
-        })
+        account
+            .execution
+            .orders()
+            .iter()
+            .filter(|(_, o)| !o.unsigned)
+            .all(|(id, _)| {
+                self.scans
+                    .get(id)
+                    .and_then(|s| s.completed)
+                    .is_some_and(|t| t.elapsed() <= Duration::from_secs(30))
+            })
     }
     pub(super) fn view(&self, account: &Account) -> serde_json::Value {
         serde_json::json!({"enabled":true,"active":self.pending.as_ref().map(|(j,_)|j.name()),"last_completed":self.finished,"fault":self.fault,"scan_coverage_fresh":self.fresh(account)})
@@ -195,7 +200,13 @@ impl Maintenance {
         })
     }
     fn page_job(&mut self, engine: &mut Engine, now: Instant) -> Result<Option<Job>> {
-        for id in engine.account.execution.orders().keys() {
+        for (id, _) in engine
+            .account
+            .execution
+            .orders()
+            .iter()
+            .filter(|(_, o)| !o.unsigned)
+        {
             self.scans.entry(*id).or_insert(Scan {
                 due: now,
                 completed: None,
@@ -269,6 +280,7 @@ impl Maintenance {
                 .execution
                 .orders()
                 .iter()
+                .filter(|(_, o)| !o.unsigned)
                 .flat_map(|(id, o)| {
                     o.discovery
                         .transactions()

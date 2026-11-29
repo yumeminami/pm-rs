@@ -129,6 +129,7 @@ impl Account {
             .orders()
             .get(&id)
             .ok_or(Error::Invalid("unknown receipt order"))?;
+        require(!order.unsigned, "unsigned order has no exchange evidence")?;
         require(
             order.receipt_source != Some(false),
             "cannot mix receipt and normalized executions",
@@ -234,6 +235,7 @@ impl Account {
             .orders()
             .get(&input.id)
             .ok_or(Error::Invalid("unknown execution order"))?;
+        require(!order.unsigned, "unsigned order has no exchange evidence")?;
         require(
             order
                 .receipt_source

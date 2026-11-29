@@ -35,9 +35,6 @@ pub use owner::run;
 fn sim<T>(r: pm_oms::sim::Result<T>) -> Result<T> {
     r.map_err(|_| Error::Invalid("paired matcher error"))
 }
-fn policy<T>(r: pm_oms::strategy::Result<T>) -> Result<T> {
-    r.map_err(|_| Error::Invalid("paired policy contract"))
-}
 fn add(a: u64, b: u64) -> Result<u64> {
     a.checked_add(b)
         .ok_or(Error::Invalid("paired clock/id overflow"))

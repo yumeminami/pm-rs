@@ -1,0 +1,374 @@
+//! Real account pre/post amounts, replay and unsigned capability boundaries.
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects
+)]
+use super::*;
+use crate::strategy_runtime::config::{Config, Leg, Market, Params, Symbol};
+
+fn config() -> Config {
+    Config {
+        paired_version: 1,
+        policy: "r4-local-fixed-v1".into(),
+        parameter_ref: "test".into(),
+        cash_micros: 10_000_000,
+        optimistic: false,
+        markets: vec![Market {
+            id: 1,
+            symbol: Symbol::Btc,
+            start_s: 1000,
+            quote_start_s: 1000,
+            quote_end_s: 1300,
+            up: "1234".into(),
+            down: "5678".into(),
+            tick_pips: 100,
+            min_qty_micros: 1_000_000,
+        }],
+        params: Params {
+            shrink_ppt: 1_000_000_000_000,
+            delta_ppt: 20_000_000_000,
+            maker_edge_ppt: 50_000_000_000,
+            taker_edge_ppt: 50_000_000_000,
+            fee_rate_ppt: 64_000_000_000,
+            base_qty_micros: 1_000_000,
+            market_net_micros: 100_000_000,
+            market_cost_micros: 100_000_000,
+            total_net_micros: 200_000_000,
+            total_cost_micros: 100_000_000,
+        },
+    }
+}
+fn seed(e: &mut Engine, resume: bool) {
+    seed_config(e, resume, config());
+}
+fn seed_config(e: &mut Engine, resume: bool, config: Config) {
+    e.automation_event(
+        1_000_000,
+        Source::Bind {
+            config,
+            namespace: [7; 32],
+        },
+    )
+    .unwrap();
+    for input in [
+        Source::Reference {
+            symbol: Symbol::Btc,
+            twap: false,
+            points: (980..=1000)
+                .map(|t| {
+                    (
+                        t * 1000,
+                        100_000_000_000 + if t % 2 == 0 { 0 } else { 8_000_000 },
+                    )
+                })
+                .collect(),
+        },
+        Source::Reference {
+            symbol: Symbol::Btc,
+            twap: true,
+            points: vec![(1_000_000, 100_000_000_000)],
+        },
+        Source::Book {
+            market: 1,
+            leg: Leg::Up,
+            source_ms: 1_000_000,
+            bids: vec![(4000, 20_000_000)],
+            asks: vec![(6000, 20_000_000)],
+        },
+        Source::Book {
+            market: 1,
+            leg: Leg::Down,
+            source_ms: 1_000_000,
+            bids: vec![(4000, 20_000_000)],
+            asks: vec![(6000, 20_000_000)],
+        },
+    ] {
+        e.automation_event(1_000_000, input).unwrap();
+    }
+    if resume {
+        e.automation_event(1_000_000, Source::Resume).unwrap();
+    }
+}
+#[test]
+fn strategy_uses_real_shared_funds_and_replays_without_running_policy() {
+    let (dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    assert_eq!(e.account.execution.orders().len(), 2);
+    assert_eq!(
+        e.account.execution.book().cash().unwrap().micros(),
+        10_000_000
+    );
+    assert!(e
+        .account
+        .execution
+        .orders()
+        .values()
+        .all(|o| o.unsigned && o.input.post_only));
+    let held: i64 = e
+        .account
+        .execution
+        .orders()
+        .values()
+        .map(|o| match o.hold().unwrap() {
+            pm_risk::Hold::Cash(c) => c.micros(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(held, 816_384); // Two 1-share bids at 0.40, each with 8,192 rounding cushion.
+    assert_eq!(e.account.available().unwrap().0, 10_000_000 - held);
+    assert_eq!(
+        e.account.authorization_budget().unwrap().unwrap().cash,
+        5_000_000 - held
+    );
+    let digest = e.account.automation_digest().unwrap();
+    drop(e);
+    let e = Engine::load(&dir.0).unwrap();
+    assert_eq!(e.account.automation_digest().unwrap(), digest);
+    drop(e);
+    let e = Engine::load_mode(&dir.0, true).unwrap();
+    assert_eq!(e.account.automation_digest().unwrap(), digest);
+}
+#[test]
+fn planned_hold_exclusion_cannot_overfund_or_upgrade_an_abandoned_order() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    let input = e.account.execution.orders()[&1].input.clone();
+    let before = e.account.available().unwrap();
+    e.account.reserve(&input).unwrap();
+    assert_eq!(e.account.available().unwrap(), before);
+    e.account.prepared(input.clone(), [42; 32]).unwrap();
+    assert!(!e.account.execution.orders()[&1].unsigned);
+    assert_eq!(e.account.available().unwrap(), before);
+    assert!(e.account.reserve(&input).is_err());
+    e.automation_event(1_000_001, Source::Pause).unwrap();
+    assert_eq!(
+        e.account.execution.orders()[&1].hold().unwrap(),
+        pm_risk::Hold::Cash(pm_types::Micros::new(408_192))
+    );
+    assert_eq!(
+        e.account.execution.orders()[&2].hold().unwrap(),
+        pm_risk::Hold::Cash(pm_types::Micros::new(0))
+    );
+    let input = e.account.execution.orders()[&2].input.clone();
+    assert!(e.account.prepared(input, [43; 32]).is_err());
+}
+#[test]
+fn unsigned_orders_cannot_receive_financial_evidence_or_external_lookups() {
+    let (dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    let bytes = fs::read(dir.0.join(SEGMENT)).unwrap();
+    let record = DiscoveryRecord::Start { id: 1 };
+    assert!(e.account.apply_discovery(&record).is_err());
+    assert!(e.record_discovery(record).is_err());
+    assert_eq!(fs::read(dir.0.join(SEGMENT)).unwrap(), bytes);
+    let missing = dir.0.join("must-not-read-credentials-or-providers");
+    assert!(matches!(
+        e.sync_trades(1, &missing, &missing),
+        Err(Error::Invalid("unsigned order has no exchange evidence"))
+    ));
+    assert!(matches!(
+        e.settle(1, "not-a-transaction", &missing),
+        Err(Error::Invalid("unsigned order has no exchange evidence"))
+    ));
+    let key = pm_ledger::ExecutionKey::new(pm_types::IntentId::new(1).unwrap(), b"unsigned-fill")
+        .unwrap();
+    let fact = crate::account::ExecutionFact {
+        instrument: e.account.primary.id,
+        key,
+        execution: pm_ledger::Execution::new(
+            pm_types::Side::Buy,
+            pm_types::Micros::new(420_000),
+            pm_types::Qty::new(1_000_000).unwrap(),
+            pm_types::Micros::new(0),
+            pm_types::Micros::new(0),
+        )
+        .unwrap(),
+        state: pm_ledger::Settlement::Final,
+        evidence: pm_ledger::Evidence::Direct,
+    };
+    assert!(e.account.execution.observe(fact).is_err());
+    let obs = Observation {
+        response_seq: 1,
+        id: 1,
+        state: "live".into(),
+        matched: 0,
+        alarm: false,
+        definitive: false,
+    };
+    assert!(e.account.observe(&obs).is_err());
+    let input = e.account.execution.orders()[&1].input.clone();
+    assert!(e
+        .place(Transport::Mock("127.0.0.1:9".parse().unwrap()), input)
+        .is_err());
+}
+#[test]
+fn restart_discards_only_unsigned_work_and_keeps_allocated_ids() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    let input = e.account.execution.orders()[&1].input.clone();
+    e.account.prepared(input, [42; 32]).unwrap();
+    e.automation_event(1_000_001, Source::Restart).unwrap();
+    assert!(e.account.automation.as_ref().unwrap().paused);
+    assert_eq!(e.account.automation.as_ref().unwrap().next_id, 3);
+    assert_eq!(e.account.available().unwrap().0, 9_591_808);
+    e.automation_event(1_000_002, Source::Resume).unwrap();
+    assert_eq!(e.account.execution.orders().len(), 2);
+    assert!(e
+        .account
+        .automation
+        .as_ref()
+        .unwrap()
+        .decisions
+        .valuations
+        .iter()
+        .all(|v| v.fair_value_ppt.is_none()));
+}
+#[test]
+fn invalid_input_or_decision_changes_never_publish_a_partial_preview() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, false);
+    let before = e.account.automation_digest().unwrap();
+    let sequence = e.account.automation.as_ref().unwrap().sequence + 1;
+    let bad = Event {
+        sequence,
+        at_ms: 1_000_000,
+        input: Source::Book {
+            market: 1,
+            leg: Leg::Up,
+            source_ms: 1_000_001,
+            bids: vec![],
+            asks: vec![],
+        },
+    };
+    assert!(e.account.plan_automation(bad).is_err());
+    assert_eq!(e.account.automation_digest().unwrap(), before);
+    let (_, mut record) = e
+        .account
+        .plan_automation(Event {
+            sequence,
+            at_ms: 1_000_000,
+            input: Source::Resume,
+        })
+        .unwrap();
+    record.after = [0; 32];
+    assert!(e.account.apply_automation(&record, false).is_err());
+    assert_eq!(e.account.automation_digest().unwrap(), before);
+}
+
+#[test]
+fn pending_takers_are_local_reservations_and_consumption_precedes_fixed_share_fok() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    let mut c = config();
+    c.params.shrink_ppt = 0;
+    seed_config(&mut e, true, c);
+    let input = e.account.execution.orders()[&1].input.clone();
+    e.account.prepared(input, [42; 32]).unwrap();
+    let book = |at| Source::Book {
+        market: 1,
+        leg: Leg::Up,
+        source_ms: at,
+        bids: vec![(4000, 20_000_000)],
+        asks: vec![(4300, 20_000_000)],
+    };
+    e.automation_event(1_000_100, book(1_000_100)).unwrap();
+    let state = e.account.automation.as_ref().unwrap();
+    let pending = state
+        .decisions
+        .steps
+        .iter()
+        .flat_map(|s| &s.operations)
+        .find_map(|op| match op {
+            crate::strategy_runtime::Op::Place { spec }
+                if spec.kind == crate::strategy_runtime::Kind::WaitingTake =>
+            {
+                Some(spec.id)
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(e.account.execution.orders()[&pending].unsigned);
+    let waiting_input = e.account.execution.orders()[&pending].input.clone();
+    assert!(e
+        .account
+        .automation_sendable(&waiting_input, 1_000_500)
+        .is_err());
+    assert_eq!(
+        e.account.execution.orders()[&1].hold().unwrap(),
+        pm_risk::Hold::Cash(pm_types::Micros::new(408_192))
+    );
+    e.automation_event(1_000_400, book(1_000_400)).unwrap();
+    assert_eq!(
+        e.account.execution.orders()[&pending].hold().unwrap(),
+        pm_risk::Hold::Cash(pm_types::Micros::new(0))
+    );
+    assert!(e.account.automation.as_ref().unwrap().decisions.steps.iter().flat_map(|s| &s.operations).any(|op|
+        matches!(op,crate::strategy_runtime::Op::Place { spec } if spec.kind == crate::strategy_runtime::Kind::Fok)));
+    // A source latency deadline does not release the original sent maker.
+    assert_eq!(
+        e.account.execution.orders()[&1].hold().unwrap(),
+        pm_risk::Hold::Cash(pm_types::Micros::new(408_192))
+    );
+}
+
+#[test]
+fn v3_taker_policy_is_explicitly_held_without_relaxing_share_caps() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, false);
+    // Alter only this disposable preview to exercise the adapter branch; no
+    // journal or signature test claims this is a valid V3 identity migration.
+    e.account.identity.protocol_version = 3;
+    e.automation_event(1_000_000, Source::Resume).unwrap();
+    let steps = &e.account.automation.as_ref().unwrap().decisions.steps;
+    assert_eq!(
+        steps
+            .iter()
+            .filter(|s| s.taker
+                && s.reason == "budget_fok_requires_explicit_risk_profile"
+                && s.operations.is_empty())
+            .count(),
+        2
+    );
+    assert_eq!(e.account.execution.orders().len(), 2);
+    assert!(e
+        .account
+        .execution
+        .orders()
+        .values()
+        .all(|o| o.input.post_only && o.intent.budget().is_none()));
+}
+
+#[test]
+fn excluding_own_hold_before_clipping_cannot_restore_revoked_allowance() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    let id = e.account.primary.id;
+    let mut tracking =
+        serde_json::to_value(e.account.primary.authorizations.as_ref().unwrap()).unwrap();
+    // Less allowance than even the other leg's hold: excluding this order must
+    // not add its 408,192 back after the remaining allowance has clipped to zero.
+    let mut allowance = [0u8; 32];
+    allowance[24..].copy_from_slice(&100_000u64.to_be_bytes());
+    tracking["completed"]["reading"]["buy_allowance"] = serde_json::json!(allowance);
+    tracking["shared"]["reading"]["buy_allowance"] = serde_json::json!(allowance);
+    e.account.primary.authorizations = Some(serde_json::from_value(tracking).unwrap());
+    let input = e.account.execution.orders()[&1].input.clone();
+    assert_eq!(
+        e.account
+            .authorization_budget_excluding(id, Some(1))
+            .unwrap()
+            .unwrap()
+            .cash,
+        0
+    );
+    assert!(e.account.reserve(&input).is_err());
+    // An unfinished new authorization challenge already holds all admissions.
+    let context = e.account.authorization_context_for(id).unwrap();
+    e.record_authorizations_for(
+        id,
+        crate::authorizations::Event::Begin { at: 1002, context },
+    )
+    .unwrap();
+    assert!(e.account.reserve(&input).is_err());
+    assert_eq!(e.account.available().unwrap().0, 9_183_616);
+}
