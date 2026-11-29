@@ -47,6 +47,9 @@ mod market_commands;
 mod market_raw;
 #[path = "redemption_commands.rs"]
 mod redemption_commands;
+#[cfg(feature = "auto-strategy")]
+#[path = "redemption_work_commands.rs"]
+mod redemption_work_commands;
 #[path = "service.rs"]
 mod service;
 #[cfg(feature = "market-stream")]
@@ -94,6 +97,8 @@ enum ReconcileRecord {
     Balance(Box<BalanceRecord>),
     Execution(RawExecution),
     Redemption(Box<crate::redemptions::Record>),
+    #[cfg(feature = "auto-strategy")]
+    RedemptionWork(Box<crate::redemption_work::Record>),
 }
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -318,6 +323,8 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    #[cfg(feature = "auto-strategy")]
+                    ReconcileRecord::RedemptionWork(record) => a.apply_redemption_work(&record)?,
                     ReconcileRecord::Redemption(record) => a.apply_redemption(&record)?,
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::History(record) => history.replay(a, &record)?,
@@ -432,6 +439,10 @@ impl Engine {
                             )?;
                         }
                         crate::runtime_control::apply(&mut a.runtime, &record)?;
+                        #[cfg(feature = "auto-strategy")]
+                        if record.after.action == crate::runtime_control::Action::Start {
+                            a.redemption_balances.clear();
+                        }
                     }
                 },
                 _ => return Err(Error::Invalid("unsupported engine record")),

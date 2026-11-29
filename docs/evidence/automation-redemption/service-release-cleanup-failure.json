@@ -1,0 +1,13 @@
+{
+  "error": "AttributeError(\"'str' object has no attribute 'unlink'\")",
+  "counts": {
+    "post": 10,
+    "get": 43,
+    "delete": 9,
+    "receipts": 10,
+    "sdk": 10,
+    "pages": 3215,
+    "redemption_reads": 6
+  },
+  "state_error": "ValueError('I/O operation on closed file.')"
+}

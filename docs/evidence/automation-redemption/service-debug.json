@@ -1,0 +1,57 @@
+{
+  "engine_sha256": "963db96188b70d4801a9c7b27917df9dab92ebe224e0c52fb05175c05a3f281a",
+  "counts": {
+    "post": 10,
+    "get": 49,
+    "delete": 9,
+    "receipts": 12,
+    "sdk": 10,
+    "pages": 2779,
+    "redemption_reads": 8
+  },
+  "continuous_authenticated_service": true,
+  "history_capacity_scenario": false,
+  "history": {},
+  "redemption": {
+    "request_id": "94e62d94348a23221dd679c3ace18315a0db3366ea6246d303469c6d206463fd",
+    "reported_transaction": "0x7878787878787878787878787878787878787878787878787878787878787878",
+    "credit_micros": 1000000,
+    "result_retried": true,
+    "stale_session_refused": true,
+    "changed_transaction_refused": true,
+    "pending_survived_sigkill": true,
+    "no_pending_reexport": true,
+    "receipt_unavailable_did_not_credit": true,
+    "pre_work_reader_compatible": true,
+    "verified_conversion_exactly_once": true
+  },
+  "ready_seconds": [
+    0.132,
+    1.152,
+    42.759
+  ],
+  "automatic_cycle": true,
+  "real_window_rollover": true,
+  "metadata_checked": true,
+  "shared_hold_micros": 816384,
+  "cash_micros": 10196000,
+  "cash_fees_micros": 4000,
+  "inventories": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "disconnect_before_prepared": true,
+  "disconnect_cancels": true,
+  "reconnect_resnapshots": true,
+  "pause_holds_until_evidence": true,
+  "restart_paused_without_resend": true,
+  "startup_extra_hold_micros": 0,
+  "offline_resimulation": true,
+  "old_reader_refused": true,
+  "reference_secrets_absent_from_journal": true,
+  "production_placement_qualified": false
+}

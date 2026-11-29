@@ -5,6 +5,9 @@ use super::*;
 mod batches;
 #[path = "maintenance_commit_tests.rs"]
 mod commits;
+#[cfg(feature = "auto-strategy")]
+#[path = "maintenance_redemption_tests.rs"]
+mod redemptions;
 pub(super) fn maintenance(engine: &mut Engine) -> Maintenance {
     let credentials = pm_venue::ApiCredentials::from_json(&serde_json::to_vec(&serde_json::json!({"api_key":"test-owner","api_secret":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","passphrase":"public-test-passphrase","address":format!("0x{}",hex::encode(engine.account.identity.signer))})).unwrap()).unwrap();
     let client = Arc::new(

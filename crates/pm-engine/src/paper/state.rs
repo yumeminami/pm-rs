@@ -263,7 +263,9 @@ impl State {
                 )?;
                 self.resolution = Some(resolution);
             }
-            A::ResumeBalances { .. } => return Err(Error::Invalid("live-only command")),
+            A::ResumeBalances { .. } | A::RedeemRequests | A::RedeemResult { .. } => {
+                return Err(Error::Invalid("live-only command"))
+            }
         }
         Ok(())
     }

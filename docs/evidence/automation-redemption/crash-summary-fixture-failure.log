@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_redemption_work.py", line 83, in <module>
+    assert run(a.legacy_binary, 'info', reference) == snapshot(reference)
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_redemption_work.py", line 40, in snapshot
+    assert not state['financial_pending'] and not state['alarm']
+AssertionError

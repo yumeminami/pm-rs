@@ -321,6 +321,18 @@ impl Account {
                 },
             "balance decision differs from evidence",
         )?;
+        #[cfg(feature = "auto-strategy")]
+        if let Event::Round { at, .. } = &record.balance {
+            if next.rpc_fault.is_none()
+                && next
+                    .state
+                    .snapshot()
+                    .last
+                    .is_some_and(|r| r.observed_at == *at)
+            {
+                self.redemption_balances.insert(instrument);
+            }
+        }
         self.instrument_mut(instrument)?.balances = Some(next);
         Ok(())
     }

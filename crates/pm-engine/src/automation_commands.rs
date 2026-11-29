@@ -5,7 +5,7 @@ use crate::automation::{Event, Input as Source};
 
 #[cfg(test)]
 #[path = "automation_tests.rs"]
-mod tests;
+pub(in crate::engine) mod tests;
 impl Engine {
     pub(super) fn record_automation(&mut self, event: Event) -> Result<()> {
         let (next, record) = self.account.plan_automation(event)?;

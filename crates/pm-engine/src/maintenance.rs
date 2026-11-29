@@ -31,6 +31,8 @@ pub(super) struct Config {
 }
 #[derive(Clone, Copy)]
 enum Lane {
+    #[cfg(feature = "auto-strategy")]
+    Redemption,
     Balances,
     Authorizations,
     Page,
@@ -43,6 +45,12 @@ struct Scan {
     visited: BTreeSet<String>,
 }
 pub(super) struct Maintenance {
+    #[cfg(feature = "auto-strategy")]
+    redemption_due: Instant,
+    #[cfg(feature = "auto-strategy")]
+    last_redemption: [u8; 32],
+    #[cfg(feature = "auto-strategy")]
+    redemption_faults: BTreeMap<[u8; 32], (u64, &'static str)>,
     #[cfg(feature = "auto-strategy")]
     asset_scans: BTreeMap<InstrumentId, history::AssetScan>,
     #[cfg(feature = "auto-strategy")]
@@ -168,6 +176,12 @@ impl Maintenance {
         }
         Ok(Self {
             #[cfg(feature = "auto-strategy")]
+            redemption_due: now,
+            #[cfg(feature = "auto-strategy")]
+            last_redemption: [0; 32],
+            #[cfg(feature = "auto-strategy")]
+            redemption_faults: BTreeMap::new(),
+            #[cfg(feature = "auto-strategy")]
             asset_scans: BTreeMap::new(),
             #[cfg(feature = "auto-strategy")]
             last_asset: None,
@@ -178,6 +192,8 @@ impl Maintenance {
                 Lane::Authorizations,
                 Lane::Page,
                 Lane::Receipt,
+                #[cfg(feature = "auto-strategy")]
+                Lane::Redemption,
             ]
             .into(),
             pending: None,
@@ -215,6 +231,11 @@ impl Maintenance {
         #[cfg(feature = "auto-strategy")]
         let view = {
             let mut view = view;
+            if let Some(fields) = view.as_object_mut() {
+                let faults: Vec<_> = self.redemption_faults.iter().map(|(key, (at, fault))|
+                    serde_json::json!({"request_id":hex::encode(key),"at":at,"fault":fault})).collect();
+                fields.insert("redemption_faults".into(), serde_json::json!(faults));
+            }
             if account.history.is_some() {
                 if let Some(fields) = view.as_object_mut() {
                     fields.insert(
@@ -283,6 +304,28 @@ impl Maintenance {
     }
     fn prepare(&mut self, engine: &mut Engine, lane: Lane, now: Instant) -> Result<Option<Job>> {
         match lane {
+            #[cfg(feature = "auto-strategy")]
+            Lane::Redemption => {
+                if now < self.redemption_due {
+                    return Ok(None);
+                }
+                let candidates = || {
+                    engine
+                        .account
+                        .redemption_work
+                        .values()
+                        .filter(|w| !engine.account.redemption_complete(w))
+                        .filter_map(|w| w.submitted.as_ref().map(|s| (w.key, s.transaction)))
+                };
+                let pair = candidates()
+                    .filter(|(key, _)| *key > self.last_redemption)
+                    .min()
+                    .or_else(|| candidates().min());
+                Ok(pair.map(|(key, transaction)| {
+                    self.last_redemption = key;
+                    Job::Redemption { key, transaction }
+                }))
+            }
             Lane::Balances => {
                 let Some(token) = next_due(&self.balances_due, self.last_balance, now) else {
                     return Ok(None);
@@ -336,6 +379,39 @@ impl Maintenance {
         self.finished.insert(job.name(), at);
         self.fault = None;
         match (job, outcome) {
+            #[cfg(feature = "auto-strategy")]
+            (Job::Redemption { key, transaction }, Outcome::Receipt(result)) => {
+                self.redemption_due = after(now, self.config.receipt_ms)?;
+                let ready = result.and_then(|evidence| {
+                    require(
+                        elapsed_ms <= 8_000 && evidence.transaction == transaction,
+                        "redemption read deadline or transaction",
+                    )?;
+                    let decision = engine.account.checked_redemption(&evidence)?;
+                    engine.account.requested_redemption(key, &decision)?;
+                    Ok(evidence)
+                });
+                match ready {
+                    Ok(evidence) => {
+                        // All ordinary evidence/readiness failures were checked above.
+                        // A durable write failure here must stop the sole owner.
+                        engine.record_redemption(evidence)?;
+                        self.redemption_faults.remove(&key);
+                        for due in self
+                            .balances_due
+                            .values_mut()
+                            .chain(self.authorizations_due.values_mut())
+                        {
+                            *due = now;
+                        }
+                    }
+                    Err(_) => {
+                        self.redemption_faults
+                            .insert(key, (at, "redemption-not-verified-or-account-held"));
+                        self.fault = Some("redemption-not-verified-or-account-held");
+                    }
+                }
+            }
             #[cfg(feature = "auto-strategy")]
             (job @ Job::AssetPage { .. }, Outcome::AssetPage(result)) => {
                 self.complete_asset(engine, job, result, started)?
@@ -481,7 +557,7 @@ impl Maintenance {
         }
         #[cfg(feature = "auto-strategy")]
         engine.retire_history()?;
-        for _ in 0..4 {
+        for _ in 0..self.lanes.len() {
             let lane = self
                 .lanes
                 .pop_front()

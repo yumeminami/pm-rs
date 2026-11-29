@@ -8,7 +8,7 @@ mod executions;
 #[path = "authenticated_history_page_tests.rs"]
 mod pages;
 
-fn sign(e: &mut Engine, id: u64) -> [u8; 32] {
+pub(super) fn sign(e: &mut Engine, id: u64) -> [u8; 32] {
     let input = e.account.execution.orders()[&id].input.clone();
     let reservation = e.account.reserve(&input).unwrap();
     let (body, hash, sig) = wire::build_for_owner(

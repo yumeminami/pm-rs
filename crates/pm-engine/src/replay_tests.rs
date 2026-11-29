@@ -22,7 +22,7 @@ mod market_replay;
 #[path = "post_only_tests.rs"]
 mod post_only;
 #[path = "redemption_tests.rs"]
-mod redemptions;
+pub(in crate::engine) mod redemptions;
 
 #[path = "portfolio_tests.rs"]
 pub(in crate::engine) mod portfolio;

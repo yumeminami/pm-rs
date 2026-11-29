@@ -1,0 +1,37 @@
+    Checking pm-ledger v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ledger)
+    Checking pm-codec v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-codec)
+    Checking pm-sign v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-sign)
+    Checking pm-feeds v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-feeds)
+    Checking pm-risk v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-risk)
+    Checking pm-oms v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-oms)
+    Checking pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+    Checking pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+    Checking pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error[E0004]: non-exhaustive patterns: `&pm_ctl::Action::RedeemRequests` and `&pm_ctl::Action::RedeemResult { .. }` not covered
+   --> crates/pm-engine/src/paper/state.rs:220:15
+    |
+220 |         match &r.action {
+    |               ^^^^^^^^^ patterns `&pm_ctl::Action::RedeemRequests` and `&pm_ctl::Action::RedeemResult { .. }` not covered
+    |
+note: `pm_ctl::Action` defined here
+   --> /Users/a32107/polymarket/pm-rs/crates/pm-ctl/src/lib.rs:29:1
+    |
+ 29 | pub enum Action {
+    | ^^^^^^^^^^^^^^^
+ 30 |     Info,
+ 31 |     RedeemRequests,
+    |     -------------- not covered
+ 32 |     RedeemResult {
+    |     ------------ not covered
+    = note: the matched value is of type `&pm_ctl::Action`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+    |
+266 ~             A::ResumeBalances { .. } => return Err(Error::Invalid("live-only command")),
+267 ~             &pm_ctl::Action::RedeemRequests | &pm_ctl::Action::RedeemResult { .. } => todo!(),
+    |
+
+For more information about this error, try `rustc --explain E0004`.
+error: could not compile `pm-engine` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `pm-engine` (lib test) due to 1 previous error

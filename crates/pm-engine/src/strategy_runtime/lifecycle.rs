@@ -4,7 +4,7 @@ use super::{
     config::{Market, Symbol},
 };
 use crate::{require, Error, Result};
-#[cfg(feature = "paired-paper")]
+#[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
 use pm_feeds::Resolution;
 use pm_feeds::{LifecycleClient, LifecycleRequest, MarketData};
 use pm_types::InstrumentId;
@@ -44,7 +44,7 @@ impl Policy {
             "paired cycle canonical origins",
         )
     }
-    #[cfg(feature = "paired-paper")]
+    #[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
     pub fn resolution(&self, body: &[u8], market: &MarketData) -> Result<Option<Resolution>> {
         Ok(match self.version {
             1 => pm_feeds::parse_resolution(body, market.condition)?,

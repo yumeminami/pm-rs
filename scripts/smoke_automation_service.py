@@ -31,9 +31,11 @@ p.add_argument('--sdk-python',type=Path,required=True)
 p.add_argument('--output',type=Path,required=True)
 p.add_argument('--history',action='store_true',help='Create over 512 automatic signed orders, then settle archived fills across SIGKILL')
 p.add_argument('--cycle',action='store_true',help='Discover and qualify new instruments, then cross a real 5-minute boundary')
+p.add_argument('--redemption',action='store_true',help='With --cycle, export durable work, report an external transaction and recover its receipt across SIGKILL')
 p.add_argument('--retain-account',type=Path,help='Copy the stopped synthetic account before offline checks; destination must not exist')
 a = p.parse_args()
 if a.history and a.cycle: p.error('--history and --cycle are separate scenarios')
+if a.redemption and not a.cycle: p.error('--redemption requires --cycle')
 if a.retain_account and a.retain_account.exists(): p.error('--retain-account destination already exists')
 restart_copy = a.retain_account.with_name(a.retain_account.name+'-before-restart') if a.history and a.retain_account else None
 if restart_copy and restart_copy.exists(): p.error('pre-restart snapshot destination already exists')
@@ -64,6 +66,11 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
     delay_clock = False
     receipt_ready = not a.history
     history_report = {}
+    redemption_report = {}
+    redemption_ready = False
+    redemption_height = None
+    redemption_tx = '0x'+'78'*32
+    final_cash = 10_196_000 if a.redemption else 9_196_000
     ready_seconds = []
     clock_entered, clock_release = threading.Event(), threading.Event()
     start = int(time.time())-(1 if a.history else 100)
@@ -122,6 +129,25 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         logs=[dict(address=row['exchange'],topics=[topic,o['digest'],'0x'+f['maker'][2:].rjust(64,'0'),'0x'+'00'*12+'66'*20],
             data=data,blockHash=block,blockNumber=hex(99+index),transactionHash=tx,logIndex=hex(i),removed=False) for i in range(2)]
         return dict(transactionHash=tx,blockHash=block,blockNumber=hex(99+index),status='0x1',logs=logs)
+    def redemption_receipt():
+        # Independent ABI vector supplies event signatures and contract addresses.
+        # This peer only simulates an external approved tool; it broadcasts nothing.
+        vector=json.loads((root/'fixtures/router_redemption.json').read_text())
+        template=json.loads(vector['evidence']['readings'][0]['receipt'])['result']['logs']
+        anchor=block(redemption_height); logs=[]
+        wallet='0x'+f['maker'][2:].rjust(64,'0')
+        for leg,token in enumerate(tokens):
+            amount,payout=1_000_000,1_000_000 if leg==0 else 0
+            group=json.loads(json.dumps(template[leg*4:leg*4+4]))
+            group[0]['topics'][2]=wallet; group[0]['data']='0x'+word(int(token))+word(amount)
+            group[1]['topics'][2]=wallet; group[1]['data']='0x'+word(payout)
+            group[2]['data']='0x'+word(int(token))+word(amount)
+            group[3]['topics'][2]='0x'+word(int(token)); group[3]['topics'][3]=wallet
+            group[3]['data']='0x'+word(amount)+word(payout)
+            for log in group:
+                log.update(blockHash=anchor['hash'],blockNumber=anchor['number'],transactionHash=redemption_tx,logIndex=hex(len(logs)))
+                logs.append(log)
+        return dict(transactionHash=redemption_tx,blockHash=anchor['hash'],blockNumber=anchor['number'],status='0x1',logs=logs)
     def trade(o):
         return dict(id='fill-'+o['digest'][2:18],taker_order_id='0x'+'77'*32,asset_id=o['token'],side='SELL',
             size='1',price='0.40',status='TRADE_STATUS_MINED',match_time=str(o.get('match_time',start+100)),owner='other-owner',
@@ -144,6 +170,14 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             path=urlsplit(self.path)
             if path.path.startswith('/markets/slug/btc-updown-5m-') and a.cycle:
                 self.send(metadata(int(path.path.rsplit('-',1)[1]))); return
+            if path.path=='/v2/resolutions' and a.cycle:
+                condition=parse_qs(path.query)['condition'][0]
+                data=[]
+                if a.redemption and condition==cycle_condition(start) and time.time()>=start+300:
+                    data=[dict(condition_id=condition,status='resolved',payouts=[1_000_000,0],
+                        resolved_at=datetime.fromtimestamp(start+300,timezone.utc).isoformat().replace('+00:00','Z'),
+                        resolved_block=102,transaction_hash='0x'+'79'*32,log_index='1',market_type='BINARY',resolution_source='reported')]
+                self.send(dict(data=data)); return
             if path.path=='/time':
                 if delay_clock:
                     clock_entered.set()
@@ -181,7 +215,11 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             req=json.loads(body); method,params=req['method'],req['params']
             if method=='eth_chainId': result='0x89'
             elif method=='eth_getTransactionReceipt':
-                result=next(receipt(o) for o in orders.values() if o['filled'] and receipt(o)['transactionHash']==params[0]) if receipt_ready else None
+                if params[0]==redemption_tx:
+                    counts['redemption_reads']=counts.get('redemption_reads',0)+1
+                    result=redemption_receipt() if redemption_ready else None
+                else:
+                    result=next(receipt(o) for o in orders.values() if o['filled'] and receipt(o)['transactionHash']==params[0]) if receipt_ready else None
                 counts['receipts']+=1
             elif method=='eth_getBlockByNumber':
                 height=(101 if receipt_ready and sum(o['filled'] for o in orders.values())==2 else 99) if params[0]=='finalized' else int(params[0],16)
@@ -196,7 +234,8 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
                 assert selector in ('70a08231','00fdd58e','dd62ed3e','e985e9c5') and data[10:74]==f['maker'][2:].rjust(64,'0')
                 assert params[0]['to']==(pusd if selector in ('70a08231','dd62ed3e') else positions)
                 filled=min(2,max(0,height-99))
-                result='0x'+word({'70a08231':sample['cash']-402_000*filled,'dd62ed3e':5_000_000,'e985e9c5':1,'00fdd58e':1_000_000 if str(int(data[-64:],16)) in tokens[:filled] else 0}[selector])
+                redeemed=redemption_ready and height>=redemption_height
+                result='0x'+word({'70a08231':sample['cash']-402_000*filled+(1_000_000 if redeemed else 0),'dd62ed3e':5_000_000,'e985e9c5':1,'00fdd58e':1_000_000 if not redeemed and str(int(data[-64:],16)) in tokens[:filled] else 0}[selector])
             self.send(dict(jsonrpc='2.0',id=req['id'],result=result))
     class Server(ThreadingHTTPServer):
         def server_bind(self):
@@ -205,7 +244,7 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         proc=subprocess.run([str(binary),*map(str,args)],env=env,text=True,capture_output=True,timeout=60 if (a.cycle or a.history) and args[0] in ('info','auto-resimulate','sync-trades') else 20)
         assert not errors and not ws.errors,(errors,ws.errors)
         if refuse:
-            assert proc.returncode!=0 and refuse in proc.stderr,(proc.stdout,proc.stderr)
+            assert proc.returncode!=0 and refuse in proc.stdout+proc.stderr,(proc.stdout,proc.stderr)
             return
         assert proc.returncode==0,(args,proc.stdout,proc.stderr)
         return json.loads(proc.stdout)
@@ -239,7 +278,9 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         processes.append(proc)
         with selectors.DefaultSelector() as ready:
             ready.register(proc.stdout,selectors.EVENT_READ)
-            assert ready.select(60 if a.history else 10),'service ready deadline'
+            # A whole-cycle journal uses the existing 60-second recovery bound,
+            # as do offline INFO/resimulation, rather than the tiny-seed bound.
+            assert ready.select(60 if a.history or a.cycle else 10),'service ready deadline'
         line=proc.stdout.readline(); assert line,proc.stderr.read()
         assert json.loads(line)['runtime']['session']==session
         ready_seconds.append(round(time.monotonic()-starting,3))
@@ -374,6 +415,8 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             before_kill=wait(lambda s: counts['post']==6)
             a.output.with_suffix('.before-kill.json').write_text(json.dumps(dict(counts=counts,state=before_kill),indent=2))
             process.kill(); assert process.wait(5)==-9
+            if a.redemption:
+                assert invoke(a.legacy_binary.resolve(),'info',work/'account')==run('info'), 'pre-redemption reader compatibility'
             before_posts=counts['post']; session=2; cancel_confirmed=False; process=start_service()
             state=wait(lambda s: s['strategy_stream']['startup_queries_remaining']==0 and counts['delete']==6)
             assert counts['post']==before_posts and state['runtime']['paused'] and state['automation']['paused']
@@ -398,22 +441,67 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
             if a.cycle:
                 print(json.dumps(dict(waiting_for_rollover_seconds=round(start+300-time.time(),2),counts=counts)),flush=True)
                 wait(lambda s: time.time()>=start+300 and all(b['binding']['market']!=1 for b in s['strategy_stream']['recorded_sources']['books']),timeout=310)
+                if a.redemption:
+                    state=wait(lambda s: len(s.get('redemption_work',[]))==1,timeout=30)
+                    exported=[]
+                    def export_ready(_):
+                        global exported
+                        exported=invoke(ctl,'redeem-requests',work/'ctl.sock')['data']['requests']
+                        return len(exported)==1
+                    # Recorded work can outlive a temporary pending scan. Export
+                    # has its own stricter current-balance/account readiness gate.
+                    state=wait(export_ready,timeout=30)
+                    assert len(exported)==1 and exported[0]['request']['market']==1
+                    redemption_key=exported[0]['request_id']; before_cash=state['cash_micros']
+                    # Session is checked on the actual local control protocol.
+                    invoke(ctl,'redeem-result',work/'ctl.sock',session-1,'stale-result',redemption_key,redemption_tx,'fixture-approved',refuse='stale-session')
+                    command('redeem-result',redemption_key,redemption_tx,'fixture-approved')
+                    command('redeem-result',redemption_key,redemption_tx,'fixture-approved')
+                    invoke(ctl,'redeem-result',work/'ctl.sock',session,'changed-result',redemption_key,'0x'+'76'*32,'fixture-approved',refuse='redemption-result-rejected')
+                    state=wait(lambda s: s['maintenance']['redemption_faults'] and counts.get('redemption_reads',0)>=2)
+                    assert state['cash_micros']==before_cash and state['redemption_work'][0]['status']=='receipt_pending'
+                    assert not invoke(ctl,'redeem-requests',work/'ctl.sock')['data']['requests']
+                    process.kill(); assert process.wait(5)==-9
+                    # A new source session must bootstrap this window's opening
+                    # TWAP; the old connection's observations were discarded.
+                    ws.start_s=start+300
+                    session+=1; process=start_service()
+                    state=wait(lambda s: s['maintenance']['redemption_faults'])
+                    assert state['redemption_work'][0]['request_id']==redemption_key and state['cash_micros']==before_cash
+                    assert not invoke(ctl,'redeem-requests',work/'ctl.sock')['data']['requests']
+                    assert counts['post']==8 and state['runtime']['paused']
+                    redemption_height=102+(int(time.time())-settled_at)//2
+                    while int(time.time())<int(block(redemption_height)['timestamp'],16): time.sleep(.05)
+                    redemption_ready=True
+                    state=wait(lambda s: s['cash_micros']==final_cash and s['redemption_work'][0]['status']=='confirmed',timeout=30)
+                    assert len(state['redemptions'])==1 and all(v['inventory_micros']==0 for v in state['instruments'])
+                    # A balance read may see the external transaction before the
+                    # receipt lane. Resume any discrepancy latch explicitly.
+                    wait(lambda s: all(v['balances']['healthy_reads']>=2 for v in s['instruments']))
+                    state=info()
+                    for asset in state['instruments']:
+                        if asset['balances']['gate']=='Paused': command('resume-balances','fixture-reconciled',asset['token'])
+                    wait(lambda s: all(v['authorizations']['gate']=='Checked' for v in s['instruments']))
+                    redemption_report=dict(request_id=redemption_key,reported_transaction=redemption_tx,credit_micros=1_000_000,
+                        result_retried=True,stale_session_refused=True,changed_transaction_refused=True,
+                        pending_survived_sigkill=True,no_pending_reexport=True,receipt_unavailable_did_not_credit=True,
+                        pre_work_reader_compatible=True,verified_conversion_exactly_once=True)
                 command('resume','fixture-next-window')
                 state=wait(lambda s: counts['post']>=10,timeout=30)
-                assert counts['post']==10 and counts['sdk']==10 and state['cash_micros']==9_196_000
+                assert counts['post']==10 and counts['sdk']==10 and state['cash_micros']==final_cash
                 assert {o['token'] for o in list(orders.values())[-2:]}==set(cycle_tokens(start+300))
                 assert all(int(o['request']['order']['expiration'])==start+660 for o in list(orders.values())[-2:])
                 assert max(o['id'] for o in state['orders'])>8
                 before_cancel=counts['delete']
                 command('pause','check next-window holds'); wait(lambda s: counts['delete']==before_cancel+2)
-                state=info(); pending_pair(state,9_196_000)
+                state=info(); pending_pair(state,final_cash)
                 wait(lambda s: sum(o['held'] for o in s['orders'])==816_384)
                 cancel_confirmed=True; wait(lambda s: all(o['held']==0 for o in s['orders']))
         command('cancel-all'); wait(lambda s: not s['runtime']['cancel_all'])
         command('shutdown','fixture complete')
         shutdown_output,shutdown_error=process.communicate(timeout=5)
         assert process.returncode==0,shutdown_error
-        assert json.loads(shutdown_output)['cash_micros']==9_196_000
+        assert json.loads(shutdown_output)['cash_micros']==final_cash
         if a.history:
             synced=run('sync-trades',historical_id,clob,providers)
             assert synced['cash_micros']==9_196_000 and synced['cash_fees_micros']==4000
@@ -426,17 +514,27 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-service-') as directory:
         final=run('info')
         key.unlink(); api.unlink(); reference_key.unlink(); clob.unlink()
         before=[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
-        invoke(a.legacy_binary.resolve(),'info',work/'account',refuse='Json')
+        invoke(a.legacy_binary.resolve(),'info',work/'account',refuse='automation cycle discovery only' if a.redemption else 'Json')
         assert run('auto-resimulate')==final
         assert before==[p.read_bytes() for p in sorted((work/'account').glob('*.pmj'))]
         assert all(secret.encode() not in b for b in before for secret in ws.secrets.values())
         report=dict(engine_sha256=hashlib.sha256(a.binary.read_bytes()).hexdigest(),counts=counts,
-            continuous_authenticated_service=True,history_capacity_scenario=a.history,history=history_report,ready_seconds=ready_seconds,automatic_cycle=a.cycle,real_window_rollover=a.cycle,metadata_checked=a.cycle,shared_hold_micros=816_384,cash_micros=final['cash_micros'],cash_fees_micros=4000,
+            continuous_authenticated_service=True,history_capacity_scenario=a.history,history=history_report,redemption=redemption_report,ready_seconds=ready_seconds,automatic_cycle=a.cycle,real_window_rollover=a.cycle,metadata_checked=a.cycle,shared_hold_micros=816_384,cash_micros=final['cash_micros'],cash_fees_micros=4000,
             inventories=[v['inventory_micros'] for v in final['instruments']],
             disconnect_before_prepared=not a.history,disconnect_cancels=not a.history,reconnect_resnapshots=not a.history,pause_holds_until_evidence=not a.history,
             restart_paused_without_resend=True,startup_extra_hold_micros=startup_extra_hold,offline_resimulation=True,old_reader_refused=True,
             reference_secrets_absent_from_journal=True,production_placement_qualified=final['live_placement_qualified'])
         a.output.parent.mkdir(parents=True,exist_ok=True); a.output.write_text(json.dumps(report,indent=2)+'\n'); print(json.dumps(report))
+    except BaseException as exc:
+        failure=dict(error=repr(exc),counts=counts)
+        try: failure['state']=info()
+        except BaseException as read_error: failure['state_error']=repr(read_error)
+        a.output.parent.mkdir(parents=True,exist_ok=True)
+        a.output.with_suffix('.failure.json').write_text(json.dumps(failure,indent=2)+'\n')
+        if a.retain_account and (work/'account').exists():
+            failed=a.retain_account.with_name(a.retain_account.name+'-failed')
+            if not failed.exists(): shutil.copytree(work/'account',failed)
+        raise
     finally:
         clock_release.set()
         for process in processes:

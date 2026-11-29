@@ -1,0 +1,7 @@
+{"waiting_for_maker_window_seconds": 80.54}
+{"waiting_for_rollover_seconds": 284.95, "counts": {"post": 8, "get": 39, "delete": 7, "receipts": 4, "sdk": 8, "pages": 110}}
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 445, in <module>
+    assert len(exported)==1 and exported[0]['request']['market']==1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

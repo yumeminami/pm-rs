@@ -1,0 +1,23 @@
+   Compiling pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error[E0277]: `read_worker::Job` doesn't implement `Debug`
+  --> crates/pm-engine/src/maintenance_redemption_tests.rs:55:5
+   |
+55 | /     assert_eq!(
+56 | |         job,
+57 | |         Job::Redemption {
+58 | |             key,
+...  |
+61 | |     );
+   | |_____^ unsatisfied trait bound
+   |
+help: the trait `Debug` is not implemented for `read_worker::Job`
+  --> crates/pm-engine/src/read_worker.rs:24:1
+   |
+24 | pub enum Job {
+   | ^^^^^^^^^^^^
+   = note: add `#[derive(Debug)]` to `read_worker::Job` or manually `impl Debug for read_worker::Job`
+   = note: this error originates in the macro `assert_eq` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `pm-engine` (lib test) due to 2 previous errors

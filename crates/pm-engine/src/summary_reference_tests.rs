@@ -60,6 +60,16 @@ impl Account {
             fields.insert("runtime".into(), serde_json::to_value(runtime)?);
             fields.insert("service_active".into(), serde_json::json!(false));
         }
+        #[cfg(feature = "auto-strategy")]
+        if !self.redemption_work.is_empty() {
+            summary
+                .as_object_mut()
+                .ok_or(Error::Invalid("summary object"))?
+                .insert(
+                    "redemption_work".into(),
+                    serde_json::to_value(self.redemption_work_view())?,
+                );
+        }
         if !self.redemptions.is_empty() {
             summary
                 .as_object_mut()

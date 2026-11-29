@@ -1,0 +1,41 @@
+   Compiling pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.59s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-9f97fe5fb7c58b5c)
+
+running 7 tests
+test engine::tests::redemptions::generate_redemption_seed ... ignored, independent process fixture supplies directory and loopback providers
+test engine::automation_commands::tests::redemption_tests::durable_requests_require_resolution_whole_fresh_balances_and_session_reads ... FAILED
+test engine::automation_commands::tests::redemption_tests::forged_request_and_conflicting_public_resolution_never_create_spendable_cash ... FAILED
+test engine::automation_commands::tests::redemption_tests::result_is_not_money_and_verified_conversion_restores_next_market_cash ... FAILED
+test engine::tests::redemptions::unsettled_orders_wrong_providers_and_partial_conversion_are_held ... ok
+test engine::tests::redemptions::changed_proof_and_forged_decision_cannot_publish ... ok
+test engine::tests::redemptions::redemption_reuses_cash_after_fresh_balances_and_replays_exactly ... ok
+
+failures:
+
+---- engine::automation_commands::tests::redemption_tests::durable_requests_require_resolution_whole_fresh_balances_and_session_reads stdout ----
+
+thread 'engine::automation_commands::tests::redemption_tests::durable_requests_require_resolution_whole_fresh_balances_and_session_reads' (30311518) panicked at crates/pm-engine/src/redemption_tests.rs:56:37:
+called `Result::unwrap()` on an `Err` value: Invalid("unplanned strategy Prepared")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- engine::automation_commands::tests::redemption_tests::forged_request_and_conflicting_public_resolution_never_create_spendable_cash stdout ----
+
+thread 'engine::automation_commands::tests::redemption_tests::forged_request_and_conflicting_public_resolution_never_create_spendable_cash' (30311519) panicked at crates/pm-engine/src/redemption_tests.rs:56:37:
+called `Result::unwrap()` on an `Err` value: Invalid("unplanned strategy Prepared")
+
+---- engine::automation_commands::tests::redemption_tests::result_is_not_money_and_verified_conversion_restores_next_market_cash stdout ----
+
+thread 'engine::automation_commands::tests::redemption_tests::result_is_not_money_and_verified_conversion_restores_next_market_cash' (30311520) panicked at crates/pm-engine/src/redemption_tests.rs:56:37:
+called `Result::unwrap()` on an `Err` value: Invalid("unplanned strategy Prepared")
+
+
+failures:
+    engine::automation_commands::tests::redemption_tests::durable_requests_require_resolution_whole_fresh_balances_and_session_reads
+    engine::automation_commands::tests::redemption_tests::forged_request_and_conflicting_public_resolution_never_create_spendable_cash
+    engine::automation_commands::tests::redemption_tests::result_is_not_money_and_verified_conversion_restores_next_market_cash
+
+test result: FAILED. 3 passed; 3 failed; 1 ignored; 0 measured; 201 filtered out; finished in 0.74s
+
+error: test failed, to rerun pass `-p pm-engine --lib`

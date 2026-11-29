@@ -81,6 +81,11 @@ loopback RPC acquisition; test Debug and Release. No live sends are necessary.
 
 ## Operator interface
 
+Automatic cycle accounts also support a running-service
+[request/result workflow](AUTOMATION_REDEMPTION.md#operator-workflow). Once an
+outbox request exists, its transaction must be reported against that request
+before either receipt import path can account for the affected positions.
+
 After an external tool has completed a supported redemption, stop the service
 and import its transaction hash using the already-bound balance providers:
 

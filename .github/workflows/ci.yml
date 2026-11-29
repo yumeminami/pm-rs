@@ -17,6 +17,31 @@ permissions:
   contents: read
 
 jobs:
+  redemption-work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Prepare offline signature oracle
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pm-redemption-sdk"
+          "$RUNNER_TEMP/pm-redemption-sdk/bin/pip" install polymarket-client==0.20.1 eth-account==0.13.7 eth-abi==5.2.0 eth-utils==5.3.1
+      - name: Freeze pre-request reader
+        run: |
+          mkdir "$RUNNER_TEMP/pm-redemption-legacy"
+          git archive e839bf8c76c79be5e69c86ea1b2cfb7815dac968 | tar -x -C "$RUNNER_TEMP/pm-redemption-legacy"
+          cd "$RUNNER_TEMP/pm-redemption-legacy"
+          CARGO_TARGET_DIR="$RUNNER_TEMP/pm-redemption-legacy-target" cargo build --release -p pm-engine --features auto-strategy --locked
+      - name: Request and result recovery through actual control and RPC protocols
+        env:
+          PM_REDEMPTION_WORK_LEGACY_ENGINE: ${{ runner.temp }}/pm-redemption-legacy-target/release/pm-engine
+          PM_AUTO_SDK_PYTHON: ${{ runner.temp }}/pm-redemption-sdk/bin/python
+          PM_REDEMPTION_WORK_EVIDENCE_DIR: ${{ runner.temp }}/pm-redemption-work-evidence
+        run: bash scripts/ci_redemption_work.sh
   authenticated-executions:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -55,6 +55,7 @@ struct CycleFeed {
     last: Instant,
     last_clock: Instant,
     cursor: usize,
+    resolution_cursor: usize,
 }
 fn sources(account: &Account) -> Result<&Sources> {
     account
@@ -110,6 +111,7 @@ impl Feed {
                 last: Instant::now(),
                 last_clock: Instant::now(),
                 cursor: 0,
+                resolution_cursor: 0,
             })
         } else {
             None
@@ -212,27 +214,29 @@ impl Feed {
             cycle.last_clock = Instant::now();
         }
         if !cycle.worker.pending && cycle.last.elapsed() >= Duration::from_secs(2) {
-            let policy = &engine
+            let state = &engine
                 .account
                 .automation
                 .as_ref()
                 .and_then(|s| s.cycle.as_ref())
-                .ok_or(Error::Invalid("automation cycle state"))?
-                .policy;
-            let requests = policy.discovery(self.clock.now()?)?;
+                .ok_or(Error::Invalid("automation cycle state"))?;
+            let requests = state.requests(self.clock.now()?, cycle.resolution_cursor)?;
             let index = cycle
                 .cursor
                 .checked_rem(requests.len())
                 .ok_or(Error::Invalid("automation discovery schedule"))?;
-            cycle.worker.submit(
-                requests
-                    .get(index)
-                    .ok_or(Error::Invalid("automation discovery index"))?
-                    .clone(),
-            )?;
+            let request = requests
+                .get(index)
+                .ok_or(Error::Invalid("automation discovery index"))?
+                .clone();
+            if matches!(request, pm_feeds::LifecycleRequest::Resolve { .. }) {
+                cycle.resolution_cursor = cycle.resolution_cursor.wrapping_add(1);
+            }
+            cycle.worker.submit(request)?;
             cycle.cursor = index.saturating_add(1);
             cycle.last = Instant::now();
         }
+        changed |= engine.request_redemption(transport::timestamp()?)?;
         let wanted = engine
             .account
             .automation

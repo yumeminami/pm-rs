@@ -1,0 +1,13 @@
+{
+  "error": "AssertionError('service ready deadline')",
+  "counts": {
+    "post": 8,
+    "get": 39,
+    "delete": 7,
+    "receipts": 6,
+    "sdk": 8,
+    "pages": 1933,
+    "redemption_reads": 2
+  },
+  "state_error": "AssertionError((('info', PosixPath('/var/folders/0k/znj46z_x1dldvq6wg96mp4_40000gn/T/pm-auto-service-t6n6l3m7/ctl.sock')), '', 'Connection refused (os error 61)\\n'))"
+}

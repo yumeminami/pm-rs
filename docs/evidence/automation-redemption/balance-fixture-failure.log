@@ -1,0 +1,29 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.25s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-9f97fe5fb7c58b5c)
+
+running 3 tests
+
+thread 'engine::automation_commands::tests::redemption_tests::forged_request_and_conflicting_public_resolution_never_create_spendable_cash' (30316340) panicked at crates/pm-engine/src/automation_redemption_tests.rs:331:61:
+called `Result::unwrap()` on an `Err` value: Invalid("redemption balance not fresh or whole")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test engine::automation_commands::tests::redemption_tests::forged_request_and_conflicting_public_resolution_never_create_spendable_cash ... FAILED
+
+thread 'engine::automation_commands::tests::redemption_tests::durable_requests_require_resolution_whole_fresh_balances_and_session_reads' (30316339) panicked at crates/pm-engine/src/automation_redemption_tests.rs:185:5:
+assertion failed: e.request_redemption(1201).unwrap()
+
+thread 'engine::automation_commands::tests::redemption_tests::result_is_not_money_and_verified_conversion_restores_next_market_cash' (30316341) panicked at crates/pm-engine/src/automation_redemption_tests.rs:161:5:
+assertion failed: e.request_redemption(1201).unwrap()
+test engine::automation_commands::tests::redemption_tests::durable_requests_require_resolution_whole_fresh_balances_and_session_reads ... FAILED
+test engine::automation_commands::tests::redemption_tests::result_is_not_money_and_verified_conversion_restores_next_market_cash ... FAILED
+
+failures:
+
+failures:
+    engine::automation_commands::tests::redemption_tests::durable_requests_require_resolution_whole_fresh_balances_and_session_reads
+    engine::automation_commands::tests::redemption_tests::forged_request_and_conflicting_public_resolution_never_create_spendable_cash
+    engine::automation_commands::tests::redemption_tests::result_is_not_money_and_verified_conversion_restores_next_market_cash
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 205 filtered out; finished in 0.52s
+
+error: test failed, to rerun pass `-p pm-engine --lib`

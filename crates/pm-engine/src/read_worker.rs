@@ -23,6 +23,11 @@ pub struct PageOrder {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Job {
     #[cfg(feature = "auto-strategy")]
+    Redemption {
+        key: [u8; 32],
+        transaction: [u8; 32],
+    },
+    #[cfg(feature = "auto-strategy")]
     AssetPage {
         wallet: [u8; 20],
         token: InstrumentId,
@@ -52,6 +57,8 @@ pub enum Job {
 impl Job {
     pub fn name(&self) -> &'static str {
         match self {
+            #[cfg(feature = "auto-strategy")]
+            Self::Redemption { .. } => "redemption_receipt",
             #[cfg(feature = "auto-strategy")]
             Self::AssetPage { .. } => "discovery",
             Self::Balances { .. } => "balances",
@@ -134,6 +141,10 @@ impl Sources {
                     .map_err(Error::Venue),
                 )
             }
+            #[cfg(feature = "auto-strategy")]
+            Job::Redemption { transaction, .. } => Outcome::Receipt(
+                pm_venue::fetch_receipt(&self.providers, *transaction).map_err(Error::Venue),
+            ),
             Job::Receipt { transaction, .. } => Outcome::Receipt(
                 pm_venue::fetch_receipt(&self.providers, *transaction).map_err(Error::Venue),
             ),

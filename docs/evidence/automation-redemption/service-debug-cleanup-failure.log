@@ -1,0 +1,8 @@
+{"waiting_for_maker_window_seconds": 195.96}
+{"waiting_for_rollover_seconds": 281.0, "counts": {"post": 8, "get": 43, "delete": 7, "receipts": 4, "sdk": 8, "pages": 99}}
+{"retained_account": "/tmp/pm-rs-redemption-final-debug-v2-account", "files": 2, "bytes": 37637354}
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 515, in <module>
+    key.unlink(); api.unlink(); reference_key.unlink(); clob.unlink()
+    ^^^^^^^^^^
+AttributeError: 'str' object has no attribute 'unlink'

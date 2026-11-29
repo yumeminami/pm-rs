@@ -48,6 +48,11 @@ an explicit current-session `resume-balances` approval and two healthy readings.
 ## Fair work and persistence
 
 Round-robin eligible lanes: balances, authorizations, trade pages, receipts.
+The `auto-strategy` build adds a fifth lane for reported external redemption
+transactions, using the same receipt interval and eight-second budget. Pending
+transactions rotate by stable request ID. A failed read leaves work pending and
+visible in `maintenance.redemption_faults`; it cannot create a replacement request
+or cash. See [the outbox contract](AUTOMATION_REDEMPTION.md).
 Each has explicit intervals; page scans and receipt candidates rotate across
 orders/transactions. Resume a persisted unfinished cursor, revisit completed
 scans periodically, cap each scan pass at 16 pages and retain existing 4096-trade

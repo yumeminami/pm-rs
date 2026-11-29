@@ -31,6 +31,8 @@ pub enum Input {
 }
 #[derive(Clone, Serialize)]
 pub struct Tracked {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<pm_feeds::Resolution>,
     pub metadata: MarketData,
     pub observed_ms: u64,
     pub session_ready: bool,
@@ -45,6 +47,25 @@ pub struct Cycle {
     pub last_fault: Option<String>,
 }
 impl Cycle {
+    pub fn requests(&self, now: u64, resolution_cursor: usize) -> Result<Vec<LifecycleRequest>> {
+        let mut requests = self.policy.discovery(now)?;
+        // At most four active/next discovery requests and one rotating old
+        // resolution. A growing unresolved backlog cannot stretch the nominal
+        // discovery cadence past the 30-second metadata freshness boundary.
+        let unresolved = || {
+            self.markets
+                .values()
+                .filter(|m| m.resolution.is_none() && m.metadata.end_ns / 1_000_000 <= now)
+        };
+        if let Some(index) = resolution_cursor.checked_rem(unresolved().count()) {
+            if let Some(market) = unresolved().nth(index) {
+                requests.push(LifecycleRequest::Resolve {
+                    condition: market.metadata.condition,
+                });
+            }
+        }
+        Ok(requests)
+    }
     pub fn ready(&self, id: u64, now: u64) -> bool {
         !self.halted
             && self.markets.get(&id).is_some_and(|m| {
@@ -166,10 +187,6 @@ impl Account {
             return Err(Error::Invalid("automation cycle input"));
         };
         reply.validate()?;
-        require(
-            matches!(reply.request, LifecycleRequest::Discover { .. }),
-            "automation cycle discovery only",
-        )?;
         let mut cycle = self
             .automation_mut()?
             .cycle
@@ -180,15 +197,12 @@ impl Account {
         let result = self.observe_cycle(&mut cycle, reply, *received_ms, *age_ms);
         cycle.last_fault = result.as_ref().err().map(ToString::to_string);
         if let Err(error) = result {
-            if let LifecycleRequest::Discover { slug } = &reply.request {
-                for m in cycle
-                    .markets
-                    .values_mut()
-                    .filter(|m| m.metadata.slug == *slug)
-                {
-                    m.session_ready = false;
-                    m.fault = Some(error.to_string());
-                }
+            for m in cycle.markets.values_mut().filter(|m| match &reply.request {
+                LifecycleRequest::Discover { slug } => m.metadata.slug == *slug,
+                LifecycleRequest::Resolve { condition } => m.metadata.condition == *condition,
+            }) {
+                m.session_ready = false;
+                m.fault = Some(error.to_string());
             }
         }
         self.automation_mut()?.cycle = Some(cycle);
@@ -213,6 +227,44 @@ impl Account {
             reply.status == 200 && reply.fault.is_none(),
             "automation discovery HTTP fault",
         )?;
+        if let LifecycleRequest::Resolve { condition } = &reply.request {
+            let market = cycle
+                .markets
+                .values_mut()
+                .find(|m| m.metadata.condition == *condition)
+                .ok_or(Error::Invalid("automation unbound resolution"))?;
+            require(
+                market.metadata.end_ns / 1_000_000 <= received,
+                "automation early resolution",
+            )?;
+            let resolution = cycle
+                .policy
+                .resolution(reply.body.as_bytes(), &market.metadata)?;
+            if let Some(old) = &market.resolution {
+                if resolution
+                    .as_ref()
+                    .is_none_or(|r| r.payouts_micros != old.payouts_micros)
+                {
+                    cycle.halted = true;
+                    return Err(Error::Invalid("automation conflicting resolution"));
+                }
+            }
+            if let Some(resolution) = resolution {
+                require(
+                    resolution.at_ns >= market.metadata.end_ns
+                        && received
+                            .checked_mul(1_000_000)
+                            .is_some_and(|n| resolution.at_ns <= n),
+                    "automation resolution causality",
+                )?;
+                if market.resolution.is_none() {
+                    market.resolution = Some(resolution);
+                }
+                market.closed_seen = true;
+            }
+            market.fault = None;
+            return Ok(());
+        }
         require(
             cycle.policy.discovery(received)?.contains(&reply.request)
                 && cycle.policy.discovery(state.now)?.contains(&reply.request),
@@ -317,9 +369,14 @@ impl Account {
                 .markets
                 .get(&market.id)
                 .is_some_and(|old| old.closed_seen);
+        let resolution = cycle
+            .markets
+            .get(&market.id)
+            .and_then(|m| m.resolution.clone());
         cycle.markets.insert(
             market.id,
             Tracked {
+                resolution,
                 metadata: data,
                 observed_ms: received,
                 session_ready: true,

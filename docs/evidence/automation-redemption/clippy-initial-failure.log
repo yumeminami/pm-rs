@@ -1,0 +1,34 @@
+    Checking pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+    Checking pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+    Checking pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error: `panic` should not be present in production code
+   --> crates/pm-engine/src/automation_redemption_tests.rs:404:18
+    |
+404 |         other => panic!("unknown fixture operation {other}"),
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#panic
+    = note: requested on the command line with `-D clippy::panic`
+
+error: indexing may panic
+  --> crates/pm-engine/src/maintenance_redemption_tests.rs:91:9
+   |
+91 |         engine.account.redemption_exports(1202)["requests"],
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: consider using `.get(n)` or `.get_mut(n)` instead
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+   = note: requested on the command line with `-D clippy::indexing-slicing`
+
+error: manual implementation of `.is_multiple_of()`
+   --> crates/pm-engine/src/redemption_tests.rs:102:22
+    |
+102 |     let matched = if size % 1_000_000 == 0 {
+    |                      ^^^^^^^^^^^^^^^^^^^^^ help: replace with: `size.is_multiple_of(1_000_000)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#manual_is_multiple_of
+    = note: `-D clippy::manual-is-multiple-of` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::manual_is_multiple_of)]`
+
+error: could not compile `pm-engine` (lib test) due to 3 previous errors

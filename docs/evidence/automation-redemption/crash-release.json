@@ -1,0 +1,77 @@
+{
+  "status": "passed",
+  "binary_sha256": "8a9cea42d9e0d4ddd6270a2afa96be4422271ff4ee9a63726e341df0b432f2b1",
+  "tests_sha256": "81451cbb3042380c915451f6be9b7bf429e49602ab34f6cb8735432f618c4ae8",
+  "legacy_sha256": "98bb3da24bca3de8ef110009375a7b5590e2c3753dccc309f915ff9a8fed60f2",
+  "real_sigkill": true,
+  "submitted_transactions": 0,
+  "cases": [
+    {
+      "operation": "request",
+      "killed": "before-commit",
+      "recovered_cash_micros": 6796000,
+      "completed_cash_micros": 6796000,
+      "repeat_no_append": true,
+      "offline_replay_exact": true,
+      "legacy_refused": true,
+      "legacy_error": "Invalid(\"automation cycle discovery only\")",
+      "journal_sha256": "00435f05f3601db28e1c0323ce01b48d6c80444150c9af9ca334448076bf30f7"
+    },
+    {
+      "operation": "request",
+      "killed": "after-commit",
+      "recovered_cash_micros": 6796000,
+      "completed_cash_micros": 6796000,
+      "repeat_no_append": true,
+      "offline_replay_exact": true,
+      "legacy_refused": true,
+      "legacy_error": "Invalid(\"automation cycle discovery only\")",
+      "journal_sha256": "00435f05f3601db28e1c0323ce01b48d6c80444150c9af9ca334448076bf30f7"
+    },
+    {
+      "operation": "result",
+      "killed": "before-commit",
+      "recovered_cash_micros": 6796000,
+      "completed_cash_micros": 6796000,
+      "repeat_no_append": true,
+      "offline_replay_exact": true,
+      "legacy_refused": true,
+      "legacy_error": "Invalid(\"automation cycle discovery only\")",
+      "journal_sha256": "99918396d2d7f5c0579b7d8263879e317e9a60057d32102a25e03761373c5adf"
+    },
+    {
+      "operation": "result",
+      "killed": "after-commit",
+      "recovered_cash_micros": 6796000,
+      "completed_cash_micros": 6796000,
+      "repeat_no_append": true,
+      "offline_replay_exact": true,
+      "legacy_refused": true,
+      "legacy_error": "Invalid(\"automation cycle discovery only\")",
+      "journal_sha256": "99918396d2d7f5c0579b7d8263879e317e9a60057d32102a25e03761373c5adf"
+    },
+    {
+      "operation": "money",
+      "killed": "before-commit",
+      "recovered_cash_micros": 6796000,
+      "completed_cash_micros": 10462666,
+      "repeat_no_append": true,
+      "offline_replay_exact": true,
+      "legacy_refused": true,
+      "legacy_error": "Invalid(\"automation cycle discovery only\")",
+      "journal_sha256": "00b7d95a1c17bfce32ae9eba71973fc2f8e1b7583d99759177efd70dc1726ea6"
+    },
+    {
+      "operation": "money",
+      "killed": "after-commit",
+      "recovered_cash_micros": 10462666,
+      "completed_cash_micros": 10462666,
+      "repeat_no_append": true,
+      "offline_replay_exact": true,
+      "legacy_refused": true,
+      "legacy_error": "Invalid(\"automation cycle discovery only\")",
+      "journal_sha256": "00b7d95a1c17bfce32ae9eba71973fc2f8e1b7583d99759177efd70dc1726ea6"
+    }
+  ],
+  "pre_work_reader_compatible": true
+}

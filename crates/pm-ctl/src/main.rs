@@ -63,6 +63,7 @@ fn run(args: &[String]) -> Result<bool> {
     }
     let (path, session, request_id, action) = match args.as_slice() {
         ["info", path] => (*path, 0, format!("info-{}", std::process::id()), Action::Info),
+        ["redeem-requests", path] => (*path, 0, format!("redeem-{}", std::process::id()), Action::RedeemRequests),
         ["paired-parameters", path] => (*path, 0, format!("params-{}", std::process::id()), Action::PairedParameters),
         [command, path, session, id, tail @ ..] => {
             let action = match (*command, tail) {
@@ -73,6 +74,9 @@ fn run(args: &[String]) -> Result<bool> {
                 ("shutdown", [reason]) => Action::Shutdown { reason: (*reason).into() },
                 ("cancel", [order]) => Action::Cancel { id: order.parse()? },
                 ("cancel-all", []) => Action::CancelAll,
+                ("redeem-result", [redemption, transaction, approval]) => Action::RedeemResult {
+                    redemption: (*redemption).into(), transaction: (*transaction).into(), approval: (*approval).into(),
+                },
                 ("paper-resolve", [payout, reference]) => Action::PaperResolve { payout_pips: payout.parse()?, reference: (*reference).into() },
                 ("paired-configure", [expected, file]) => {
                     let mut bytes = Vec::new();

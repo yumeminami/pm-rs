@@ -28,6 +28,12 @@ pub struct Request {
 #[serde(tag = "command", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Action {
     Info,
+    RedeemRequests,
+    RedeemResult {
+        redemption: String,
+        transaction: String,
+        approval: String,
+    },
     PairedParameters,
     PairedConfigure {
         expected: String,
@@ -147,7 +153,19 @@ impl Request {
         self.version == 1
             && valid_id(&self.request_id)
             && match &self.action {
-                Action::Info | Action::PairedParameters => true,
+                Action::Info | Action::PairedParameters | Action::RedeemRequests => true,
+                Action::RedeemResult {
+                    redemption,
+                    transaction,
+                    approval,
+                } => {
+                    self.session > 0
+                        && valid_sha256(redemption)
+                        && valid_id(approval)
+                        && transaction
+                            .strip_prefix("0x")
+                            .is_some_and(|s| valid_sha256(s) && s.bytes().any(|b| b != b'0'))
+                }
                 Action::PairedConfigure { expected, document } => {
                     self.session > 0
                         && valid_sha256(expected)
@@ -175,6 +193,34 @@ impl Request {
                 Action::Cancel { id } => self.session > 0 && *id > 0,
                 Action::Place { .. } | Action::CancelAll => self.session > 0,
             }
+    }
+}
+#[test]
+fn redemption_result_requires_session_canonical_identity_and_approval() {
+    let mut request = Request {
+        version: 1,
+        session: 0,
+        request_id: "redemption".into(),
+        action: Action::RedeemRequests,
+    };
+    assert!(request.validate());
+    let result = |redemption: String, transaction: String, approval: &str| Action::RedeemResult {
+        redemption,
+        transaction,
+        approval: approval.into(),
+    };
+    request.action = result("ab".repeat(32), format!("0x{}", "cd".repeat(32)), "OPS-17");
+    assert!(!request.validate());
+    request.session = 1;
+    assert!(request.validate());
+    for (key, tx, approval) in [
+        ("ab".repeat(31), format!("0x{}", "cd".repeat(32)), "OPS-17"),
+        ("ab".repeat(32), format!("0x{}", "CD".repeat(32)), "OPS-17"),
+        ("ab".repeat(32), format!("0x{}", "00".repeat(32)), "OPS-17"),
+        ("ab".repeat(32), format!("0x{}", "cd".repeat(32)), " "),
+    ] {
+        request.action = result(key, tx, approval);
+        assert!(!request.validate());
     }
 }
 fn invalid(text: &'static str) -> io::Error {

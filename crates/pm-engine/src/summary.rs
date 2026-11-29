@@ -56,6 +56,9 @@ struct Summary<O> {
     placement_hold: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     portfolio_qualified: Option<bool>,
+    #[cfg(feature = "auto-strategy")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    redemption_work: Vec<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     redemptions: Vec<crate::redemptions::View>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -154,6 +157,8 @@ impl Account {
             )
         };
         let mut summary = Summary {
+            #[cfg(feature = "auto-strategy")]
+            redemption_work: self.redemption_work_view(),
             redemptions: self
                 .redemptions
                 .iter()

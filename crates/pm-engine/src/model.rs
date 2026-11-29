@@ -214,6 +214,10 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
 
 pub struct Account {
     #[cfg(feature = "auto-strategy")]
+    pub redemption_work: BTreeMap<u64, crate::redemption_work::Work>,
+    #[cfg(feature = "auto-strategy")]
+    pub redemption_balances: std::collections::BTreeSet<InstrumentId>,
+    #[cfg(feature = "auto-strategy")]
     pub history: Option<crate::history::State>,
     #[cfg(feature = "auto-strategy")]
     pub automation: Option<crate::automation::State>,
@@ -319,6 +323,10 @@ impl Account {
             alarm: false,
             receipt_anchors: BTreeMap::new(),
             redemptions: Vec::new(),
+            #[cfg(feature = "auto-strategy")]
+            redemption_work: BTreeMap::new(),
+            #[cfg(feature = "auto-strategy")]
+            redemption_balances: std::collections::BTreeSet::new(),
         })
     }
     pub fn execution_ledger(&self) -> Result<SettlementLedger> {
@@ -378,6 +386,11 @@ impl Account {
     }
     pub fn reserve(&self, input: &Input) -> Result<Reservation> {
         let intent = input.intent()?;
+        #[cfg(feature = "auto-strategy")]
+        require(
+            !self.redemption_requested(intent.instrument()),
+            "redemption requested instrument",
+        )?;
         require(
             !input.post_only || self.opening.version >= 4,
             "post-only requires authenticated account",

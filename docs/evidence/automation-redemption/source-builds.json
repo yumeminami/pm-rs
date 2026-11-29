@@ -1,0 +1,21 @@
+{
+  "source_base": "e839bf8c76c79be5e69c86ea1b2cfb7815dac968",
+  "source_patch_sha256": "34f115af75a16d84dcc519aa9d0798dd4a47084bf2db6bcd9d6eade21247c1cf",
+  "patch_command": "git diff --cached --binary -- .github crates fixtures scripts",
+  "production_features": [
+    "auto-strategy"
+  ],
+  "test_features": "all-features",
+  "builds": {
+    "debug": {
+      "pm-engine": "963db96188b70d4801a9c7b27917df9dab92ebe224e0c52fb05175c05a3f281a",
+      "pm-ctl": "462e4d46ec3ed0228bdf16de59f7e096760bbdf45ee72844de61278310de7116",
+      "tests": "82d90be4a3fa409b27b127e3971a6fae889ad3d8aa96c054d8e469e509164fa6"
+    },
+    "release": {
+      "pm-engine": "8a9cea42d9e0d4ddd6270a2afa96be4422271ff4ee9a63726e341df0b432f2b1",
+      "pm-ctl": "a1e634275451a35d093b37e51651ae4da3d72e530f6a0f89e4c03407ac4e56fb",
+      "tests": "81451cbb3042380c915451f6be9b7bf429e49602ab34f6cb8735432f618c4ae8"
+    }
+  }
+}

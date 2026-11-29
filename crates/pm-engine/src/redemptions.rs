@@ -48,6 +48,8 @@ impl Account {
                 instruments: &instruments,
             },
         )?;
+        #[cfg(feature = "auto-strategy")]
+        self.check_redemption_work_receipt(&checked)?;
         for row in &checked.positions {
             let id = InstrumentId::new(row.instrument)?;
             let tracking = self

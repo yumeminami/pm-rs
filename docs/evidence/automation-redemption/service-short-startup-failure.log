@@ -1,0 +1,9 @@
+{"waiting_for_rollover_seconds": 248.28, "counts": {"post": 8, "get": 39, "delete": 7, "receipts": 4, "sdk": 8, "pages": 93}}
+Traceback (most recent call last):
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 463, in <module>
+    session+=1; process=start_service()
+                        ~~~~~~~~~~~~~^^
+  File "/Users/a32107/polymarket/pm-rs/scripts/smoke_automation_service.py", line 281, in start_service
+    assert ready.select(60 if a.history else 10),'service ready deadline'
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: service ready deadline

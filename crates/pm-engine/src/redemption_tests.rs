@@ -4,13 +4,13 @@ use crate::{authorizations::Event as Auth, instruments::Config};
 use pm_types::{InstrumentId, Micros};
 use pm_venue::{PositionLedger, ReceiptEvidence};
 
-fn fixture() -> serde_json::Value {
+pub(in crate::engine) fn fixture() -> serde_json::Value {
     serde_json::from_str(include_str!("../../../fixtures/router_redemption.json")).unwrap()
 }
 fn instrument(s: &str) -> InstrumentId {
     InstrumentId::from_decimal_str(s).unwrap()
 }
-fn balance(e: &mut Engine, at: u64, height: u64, cash: i64, shares: &[i64]) {
+pub(in crate::engine) fn balance(e: &mut Engine, at: u64, height: u64, cash: i64, shares: &[i64]) {
     let ids: Vec<_> = e.account.instrument_ids().collect();
     for (index, id) in ids.into_iter().enumerate() {
         let mut event =
@@ -21,7 +21,7 @@ fn balance(e: &mut Engine, at: u64, height: u64, cash: i64, shares: &[i64]) {
             .unwrap();
     }
 }
-fn authorize(e: &mut Engine, at: u64) {
+pub(in crate::engine) fn authorize(e: &mut Engine, at: u64) {
     let ids: Vec<_> = e.account.instrument_ids().collect();
     for id in ids {
         let context = e.account.authorization_context_for(id).unwrap();
@@ -31,7 +31,7 @@ fn authorize(e: &mut Engine, at: u64) {
             .unwrap();
     }
 }
-fn signed(e: &mut Engine, id: u64, token: &str, size: &str) -> [u8; 32] {
+pub(in crate::engine) fn signed(e: &mut Engine, id: u64, token: &str, size: &str) -> [u8; 32] {
     let input: Input = serde_json::from_value(json!({"id":id,"token":token,"side":"BUY","price":"0.44","size":size,"order_type":"GTD","expiration":2000000000,"salt":id,"timestamp_ms":1700000000000u64,"cash_fee_cap":30_000})).unwrap();
     let hold = e.account.reserve(&input).unwrap();
     let (body, hash, sig) = wire::build_for_owner(
@@ -58,7 +58,15 @@ fn signed(e: &mut Engine, id: u64, token: &str, size: &str) -> [u8; 32] {
         Some(pm_venue::RequestBinding::prepared(seq, &receipt));
     hash
 }
-fn fill(e: &mut Engine, id: u64, hash: [u8; 32], token: &str, size: u64, cash: u64, fee: u64) {
+pub(in crate::engine) fn fill(
+    e: &mut Engine,
+    id: u64,
+    hash: [u8; 32],
+    token: &str,
+    size: u64,
+    cash: u64,
+    fee: u64,
+) {
     let value: serde_json::Value =
         serde_json::from_str(include_str!("../../../fixtures/ctf_v2_receipts.json")).unwrap();
     let mut proof: ReceiptEvidence = serde_json::from_value(value["buy"].clone()).unwrap();
@@ -91,9 +99,14 @@ fn fill(e: &mut Engine, id: u64, hash: [u8; 32], token: &str, size: u64, cash: u
     }
     e.apply_receipt(id, proof).unwrap();
     let o = &e.account.execution.orders()[&id];
+    let matched = if size.is_multiple_of(1_000_000) {
+        (size / 1_000_000).to_string()
+    } else {
+        format!("{}.{:06}", size / 1_000_000, size % 1_000_000)
+    };
     let body = serde_json::to_vec(&json!({"id":format!("0x{}",hex::encode(hash)),"status":"CANCELED",
         "asset_id":o.input.token,"side":o.input.side,"price":o.input.price,"original_size":o.input.size,
-        "size_matched":o.input.size,"expiration":o.input.expiration.to_string(),"owner":o.owner_ref,
+        "size_matched":matched,"expiration":o.input.expiration.to_string(),"owner":o.owner_ref,
         "maker_address":format!("0x{}",hex::encode(o.identity.maker)),"order_type":o.input.order_type})).unwrap();
     let binding = e.account.opening.clob.as_ref().unwrap();
     e.record_reply(Reply {
@@ -116,15 +129,12 @@ fn fill(e: &mut Engine, id: u64, hash: [u8; 32], token: &str, size: u64, cash: u
     })
     .unwrap();
 }
-fn seed(path: &Path, providers: &[String; 2]) -> Engine {
-    let f = fixture();
-    let mut tokens: Vec<String> = f["tokens"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s.as_str().unwrap().to_owned())
-        .collect();
-    tokens.push(f["next_token"].as_str().unwrap().into());
+pub(in crate::engine) fn initial(
+    path: &Path,
+    providers: &[String; 2],
+    tokens: &[String],
+    origin: &str,
+) -> Engine {
     let mut identity = crate::identity::Identity::legacy().unwrap();
     identity.protocol_version = 3;
     identity.exchange = hex::decode(pm_venue::EXCHANGE_V3.trim_start_matches("0x"))
@@ -140,7 +150,7 @@ fn seed(path: &Path, providers: &[String; 2]) -> Engine {
             tick: "0.01".into(),
             identity: Some(identity),
             clob: Some(pm_venue::ClobBinding {
-                origin: "http://127.0.0.1:9".into(),
+                origin: origin.into(),
                 owner_sha256: pm_codec::sha256(b"test-owner"),
             }),
             portfolio: Some(
@@ -188,10 +198,22 @@ fn seed(path: &Path, providers: &[String; 2]) -> Engine {
             at,
             at.checked_sub(902).unwrap(),
             10_000_000,
-            &[0, 0, 0],
+            &vec![0; tokens.len()],
         );
     }
     authorize(&mut e, 1001);
+    e
+}
+fn seed(path: &Path, providers: &[String; 2]) -> Engine {
+    let f = fixture();
+    let mut tokens: Vec<String> = f["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_owned())
+        .collect();
+    tokens.push(f["next_token"].as_str().unwrap().into());
+    let mut e = initial(path, providers, &tokens, "http://127.0.0.1:9");
     let a = signed(&mut e, 1, &tokens[0], "5");
     let b = signed(&mut e, 2, &tokens[1], "3");
     fill(&mut e, 1, a, &tokens[0], 5_000_000, 2_000_000, 30_000);
@@ -221,7 +243,7 @@ fn opened() -> (Directory, Engine) {
     );
     (dir, e)
 }
-fn proof(e: &Engine) -> ReceiptEvidence {
+pub(in crate::engine) fn proof(e: &Engine) -> ReceiptEvidence {
     let mut proof: ReceiptEvidence = serde_json::from_value(fixture()["evidence"].clone()).unwrap();
     for (index, reading) in proof.readings.iter_mut().enumerate() {
         reading.provider = e

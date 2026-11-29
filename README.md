@@ -35,6 +35,12 @@ providers must agree on finalized events and matching asset movements; cash
 becomes spendable only through the existing balance and authorization gates.
 [Receipt import, supported routes and remaining redemption work](docs/AUTHENTICATED_REDEMPTION.md).
 [Local protocol/crash evidence and retained validation failures](docs/evidence/authenticated-redemption/README.md).
+Automatic cycle accounts now retain durable redemption requests and accept
+external-tool transaction results through the running local control service.
+The read worker verifies and books receipts, then refreshes funds for later
+windows. Public resolution and a reported transaction hash never credit cash.
+[Request/result workflow and remaining limits](docs/AUTOMATION_REDEMPTION.md).
+[Local acceptance and retained failures](docs/evidence/automation-redemption/README.md).
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.
 The experimental `paper` feature connects public inputs to conservative/optimistic

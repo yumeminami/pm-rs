@@ -31,6 +31,8 @@ mod paired;
 #[cfg(feature = "paper")]
 mod paper;
 mod read_worker;
+#[cfg(feature = "auto-strategy")]
+mod redemption_work;
 mod redemptions;
 mod runtime_control;
 #[cfg(feature = "strategy")]

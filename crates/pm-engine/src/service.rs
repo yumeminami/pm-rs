@@ -84,6 +84,10 @@ impl Engine {
         checkpoint("after-runtime-control-commit")?;
         runtime_control::apply(&mut self.account.runtime, &record)?;
         #[cfg(feature = "auto-strategy")]
+        if action == Action::Start {
+            self.account.redemption_balances.clear();
+        }
+        #[cfg(feature = "auto-strategy")]
         if self.account.automation.is_some() {
             use crate::automation::Input as Source;
             let input = match action {
@@ -197,7 +201,9 @@ impl Engine {
             .runtime
             .as_ref()
             .ok_or(Error::Invalid("service state"))?;
-        if !matches!(request.action, Command::Info) && request.session != state.session {
+        if !matches!(request.action, Command::Info | Command::RedeemRequests)
+            && request.session != state.session
+        {
             return error("stale-session");
         }
         self.tick_balances()?;
@@ -209,6 +215,42 @@ impl Engine {
             .ok_or(Error::Invalid("service state"))?;
         let mut shutdown = false;
         match &request.action {
+            Command::RedeemRequests => {
+                #[cfg(feature = "auto-strategy")]
+                return Ok((
+                    Response::success(
+                        &request.request_id,
+                        self.account.redemption_exports(transport::timestamp()?),
+                    ),
+                    false,
+                ));
+                #[cfg(not(feature = "auto-strategy"))]
+                return error("auto-strategy-feature-required");
+            }
+            Command::RedeemResult {
+                redemption,
+                transaction,
+                approval,
+            } => {
+                #[cfg(feature = "auto-strategy")]
+                {
+                    let decode =
+                        |s: &str| -> Option<[u8; 32]> { hex::decode(s).ok()?.try_into().ok() };
+                    let pair =
+                        decode(redemption).zip(transaction.strip_prefix("0x").and_then(decode));
+                    let Some((key, transaction)) = pair else {
+                        return error("invalid-redemption-result");
+                    };
+                    if !self.redemption_result(key, transaction, work.uid, approval)? {
+                        return error("redemption-result-rejected");
+                    }
+                }
+                #[cfg(not(feature = "auto-strategy"))]
+                {
+                    let _ = (redemption, transaction, approval);
+                    return error("auto-strategy-feature-required");
+                }
+            }
             Command::PairedParameters | Command::PairedConfigure { .. } => {
                 return error("paired-only-command")
             }
