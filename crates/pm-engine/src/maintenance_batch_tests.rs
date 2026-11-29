@@ -11,7 +11,7 @@ fn input(id: u64, token: &str) -> crate::model::Input {
     }))
     .unwrap()
 }
-fn add_order(engine: &mut Engine, id: u64, token: &str) {
+pub(super) fn add_order(engine: &mut Engine, id: u64, token: &str) {
     let input = input(id, token);
     let reservation = engine.account.reserve(&input).unwrap();
     let (body, hash, sig) = crate::wire::build_for_owner(
@@ -95,8 +95,9 @@ fn batch_membership_is_bounded_and_interleaved_assets_and_cursors_are_fair() {
 #[test]
 fn failed_and_delayed_reads_invalidate_every_member_and_do_not_refresh_age() {
     let (_dir, mut engine) = crate::engine::tests::portfolio::ready();
-    add_order(&mut engine, 1, "1234");
-    add_order(&mut engine, 2, "1234");
+    for id in 1..=33 {
+        add_order(&mut engine, id, "1234");
+    }
     let mut work = maintenance(&mut engine);
     let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
     let pages = pages_for(&engine, &job, None);
@@ -104,7 +105,7 @@ fn failed_and_delayed_reads_invalidate_every_member_and_do_not_refresh_age() {
     work.complete(&mut engine, job, Outcome::Page(Ok(pages)), old)
         .unwrap();
     assert!(!work.fresh(&engine.account));
-    for id in [1, 2] {
+    for id in 1..=33 {
         assert_eq!(
             engine.account.execution.orders()[&id]
                 .discovery
@@ -271,11 +272,20 @@ fn interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage() 
 
 #[test]
 fn one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations() {
+    worker_read(2);
+}
+
+#[test]
+#[ignore = "512-order HTTP admission/deadline measurement runs in isolation in both profiles"]
+fn full_worker_batch_uses_admission_deadline() {
+    worker_read(512);
+}
+
+fn worker_read(count: u64) {
     let identity = crate::identity::Identity::legacy().unwrap();
     let wallet = format!("0x{}", hex::encode(identity.maker));
-    let rows: Vec<_> = [1, 2]
-        .iter()
-        .map(|&id| {
+    let rows: Vec<_> = (1..=count)
+        .map(|id| {
             let (_, hash, _) = crate::wire::build_for_owner(
                 &input(id, "1234"),
                 &identity,
@@ -294,27 +304,51 @@ fn one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations
             row
         })
         .collect();
-    let server = clob::Clob::new(vec![clob::page(rows, "LTE=")]);
+    let reply = if count <= 100 {
+        clob::page(rows, "LTE=")
+    } else {
+        // The full batch exceeds the ordinary fixture's declared page limit.
+        (
+            200,
+            serde_json::json!({"limit":1000,"count":rows.len(),"next_cursor":"LTE=","data":rows})
+                .to_string(),
+        )
+    };
+    let server = clob::Clob::new(vec![reply]);
     let (dir, mut engine) = crate::engine::tests::portfolio::ready_at(&server.endpoint);
-    add_order(&mut engine, 1, "1234");
-    add_order(&mut engine, 2, "1234");
+    for id in 1..=count {
+        add_order(&mut engine, id, "1234");
+    }
     let mut work = maintenance(&mut engine);
-    let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
-    work.worker.submit(job.clone()).unwrap();
+    // Real service admission includes Start-record publication, not just HTTP.
     let started = Instant::now();
+    let job = work.page_job(&mut engine, started).unwrap().unwrap();
+    let prepare_ms = started.elapsed().as_millis();
+    work.worker.submit(job.clone()).unwrap();
     let result = loop {
         if let Some(result) = work.worker.take().unwrap() {
             break result;
         }
         assert!(
             started.elapsed() < Duration::from_secs(3),
-            "worker deadline"
+            "worker deadline after {prepare_ms} ms of preparation"
         );
         std::thread::sleep(Duration::from_millis(5));
+    };
+    let read_completed_ms = started.elapsed().as_millis();
+    let worker_error = match &result.outcome {
+        Outcome::Page(Err(error)) => Some(format!("{error:?}")),
+        _ => None,
     };
     assert!(result.job == job);
     work.complete(&mut engine, job, result.outcome, started)
         .unwrap();
+    println!(
+        "HTTP_SCAN_MEASURE {}",
+        serde_json::json!({"orders":count,"prepare_ms":prepare_ms,
+            "read_completed_ms":read_completed_ms,"published_ms":started.elapsed().as_millis(),
+            "fresh":work.fresh(&engine.account),"requests":server.calls().len(),"worker_error":worker_error})
+    );
     assert!(work.fresh(&engine.account));
     assert_eq!(server.calls().len(), 1);
     for (id, order) in engine.account.execution.orders() {
@@ -340,21 +374,52 @@ fn one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations
 
 #[test]
 fn scheduler_caps_one_read_and_eventually_covers_the_next_order() {
+    let seeded = Instant::now();
     let (_dir, mut engine) = crate::engine::tests::portfolio::ready();
     for id in 1..=513 {
         add_order(&mut engine, id, "1234");
     }
     let mut work = maintenance(&mut engine);
+    let seed_ms = seeded.elapsed().as_millis();
+    let prepared = Instant::now();
     let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
+    let first_prepare_ms = prepared.elapsed().as_millis();
     assert_eq!(ids(&job), (1..=512).collect::<Vec<_>>());
+    let completed = Instant::now();
     complete(&mut engine, &mut work, job, None);
+    let first_complete_ms = completed.elapsed().as_millis();
     assert!(!work.fresh(&engine.account));
     // Earlier completed members may be due again on a slow machine. The new
     // member must still be admitted without exceeding the response bound.
+    let prepared = Instant::now();
     let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
+    let second_prepare_ms = prepared.elapsed().as_millis();
     assert!(ids(&job).contains(&513));
     assert!(ids(&job).len() <= 512);
+    let second_members = ids(&job).len();
+    let completed = Instant::now();
     complete(&mut engine, &mut work, job, None);
+    let missing: Vec<_> = work
+        .scans
+        .iter()
+        .filter(|(_, scan)| scan.completed.is_none())
+        .map(|(id, _)| {
+            (
+                *id,
+                engine.account.execution.orders()[id]
+                    .discovery
+                    .error
+                    .clone(),
+            )
+        })
+        .collect();
+    println!(
+        "SCAN_MEASURE {}",
+        serde_json::json!({"seed_ms":seed_ms,"first_prepare_ms":first_prepare_ms,
+            "first_complete_ms":first_complete_ms,"second_prepare_ms":second_prepare_ms,
+            "second_complete_ms":completed.elapsed().as_millis(),"second_members":second_members,
+            "missing":missing})
+    );
     assert!(work.fresh(&engine.account));
 }
 

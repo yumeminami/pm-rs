@@ -1,0 +1,98 @@
+[
+  {
+    "file": "after-http.log",
+    "original_sha256": "c1cdca44187cfabbf2efd66175c6a51ca032e063cce4a8be167dc80d2f369102",
+    "stored_sha256": "a3e4adcbe5d7c7dba046d0627cf94a62122ac4ad9c48e708d8d75aea3c53cb34",
+    "original_bytes": 345,
+    "stored_bytes": 344,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "after-measurement.log",
+    "original_sha256": "0df207b856abdfd4f9044b8fd446ca62272fd5423d2f18841113139e02a7e3f2",
+    "stored_sha256": "5ea4c6eff83b92e8fca10cf1ef88658d5ae313596027928e0bec45d2121d6e00",
+    "original_bytes": 380,
+    "stored_bytes": 379,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "before-measurement.log",
+    "original_sha256": "88f96a592dbf1142cc1407e756f3da952e25d6a131f137f3cfa6b1ff7ccbcc83",
+    "stored_sha256": "37efe825f93c572820f70dc5abce628513f79f1da208af9deb071093229e23b1",
+    "original_bytes": 389,
+    "stored_bytes": 388,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "discovery-debug-capacity.log",
+    "original_sha256": "d3b5a58dc1290ca08ca5b5b400fc2af4ede1921cf9c3715e76f2c3e94b1a567b",
+    "stored_sha256": "8011586a0780a4e7971b7a2cf052f895e092e1824d344945f3ddaa04358af57c",
+    "original_bytes": 380,
+    "stored_bytes": 379,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "discovery-debug-http.log",
+    "original_sha256": "034e06e9d9854ccc58bf2e7502280ca7f449fe48c9130c8681dfef8f044ee339",
+    "stored_sha256": "8213ee432ff10cb6d24a8f299c53cb351e8994872b1ac9eb38a11d583368c7a6",
+    "original_bytes": 345,
+    "stored_bytes": 344,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "discovery-release-capacity.log",
+    "original_sha256": "2d3fdafdd32a8e8ba6a894a2b3b820b106673b2c6b77d34dc1b6976e504cdeee",
+    "stored_sha256": "30207f18ad2340349eadcb9226fd4341cf2be5cf81c9ee132a12b74013368adc",
+    "original_bytes": 376,
+    "stored_bytes": 375,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "discovery-release-http.log",
+    "original_sha256": "941823281485986a4ef91f5e617b586340f4eb01af630a70f9d84d7ef5ded6ec",
+    "stored_sha256": "55795a4d9b1058136bb76ccc90fa1a41acdbe93b058fc75224ecabfdb9841260",
+    "original_bytes": 343,
+    "stored_bytes": 342,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "engine-all-debug-two-workers.log",
+    "original_sha256": "bc7e79692b773bb56296441164f5b89f5a17169e031387bc7222688bc01629a9",
+    "stored_sha256": "bf625dcd628f26f88b7ae7690fddf7a29013e477f6fa8f7d1082798820ef3852",
+    "original_bytes": 22819,
+    "stored_bytes": 22818,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "engine-all-debug.log",
+    "original_sha256": "05d4d4613302315b93520659f29e7253a0968ecd42ac36b5c956aeb81d825e75",
+    "stored_sha256": "ae0746f5886b67eed446f65dbd129e1e38e835ec0d7a7c2650f6006a1eda1b51",
+    "original_bytes": 30899,
+    "stored_bytes": 30898,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "engine-all-release-two-workers.log",
+    "original_sha256": "822264590366998067eb31c955bfae93c78ca79a4fbcfc758a231a4c88713fb5",
+    "stored_sha256": "3e85bd85fd48260d1e5297a378084db9f6887d7d153f4776f68ff85aa57cad09",
+    "original_bytes": 22692,
+    "stored_bytes": 22691,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "engine-all-release.log",
+    "original_sha256": "ea5f9273479708745db2c098cfe4424219a4d00ba065bd187d9906284ae26d27",
+    "stored_sha256": "e5998d55923abc64a6a801eb959d3e35b2964f46ffcac73c8880637482ac3749",
+    "original_bytes": 30781,
+    "stored_bytes": 30780,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  },
+  {
+    "file": "engine-default-debug.log",
+    "original_sha256": "434b87f7a114064dffbd1716c0491b70d555a966aa94d08f98cd333df8227a5a",
+    "stored_sha256": "1712e4702feca6a1582f1594b5ec12ef83c95ec21801ec4f9038ddc461b0bc5a",
+    "original_bytes": 11495,
+    "stored_bytes": 11494,
+    "rule": "strip per-line trailing whitespace and final blank lines; keep one terminal newline"
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "source_base": "dda7e59622bdd5f61b2f0fcdb792ac46116f05f6",
+  "tracked_build_files_compared": 327,
+  "changed_paths": [
+    "crates/pm-engine/src/maintenance_batch_tests.rs"
+  ],
+  "instrumentation_patch_sha256": "cd62730202b2fd1ad2de10c8dbb7945134e79ad15230de79df5450a85c813a67",
+  "baseline_source_directory": "/tmp/pm-rs-discovery-baseline.ksMcpv",
+  "patch_format": "unified diff with zero context; git apply --unidiff-zero"
+}

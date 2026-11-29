@@ -1,0 +1,16 @@
+{
+  "binary_sha256": "157cd8b3f79787e9b7b9b9798261dda7397d49e1fddc62b47ca769587c57692a",
+  "seconds": 6.013452667044476,
+  "returncode": 101,
+  "measurements": [
+    {
+      "fresh": false,
+      "orders": 512,
+      "prepare_ms": 62,
+      "published_ms": 147,
+      "read_completed_ms": 85,
+      "requests": 1
+    }
+  ],
+  "measurement": "single isolated run; no concurrent build or profiler"
+}

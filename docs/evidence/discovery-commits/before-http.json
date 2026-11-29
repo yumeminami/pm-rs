@@ -1,0 +1,8 @@
+{
+  "candidate": "before",
+  "binary_sha256": "280ae007c4948172f9b1c62849390e3ccaef32021644c9b60f0d0607704eb029",
+  "seconds": 8.897076916880906,
+  "returncode": 101,
+  "measurements": [],
+  "measurement": "single isolated valid 512-row HTTP response; limit 1000; no concurrent build or profiler"
+}

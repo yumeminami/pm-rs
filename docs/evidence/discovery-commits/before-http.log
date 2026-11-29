@@ -1,0 +1,15 @@
+
+running 1 test
+test engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline ... FAILED
+
+failures:
+
+failures:
+    engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 200 filtered out; finished in 8.67s
+
+
+thread 'engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline' (30266100) panicked at crates/pm-engine/src/maintenance_batch_tests.rs:325:9:
+worker deadline after 2061 ms of preparation
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

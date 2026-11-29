@@ -1,0 +1,228 @@
+[
+  {
+    "name": "engine-all-debug",
+    "command": [
+      "cargo",
+      "test",
+      "-p",
+      "pm-engine",
+      "--all-features",
+      "--locked"
+    ],
+    "returncode": 0,
+    "seconds": 106.82688854192384
+  },
+  {
+    "name": "engine-all-debug-two-workers",
+    "command": [
+      "cargo",
+      "test",
+      "-p",
+      "pm-engine",
+      "--lib",
+      "--all-features",
+      "--locked",
+      "--",
+      "--test-threads=2"
+    ],
+    "returncode": 0,
+    "seconds": 86.6040996669326
+  },
+  {
+    "name": "engine-default-debug",
+    "command": [
+      "cargo",
+      "test",
+      "-p",
+      "pm-engine",
+      "--locked"
+    ],
+    "returncode": 0,
+    "seconds": 16.11911766580306
+  },
+  {
+    "name": "engine-all-release",
+    "command": [
+      "cargo",
+      "test",
+      "--release",
+      "-p",
+      "pm-engine",
+      "--all-features",
+      "--locked"
+    ],
+    "returncode": 0,
+    "seconds": 72.66800241614692
+  },
+  {
+    "name": "engine-all-release-two-workers",
+    "command": [
+      "cargo",
+      "test",
+      "--release",
+      "-p",
+      "pm-engine",
+      "--lib",
+      "--all-features",
+      "--locked",
+      "--",
+      "--test-threads=2"
+    ],
+    "returncode": 0,
+    "seconds": 32.01623099995777
+  },
+  {
+    "name": "format",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--check"
+    ],
+    "returncode": 0,
+    "seconds": 0.6809475000482053
+  },
+  {
+    "name": "layers",
+    "command": [
+      "bash",
+      "scripts/check_layers.sh"
+    ],
+    "returncode": 0,
+    "seconds": 0.09260233398526907
+  },
+  {
+    "name": "layers-selftest",
+    "command": [
+      "bash",
+      "scripts/check_layers_selftest.sh"
+    ],
+    "returncode": 0,
+    "seconds": 5.633282666094601
+  },
+  {
+    "name": "core-purity",
+    "command": [
+      "bash",
+      "scripts/check_core_purity.sh"
+    ],
+    "returncode": 0,
+    "seconds": 0.14991250005550683
+  },
+  {
+    "name": "design-selftest",
+    "command": [
+      "bash",
+      "scripts/check_design_comments.sh",
+      "--self-test"
+    ],
+    "returncode": 0,
+    "seconds": 0.027373916003853083
+  },
+  {
+    "name": "design",
+    "command": [
+      "bash",
+      "scripts/check_design_comments.sh"
+    ],
+    "returncode": 0,
+    "seconds": 0.1120332081336528
+  },
+  {
+    "name": "venue-words",
+    "command": [
+      "bash",
+      "scripts/check_venue_words.sh"
+    ],
+    "returncode": 0,
+    "seconds": 0.13392954203300178
+  },
+  {
+    "name": "tracked-target",
+    "command": [
+      "bash",
+      "scripts/check_tracked_target.sh"
+    ],
+    "returncode": 0,
+    "seconds": 0.016293583903461695
+  },
+  {
+    "name": "production-debug",
+    "command": [
+      "python3",
+      "scripts/check_production.py",
+      "pm-engine"
+    ],
+    "returncode": 0,
+    "seconds": 6.343860583845526
+  },
+  {
+    "name": "production-release",
+    "command": [
+      "python3",
+      "scripts/check_production.py",
+      "--release",
+      "pm-engine"
+    ],
+    "returncode": 0,
+    "seconds": 24.52344937506132
+  },
+  {
+    "name": "ci-discovery-final",
+    "command": [
+      "bash",
+      "scripts/ci_discovery_commits.sh"
+    ],
+    "returncode": 0,
+    "seconds": 53.39338945783675
+  },
+  {
+    "name": "build-production-debug",
+    "command": [
+      "cargo",
+      "build",
+      "-p",
+      "pm-engine",
+      "--features",
+      "auto-strategy",
+      "--locked"
+    ],
+    "returncode": 0,
+    "seconds": 5.2076150411739945
+  },
+  {
+    "name": "freeze-production-debug",
+    "command": [
+      "cp",
+      "target/debug/pm-engine",
+      "/tmp/pm-rs-discovery-final-validation/pm-engine-debug"
+    ],
+    "returncode": 0,
+    "seconds": 0.03836987493559718
+  },
+  {
+    "name": "build-production-release",
+    "command": [
+      "cargo",
+      "build",
+      "--release",
+      "-p",
+      "pm-engine",
+      "--features",
+      "auto-strategy",
+      "--locked"
+    ],
+    "returncode": 0,
+    "seconds": 15.01690891594626
+  },
+  {
+    "name": "freeze-production-release",
+    "command": [
+      "cp",
+      "target/release/pm-engine",
+      "/tmp/pm-rs-discovery-final-validation/pm-engine-release"
+    ],
+    "returncode": 0,
+    "seconds": 0.015249707968905568
+  }
+]

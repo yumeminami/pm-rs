@@ -1,0 +1,6 @@
+
+running 1 test
+test engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline ... HTTP_SCAN_MEASURE {"fresh":true,"orders":512,"prepare_ms":60,"published_ms":243,"read_completed_ms":187,"requests":1,"worker_error":null}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 151 filtered out; finished in 2.88s

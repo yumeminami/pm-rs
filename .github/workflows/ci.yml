@@ -42,6 +42,11 @@ jobs:
           PM_REDEMPTION_LEGACY_ENGINE: ${{ runner.temp }}/pm-execution-legacy-target/release/pm-engine
           PM_REDEMPTION_EVIDENCE_DIR: ${{ runner.temp }}/pm-redemption-evidence
         run: bash scripts/ci_redemption.sh
+      - name: Bounded discovery commits and actual read admission deadline
+        env:
+          PM_DISCOVERY_LEGACY_ENGINE: ${{ runner.temp }}/pm-execution-legacy-target/release/pm-engine
+          PM_DISCOVERY_EVIDENCE_DIR: ${{ runner.temp }}/pm-discovery-evidence
+        run: bash scripts/ci_discovery_commits.sh
   authenticated-strategy:
     runs-on: ubuntu-latest
     timeout-minutes: 30

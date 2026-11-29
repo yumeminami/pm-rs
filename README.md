@@ -15,6 +15,9 @@ receipts and refreshes balances and wallet authorization while the service runs.
 Due orders with the same asset and cursor now share one authenticated trade-page
 read, while retaining per-order validation, late-fill holds and scan freshness.
 [Shared reads and remaining history limits](docs/AUTHENTICATED_DISCOVERY_BATCHES.md).
+Resident-order scans now publish ordinary discovery records in groups of at most
+32 records / 2 MiB, preserving the three-second admission deadline and replay format.
+[Commit bounds, recovery and measurements](docs/AUTHENTICATED_DISCOVERY_COMMITS.md).
 History-enabled automatic accounts now retain verified terminal order contexts
 outside the resident map and discover late fills through asset-scoped scans.
 Local Debug and Release acceptance each covers 520 signed orders, crash recovery,
@@ -31,7 +34,7 @@ PositionManager holdings into exact cash in the same account. Two bound RPC
 providers must agree on finalized events and matching asset movements; cash
 becomes spendable only through the existing balance and authorization gates.
 [Receipt import, supported routes and remaining redemption work](docs/AUTHENTICATED_REDEMPTION.md).
-[Local protocol/crash evidence and unresolved validation failures](docs/evidence/authenticated-redemption/README.md).
+[Local protocol/crash evidence and retained validation failures](docs/evidence/authenticated-redemption/README.md).
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.
 The experimental `paper` feature connects public inputs to conservative/optimistic

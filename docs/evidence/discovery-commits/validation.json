@@ -1,0 +1,452 @@
+{
+  "recorded_at_utc": "2026-11-29T08:30:50.196606+00:00",
+  "source_base": "dda7e59622bdd5f61b2f0fcdb792ac46116f05f6",
+  "source_patch_sha256": "d94e2beb394cdb7f0cd828d0325cece568539d07d95c749562e9d13b039eca69",
+  "patch_command": "git diff --cached --binary -- .github crates fixtures scripts",
+  "environment": {
+    "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+    "hardware": "Mac16,12; Apple M4; 16 GiB; 10 logical CPUs",
+    "os_build": "26B118",
+    "rustc": "1.93.0 (254b59607d4417e9dffbc307138ae5c86280fe4c)",
+    "target": "aarch64-apple-darwin",
+    "python": "3.14.8",
+    "RUST_TEST_THREADS": "unset",
+    "CARGO_INCREMENTAL": "0"
+  },
+  "production_qualified": false,
+  "linux_executed": false,
+  "live_transactions_submitted": 0,
+  "live_venue_orders_submitted": 0,
+  "changed_scope": "Resident-order discovery publication and shared immutable scope validation; authenticated-history asset scan path unchanged",
+  "baseline_source_proof": "baseline-source.json",
+  "protocol_crash_gate": {
+    "status": "passed",
+    "profiles": [
+      "discovery-debug.json",
+      "discovery-release.json"
+    ],
+    "legacy_source": "6112930b35d97a3f1ceea3d66b5eabddc56d54ab",
+    "cases_per_profile": 4,
+    "command": "PM_DISCOVERY_LEGACY_ENGINE=/tmp/pm-rs-execution-history-legacy/pm-engine bash scripts/ci_discovery_commits.sh"
+  },
+  "engine_tests": [
+    {
+      "configuration": "engine-all-debug",
+      "passed": 282,
+      "failed": 0,
+      "ignored": 5,
+      "command": [
+        "cargo",
+        "test",
+        "-p",
+        "pm-engine",
+        "--all-features",
+        "--locked"
+      ],
+      "log": "engine-all-debug.log"
+    },
+    {
+      "configuration": "engine-all-debug-two-workers",
+      "passed": 200,
+      "failed": 0,
+      "ignored": 5,
+      "command": [
+        "cargo",
+        "test",
+        "-p",
+        "pm-engine",
+        "--lib",
+        "--all-features",
+        "--locked",
+        "--",
+        "--test-threads=2"
+      ],
+      "log": "engine-all-debug-two-workers.log"
+    },
+    {
+      "configuration": "engine-default-debug",
+      "passed": 97,
+      "failed": 0,
+      "ignored": 2,
+      "command": [
+        "cargo",
+        "test",
+        "-p",
+        "pm-engine",
+        "--locked"
+      ],
+      "log": "engine-default-debug.log"
+    },
+    {
+      "configuration": "engine-all-release",
+      "passed": 282,
+      "failed": 0,
+      "ignored": 5,
+      "command": [
+        "cargo",
+        "test",
+        "--release",
+        "-p",
+        "pm-engine",
+        "--all-features",
+        "--locked"
+      ],
+      "log": "engine-all-release.log"
+    },
+    {
+      "configuration": "engine-all-release-two-workers",
+      "passed": 200,
+      "failed": 0,
+      "ignored": 5,
+      "command": [
+        "cargo",
+        "test",
+        "--release",
+        "-p",
+        "pm-engine",
+        "--lib",
+        "--all-features",
+        "--locked",
+        "--",
+        "--test-threads=2"
+      ],
+      "log": "engine-all-release-two-workers.log"
+    }
+  ],
+  "counts_overlap_between_configurations": true,
+  "unchanged_workspace_tests": "Prior full workspace matrices retained in ../authenticated-redemption/validation.json; this change reruns the engine matrices above",
+  "clippy": [
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--all-features",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "status": "passed",
+      "log": "clippy-all.log"
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "status": "passed",
+      "log": "clippy-default.log"
+    }
+  ],
+  "completed_commands": "commands.json",
+  "syntax_checks": {
+    "python_ast": "scripts/smoke_discovery_commits.py",
+    "bash_n": "scripts/ci_discovery_commits.sh",
+    "status": "passed"
+  },
+  "production_recovery": [
+    {
+      "profile": "debug",
+      "features": [
+        "auto-strategy"
+      ],
+      "binary_sha256": "e2330f2f88d0e30d5c6ea9df64e9fad8ca6134187890029a4cb0428cb6f1d6ad",
+      "results": "recovery-debug/results.json",
+      "timeout_seconds": 60
+    },
+    {
+      "profile": "release",
+      "features": [
+        "auto-strategy"
+      ],
+      "binary_sha256": "98bb3da24bca3de8ef110009375a7b5590e2c3753dccc309f915ff9a8fed60f2",
+      "results": "recovery-release/results.json",
+      "timeout_seconds": 60
+    }
+  ],
+  "validation_mistakes": [
+    {
+      "case": "HTTP response declared limit 100 but returned 512 rows",
+      "eligible_as_successful_scan_evidence": false,
+      "logs": [
+        "before-http-invalid-limit.log",
+        "after-http-invalid-limit.log"
+      ]
+    },
+    {
+      "case": "Cargo reused baseline target for current source root",
+      "measured_as_optimized": false,
+      "metadata": "target-alias.json",
+      "correction": "Clean pm-engine and rebuild current source; freeze distinct binaries before valid A/B. Separate target directories required for alternate source roots."
+    }
+  ],
+  "log_normalization": "log-normalization.json",
+  "remaining_limits": [
+    "Synthetic loopback reads only; no Linux or sustained-load qualification",
+    "Debug recovery remains close to its unchanged 60-second bound",
+    "Automatic redemption scheduling, CTF/AutoRedeemer/partial routes and market/instrument retirement remain open",
+    "Production placement remains held; no live trading qualification"
+  ],
+  "artifacts": {
+    "README.md": {
+      "sha256": "a9298df8092ccd7f18e78514b26abd4df4ddd24fd81bf05284be47cea9d7b168",
+      "bytes": 8403
+    },
+    "after-http-invalid-limit.json": {
+      "sha256": "ba520fecc3d31d49f1c7cc3af2d88333d606467c5c9906f0e2815827f4e8eaa0",
+      "bytes": 398
+    },
+    "after-http-invalid-limit.log": {
+      "sha256": "fba50d85ebc56e1de379778cde06402ef4376be104bf5700b5375f9b9bfd486b",
+      "bytes": 727
+    },
+    "after-http.json": {
+      "sha256": "1bc280d97aafbb62d7d02fc0325ca29856a88771d40f11e86db88bf145dca406",
+      "bytes": 485
+    },
+    "after-http.log": {
+      "sha256": "a3e4adcbe5d7c7dba046d0627cf94a62122ac4ad9c48e708d8d75aea3c53cb34",
+      "bytes": 344
+    },
+    "after-measurement.json": {
+      "sha256": "77a4bd4f6636c10726aea1af03cf3e736011a6ba77265325ed0c6d3f039a8b91",
+      "bytes": 447
+    },
+    "after-measurement.log": {
+      "sha256": "5ea4c6eff83b92e8fca10cf1ef88658d5ae313596027928e0bec45d2121d6e00",
+      "bytes": 379
+    },
+    "baseline-instrumentation.patch": {
+      "sha256": "cd62730202b2fd1ad2de10c8dbb7945134e79ad15230de79df5450a85c813a67",
+      "bytes": 4129
+    },
+    "baseline-source.json": {
+      "sha256": "e7af00a064fe7828ecd075edc658d5e3763fd2fe83ed43ccb8a3d165192ab071",
+      "bytes": 434
+    },
+    "before-http-invalid-limit.json": {
+      "sha256": "be47bbcbebe695e3addc175be647dec39effb3571d50bc47e82357b0589ed199",
+      "bytes": 456
+    },
+    "before-http-invalid-limit.log": {
+      "sha256": "4fa17fb9564daf9cadf31ff53862c8c615f446149be164d2392938a46b1a3f3e",
+      "bytes": 732
+    },
+    "before-http.json": {
+      "sha256": "9fc176711171236a4eb6312d69eca673a98279a51f092a30132ce82790b1466a",
+      "bytes": 299
+    },
+    "before-http.log": {
+      "sha256": "acf56c9c9ef33bb0778c8271f159ef38c5a8e016577aa756b8777750183e0c8c",
+      "bytes": 608
+    },
+    "before-measurement.json": {
+      "sha256": "9c8a924526873f0f14cc0261847b9c5cfd7283279ed8c2c760d34c4326c359e4",
+      "bytes": 456
+    },
+    "before-measurement.log": {
+      "sha256": "37efe825f93c572820f70dc5abce628513f79f1da208af9deb071093229e23b1",
+      "bytes": 388
+    },
+    "build-production-debug.log": {
+      "sha256": "93c2c0cfcfae92f6cc869ae72f98b8d0ec3e5f48fbd683b28ed1a9774854cd45",
+      "bytes": 152
+    },
+    "build-production-release.log": {
+      "sha256": "562d39ff1b4086eafe6cc6270638ac0dec9801c987ec1e8315bd5f6c1e9d2ec3",
+      "bytes": 155
+    },
+    "ci-discovery-final.log": {
+      "sha256": "c2c71ac8737aab1a925f24bdec636c5b952961829d7996afcd32d58d7b57b44f",
+      "bytes": 6842
+    },
+    "clippy-all.log": {
+      "sha256": "4b74447a9ad603a3d6515bdac7f4ef6cec83d2cb315f2225544949819ea37665",
+      "bytes": 152
+    },
+    "clippy-default.log": {
+      "sha256": "7a62408fd3d8607f496e89dd357e053ff72c47ab5d13df974dd6a6b1e42392d1",
+      "bytes": 152
+    },
+    "commands.json": {
+      "sha256": "3ea263a1d72dd24035dbe8c07711ad618952bb213e5d5071d3c473014f7efdac",
+      "bytes": 4191
+    },
+    "core-purity.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "debug-artifacts.json": {
+      "sha256": "95ff6b61df1bdced62b6875ba71e61773b993c67d6fdb4fac383964291a3c90a",
+      "bytes": 1008
+    },
+    "design-selftest.log": {
+      "sha256": "32dfb471ec6c82fb8cdfe444bd635be4d6b7b3b731454dd603f5e99934faf2d6",
+      "bytes": 33
+    },
+    "design.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "discovery-debug-capacity.log": {
+      "sha256": "8011586a0780a4e7971b7a2cf052f895e092e1824d344945f3ddaa04358af57c",
+      "bytes": 379
+    },
+    "discovery-debug-http.log": {
+      "sha256": "8213ee432ff10cb6d24a8f299c53cb351e8994872b1ac9eb38a11d583368c7a6",
+      "bytes": 344
+    },
+    "discovery-debug.json": {
+      "sha256": "8d02f92fb07392213a5d0feb3ff7633d99b4519a33411b5f1b00d0a715da12c5",
+      "bytes": 2932
+    },
+    "discovery-release-capacity.log": {
+      "sha256": "30207f18ad2340349eadcb9226fd4341cf2be5cf81c9ee132a12b74013368adc",
+      "bytes": 375
+    },
+    "discovery-release-http.log": {
+      "sha256": "55795a4d9b1058136bb76ccc90fa1a41acdbe93b058fc75224ecabfdb9841260",
+      "bytes": 342
+    },
+    "discovery-release.json": {
+      "sha256": "ffd73274a2aafdbf17ff1db3050149319fda3e949094916697cdf14b62d3f835",
+      "bytes": 2931
+    },
+    "engine-all-debug-two-workers.log": {
+      "sha256": "bf625dcd628f26f88b7ae7690fddf7a29013e477f6fa8f7d1082798820ef3852",
+      "bytes": 22818
+    },
+    "engine-all-debug.log": {
+      "sha256": "ae0746f5886b67eed446f65dbd129e1e38e835ec0d7a7c2650f6006a1eda1b51",
+      "bytes": 30898
+    },
+    "engine-all-release-two-workers.log": {
+      "sha256": "3e85bd85fd48260d1e5297a378084db9f6887d7d153f4776f68ff85aa57cad09",
+      "bytes": 22691
+    },
+    "engine-all-release.log": {
+      "sha256": "e5998d55923abc64a6a801eb959d3e35b2964f46ffcac73c8880637482ac3749",
+      "bytes": 30780
+    },
+    "engine-default-debug.log": {
+      "sha256": "1712e4702feca6a1582f1594b5ec12ef83c95ec21801ec4f9038ddc461b0bc5a",
+      "bytes": 11494
+    },
+    "format.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "http-comparison.json": {
+      "sha256": "56c85f5cc3b794c22870cce0c4ee0e03504d319a649506d9ed03d522851569ac",
+      "bytes": 841
+    },
+    "imported-artifacts.json": {
+      "sha256": "66c73fcd9e3159975fd3c46ce507b5caacfe8366b55c9a5256c06ae953906b2c",
+      "bytes": 2889
+    },
+    "layers-selftest.log": {
+      "sha256": "4e47a42622e0cdb1d82285c0b5556beb76b8496c250af0c667c0cabd4c708e2f",
+      "bytes": 199
+    },
+    "layers.log": {
+      "sha256": "95fa2415f3b69b420e659bde51e9b32ca1158059be62b51bca4bfd7de50d7be4",
+      "bytes": 44
+    },
+    "log-normalization.json": {
+      "sha256": "329e0fb1e1d98054fa2dbe5b44e164c27e769b32c918dca50557cab7a53380c1",
+      "bytes": 4580
+    },
+    "production-debug.log": {
+      "sha256": "9c8bb857d72e37467f19361130a341083634c3a97feb89a03a009ea976f24f10",
+      "bytes": 152
+    },
+    "production-release.log": {
+      "sha256": "18a864f1fb84afb07ad9beb5e9761c272abf6d8a1deef2d100bbe49868dfd9cf",
+      "bytes": 155
+    },
+    "recovery-debug/auto-resimulate.json": {
+      "sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+      "bytes": 11129
+    },
+    "recovery-debug/auto-resimulate.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery-debug/auto-resimulate.time": {
+      "sha256": "2726c80a6e0a7a258a7ea0308be67c0088f195c598779d472d2716dbcc4e0062",
+      "bytes": 777
+    },
+    "recovery-debug/info.json": {
+      "sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+      "bytes": 11129
+    },
+    "recovery-debug/info.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery-debug/info.time": {
+      "sha256": "d25ec7cc37ae677b3c686293be6da9a925ebf8068ebdcaea58e3b1cde51805f8",
+      "bytes": 777
+    },
+    "recovery-debug/results.json": {
+      "sha256": "87f898bbb357fb147f5287dbde1103abe73ff5d2edd94ca61dfa577b1c0372c4",
+      "bytes": 1020
+    },
+    "recovery-release/auto-resimulate.json": {
+      "sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+      "bytes": 11129
+    },
+    "recovery-release/auto-resimulate.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery-release/auto-resimulate.time": {
+      "sha256": "95afaec73dd438438454a39c4a443435d7a84617858d0fab9864190db660de88",
+      "bytes": 777
+    },
+    "recovery-release/info.json": {
+      "sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709",
+      "bytes": 11129
+    },
+    "recovery-release/info.stderr": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery-release/info.time": {
+      "sha256": "8669df2e2eb5d8d466799b25fd0d7622eb3d017100384d25ff5f0b111773aee0",
+      "bytes": 777
+    },
+    "recovery-release/results.json": {
+      "sha256": "93a0d7642e9f90dc1cd3d3fcc6a60386cdea496be62075122c19eeac9b473d86",
+      "bytes": 1020
+    },
+    "release-artifacts.json": {
+      "sha256": "de88dddd34f7eec5e873639fda82fe62366475fc789eb90a7029475e08a695df",
+      "bytes": 1013
+    },
+    "target-alias-rebuild.log": {
+      "sha256": "04d4b08038a838111d3e3815c2284e1f5a15f0421a7a251576687d1a4bfa246c",
+      "bytes": 191
+    },
+    "target-alias.json": {
+      "sha256": "c5d3a5f5fee7ef3510d59ab923ba909d857c9d4a39ba7a83d857f0c9d52ff2d5",
+      "bytes": 1460
+    },
+    "tracked-target.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "venue-words.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  }
+}

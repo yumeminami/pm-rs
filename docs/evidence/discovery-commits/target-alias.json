@@ -1,0 +1,47 @@
+{
+  "original_sha256": "8f0bea1310bed781b19917c4f426747df22d6d10fe8e5ae6df6d493b4228cd77",
+  "selected_engine_artifacts": [
+    {
+      "reason": "compiler-artifact",
+      "package_id": "path+file:///Users/a32107/polymarket/pm-rs/crates/pm-engine#0.1.0",
+      "manifest_path": "/Users/a32107/polymarket/pm-rs/crates/pm-engine/Cargo.toml",
+      "target": {
+        "kind": [
+          "lib"
+        ],
+        "crate_types": [
+          "lib"
+        ],
+        "name": "pm_engine",
+        "src_path": "/Users/a32107/polymarket/pm-rs/crates/pm-engine/src/lib.rs",
+        "edition": "2021",
+        "doc": true,
+        "doctest": true,
+        "test": true
+      },
+      "profile": {
+        "opt_level": "0",
+        "debuginfo": 2,
+        "debug_assertions": true,
+        "overflow_checks": true,
+        "test": true
+      },
+      "features": [
+        "auto-strategy",
+        "fault-injection",
+        "market-stream",
+        "paired-paper",
+        "paired-stream",
+        "paper",
+        "strategy"
+      ],
+      "filenames": [
+        "/Users/a32107/polymarket/pm-rs/target/debug/deps/pm_engine-9f97fe5fb7c58b5c"
+      ],
+      "executable": "/Users/a32107/polymarket/pm-rs/target/debug/deps/pm_engine-9f97fe5fb7c58b5c",
+      "fresh": true
+    }
+  ],
+  "measured_as_optimized": false,
+  "correction": "Cleaned pm-engine package in shared target and rebuilt current checkout; use separate target directories for alternate source roots."
+}

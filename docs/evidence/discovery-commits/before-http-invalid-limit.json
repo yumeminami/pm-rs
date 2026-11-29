@@ -1,0 +1,16 @@
+{
+  "binary_sha256": "50bdee9ac27526b69368041c543d8ffc22857ebe2ace439fba1b80bb755667a9",
+  "seconds": 10.473738958826289,
+  "returncode": 101,
+  "measurements": [
+    {
+      "fresh": false,
+      "orders": 512,
+      "prepare_ms": 2027,
+      "published_ms": 4108,
+      "read_completed_ms": 2070,
+      "requests": 1
+    }
+  ],
+  "measurement": "single isolated 512-order loopback read; admission includes preparation; no concurrent build or profiler"
+}

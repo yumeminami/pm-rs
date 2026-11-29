@@ -53,7 +53,8 @@ protocol gate executes in both profiles. Other ignored cases retain their
 existing opt-in status. Clippy passes with warnings denied for all-feature and
 default builds; format, layer/self-test, core-purity, design-comment, venue-word,
 tracked-target and Debug/Release production checks also pass. See
-[static.log](static.log). The parallel freshness failures below remain unresolved.
+[static.log](static.log). The original parallel freshness failures are retained
+below, with a link to the subsequent fix.
 
 The shared receipt parser also runs on the unchanged 32,011,192-byte execution-
 retention service corpus. Both profiles preserve the complete earlier reference
@@ -85,7 +86,14 @@ assertion twice under test concurrency, including with two workers; see
 and new executables, taking 13.844 s and 13.872 s respectively. This does not
 establish that the old full parallel suite would also fail, nor does it qualify
 scan freshness under load. No production deadline was enlarged and no test was
-disabled. This remains an unresolved load/deadline limitation.
+disabled. This was an unresolved load/deadline limitation at this commit.
+
+The subsequent [resident discovery commit change](../discovery-commits/README.md)
+identifies repeated per-order syncs as the measured bottleneck. It keeps the
+three-second deadline and ordinary record format. The formerly failing Debug
+engine suite now passes at both default concurrency and two workers; an actual
+512-order HTTP read is measured from before preparation. The historical results
+above and their validation manifest have not been replaced with those new results.
 
 Using the global `RUST_TEST_THREADS=1` variable initially broke an existing
 subprocess-output parser: Rust's child harness printed `CHECK` after a test-name

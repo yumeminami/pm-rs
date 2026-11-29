@@ -2,6 +2,7 @@
 //! Partial durable batches replay as ordinary pages; coverage is process-local.
 //! See docs/AUTHENTICATED_DISCOVERY_BATCHES.md for bounds and crash behavior.
 use super::*;
+use crate::engine::discovery_batch_commands::GROUP_RECORDS;
 use std::ops::Bound::{Excluded, Unbounded};
 
 fn cursor(order: &crate::model::Order) -> &str {
@@ -63,6 +64,21 @@ impl Maintenance {
         // assets/cursors must still receive their turn on the single worker.
         self.last_page = first;
         let timestamp = engine.authentication_timestamp()?;
+        let starts: Vec<_> = ids
+            .iter()
+            .filter(|id| {
+                engine
+                    .account
+                    .execution
+                    .orders()
+                    .get(id)
+                    .is_some_and(|o| !o.discovery.started || o.discovery.cursor.is_none())
+            })
+            .map(|id| DiscoveryRecord::Start { id: *id })
+            .collect();
+        if !starts.is_empty() {
+            engine.record_discovery_batch(&starts)?;
+        }
         let mut orders = Vec::with_capacity(ids.len());
         for id in ids {
             if self.begin_page(engine, id, &cursor, now)? {
@@ -95,15 +111,6 @@ impl Maintenance {
         cursor: &str,
         now: Instant,
     ) -> Result<bool> {
-        let order = engine
-            .account
-            .execution
-            .orders()
-            .get(&id)
-            .ok_or(Error::Invalid("maintenance discovery order"))?;
-        if !order.discovery.started || order.discovery.cursor.is_none() {
-            engine.record_discovery(DiscoveryRecord::Start { id })?;
-        }
         let scan = self
             .scans
             .get_mut(&id)
@@ -132,6 +139,10 @@ impl Maintenance {
         let Job::Page { orders, .. } = job else {
             return Err(Error::Invalid("maintenance page job"));
         };
+        require(
+            !orders.is_empty() && orders.len() <= pm_venue::TRADE_PAGE_BATCH_LIMIT,
+            "maintenance page membership",
+        )?;
         let pages = match result {
             Ok(pages) => {
                 Self::validate_pages(engine, job, &pages)?;
@@ -140,9 +151,53 @@ impl Maintenance {
             Err(_) => None,
         };
         let mut pages = pages.map(Vec::into_iter);
-        for order in orders {
-            let page = pages.as_mut().and_then(Iterator::next);
-            self.complete_page(engine, order.id, page, started)?;
+        for orders in orders.chunks(GROUP_RECORDS) {
+            let fault = |id| DiscoveryRecord::Fault {
+                id,
+                message: "trade-page-unavailable".into(),
+            };
+            let records: Vec<_> = orders
+                .iter()
+                .map(|order| match pages.as_mut().and_then(Iterator::next) {
+                    Some(page) if started.elapsed() <= Duration::from_secs(3) => {
+                        DiscoveryRecord::Page {
+                            id: order.id,
+                            page: Box::new(page),
+                        }
+                    }
+                    _ => fault(order.id),
+                })
+                .collect();
+            engine.record_discovery_batch(&records)?;
+            let has_pages = records
+                .iter()
+                .any(|r| matches!(r, DiscoveryRecord::Page { .. }));
+            if has_pages {
+                checkpoint("after-discovery-page-commit")?;
+            }
+            let expired = started.elapsed() > Duration::from_secs(3);
+            if has_pages && expired {
+                let faults: Vec<_> = orders.iter().map(|o| fault(o.id)).collect();
+                engine.record_discovery_batch(&faults)?;
+            }
+            if expired
+                || records
+                    .iter()
+                    .any(|r| matches!(r, DiscoveryRecord::Fault { .. }))
+            {
+                self.fault = Some("trade-page-unavailable");
+            }
+            for record in records {
+                let accepted = !expired
+                    && matches!(record, DiscoveryRecord::Page { .. })
+                    && engine
+                        .account
+                        .execution
+                        .orders()
+                        .get(&record.id())
+                        .is_some_and(|o| o.discovery.error.is_none());
+                self.finish_page(engine, record.id(), accepted, started)?;
+            }
         }
         Ok(())
     }
@@ -197,6 +252,8 @@ impl Maintenance {
                         .get(&order.id)
                         .is_some_and(|o| {
                             !o.unsigned
+                                && o.receipt_source != Some(false)
+                                && o.discovery.started
                                 && o.hash == order.hash
                                 && o.intent.instrument() == *token
                                 && o.intent.side() == order.side
@@ -209,37 +266,13 @@ impl Maintenance {
         Ok(())
     }
 
-    fn complete_page(
+    fn finish_page(
         &mut self,
-        engine: &mut Engine,
+        engine: &Engine,
         id: u64,
-        page: Option<pm_venue::DiscoveryPage>,
+        accepted: bool,
         started: Instant,
     ) -> Result<()> {
-        let accepted = match page {
-            Some(page) if started.elapsed() <= Duration::from_secs(3) => {
-                engine.record_discovery(DiscoveryRecord::Page {
-                    id,
-                    page: Box::new(page),
-                })?;
-                checkpoint("after-discovery-page-commit")?;
-                if started.elapsed() > Duration::from_secs(3) {
-                    self.fault(engine, id, "trade-page-unavailable")?;
-                    false
-                } else {
-                    engine
-                        .account
-                        .execution
-                        .orders()
-                        .get(&id)
-                        .is_some_and(|o| o.discovery.error.is_none())
-                }
-            }
-            _ => {
-                self.fault(engine, id, "trade-page-unavailable")?;
-                false
-            }
-        };
         let now = Instant::now();
         let end = engine
             .account

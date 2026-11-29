@@ -34,6 +34,8 @@ mod automation_commands;
 mod automation_service;
 #[path = "clock_commands.rs"]
 mod clock_commands;
+#[path = "discovery_batch_commands.rs"]
+mod discovery_batch_commands;
 #[cfg(feature = "auto-strategy")]
 #[path = "history_commands.rs"]
 mod history_commands;

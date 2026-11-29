@@ -1,0 +1,66 @@
+{
+  "before-measurement.json": {
+    "source": "/tmp/pm-rs-discovery-commit-before/measurement.json",
+    "sha256": "9c8a924526873f0f14cc0261847b9c5cfd7283279ed8c2c760d34c4326c359e4"
+  },
+  "before-measurement.log": {
+    "source": "/tmp/pm-rs-discovery-commit-before/measurement.log",
+    "sha256": "88f96a592dbf1142cc1407e756f3da952e25d6a131f137f3cfa6b1ff7ccbcc83"
+  },
+  "before-http.json": {
+    "source": "/tmp/pm-rs-discovery-commit-before/http.json",
+    "sha256": "9fc176711171236a4eb6312d69eca673a98279a51f092a30132ce82790b1466a"
+  },
+  "before-http.log": {
+    "source": "/tmp/pm-rs-discovery-commit-before/http.log",
+    "sha256": "acf56c9c9ef33bb0778c8271f159ef38c5a8e016577aa756b8777750183e0c8c"
+  },
+  "before-http-invalid-limit.json": {
+    "source": "/tmp/pm-rs-discovery-commit-before/http-invalid-limit.json",
+    "sha256": "be47bbcbebe695e3addc175be647dec39effb3571d50bc47e82357b0589ed199"
+  },
+  "before-http-invalid-limit.log": {
+    "source": "/tmp/pm-rs-discovery-commit-before/http-invalid-limit.log",
+    "sha256": "4fa17fb9564daf9cadf31ff53862c8c615f446149be164d2392938a46b1a3f3e"
+  },
+  "after-measurement.json": {
+    "source": "/tmp/pm-rs-discovery-commit-after/measurement.json",
+    "sha256": "77a4bd4f6636c10726aea1af03cf3e736011a6ba77265325ed0c6d3f039a8b91"
+  },
+  "after-measurement.log": {
+    "source": "/tmp/pm-rs-discovery-commit-after/measurement.log",
+    "sha256": "0df207b856abdfd4f9044b8fd446ca62272fd5423d2f18841113139e02a7e3f2"
+  },
+  "after-http.json": {
+    "source": "/tmp/pm-rs-discovery-commit-after/http.json",
+    "sha256": "1bc280d97aafbb62d7d02fc0325ca29856a88771d40f11e86db88bf145dca406"
+  },
+  "after-http.log": {
+    "source": "/tmp/pm-rs-discovery-commit-after/http.log",
+    "sha256": "c1cdca44187cfabbf2efd66175c6a51ca032e063cce4a8be167dc80d2f369102"
+  },
+  "after-http-invalid-limit.json": {
+    "source": "/tmp/pm-rs-discovery-commit-after/http-invalid-limit.json",
+    "sha256": "ba520fecc3d31d49f1c7cc3af2d88333d606467c5c9906f0e2815827f4e8eaa0"
+  },
+  "after-http-invalid-limit.log": {
+    "source": "/tmp/pm-rs-discovery-commit-after/http-invalid-limit.log",
+    "sha256": "fba50d85ebc56e1de379778cde06402ef4376be104bf5700b5375f9b9bfd486b"
+  },
+  "http-comparison.json": {
+    "source": "/tmp/pm-rs-discovery-http-comparison.json",
+    "sha256": "56c85f5cc3b794c22870cce0c4ee0e03504d319a649506d9ed03d522851569ac"
+  },
+  "target-alias-rebuild.log": {
+    "source": "/tmp/pm-rs-discovery-commit-rebuild.log",
+    "sha256": "04d4b08038a838111d3e3815c2284e1f5a15f0421a7a251576687d1a4bfa246c"
+  },
+  "clippy-all.log": {
+    "source": "/tmp/pm-rs-discovery-clippy-all.log",
+    "sha256": "4b74447a9ad603a3d6515bdac7f4ef6cec83d2cb315f2225544949819ea37665"
+  },
+  "clippy-default.log": {
+    "source": "/tmp/pm-rs-discovery-clippy-default.log",
+    "sha256": "7a62408fd3d8607f496e89dd357e053ff72c47ab5d13df974dd6a6b1e42392d1"
+  }
+}

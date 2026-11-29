@@ -1,0 +1,110 @@
+--- a/crates/pm-engine/src/maintenance_batch_tests.rs
++++ b/crates/pm-engine/src/maintenance_batch_tests.rs
+@@ -14 +14 @@
+-fn add_order(engine: &mut Engine, id: u64, token: &str) {
++pub(super) fn add_order(engine: &mut Engine, id: u64, token: &str) {
+@@ -98,2 +98,3 @@
+-    add_order(&mut engine, 1, "1234");
+-    add_order(&mut engine, 2, "1234");
++    for id in 1..=33 {
++        add_order(&mut engine, id, "1234");
++    }
+@@ -107 +108 @@
+-    for id in [1, 2] {
++    for id in 1..=33 {
+@@ -273,0 +275,10 @@
++    worker_read(2);
++}
++
++#[test]
++#[ignore = "512-order HTTP admission/deadline measurement runs in isolation in both profiles"]
++fn full_worker_batch_uses_admission_deadline() {
++    worker_read(512);
++}
++
++fn worker_read(count: u64) {
+@@ -276,3 +287,2 @@
+-    let rows: Vec<_> = [1, 2]
+-        .iter()
+-        .map(|&id| {
++    let rows: Vec<_> = (1..=count)
++        .map(|id| {
+@@ -297 +307,4 @@
+-    let server = clob::Clob::new(vec![clob::page(rows, "LTE=")]);
++    let body =
++        serde_json::json!({"limit":1000,"count":rows.len(),"next_cursor":"LTE=","data":rows})
++            .to_string();
++    let server = clob::Clob::new(vec![(200, body)]);
+@@ -299,4 +312,8 @@
+-    add_order(&mut engine, 1, "1234");
+-    add_order(&mut engine, 2, "1234");
+-    let mut work = maintenance(&mut engine);
+-    let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
++    for id in 1..=count {
++        add_order(&mut engine, id, "1234");
++    }
++    let mut work = maintenance(&mut engine);
++    // Real service admission includes Start-record publication, not just HTTP.
++    let started = Instant::now();
++    let job = work.page_job(&mut engine, started).unwrap().unwrap();
++    let prepare_ms = started.elapsed().as_millis();
+@@ -304 +320,0 @@
+-    let started = Instant::now();
+@@ -311 +327 @@
+-            "worker deadline"
++            "worker deadline after {prepare_ms} ms of preparation"
+@@ -314,0 +331,5 @@
++    let read_completed_ms = started.elapsed().as_millis();
++    let worker_error = match &result.outcome {
++        Outcome::Page(Err(error)) => Some(format!("{error:?}")),
++        _ => None,
++    };
+@@ -317,0 +339,6 @@
++    println!(
++        "HTTP_SCAN_MEASURE {}",
++        serde_json::json!({"orders":count,"prepare_ms":prepare_ms,
++            "read_completed_ms":read_completed_ms,"published_ms":started.elapsed().as_millis(),
++            "fresh":work.fresh(&engine.account),"requests":server.calls().len(),"worker_error":worker_error})
++    );
+@@ -342,0 +370 @@
++    let seeded = Instant::now();
+@@ -348 +376,4 @@
+-    let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
++    let seed_ms = seeded.elapsed().as_millis();
++    let prepared = Instant::now();
++    let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
++    let first_prepare_ms = prepared.elapsed().as_millis();
+@@ -349,0 +381 @@
++    let completed = Instant::now();
+@@ -350,0 +383 @@
++    let first_complete_ms = completed.elapsed().as_millis();
+@@ -354 +387,3 @@
+-    let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
++    let prepared = Instant::now();
++    let job = work.page_job(&mut engine, Instant::now()).unwrap().unwrap();
++    let second_prepare_ms = prepared.elapsed().as_millis();
+@@ -356,0 +392,2 @@
++    let second_members = ids(&job).len();
++    let completed = Instant::now();
+@@ -357,0 +395,21 @@
++    let missing: Vec<_> = work
++        .scans
++        .iter()
++        .filter(|(_, scan)| scan.completed.is_none())
++        .map(|(id, _)| {
++            (
++                *id,
++                engine.account.execution.orders()[id]
++                    .discovery
++                    .error
++                    .clone(),
++            )
++        })
++        .collect();
++    println!(
++        "SCAN_MEASURE {}",
++        serde_json::json!({"seed_ms":seed_ms,"first_prepare_ms":first_prepare_ms,
++            "first_complete_ms":first_complete_ms,"second_prepare_ms":second_prepare_ms,
++            "second_complete_ms":completed.elapsed().as_millis(),"second_members":second_members,
++            "missing":missing})
++    );

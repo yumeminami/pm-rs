@@ -1,0 +1,18 @@
+{
+  "candidate": "after",
+  "binary_sha256": "ab46f5c2dacf052f614d962fea306e312565553a1603a254720993258838864d",
+  "seconds": 7.49452391709201,
+  "returncode": 0,
+  "measurements": [
+    {
+      "fresh": true,
+      "orders": 512,
+      "prepare_ms": 65,
+      "published_ms": 1090,
+      "read_completed_ms": 1011,
+      "requests": 1,
+      "worker_error": null
+    }
+  ],
+  "measurement": "single isolated valid 512-row HTTP response; limit 1000; no concurrent build or profiler"
+}

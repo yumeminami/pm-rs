@@ -1,0 +1,16 @@
+
+running 1 test
+test engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline ... HTTP_SCAN_MEASURE {"fresh":false,"orders":512,"prepare_ms":62,"published_ms":147,"read_completed_ms":85,"requests":1}
+FAILED
+
+failures:
+
+failures:
+    engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 204 filtered out; finished in 6.00s
+
+
+thread 'engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline' (30261575) panicked at crates/pm-engine/src/maintenance_batch_tests.rs:338:5:
+assertion failed: work.fresh(&engine.account)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

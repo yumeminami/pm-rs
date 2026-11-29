@@ -1,0 +1,39 @@
+[
+  {
+    "reason": "compiler-artifact",
+    "package_id": "path+file:///Users/a32107/polymarket/pm-rs/crates/pm-engine#0.1.0",
+    "manifest_path": "/Users/a32107/polymarket/pm-rs/crates/pm-engine/Cargo.toml",
+    "target": {
+      "kind": [
+        "lib"
+      ],
+      "crate_types": [
+        "lib"
+      ],
+      "name": "pm_engine",
+      "src_path": "/Users/a32107/polymarket/pm-rs/crates/pm-engine/src/lib.rs",
+      "edition": "2021",
+      "doc": true,
+      "doctest": true,
+      "test": true
+    },
+    "profile": {
+      "opt_level": "3",
+      "debuginfo": 1,
+      "debug_assertions": false,
+      "overflow_checks": true,
+      "test": true
+    },
+    "features": [
+      "auto-strategy",
+      "fault-injection",
+      "market-stream",
+      "strategy"
+    ],
+    "filenames": [
+      "/Users/a32107/polymarket/pm-rs/target/release/deps/pm_engine-7b81d1b95703fd13"
+    ],
+    "executable": "/Users/a32107/polymarket/pm-rs/target/release/deps/pm_engine-7b81d1b95703fd13",
+    "fresh": true
+  }
+]

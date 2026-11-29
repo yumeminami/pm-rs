@@ -1,0 +1,73 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.26s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-1803e00fa6a0849b)
+
+running 20 tests
+test engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline ... ignored, 512-order HTTP admission/deadline measurement runs in isolation in both profiles
+test engine::maintenance::tests::batches::changed_result_membership_scope_or_shared_response_rejects_before_first_page ... ok
+test engine::maintenance::tests::batches::cyclic_member_stays_stale_while_other_order_finishes_its_scan ... ok
+test engine::maintenance::tests::batches::canceled_orders_still_discover_late_fills_after_an_empty_shared_scan ... ok
+test engine::maintenance::tests::commits::discovery_batch_process_fixture ... ignored, independent process oracle supplies directory and mode
+test engine::maintenance::tests::batches::order_added_during_shared_read_has_no_borrowed_freshness ... ok
+test engine::maintenance::tests::batches::one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations ... ok
+test engine::maintenance::history::tests::cyclic_or_expired_asset_reads_hold_placement_and_restart_from_head ... ok
+test engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage ... ok
+test engine::maintenance::tests::batches::batch_membership_is_bounded_and_interleaved_assets_and_cursors_are_fair ... ok
+test engine::maintenance::history::tests::signing_during_scan_and_restart_cannot_borrow_a_completed_pass ... ok
+test engine::maintenance::tests::new_process_has_no_fresh_scan_authority_and_coverage_expires ... ok
+test engine::maintenance::tests::portfolio_balance_lane_rotates_over_due_instruments ... ok
+test engine::maintenance::tests::replayed_unfinished_scan_requires_a_new_head_pass_before_placement ... ok
+test engine::maintenance::tests::scheduler_delay_cannot_turn_old_evidence_into_fresh_funds ... ok
+test engine::maintenance::tests::commits::invalid_member_or_existing_round_never_publishes_a_prefix ... ok
+test engine::maintenance::tests::commits::merge_conflict_remains_durable_without_discarding_another_order ... ok
+test engine::maintenance::tests::batches::failed_and_delayed_reads_invalidate_every_member_and_do_not_refresh_age ... ok
+test engine::maintenance::tests::commits::record_and_byte_bounded_groups_match_sequential_publication_and_replay ... ok
+test engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order ... ok
+
+test result: ok. 18 passed; 0 failed; 2 ignored; 0 measured; 132 filtered out; finished in 4.62s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 16.29s
+     Running unittests src/lib.rs (target/release/deps/pm_engine-7b81d1b95703fd13)
+
+running 20 tests
+test engine::maintenance::tests::batches::full_worker_batch_uses_admission_deadline ... ignored, 512-order HTTP admission/deadline measurement runs in isolation in both profiles
+test engine::maintenance::tests::batches::changed_result_membership_scope_or_shared_response_rejects_before_first_page ... ok
+test engine::maintenance::tests::batches::cyclic_member_stays_stale_while_other_order_finishes_its_scan ... ok
+test engine::maintenance::tests::commits::discovery_batch_process_fixture ... ignored, independent process oracle supplies directory and mode
+test engine::maintenance::tests::batches::order_added_during_shared_read_has_no_borrowed_freshness ... ok
+test engine::maintenance::tests::batches::one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations ... ok
+test engine::maintenance::tests::batches::canceled_orders_still_discover_late_fills_after_an_empty_shared_scan ... ok
+test engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage ... ok
+test engine::maintenance::tests::batches::batch_membership_is_bounded_and_interleaved_assets_and_cursors_are_fair ... ok
+test engine::maintenance::history::tests::cyclic_or_expired_asset_reads_hold_placement_and_restart_from_head ... ok
+test engine::maintenance::history::tests::signing_during_scan_and_restart_cannot_borrow_a_completed_pass ... ok
+test engine::maintenance::tests::new_process_has_no_fresh_scan_authority_and_coverage_expires ... ok
+test engine::maintenance::tests::portfolio_balance_lane_rotates_over_due_instruments ... ok
+test engine::maintenance::tests::replayed_unfinished_scan_requires_a_new_head_pass_before_placement ... ok
+test engine::maintenance::tests::scheduler_delay_cannot_turn_old_evidence_into_fresh_funds ... ok
+test engine::maintenance::tests::commits::invalid_member_or_existing_round_never_publishes_a_prefix ... ok
+test engine::maintenance::tests::commits::merge_conflict_remains_durable_without_discarding_another_order ... ok
+test engine::maintenance::tests::batches::failed_and_delayed_reads_invalidate_every_member_and_do_not_refresh_age ... ok
+test engine::maintenance::tests::commits::record_and_byte_bounded_groups_match_sequential_publication_and_replay ... ok
+test engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order ... ok
+
+test result: ok. 18 passed; 0 failed; 2 ignored; 0 measured; 132 filtered out; finished in 3.45s
+
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.15s
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.05s
+capacity: {"first_complete_ms": 65, "first_prepare_ms": 65, "missing": [], "second_complete_ms": 4, "second_members": 1, "second_prepare_ms": 3, "seed_ms": 2475}
+http: {"fresh": true, "orders": 512, "prepare_ms": 60, "published_ms": 243, "read_completed_ms": 187, "requests": 1, "worker_error": null}
+normal: committed prefix, holds and legacy replay passed
+before: committed prefix, holds and legacy replay passed
+synced: committed prefix, holds and legacy replay passed
+applied: committed prefix, holds and legacy replay passed
+capacity: {"first_complete_ms": 135, "first_prepare_ms": 67, "missing": [], "second_complete_ms": 27, "second_members": 97, "second_prepare_ms": 16, "seed_ms": 4897}
+http: {"fresh": true, "orders": 512, "prepare_ms": 65, "published_ms": 1112, "read_completed_ms": 1039, "requests": 1, "worker_error": null}
+normal: committed prefix, holds and legacy replay passed
+before: committed prefix, holds and legacy replay passed
+synced: committed prefix, holds and legacy replay passed
+applied: committed prefix, holds and legacy replay passed
+ci_discovery_commits.sh: ALL CHECKS PASSED (loopback; no live qualification)

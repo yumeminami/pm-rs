@@ -132,19 +132,17 @@ impl DiscoveryRecord {
     }
 }
 impl Account {
-    pub fn apply_discovery(&mut self, record: &DiscoveryRecord) -> Result<()> {
-        let id = match record {
-            DiscoveryRecord::Start { id }
-            | DiscoveryRecord::Page { id, .. }
-            | DiscoveryRecord::Fault { id, .. } => *id,
-        };
+    /// Scope checks do not mutate discovery or inspect another order's state.
+    /// Merge conflicts are durable alarms, so they are handled during apply.
+    pub(crate) fn validate_discovery(&self, record: &DiscoveryRecord) -> Result<()> {
         require(
             self.opening.version >= 2,
             "discovery requires execution accounting",
         )?;
         let order = self
             .execution
-            .order_mut(&id)
+            .orders()
+            .get(&record.id())
             .ok_or(Error::Invalid("unknown discovery order"))?;
         require(!order.unsigned, "unsigned order has no exchange evidence")?;
         require(
@@ -152,13 +150,7 @@ impl Account {
             "cannot mix discovery and normalized executions",
         )?;
         match record {
-            DiscoveryRecord::Start { .. } => {
-                order.receipt_source = Some(true);
-                order.discovery.started = true;
-                // Resume an unfinished bounded scan. Once the end cursor was
-                // observed, the next round starts at the head to catch updates.
-                order.discovery.cursor.get_or_insert_with(|| "MA==".into());
-            }
+            DiscoveryRecord::Start { .. } => {}
             DiscoveryRecord::Page { page, .. } => {
                 page.validate()?;
                 if let Some(binding) = &self.opening.clob {
@@ -177,16 +169,37 @@ impl Account {
                         && order.discovery.cursor.as_ref() == Some(&page.cursor),
                     "discovery page scope",
                 )?;
-                if let Err(error) = order.discovery.merge(page) {
-                    self.alarm = true;
-                    order.discovery.error = Some(error.to_string());
-                }
             }
             DiscoveryRecord::Fault { message, .. } => {
                 require(
                     order.discovery.started && !message.is_empty() && message.len() <= 256,
                     "discovery fault",
                 )?;
+            }
+        }
+        Ok(())
+    }
+    pub fn apply_discovery(&mut self, record: &DiscoveryRecord) -> Result<()> {
+        self.validate_discovery(record)?;
+        let order = self
+            .execution
+            .order_mut(&record.id())
+            .ok_or(Error::Invalid("unknown discovery order"))?;
+        match record {
+            DiscoveryRecord::Start { .. } => {
+                order.receipt_source = Some(true);
+                order.discovery.started = true;
+                // Resume an unfinished bounded scan. Once the end cursor was
+                // observed, the next round starts at the head to catch updates.
+                order.discovery.cursor.get_or_insert_with(|| "MA==".into());
+            }
+            DiscoveryRecord::Page { page, .. } => {
+                if let Err(error) = order.discovery.merge(page) {
+                    self.alarm = true;
+                    order.discovery.error = Some(error.to_string());
+                }
+            }
+            DiscoveryRecord::Fault { message, .. } => {
                 order.discovery.error = Some(message.clone());
             }
         }

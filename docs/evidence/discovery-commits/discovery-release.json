@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "status": "passed",
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "binary_sha256": "dbd1c993f7ec75e61380cbb7d92996b96ab1a32878012db24b7759d163a0bdf6",
+  "tests_sha256": "0c5b2593284b68e78bc89c298e9699c54bc23cc7d1b3849877e4ce04d6fe2c69",
+  "legacy_sha256": "b15458b17ccc5059318b5c139d1768647441471ef97ba21246be17445cf8793a",
+  "production_qualified": false,
+  "submitted_transactions": 0,
+  "venue_order_requests": 0,
+  "measurements": [
+    {
+      "name": "capacity",
+      "seconds": 2.771633083000779,
+      "returncode": 0,
+      "phases": [
+        {
+          "first_complete_ms": 65,
+          "first_prepare_ms": 65,
+          "missing": [],
+          "second_complete_ms": 4,
+          "second_members": 1,
+          "second_prepare_ms": 3,
+          "seed_ms": 2475
+        }
+      ],
+      "log": "discovery-release-capacity.log",
+      "log_sha256": "2d3fdafdd32a8e8ba6a894a2b3b820b106673b2c6b77d34dc1b6976e504cdeee"
+    },
+    {
+      "name": "http",
+      "seconds": 2.8989742500707507,
+      "returncode": 0,
+      "phases": [
+        {
+          "fresh": true,
+          "orders": 512,
+          "prepare_ms": 60,
+          "published_ms": 243,
+          "read_completed_ms": 187,
+          "requests": 1,
+          "worker_error": null
+        }
+      ],
+      "log": "discovery-release-http.log",
+      "log_sha256": "941823281485986a4ef91f5e617b586340f4eb01af630a70f9d84d7ef5ded6ec"
+    }
+  ],
+  "cases": [
+    {
+      "case": "normal",
+      "recovered_orders": 33,
+      "final_orders": 33,
+      "exact_cash_micros": 10000000,
+      "held_cash_micros": 145200,
+      "legacy_output_equal": true,
+      "repeat_did_not_duplicate": true,
+      "replay_journal_unchanged": true,
+      "journal_sha256": "33e79f2131b8988424f7d83523520af0294397618dce9ea94b9305a89b9889c2"
+    },
+    {
+      "case": "before",
+      "recovered_orders": 0,
+      "final_orders": 33,
+      "exact_cash_micros": 10000000,
+      "held_cash_micros": 145200,
+      "legacy_output_equal": true,
+      "repeat_did_not_duplicate": true,
+      "replay_journal_unchanged": true,
+      "journal_sha256": "7c7e265b52a06dba135c0682a765be1db04f5c5903a4336322ef7d7eb6c181fb"
+    },
+    {
+      "case": "synced",
+      "recovered_orders": 32,
+      "final_orders": 33,
+      "exact_cash_micros": 10000000,
+      "held_cash_micros": 145200,
+      "legacy_output_equal": true,
+      "repeat_did_not_duplicate": true,
+      "replay_journal_unchanged": true,
+      "journal_sha256": "ebe618f8cebabcab3d9f051cce8f20bae0e61955521c4d1ded5911ca33f8a701"
+    },
+    {
+      "case": "applied",
+      "recovered_orders": 32,
+      "final_orders": 33,
+      "exact_cash_micros": 10000000,
+      "held_cash_micros": 145200,
+      "legacy_output_equal": true,
+      "repeat_did_not_duplicate": true,
+      "replay_journal_unchanged": true,
+      "journal_sha256": "f7b237bd4b80196326fd3b82cf7d6611fdddff6b5f47840485dc968be4ea4751"
+    }
+  ]
+}

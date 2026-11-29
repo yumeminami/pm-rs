@@ -1,0 +1,17 @@
+{
+  "binary_sha256": "157cd8b3f79787e9b7b9b9798261dda7397d49e1fddc62b47ca769587c57692a",
+  "seconds": 5.821564042009413,
+  "returncode": 0,
+  "measurements": [
+    {
+      "first_complete_ms": 123,
+      "first_prepare_ms": 66,
+      "missing": [],
+      "second_complete_ms": 22,
+      "second_members": 65,
+      "second_prepare_ms": 12,
+      "seed_ms": 5102
+    }
+  ],
+  "measurement": "single isolated run; no concurrent build or profiler"
+}
