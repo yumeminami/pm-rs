@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     authorizations::Event as AuthEvent,
-    read_worker::{Job, Outcome, Sources, Worker},
+    read_worker::{Job, Outcome, PageOrder, Sources, Worker},
 };
 use pm_types::InstrumentId;
 use std::{
@@ -10,6 +10,8 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+#[path = "maintenance_pages.rs"]
+mod pages;
 #[cfg(test)]
 #[path = "maintenance_tests.rs"]
 mod tests;
@@ -190,7 +192,7 @@ impl Maintenance {
             })
     }
     pub(super) fn view(&self, account: &Account) -> serde_json::Value {
-        serde_json::json!({"enabled":true,"active":self.pending.as_ref().map(|(j,_)|j.name()),"last_completed":self.finished,"fault":self.fault,"scan_coverage_fresh":self.fresh(account)})
+        serde_json::json!({"enabled":true,"active":self.pending.as_ref().map(|(j,_)|j.name()),"last_completed":self.finished,"fault":self.fault,"scan_coverage_fresh":self.fresh(account),"scan_orders":self.scans.len(),"discovery_batch_orders":self.pending.as_ref().map_or(0, |(job,_)| match job { Job::Page { orders,.. } => orders.len(), _ => 0 })})
     }
     fn fault(&mut self, engine: &mut Engine, id: u64, code: &'static str) -> Result<()> {
         self.fault = Some(code);
@@ -198,77 +200,6 @@ impl Maintenance {
             id,
             message: code.into(),
         })
-    }
-    fn page_job(&mut self, engine: &mut Engine, now: Instant) -> Result<Option<Job>> {
-        for (id, _) in engine
-            .account
-            .execution
-            .orders()
-            .iter()
-            .filter(|(_, o)| !o.unsigned)
-        {
-            self.scans.entry(*id).or_insert(Scan {
-                due: now,
-                completed: None,
-                from_head: false,
-                visited: BTreeSet::new(),
-            });
-        }
-        let eligible = |(id, scan): &(&u64, &Scan)| **id > self.last_page && scan.due <= now;
-        let id = self
-            .scans
-            .iter()
-            .find(eligible)
-            .or_else(|| self.scans.iter().find(|(_, s)| s.due <= now))
-            .map(|(id, _)| *id);
-        let Some(id) = id else {
-            return Ok(None);
-        };
-        self.last_page = id;
-        let start = engine
-            .account
-            .execution
-            .orders()
-            .get(&id)
-            .is_some_and(|o| !o.discovery.started || o.discovery.cursor.is_none());
-        if start {
-            engine.record_discovery(DiscoveryRecord::Start { id })?;
-        }
-        let order = engine
-            .account
-            .execution
-            .orders()
-            .get(&id)
-            .ok_or(Error::Invalid("maintenance discovery order"))?;
-        let cursor = order
-            .discovery
-            .cursor
-            .clone()
-            .ok_or(Error::Invalid("maintenance cursor"))?;
-        let scan = self
-            .scans
-            .get_mut(&id)
-            .ok_or(Error::Invalid("maintenance scan"))?;
-        if scan.visited.is_empty() {
-            scan.from_head = cursor == "MA==";
-        }
-        if scan.visited.len() >= 16 || !scan.visited.insert(cursor.clone()) {
-            scan.visited.clear();
-            scan.completed = None;
-            scan.from_head = false;
-            scan.due = after(now, self.config.discovery_ms)?;
-            self.fault(engine, id, "trade-scan-cycle-or-page-bound")?;
-            return Ok(None);
-        }
-        Ok(Some(Job::Page {
-            id,
-            hash: order.hash,
-            wallet: engine.account.identity.maker,
-            token: order.intent.instrument(),
-            side: order.intent.side(),
-            cursor,
-            timestamp: engine.authentication_timestamp()?,
-        }))
     }
     fn receipt_job(&mut self, engine: &Engine, now: Instant) -> Option<Job> {
         if now < self.receipt_due {
@@ -392,54 +323,8 @@ impl Maintenance {
                 self.authorizations_due
                     .insert(instrument, after(now, self.config.authorizations_ms)?);
             }
-            (Job::Page { id, .. }, Outcome::Page(result)) => {
-                let accepted = match result {
-                    Ok(page) if elapsed_ms <= 3_000 => {
-                        engine.record_discovery(DiscoveryRecord::Page {
-                            id,
-                            page: Box::new(page),
-                        })?;
-                        checkpoint("after-discovery-page-commit")?;
-                        engine
-                            .account
-                            .execution
-                            .orders()
-                            .get(&id)
-                            .is_some_and(|o| o.discovery.error.is_none())
-                    }
-                    _ => {
-                        self.fault(engine, id, "trade-page-unavailable")?;
-                        false
-                    }
-                };
-                let end = engine
-                    .account
-                    .execution
-                    .orders()
-                    .get(&id)
-                    .is_some_and(|o| o.discovery.cursor.is_none());
-                let scan = self
-                    .scans
-                    .get_mut(&id)
-                    .ok_or(Error::Invalid("maintenance scan result"))?;
-                if accepted && end {
-                    // An inherited tail cannot refresh this process's coverage.
-                    scan.completed = scan.from_head.then_some(now);
-                }
-                if !accepted {
-                    scan.completed = None;
-                }
-                if !accepted || end {
-                    scan.visited.clear();
-                    scan.due = if accepted && end && !scan.from_head {
-                        now
-                    } else {
-                        after(now, self.config.discovery_ms)?
-                    };
-                    scan.from_head = false;
-                } else {
-                    scan.due = now;
-                }
+            (job @ Job::Page { .. }, Outcome::Page(result)) => {
+                self.complete_pages(engine, &job, result, started)?;
             }
             (Job::Receipt { id, .. }, Outcome::Receipt(result)) => {
                 self.receipt_due = after(now, self.config.receipt_ms)?;

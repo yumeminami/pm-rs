@@ -1,0 +1,82 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.06s
+     Running tests/crash.rs (target/debug/deps/crash-a6f944eeee3c889a)
+
+running 73 tests
+test auth_orders::production_new_order_gate_cannot_be_bypassed_by_configuration ... ok
+test auth_orders::account_mismatch_and_legacy_transport_fail_before_network ... ok
+test aggregate_risk_and_duplicate_intents_do_not_reach_venue ... ok
+test actual_price_and_fees_drive_money_and_pending_credits_cannot_fund_sales ... ok
+test balance_tests::balance_crash_before_record_cannot_qualify_and_after_commit_replays_without_rpc ... ok
+test auth_orders::arbitrary_authenticated_errors_are_digest_only_and_hold_risk ... ok
+test authorization_tests::authorization_crash_prefixes_never_retain_an_earlier_success ... ok
+test authorization_tests::authorization_caps_finite_allowance_and_cancel_needs_no_key_or_permission ... ok
+test balance_tests::balance_funds_gate_is_durable_and_cancellation_survives_mismatch ... ok
+test authorization_tests::wallet_rejection_or_missing_approval_cannot_authorize_the_wrong_side ... ok
+test auth_orders::authenticated_order_roundtrip_redacts_secrets_and_replays_offline ... ok
+test balance_tests::normalized_final_entries_cannot_qualify_a_chain_balance ... ok
+test balance_tests::balances_compare_receipts_only_through_sample_block_and_exclude_later_credit ... ok
+test auth_orders::authenticated_crashes_never_repost_or_resign ... ok
+test authorization_tests::authorization_peer_faults_invalidate_old_success_without_a_send ... ok
+test crash_before_cancel_send_can_reconcile_and_cancel_again ... ok
+test clock_tests::clock_crash_prefixes_replay_without_a_runtime_lease_or_network ... ok
+test clock_tests::clock_is_keyless_and_fresh_samples_drive_authenticated_order_timestamps ... ok
+test balance_tests::balance_fault_matrix_never_qualifies_one_provider ... ok
+test discovery_tests::confirmed_trade_can_gain_a_transaction_hash_without_changing_its_identity ... ok
+test discovery_tests::bounded_round_resumes_large_history_then_rescans_head_and_rejects_cursor_cycles ... ok
+test discovery_tests::interrupted_scan_retains_candidates_and_retry_discovers_a_late_transaction ... ok
+test conflicting_execution_terms_or_finality_fault_durably_without_changing_money ... ok
+test discovery_tests::late_trade_after_empty_cancellation_reserves_cash_until_actual_receipt_arrives ... ok
+test distinct_intent_cannot_reuse_a_signed_order_hash ... ok
+test discovery_tests::receipt_disagreement_books_proven_money_and_holds_the_unresolved_quantity ... ok
+test discovery_tests::unavailable_receipt_is_durable_and_does_not_starve_a_confirmed_transaction ... ok
+test discovery_tests::conflicting_trade_finality_and_failed_trades_never_release_exposure ... ok
+test identity_tests::account_validation_precedes_initialization_and_identity_cannot_be_replaced ... ok
+test identity_tests::discovery_authenticates_eoa_but_books_wallet_receipts_from_committed_identity ... ok
+test fills_win_over_cancel_and_replay_does_not_book_twice ... ok
+test clock_tests::earlier_clock_success_cannot_authorize_a_later_failed_sample ... ok
+test identity_tests::invalid_credentials_never_prepare_or_send_an_order ... ok
+test every_reply_boundary_recovers_without_second_post ... ok
+test independent_peers_wait_for_delayed_fragmented_requests ... ok
+test durable_fill_replays_once_if_killed_before_balance_update ... ok
+test kill_while_venue_holds_reply_adopts_by_hash ... ok
+test discovery_tests::discovery_pages_and_receipts_survive_kill_and_replay_without_secrets_or_network ... ok
+test kill_before_commit_sends_nothing_and_after_commit_retains_hold ... ok
+test late_execution_overfill_and_fees_book_truth_and_hold_new_placements ... ok
+test legacy_journal_keeps_its_limit_price_fold_and_rejects_new_accounting ... ok
+test identity_tests::prepared_wallet_orders_survive_kill_without_resigning_or_reposting ... ok
+test malformed_execution_identity_or_missing_fees_never_enters_the_journal ... ok
+test market_tests::local_tick_size_and_expiration_rejections_are_recorded_before_prepared ... ok
+test market_tests::market_public_read_is_keyless_and_actual_tick_reaches_authenticated_post ... ok
+test market_tests::missing_corrupt_or_unwritable_raw_evidence_cannot_qualify ... ok
+test null_replies_hold_funds_through_repeated_restart ... ok
+test identity_tests::configured_eoa_and_wallet_recover_and_cancel_without_keys_or_mutable_config ... ok
+test partial_cancel_books_only_filled_quantity_and_releases_remainder ... ok
+test repeated_ambiguous_cancel_cannot_release_cash ... ok
+test receipt_disagreement_keeps_money_held_and_manual_accounting_cannot_be_mixed ... ok
+test reversal_cannot_silently_increase_the_live_remainder ... ok
+test market_tests::market_crash_prefixes_and_raw_objects_replay_offline ... ok
+test runtime_tests::persistent_cancel_all_survives_sigkill_without_reposting_unknown_orders ... ok
+test only_direct_reversal_restores_money_and_order_lookup_does_not_reopen_it ... ok
+test runtime_tests::authenticated_service_uses_all_signer_modes_and_cancels_without_signing_key ... ok
+test runtime_tests::service_control_polling_cancel_and_restart_form_a_real_process_loop ... ok
+test runtime_tests::maintenance_qualifies_funds_and_permissions_and_survives_key_and_rpc_failures ... ok
+test receipt_acquisition_is_journaled_once_and_recovery_does_not_contact_rpc ... ok
+test runtime_tests::maintenance_read_and_authorization_begin_crashes_require_new_reads ... ok
+test market_tests::later_metadata_faults_invalidate_success_and_never_load_a_signing_key ... ok
+test runtime_tests::unsafe_or_live_socket_paths_are_refused_without_removal ... ok
+Stop(Latched)
+test runtime_tests::startup_runtime_commit_survives_real_sigkill ... ok
+test session_tests::session_identity_cannot_initialize_legacy_transport_or_use_eoa_type ... ok
+test runtime_tests::stop_cli_exits_service_78_and_clear_never_resumes_it ... ok
+test runtime_tests::bounded_slow_and_malformed_clients_cannot_mutate_or_disable_service ... ok
+test authorization_tests::authorization_read_timeout_is_bounded_and_never_refreshes_success ... ok
+test sell_fee_reserves_shares_before_send_and_debits_them_only_once ... ok
+test session_tests::session_authorization_failure_holds_placement_but_allows_keyless_cancel ... ok
+test session_tests::session_crash_recovery_never_reposts_or_needs_signing_key ... ok
+test session_tests::interrupted_session_check_cannot_reuse_previous_authority ... ok
+test runtime_tests::slow_background_rpc_does_not_block_operator_pause_or_info ... ok
+test balance_tests::balance_deadlines_are_bounded_and_slow_independent_providers_run_concurrently ... ok
+
+test result: ok. 73 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.39s
+

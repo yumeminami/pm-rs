@@ -1,0 +1,41 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+warning: function `fixture` is never used
+  --> crates/pm-engine/src/../tests/common/clob.rs:84:8
+   |
+84 | pub fn fixture() -> Value {
+   |        ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `pm-engine` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.25s
+     Running unittests src/lib.rs (target/debug/deps/pm_engine-d91fcb564fc18ab6)
+
+running 11 tests
+test engine::maintenance::tests::new_process_has_no_fresh_scan_authority_and_coverage_expires ... ok
+test engine::maintenance::tests::portfolio_balance_lane_rotates_over_due_instruments ... ok
+test engine::maintenance::tests::replayed_unfinished_scan_requires_a_new_head_pass_before_placement ... ok
+test engine::maintenance::tests::scheduler_delay_cannot_turn_old_evidence_into_fresh_funds ... ok
+test engine::maintenance::tests::batches::changed_result_membership_scope_or_shared_response_rejects_before_first_page ... ok
+test engine::maintenance::tests::batches::one_worker_request_covers_two_orders_and_durable_replay_preserves_allocations ... ok
+test engine::maintenance::tests::batches::canceled_orders_still_discover_late_fills_after_an_empty_shared_scan ... ok
+test engine::maintenance::tests::batches::failed_and_delayed_reads_invalidate_every_member_and_do_not_refresh_age ... ok
+test engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage ... FAILED
+test engine::maintenance::tests::batches::batch_membership_is_bounded_and_interleaved_assets_and_cursors_are_fair ... ok
+test engine::maintenance::tests::batches::scheduler_caps_one_read_and_eventually_covers_the_next_order ... ok
+
+failures:
+
+---- engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage stdout ----
+
+thread 'engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage' (29667559) panicked at crates/pm-engine/src/maintenance_batch_tests.rs:262:5:
+assertion failed: !work.fresh(&engine.account)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    engine::maintenance::tests::batches::interrupted_batch_replays_partial_records_and_requires_fresh_head_coverage
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 153 filtered out; finished in 13.60s
+
+error: test failed, to rerun pass `-p pm-engine --lib`

@@ -55,6 +55,15 @@ per-order bounds. Cycles or page-bound faults back off while retaining the curso
 and holds. A nonfinal/unavailable receipt advances the scheduling cursor so another
 transaction can run next. Local transient errors are not durable money changes.
 
+Due orders for the same wallet, asset and cursor share one read (at most 512
+orders). Each result is still validated and committed for its own order. The
+fair scheduling cursor advances by the first selected order so interleaved assets
+and cursors receive their turn. Canceled orders remain covered, and a newly signed
+order cannot borrow the freshness of an already admitted batch. Coverage age uses
+read admission time, including owner-side processing. INFO adds `scan_orders`
+and the active `discovery_batch_orders` count.
+[Batch contracts, recovery and remaining limits](AUTHENTICATED_DISCOVERY_BATCHES.md).
+
 Discovery Start/Page/Fault and execution evidence/decision records retain their
 existing formats. Completed receipts are idempotent; only receipt evidence supplies
 amounts and fees. Balances are compared against the latest committed ledger at the

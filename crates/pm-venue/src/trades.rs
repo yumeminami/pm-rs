@@ -210,7 +210,7 @@ fn selected(row: &Row, expected: &ExpectedOrder<'_>) -> Result<Option<GrossFill>
     }
 }
 
-pub fn parse_trades(body: &[u8], expected: &ExpectedOrder<'_>) -> Result<TradePage> {
+fn decode(body: &[u8]) -> Result<Page> {
     require(body.len() <= MAX_BODY, "body bound")?;
     let page: Page = serde_json::from_slice(body).map_err(Error::Json)?;
     require(
@@ -228,6 +228,9 @@ pub fn parse_trades(body: &[u8], expected: &ExpectedOrder<'_>) -> Result<TradePa
             }),
         "cursor",
     )?;
+    Ok(page)
+}
+fn project(page: &Page, expected: &ExpectedOrder<'_>) -> Result<TradePage> {
     let mut fills: Vec<GrossFill> = Vec::new();
     for row in &page.data {
         if let Some(fill) = selected(row, expected)? {
@@ -240,6 +243,20 @@ pub fn parse_trades(body: &[u8], expected: &ExpectedOrder<'_>) -> Result<TradePa
     }
     Ok(TradePage {
         fills,
-        next_cursor: (page.next_cursor != "LTE=").then_some(page.next_cursor),
+        next_cursor: (page.next_cursor != "LTE=").then(|| page.next_cursor.clone()),
     })
+}
+
+pub fn parse_trades(body: &[u8], expected: &ExpectedOrder<'_>) -> Result<TradePage> {
+    project(&decode(body)?, expected)
+}
+
+/// The caller validates one bounded query scope before fetching its response.
+/// Decode once, preserving the single-order allocation and ownership checks.
+pub(crate) fn parse_trade_batch(
+    body: &[u8],
+    expected: &[ExpectedOrder<'_>],
+) -> Result<Vec<TradePage>> {
+    let page = decode(body)?;
+    expected.iter().map(|order| project(&page, order)).collect()
 }

@@ -12,6 +12,9 @@ It also provides a persistent execution service with a local `pm-ctl` client,
 durable pause/resume and a STOP fence checked at actual socket writes.
 An optional bounded read worker continuously discovers trades, books finalized
 receipts and refreshes balances and wallet authorization while the service runs.
+Due orders with the same asset and cursor now share one authenticated trade-page
+read, while retaining per-order validation, late-fill holds and scan freshness.
+[Shared reads and remaining history limits](docs/AUTHENTICATED_DISCOVERY_BATCHES.md).
 An experimental `market-stream` build adds a public order-book reader with
 durable snapshot/delta replay; it currently observes data and does not run a strategy.
 The experimental `paper` feature connects public inputs to conservative/optimistic

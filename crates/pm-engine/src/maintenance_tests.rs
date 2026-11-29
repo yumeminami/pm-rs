@@ -1,9 +1,17 @@
 //! Explicit scheduler-age boundaries, independent of the network worker's clock.
 #![allow(clippy::unwrap_used, clippy::panic)]
 use super::*;
+#[path = "maintenance_batch_tests.rs"]
+mod batches;
 fn maintenance(engine: &mut Engine) -> Maintenance {
     let credentials = pm_venue::ApiCredentials::from_json(&serde_json::to_vec(&serde_json::json!({"api_key":"test-owner","api_secret":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","passphrase":"public-test-passphrase","address":format!("0x{}",hex::encode(engine.account.identity.signer))})).unwrap()).unwrap();
-    let client = Arc::new(pm_venue::ClobClient::new("http://127.0.0.1:9", credentials).unwrap());
+    let client = Arc::new(
+        pm_venue::ClobClient::new(
+            &engine.account.opening.clob.as_ref().unwrap().origin,
+            credentials,
+        )
+        .unwrap(),
+    );
     Maintenance::new(
         engine,
         client,
@@ -89,37 +97,42 @@ fn new_process_has_no_fresh_scan_authority_and_coverage_expires() {
 fn finish_page(engine: &mut Engine, work: &mut Maintenance, next: Option<&str>) -> String {
     let now = Instant::now();
     let job = work.page_job(engine, now).unwrap().unwrap();
+    let pages = pages_for(engine, &job, next);
+    let cursor = pages.first().unwrap().cursor.clone();
+    work.complete(engine, job, Outcome::Page(Ok(pages)), now)
+        .unwrap();
+    cursor
+}
+fn pages_for(engine: &Engine, job: &Job, next: Option<&str>) -> Vec<pm_venue::DiscoveryPage> {
     let Job::Page {
-        hash,
+        orders,
         wallet,
         token,
-        side,
         cursor,
         timestamp,
         ..
-    } = &job
+    } = job
     else {
         panic!("expected discovery page job");
     };
     let binding = engine.account.opening.clob.as_ref().unwrap();
-    let page = pm_venue::DiscoveryPage {
-        provider: binding.provider().unwrap(),
-        owner_sha256: binding.owner_sha256,
-        order_hash: *hash,
-        wallet: *wallet,
-        instrument: token.bytes(),
-        buy: *side == pm_types::Side::Buy,
-        timestamp: *timestamp,
-        cursor: cursor.clone(),
-        next_cursor: next.map(str::to_owned),
-        response_sha256: pm_codec::sha256(b"empty test page"),
-        response_len: 15,
-        trades: Vec::new(),
-    };
-    let cursor = cursor.clone();
-    work.complete(engine, job, Outcome::Page(Ok(page)), now)
-        .unwrap();
-    cursor
+    orders
+        .iter()
+        .map(|order| pm_venue::DiscoveryPage {
+            provider: binding.provider().unwrap(),
+            owner_sha256: binding.owner_sha256,
+            order_hash: order.hash,
+            wallet: *wallet,
+            instrument: token.bytes(),
+            buy: order.side == pm_types::Side::Buy,
+            timestamp: *timestamp,
+            cursor: cursor.clone(),
+            next_cursor: next.map(str::to_owned),
+            response_sha256: pm_codec::sha256(b"empty test page"),
+            response_len: 15,
+            trades: Vec::new(),
+        })
+        .collect()
 }
 
 #[test]

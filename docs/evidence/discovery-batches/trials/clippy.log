@@ -1,0 +1,132 @@
+    Checking pm-ctl v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-ctl)
+    Checking pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Checking pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error: indexing may panic
+  --> crates/pm-engine/src/maintenance_batch_tests.rs:85:20
+   |
+85 |         assert_eq!(pages_for(&engine, &job, None)[0].cursor, expected_cursor);
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: consider using `.get(n)` or `.get_mut(n)` instead
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+   = note: requested on the command line with `-D clippy::indexing-slicing`
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:155:18
+    |
+155 |             2 => pages[1].response_sha256 = [0x45; 32],
+    |                  ^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:156:18
+    |
+156 |             3 => pages[1].next_cursor = Some("MTAw".into()),
+    |                  ^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:157:18
+    |
+157 |             4 => pages[1].timestamp += 1,
+    |                  ^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:158:18
+    |
+158 |             5 => pages[1].owner_sha256 = [0x46; 32],
+    |                  ^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:159:18
+    |
+159 |             _ => pages[1].buy = false,
+    |                  ^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:209:5
+    |
+209 |     pages[1].trades.push(pm_venue::DiscoveredTrade {
+    |     ^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:266:16
+    |
+266 |     assert_eq!(pages_for(&engine, &head, None)[0].cursor, "MA==");
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:291:13
+    |
+291 |             row["owner"] = serde_json::json!("test-owner");
+    |             ^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:292:36
+    |
+292 |             row["secret_canary"] = clob::fixture()["credentials"].clone();
+    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:292:13
+    |
+292 |             row["secret_canary"] = clob::fixture()["credentials"].clone();
+    |             ^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:322:13
+    |
+322 |             order.discovery.trades[&format!("trade-{id}")].quantity_micros,
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:396:13
+    |
+396 |     assert!(work.scans[&1].completed.is_none());
+    |             ^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: indexing may panic
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:397:13
+    |
+397 |     assert!(work.scans[&2].completed.is_some());
+    |             ^^^^^^^^^^^^^^
+    |
+    = help: consider using `.get(n)` or `.get_mut(n)` instead
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#indexing_slicing
+
+error: could not compile `pm-engine` (lib test) due to 14 previous errors
+warning: build failed, waiting for other jobs to finish...

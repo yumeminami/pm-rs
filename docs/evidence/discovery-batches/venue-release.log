@@ -1,0 +1,107 @@
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Finished `release` profile [optimized + debuginfo] target(s) in 6.27s
+     Running unittests src/lib.rs (target/release/deps/pm_venue-726bdd3991312d50)
+
+running 27 tests
+test authorization_rpc::tests::response_selection_rejects_ids_width_and_code_encoding_without_echoing_errors ... ok
+test authorization::tests::proof_context_provider_and_shape_substitution_are_journal_errors ... ok
+test authorization::tests::peer_disagreement_absence_and_wrong_chain_fail_closed ... ok
+test authorization::tests::wallet_rejection_empty_code_and_noncanonical_boolean_never_qualify ... ok
+test balances::tests::archived_public_blocks_exceed_4kb_and_fit_selected_bound ... ok
+test authorization::tests::v3_authorizations_require_the_matching_position_ledger_policy ... ok
+test balances::tests::balance_evidence_cannot_cross_ledgers_or_erase_its_version ... ok
+test balances::tests::fixed_abi_and_canonical_pin ... ok
+test balances::tests::independent_heads_use_lower_canonical_height ... ok
+test balances::tests::structural_evidence_substitution_rejected ... ok
+test balances::tests::unsigned_word_bounds_and_error_projection ... ok
+test balances::tests::wrong_chain_missing_peer_and_balance_disagreement_are_faults ... ok
+test authorization::tests::session_policy_cannot_reuse_owner_authority_and_signs_the_official_challenge ... ok
+test http::time_dispatch_tests::stale_before_connect_never_opens_socket ... ok
+test authorization::tests::approvals_are_directional_and_negative_risk_needs_adapter_too ... ok
+test market_order::tests::another_signed_order_cannot_borrow_a_valid_market_policy ... ok
+test market_order::tests::venue_rejects_expired_or_closed_orders_without_an_engine_policy_check ... ok
+test order_wire::tests::projection_validates_known_fields_discards_unknowns_and_hashes_owner ... ok
+test http::time_dispatch_tests::market_cutoff_after_enqueue_blocks_bytes_while_clock_is_still_fresh ... ok
+test http::time_dispatch_tests::expires_after_initial_guard_connects_but_sends_zero_http_bytes ... ok
+test http::time_dispatch_tests::expires_after_enqueue_guard_still_sends_zero_bytes_at_driver_write ... ok
+test authorization_rpc::tests::fixed_calldata_uses_maker_selected_exchange_and_canonical_hash ... ok
+test order_wire::v3_tests::signed_v3_buy_cannot_change_to_collateral_target_or_mismatched_domain ... ok
+test order_wire::v3_tests::explicit_budget_proof_must_match_signed_amounts_and_unsigned_kind ... ok
+test authorization::tests::zero_amount_challenges_match_official_python_client_and_never_accept_an_order ... ok
+test http::time_dispatch_tests::stop_rechecks_a_pending_plain_write_and_does_not_hold_lock_across_pending ... ok
+test http::time_dispatch_tests::expired_lease_blocks_ciphertext_already_buffered_by_tls ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/discovery.rs (target/release/deps/discovery-0816eea1d7b4c754)
+
+running 2 tests
+test python_hmac_exact_headers_encoded_query_and_sanitized_projection ... ok
+test credentials_never_follow_redirects_or_escape_the_bound_origin_and_errors_are_redacted ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/discovery_batches.rs (target/release/deps/discovery_batches-3b2569aa5c05aaff)
+
+running 4 tests
+test invalid_membership_and_scope_are_rejected_before_network_io ... ok
+test one_authenticated_read_matches_independent_single_order_projections ... ok
+test bad_selected_row_rejects_whole_batch_and_redacts_error ... ok
+test full_512_order_page_uses_one_request_and_preserves_every_allocation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/receipts.rs (target/release/deps/receipts-069535154452eea0)
+
+running 6 tests
+test matching_totals_do_not_hide_disagreement_about_individual_allocations ... ok
+test python_buy_and_sell_vectors_use_actual_amounts_and_one_fee_per_allocation ... ok
+test v3_reuses_verified_event_abi_but_never_another_exchanges_receipt ... ok
+test recorded_public_mainnet_receipt_decodes_the_actual_nonzero_fee ... ok
+test canonical_finality_and_provider_agreement_are_required ... ok
+test malformed_or_foreign_logs_cannot_supply_money ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/rpc.rs (target/release/deps/rpc-e0a562811bce5310)
+
+running 2 tests
+test reader_uses_only_fixed_read_methods_and_verifies_both_providers ... ok
+test duplicate_origins_bad_schemes_redirects_oversize_and_timeout_cannot_supply_proof ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.05s
+
+     Running tests/time.rs (target/release/deps/time-cc9551830a21cb6d)
+
+running 3 tests
+test public_origin_is_restricted_and_policy_is_self_validating ... ok
+test exact_public_request_qualifies_and_lease_is_origin_bound ... ok
+test malformed_redirect_oversized_skew_and_slow_responses_never_qualify ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.13s
+
+     Running tests/tls.rs (target/release/deps/tls-b1c2c84cab7ddc58)
+
+running 1 test
+test https_reader_rejects_an_untrusted_certificate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/trades.rs (target/release/deps/trades-9ff0b53555e47cea)
+
+running 6 tests
+test unrelated_orders_are_filtered_and_pagination_is_not_silently_completed ... ok
+test taker_fill_uses_actual_price_and_leaves_missing_fees_unresolved ... ok
+test maker_allocation_never_inherits_the_takers_quantity_side_or_instrument ... ok
+test transaction_hash_is_optional_until_available_but_never_guessed_or_truncated ... ok
+test every_known_status_maps_to_a_generic_settlement_state ... ok
+test ownership_economics_and_input_bounds_fail_as_a_whole_page ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests pm_venue
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

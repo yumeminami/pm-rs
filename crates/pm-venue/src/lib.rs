@@ -40,7 +40,10 @@ pub use balances::{
     verify_balances, BalanceBinding, BalanceBlock, BalanceEvidence, BalanceOutcome, BalanceRpc,
     BalanceRpcFault, BalanceSample, CTF_TOKEN, PUSD_TOKEN,
 };
-pub use discovery::{fetch_trade_page, ApiCredentials, DiscoveredTrade, DiscoveryPage, TradeStage};
+pub use discovery::{
+    fetch_trade_page, fetch_trade_pages, ApiCredentials, DiscoveredTrade, DiscoveryPage,
+    TradeStage, TRADE_PAGE_BATCH_LIMIT,
+};
 pub use receipts::{
     verify_receipt, ConfirmedReceipt, ExpectedReceipt, ReceiptEvidence, ReceiptReading,
     CTF_EXCHANGE, NEG_RISK_EXCHANGE, ORDER_FILLED_TOPIC,

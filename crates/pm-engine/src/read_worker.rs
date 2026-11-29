@@ -14,6 +14,13 @@ use std::{
 };
 
 #[derive(Clone, PartialEq, Eq)]
+pub struct PageOrder {
+    pub id: u64,
+    pub hash: [u8; 32],
+    pub side: Side,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub enum Job {
     Balances {
         maker: [u8; 20],
@@ -23,11 +30,9 @@ pub enum Job {
         context: AuthorizationContext,
     },
     Page {
-        id: u64,
-        hash: [u8; 32],
+        orders: Vec<PageOrder>,
         wallet: [u8; 20],
         token: InstrumentId,
-        side: Side,
         cursor: String,
         timestamp: u64,
     },
@@ -49,7 +54,7 @@ impl Job {
 pub enum Outcome {
     Balances(BalanceEvidence),
     Authorizations(Result<AuthorizationEvidence>),
-    Page(Result<DiscoveryPage>),
+    Page(Result<Vec<DiscoveryPage>>),
     Receipt(Result<ReceiptEvidence>),
 }
 pub struct Completed {
@@ -71,23 +76,25 @@ impl Sources {
                     .map(|c| self.authorizations.read(&c)),
             ),
             Job::Page {
-                hash,
+                orders,
                 wallet,
                 token,
-                side,
                 cursor,
                 timestamp,
                 ..
             } => {
-                let expected = pm_venue::ExpectedOrder {
-                    hash: *hash,
-                    owner: self.client.credentials().owner(),
-                    wallet: *wallet,
-                    instrument: *token,
-                    side: *side,
-                };
+                let expected: Vec<_> = orders
+                    .iter()
+                    .map(|order| pm_venue::ExpectedOrder {
+                        hash: order.hash,
+                        owner: self.client.credentials().owner(),
+                        wallet: *wallet,
+                        instrument: *token,
+                        side: order.side,
+                    })
+                    .collect();
                 Outcome::Page(
-                    pm_venue::fetch_trade_page(
+                    pm_venue::fetch_trade_pages(
                         &self.client.binding().origin,
                         self.client.credentials(),
                         &expected,

@@ -1,0 +1,5 @@
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+    Finished `release` profile [optimized + debuginfo] target(s) in 24.57s
+   Compiling pm-venue v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-venue)
+    Finished `release` profile [optimized + debuginfo] target(s) in 9.09s

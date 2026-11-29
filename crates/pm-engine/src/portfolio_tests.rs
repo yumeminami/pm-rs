@@ -7,6 +7,9 @@ fn token(n: &str) -> InstrumentId {
     InstrumentId::from_decimal_str(n).unwrap()
 }
 pub(in crate::engine) fn opened() -> (Directory, Engine) {
+    opened_at("http://127.0.0.1:9")
+}
+pub(in crate::engine) fn opened_at(origin: &str) -> (Directory, Engine) {
     let dir = Directory(std::env::temp_dir().join(format!(
         "pm-portfolio-{}-{}",
         std::process::id(),
@@ -31,7 +34,7 @@ pub(in crate::engine) fn opened() -> (Directory, Engine) {
             tick: "0.01".into(),
             identity: Some(crate::identity::Identity::legacy().unwrap()),
             clob: Some(pm_venue::ClobBinding {
-                origin: "http://127.0.0.1:9".into(),
+                origin: origin.trim_end_matches('/').into(),
                 owner_sha256: pm_codec::sha256(b"test-owner"),
             }),
         },
@@ -74,7 +77,10 @@ fn authorize(engine: &mut Engine, instrument: InstrumentId, at: u64) {
         .unwrap();
 }
 pub(in crate::engine) fn ready() -> (Directory, Engine) {
-    let (dir, mut e) = opened();
+    ready_at("http://127.0.0.1:9")
+}
+pub(in crate::engine) fn ready_at(origin: &str) -> (Directory, Engine) {
+    let (dir, mut e) = opened_at(origin);
     let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
     let rpc = pm_venue::BalanceRpc::new(&providers).unwrap();
     let auth =

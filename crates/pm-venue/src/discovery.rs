@@ -1,7 +1,9 @@
 //! Authenticated, read-only discovery of transactions for a known order.
 //! Only selected typed fields survive the boundary; secrets and unknown reply
 //! fields never enter the journal. See ENGINE_SLICE, Authenticated trade discovery.
-use crate::{http, parse_trades, require, trades::ascii_id, Error, ExpectedOrder, Result};
+//! R12: the batch fetch keeps request validation, one read and sanitized result
+//! projection together; all failures share one redacted response fingerprint.
+use crate::{http, require, trades::ascii_id, Error, ExpectedOrder, Result};
 use base64::{engine::general_purpose::URL_SAFE, Engine};
 use http_body_util::Full;
 use hyper::{body::Bytes, Request};
@@ -190,17 +192,53 @@ pub fn fetch_trade_page(
     cursor: &str,
     timestamp: u64,
 ) -> Result<DiscoveryPage> {
+    fetch_trade_pages(
+        origin,
+        credentials,
+        std::slice::from_ref(expected),
+        cursor,
+        timestamp,
+    )?
+    .pop()
+    .ok_or(Error::Field("missing discovery projection"))
+}
+
+/// Maximum number of order projections sharing one bounded HTTP response.
+pub const TRADE_PAGE_BATCH_LIMIT: usize = 512;
+
+/// Fetch one wallet/asset/cursor page and independently project every order.
+/// Results have input order; a malformed projection rejects the whole batch.
+pub fn fetch_trade_pages(
+    origin: &str,
+    credentials: &ApiCredentials,
+    orders: &[ExpectedOrder<'_>],
+    cursor: &str,
+    timestamp: u64,
+) -> Result<Vec<DiscoveryPage>> {
+    require(
+        !orders.is_empty() && orders.len() <= TRADE_PAGE_BATCH_LIMIT,
+        "discovery batch bound",
+    )?;
+    let expected = orders
+        .first()
+        .ok_or(Error::Field("empty discovery batch"))?;
+    let mut hashes = std::collections::BTreeSet::new();
+    for order in orders {
+        require(
+            order.owner == credentials.owner()
+                && order.wallet != [0; 20]
+                && order.wallet == expected.wallet
+                && order.instrument == expected.instrument
+                && order.hash != [0; 32]
+                && hashes.insert(order.hash),
+            "discovery batch scope",
+        )?;
+    }
     let endpoint = http::Endpoint::parse(origin)?;
     require(
         (!endpoint.tls || (endpoint.host == "clob.polymarket.com" && endpoint.port == 443))
             && endpoint.path == "/",
         "authenticated CLOB origin",
-    )?;
-    require(
-        expected.owner == credentials.owner()
-            && expected.wallet != [0; 20]
-            && expected.hash != [0; 32],
-        "discovery account",
     )?;
     require(
         cursor_valid(cursor) && cursor != "LTE=" && timestamp > 0,
@@ -261,36 +299,44 @@ pub fn fetch_trade_page(
     if reply.status != 200 {
         return Err(fault());
     }
-    let page = parse_trades(&reply.body, expected).map_err(|_| fault())?;
-    let result = DiscoveryPage {
-        provider: endpoint.identity,
-        owner_sha256: pm_codec::sha256(credentials.key.as_bytes()),
-        order_hash: expected.hash,
-        wallet: expected.wallet,
-        instrument: expected.instrument.bytes(),
-        buy: expected.side == pm_types::Side::Buy,
-        timestamp,
-        cursor: cursor.into(),
-        next_cursor: page.next_cursor,
-        response_sha256: pm_codec::sha256(&reply.body),
-        response_len: reply.body.len(),
-        trades: page
-            .fills
-            .into_iter()
-            .map(|f| DiscoveredTrade {
-                trade_id: f.trade_id,
-                transaction: f.transaction,
-                quantity_micros: f.quantity.micros(),
-                price_pips: f.price.pips(),
-                match_time: f.match_time.seconds(),
-                stage: match f.settlement {
-                    Settlement::Provisional => TradeStage::Pending,
-                    Settlement::Final => TradeStage::Confirmed,
-                    Settlement::Reversed => TradeStage::Failed,
-                },
-            })
-            .collect(),
-    };
-    result.validate().map_err(|_| fault())?;
-    Ok(result)
+    let pages = crate::trades::parse_trade_batch(&reply.body, orders).map_err(|_| fault())?;
+    let response_sha256 = pm_codec::sha256(&reply.body);
+    let owner_sha256 = pm_codec::sha256(credentials.key.as_bytes());
+    orders
+        .iter()
+        .zip(pages)
+        .map(|(expected, page)| {
+            let result = DiscoveryPage {
+                provider: endpoint.identity,
+                owner_sha256,
+                order_hash: expected.hash,
+                wallet: expected.wallet,
+                instrument: expected.instrument.bytes(),
+                buy: expected.side == pm_types::Side::Buy,
+                timestamp,
+                cursor: cursor.into(),
+                next_cursor: page.next_cursor,
+                response_sha256,
+                response_len: reply.body.len(),
+                trades: page
+                    .fills
+                    .into_iter()
+                    .map(|f| DiscoveredTrade {
+                        trade_id: f.trade_id,
+                        transaction: f.transaction,
+                        quantity_micros: f.quantity.micros(),
+                        price_pips: f.price.pips(),
+                        match_time: f.match_time.seconds(),
+                        stage: match f.settlement {
+                            Settlement::Provisional => TradeStage::Pending,
+                            Settlement::Final => TradeStage::Confirmed,
+                            Settlement::Reversed => TradeStage::Failed,
+                        },
+                    })
+                    .collect(),
+            };
+            result.validate().map_err(|_| fault())?;
+            Ok(result)
+        })
+        .collect()
 }

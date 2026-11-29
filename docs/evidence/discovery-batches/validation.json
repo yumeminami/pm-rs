@@ -1,0 +1,112 @@
+{
+  "artifacts": {
+    "build-debug.log": "4804e0a5fd37b0db1cfc007152b6d0b77e5f4a82e9b59d96d140906d50b381e0",
+    "build-release.log": "e55c15b4a9677e1ecd8b622a4e60b34a14886c36b82ef0c47d7b7be4e82f95a3",
+    "clippy-final.log": "fd74cb369999e495ac9a6f685a91a3c7eb2e2cfcb9c652a0a6ce6c766c4dec97",
+    "clippy-minimal.log": "3e00199a14f0b0ea0ddea600cd875ba772711c747c878060f93a2f499f8cdf1a",
+    "design-check-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "diff-check.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "engine-debug.log": "afaa3e2d93b126aae89de925db3221cb2509e4f20a5fc0c0ff4402f3470ae63f",
+    "engine-release.log": "9fa156f73e1ad485e849d1275df41b3e4c17165abe4b18c361b0a3856ebcaeca",
+    "fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "measure-debug.log": "b3ce72631086deeac5640bf14eef54909c555e479aef93f593e0d1f6a9bb0051",
+    "measure-release.log": "891e9e514e991054f601da2208e20bb1fb1e76e1bf61605bfacf6a8df0d51aec",
+    "process-build.log": "59639588a6f1826f129cbcd121edc07279dab94786f5fa5bde6b3439b2e845cc",
+    "process-tests.log": "af7c0744b6b614f28329c2670be1723151e8add41d0f1f26f39b7eedfe1dbad1",
+    "production-debug.log": "f7f1ec075164cc2da3df7c2a4d33c254d7b9b89270f681234b9c7b26098b143f",
+    "production-release.log": "bd4b7f40d4e8e13f1f57134585cfe374c024eaa1fd8f1705c807486758d91ade",
+    "service-cursor.log": "b411a8792fe4257cc9f0f194b8b148cb4e80285703b439197144e51a3032122b",
+    "service-debug-owner.log": "4f8804a5643ed7e9582824d0b4d78f2e2788e541b524bdc105ca1bc31bef059b",
+    "service-fault.log": "8290bf90ca9effe1e421ee45f74c0c33361e19cdde785763a0e6bc05c79b454b",
+    "service-release-session.log": "10e0cd463e0cfff58d417ce7202becbac16bfa3f36a9dd0447f1327c775ef333",
+    "trials/clippy.log": "c013c1c61def636af98049eafe727fb65a5fa76cdb2b0df1d34f0c6e08503210",
+    "trials/engine-focused-2.log": "2e215673bd2f6a58052d0bd27eff2d10b2420e5faea0dafd8b05fb1e500829c9",
+    "trials/engine-focused-3.log": "d090cd4d78f7077995c8ba377b1a10c987e9a4c63c8fde16ca3576d2e2ff9c60",
+    "trials/engine-focused.log": "eb8c50b62e797b8693e6420b5460ef5e562e3c3db94b944f7981f7de76ce2087",
+    "venue-debug.log": "9e710708ae2ded20f5605d8ef619b78961f66e771b5f22aed81e2013b96a4de6",
+    "venue-release.log": "90662cf365fd709f565313277c0ea21d5d7b1210e30d53997c3bd0fc7f8db468"
+  },
+  "base_commit": "e9b7111bccd6ea0c4b46015fb39252e5810e751a",
+  "batch_measurement": {
+    "debug": {
+      "fetch_milliseconds": 956,
+      "http_requests": 1,
+      "process_peak_rss_bytes": 10174464
+    },
+    "release": {
+      "fetch_milliseconds": 81,
+      "http_requests": 1,
+      "process_peak_rss_bytes": 8388608
+    }
+  },
+  "checks": {
+    "engine-debug": {
+      "failed": 0,
+      "ignored": 0,
+      "passed": 166
+    },
+    "engine-release": {
+      "failed": 0,
+      "ignored": 0,
+      "passed": 166
+    },
+    "process-tests": {
+      "failed": 0,
+      "ignored": 0,
+      "passed": 73
+    },
+    "venue-debug": {
+      "failed": 0,
+      "ignored": 0,
+      "passed": 51
+    },
+    "venue-release": {
+      "failed": 0,
+      "ignored": 0,
+      "passed": 51
+    }
+  },
+  "commands": [
+    "cargo fmt --all -- --check",
+    "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+    "cargo clippy -p pm-engine --all-targets --no-default-features --features auto-strategy --locked -- -D warnings",
+    "cargo test [-r] -p pm-venue --locked",
+    "cargo test [-r] -p pm-engine --lib --all-features --locked",
+    "cargo test -p pm-engine --all-features --locked --test crash",
+    "python3 scripts/check_production.py [--release] pm-engine pm-venue",
+    "cargo build [--release] -p pm-engine -p pm-ctl -p pm-mock-exchange --features auto-strategy,paired-stream,paper --locked",
+    "/usr/bin/time -l target/{debug,release}/deps/discovery_batches-HASH full_512_order_page_uses_one_request_and_preserves_every_allocation --exact --nocapture --test-threads=1",
+    "python3 scripts/smoke_maintenance.py --mode owner --binary DEBUG --previous-binary PREVIOUS_DEBUG",
+    "python3 scripts/smoke_maintenance.py --mode session --binary RELEASE --previous-binary PREVIOUS_RELEASE",
+    "python3 scripts/smoke_maintenance.py --mode session --binary RELEASE --cursor-cycle",
+    "python3 scripts/smoke_maintenance.py --mode session --binary FAULT --crash-at-execution-commit"
+  ],
+  "engine_binaries_sha256": {
+    "debug": "686d787acf9b70b5b0f4777d5fa0714f9d7ab60a66d9e65fb2470e6846f107ff",
+    "fault": "b9bbf2bd0bb642d5d8d34eb5fb63d167c43cbf1c81bfcb4863415f0889ca249b",
+    "release": "b5726625c972a759cb3ff6bbbd2fa42bdae795cc06481480ddcea43d3c4aaa9b"
+  },
+  "host": {
+    "machine": "arm64",
+    "macos": "27.2",
+    "memory_bytes": 17179869184,
+    "model": "Mac16,12",
+    "rust": "1.93.0"
+  },
+  "source_files": {
+    "Cargo.lock": "2aaf4cfc52b8c5313a2df322f489e4d5be97064027bcffe68315b3da17b865ca",
+    "Cargo.toml": "6cc0687de9d53d99f5ef732feb9f0a7737890deb47f41d4c4f366c596ff2e175",
+    "crates/pm-engine/src/maintenance.rs": "afccabdc0fe269c1650a59241f3d8c529a4475b82b3e37390eb031848b243ccd",
+    "crates/pm-engine/src/maintenance_batch_tests.rs": "29ec204edd4f7f8502bc151db6534d0636438621a3375c9564d52780f37cda10",
+    "crates/pm-engine/src/maintenance_pages.rs": "0a3e39fa6652d632b15229fe65f9e064984ebcb544740ddaee11c10a2b92cf2f",
+    "crates/pm-engine/src/maintenance_tests.rs": "ba0124d39fdcaa76f8573d035856a6d91bc375938313ea544a7cf5cc3b9f3b0a",
+    "crates/pm-engine/src/portfolio_tests.rs": "56bae5a327dc0dc7b11f1da466e67bbc0410497df428fd82e70c9c068d5b2f04",
+    "crates/pm-engine/src/read_worker.rs": "b61d802ce16e8e6878ff21da4b27e110adc509fe20d0dcf533e152ce31b6375a",
+    "crates/pm-venue/src/discovery.rs": "23d1aa7b5311dddcdb3d9b71bf77d62aeec51bd28072590e0d16b3a6817dd8c9",
+    "crates/pm-venue/src/lib.rs": "827131abc5acc8c672873edad99ec70db018d41107e16c7d18a4da6099070679",
+    "crates/pm-venue/src/trades.rs": "7d4c8ae32deb46416f5f73751182b376cbb6922c15872707497a42e4bb99b35f",
+    "crates/pm-venue/tests/discovery_batches.rs": "ff6f74641118ea856452c5abb6252361315a8622251179f62a6c2ae9a939a54e",
+    "scripts/smoke_maintenance.py": "15dec8ef5277f1b8688be055ba0bf5d9a742f9220bb23606038cde280105ec54"
+  },
+  "source_manifest_sha256": "fd2581e6c65287e143c66b8bd092013cf2f11eaa199b64264e39af04d46afd79"
+}

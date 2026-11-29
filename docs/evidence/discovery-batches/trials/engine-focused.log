@@ -1,0 +1,35 @@
+   Compiling pm-engine v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-engine)
+error[E0061]: this method takes 1 argument but 0 arguments were supplied
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:193:48
+    |
+193 |     let held_before = engine.account.execution.reservations().unwrap();
+    |                                                ^^^^^^^^^^^^-- argument #1 of type `pm_types::InstrumentId` is missing
+    |
+note: method defined here
+   --> crates/pm-engine/src/account.rs:292:12
+    |
+292 |     pub fn reservations(&self, instrument: InstrumentId) -> Result<(i64, i64)> {
+    |            ^^^^^^^^^^^^        ------------------------
+help: provide the argument
+    |
+193 |     let held_before = engine.account.execution.reservations(/* pm_types::InstrumentId */).unwrap();
+    |                                                             ++++++++++++++++++++++++++++
+
+error[E0061]: this method takes 1 argument but 0 arguments were supplied
+   --> crates/pm-engine/src/maintenance_batch_tests.rs:213:34
+    |
+213 |         engine.account.execution.reservations().unwrap().0 - held_before.0,
+    |                                  ^^^^^^^^^^^^-- argument #1 of type `pm_types::InstrumentId` is missing
+    |
+note: method defined here
+   --> crates/pm-engine/src/account.rs:292:12
+    |
+292 |     pub fn reservations(&self, instrument: InstrumentId) -> Result<(i64, i64)> {
+    |            ^^^^^^^^^^^^        ------------------------
+help: provide the argument
+    |
+213 |         engine.account.execution.reservations(/* pm_types::InstrumentId */).unwrap().0 - held_before.0,
+    |                                               ++++++++++++++++++++++++++++
+
+For more information about this error, try `rustc --explain E0061`.
+error: could not compile `pm-engine` (lib test) due to 2 previous errors

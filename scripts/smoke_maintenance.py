@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--mode", choices=("eoa", "owner", "session"), default="session")
 parser.add_argument("--binary", type=Path)
+parser.add_argument("--previous-binary", type=Path, help="cross-read the final journal with a frozen earlier engine")
 parser.add_argument("--cursor-cycle", action="store_true")
 parser.add_argument("--crash-at-execution-commit", action="store_true")
 args = parser.parse_args()
@@ -358,6 +359,16 @@ with tempfile.TemporaryDirectory(prefix="pm-maintenance-", dir="/tmp") as direct
         command("shutdown", "automatic accounting complete")
         assert service.wait(12) == 0
         offline = invoke(engine, "info", root / "journal")
+        compatibility = None
+        if args.previous_binary:
+            previous = args.previous_binary.resolve()
+            journal_hashes = {str(p.relative_to(root / "journal")): hashlib.sha256(p.read_bytes()).hexdigest()
+                              for p in (root / "journal").rglob("*.pmj")}
+            assert invoke(previous, "info", root / "journal") == offline
+            assert journal_hashes == {str(p.relative_to(root / "journal")): hashlib.sha256(p.read_bytes()).hexdigest()
+                                      for p in (root / "journal").rglob("*.pmj")}
+            compatibility = dict(binary_sha256=hashlib.sha256(previous.read_bytes()).hexdigest(),
+                                 replay_identical=True, journal_unchanged=True)
         durable = b"".join(p.read_bytes() for p in (root / "journal").rglob("*") if p.is_file())
         for canary in [buy["private_key"], credentials["api_key"], credentials["api_secret"], credentials["passphrase"], *signatures]:
             assert canary.encode() not in durable
@@ -366,6 +377,7 @@ with tempfile.TemporaryDirectory(prefix="pm-maintenance-", dir="/tmp") as direct
         servers.clear()
         assert invoke(engine, "info", root / "journal") == offline
         print(json.dumps(dict(mode=args.mode, live=False, execution_commit_crash=args.crash_at_execution_commit, cursor_cycle_recovered=args.cursor_cycle, binary_sha256=hashlib.sha256(engine.read_bytes()).hexdigest(),
+            previous_binary=compatibility,
             counts=counts, sessions=2, cash_micros=10_260_000, inventory_micros=500_000, cash_fees_micros=40_000,
             later_receipt_booked_first=True, keyless_receipt_recovery=True, duplicate_receipts_idempotent=True,
             sdk_order_bytes_verified=True, credential_canaries_absent=True, offline_replay_identical=True), indent=2))

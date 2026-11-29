@@ -1,0 +1,25 @@
+
+running 1 test
+test full_512_order_page_uses_one_request_and_preserves_every_allocation ... 512-order shared page: 81 ms, 1 HTTP request(s)
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.09s
+
+        0.09 real         0.07 user         0.00 sys
+             8388608  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 600  page reclaims
+                  98  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   7  messages sent
+                   7  messages received
+                   0  signals received
+                   0  voluntary context switches
+                  90  involuntary context switches
+          1288683288  instructions retired
+           320631046  cycles elapsed
+             6422936  peak memory footprint
