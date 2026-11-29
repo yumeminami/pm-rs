@@ -17,7 +17,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::Read,
+    io::{BufReader, Read},
     path::{Path, PathBuf},
 };
 
@@ -158,8 +158,10 @@ impl Engine {
     fn load_mode(dir: &Path, _resimulate: bool) -> Result<Self> {
         let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
         let (writer, report) = Writer::open_live(dir, 1, LiveBound::KnownOnDisk)?;
-        let bytes = fs::read(dir.join(SEGMENT))?;
-        let mut tail = bytes.as_slice();
+        let mut reader = pm_journal::FrameReader::new(BufReader::with_capacity(
+            64 * 1024,
+            fs::File::open(dir.join(SEGMENT))?,
+        ));
         let mut account: Option<Account> = None;
         let mut intents: BTreeMap<u64, Input> = BTreeMap::new();
         let mut responses: BTreeMap<u64, Reply> = BTreeMap::new();
@@ -167,16 +169,14 @@ impl Engine {
         let mut reserved = None;
         #[cfg(feature = "auto-strategy")]
         let mut automation_predecessor = None;
-        while !tail.is_empty() {
+        while let Some(frame) = reader.next_record().map_err(|error| match error {
+            pm_journal::FrameReadError::Io(kind) => Error::Io(kind.into()),
+            _ => Error::Invalid("journal frame"),
+        })? {
             // Only adjacent automation records can reuse a checked state hash.
             // Taking before any branch also invalidates it on skipped records.
             #[cfg(feature = "auto-strategy")]
             let predecessor = automation_predecessor.take();
-            let frame =
-                pm_codec::decode_at(tail, 0).map_err(|_| Error::Invalid("journal frame"))?;
-            tail = tail
-                .get(frame.total_len()..)
-                .ok_or(Error::Invalid("frame length"))?;
             let p = frame.payload;
             if frame.header.kind == 1024 {
                 continue;

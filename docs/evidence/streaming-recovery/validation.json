@@ -1,0 +1,300 @@
+{
+  "base": "623d292f5077c09b4fa292a944169e22371bcd69",
+  "source_scope": [
+    "crates",
+    "scripts",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml"
+  ],
+  "source_patch_sha256": "3e33dcaa339a4b43edd7537676ece18a9665da5fcb69608bff1a106172be449a",
+  "binaries": {
+    "debug": "e810351e3892ad1801a4ef45dab47d1fb2baa4a0d7fb699d2c532c40bef9eac6",
+    "release": "e96c1bc7139b5ef77ca6cdc8620b8293f660e33c67a166f88c4d5cdfca8204cd"
+  },
+  "rebuilt_binaries_match_measurements": true,
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "python": "3.9.6",
+  "host": {
+    "model": "Apple M4 / Mac16,12",
+    "memory_bytes": 17179869184,
+    "rustc": "1.93.0 (254b59607 2026-01-19)"
+  },
+  "tests": {
+    "journal-debug.log": {
+      "passed": 171,
+      "ignored": 1
+    },
+    "journal-release.log": {
+      "passed": 171,
+      "ignored": 1
+    },
+    "engine-final-debug.log": {
+      "passed": 74,
+      "ignored": 0
+    },
+    "engine-release.log": {
+      "passed": 154,
+      "ignored": 0
+    },
+    "ci.log": {
+      "passed": 568,
+      "ignored": 2
+    }
+  },
+  "all_features_clippy": true,
+  "minimal_auto_clippy": true,
+  "default_ci": true,
+  "exact_healthy_outputs": true,
+  "exact_repair_outputs_and_evidence": true,
+  "primary_journal_sha256": "1e9c1be1ca0c9252f407947ef5007618cf0fb3884175d46a2071958e2d324781",
+  "secondary_journal_sha256": "d82f0c3d4b428c570d0afcdc3f134e0d1e3fecbfb3903fcb5a37dec374b2a378",
+  "source_journals_unchanged": true,
+  "production_placement": false,
+  "linux": false,
+  "soak": false,
+  "fresh_live_cycle": false,
+  "initial_repair_trial": {
+    "failed_on_unchanged_baseline": true,
+    "reason": "Harness incorrectly required auto-resimulate to include the operational placement hold. INFO does; the existing semantic resimulation projection passes false.",
+    "engine_changed_for_this_failure": false
+  },
+  "raw_log_sha256": {
+    "journal-debug.log": "e60f58a85b0ec8098286fabe89fa11b6aac952536364389820f120c507b9c7ee",
+    "journal-release.log": "0492ce98d39bcd752c48072e24d00f84b188bc268a01be1504e22e63278512f5",
+    "engine-final-debug.log": "2db39832cba9d95d6aff565997a7c71f1af91110392169debb0edd39d355d655",
+    "engine-release.log": "0b6a4904bf0b4ddc5f022ee041594b9ad4046a0dcbe8be47cdd99a991e9afc94",
+    "ci.log": "b99eeec7ef68ec9adf6512d1a8a68b7da5a1d9d38bc0c3df3f798e645c012e02",
+    "clippy.log": "a74e01e9a45b6f9b8c5b5f53dffbc7c831441ba2de9fa72d64dd3dc9a7d2984b",
+    "clippy-minimal.log": "2886585bcb8c6a356ea1ecb60426803be56a6ffc245497010cf16e7b09f4cedf",
+    "rebuild-debug.log": "8c233a54790c4800d3dd585436af679aa838da259bfdb129412e2d51cdb75cdc",
+    "rebuild-release.log": "6903e81247cf2cc3de52bceda85055cad8d1597a1255e8549dda2ba095aedf18"
+  },
+  "log_normalization": "Trailing whitespace and blank EOF removed; raw SHA-256 retained.",
+  "commands": [
+    "cargo test -p pm-journal --all-features --locked",
+    "cargo test --release -p pm-journal --all-features --locked",
+    "cargo test -p pm-engine --all-features --locked --lib engine::",
+    "cargo test --release -p pm-engine --all-features --locked --lib",
+    "cargo clippy -p pm-journal -p pm-engine --all-features --all-targets --locked -- -D warnings",
+    "cargo clippy -p pm-engine --features auto-strategy --all-targets --locked -- -D warnings",
+    "scripts/ci.sh",
+    "cargo build -p pm-engine -p pm-ctl --all-features --locked",
+    "cargo build --release -p pm-engine -p pm-ctl --all-features --locked",
+    "python3 scripts/measure_automation_recovery.py --binary BINARY --account CORPUS --reference REFERENCE --output NEW_DIRECTORY",
+    "python3 scripts/measure_automation_repair.py --binary NEW_BINARY --reference-binary OLD_BINARY --account CORPUS --output NEW_DIRECTORY"
+  ],
+  "limits": [
+    "Single warm runs, not latency percentiles; Debug remains close to 60 seconds.",
+    "Raw recovery buffers are bounded; account state and historical identity indexes are not constant-size.",
+    "Disk growth, authenticated rotation/retirement, Linux/soak/live qualification remain unfinished.",
+    "Existing CI advisory: pm-kill and pm-recorder release roots are still missing.",
+    "Known(RecordedSync), operator-acknowledged and generic checker paths still use a whole-buffer classifier."
+  ],
+  "artifacts": {
+    "README.md": {
+      "bytes": 6564,
+      "sha256": "c5821c13d4535aafacd9175125064297aafcb4f851d01208e103b993b0c57cd5"
+    },
+    "baseline-debug-auto-resimulate.time": {
+      "bytes": 777,
+      "sha256": "a19bbba9b5624112bb5c6d70bd71cfc2616f9e7cdbb35bbbc71326ebb234352a"
+    },
+    "baseline-debug-info.time": {
+      "bytes": 777,
+      "sha256": "91095cf3c29b87ad06ec23f566abec49152061474ba67023b58be657840432f8"
+    },
+    "baseline-debug-results.json": {
+      "bytes": 1015,
+      "sha256": "c8afc9db12161c8177b06872fb5ef4f11dfc7cdde233604f7d2a45b122e14b68"
+    },
+    "baseline-release-auto-resimulate.time": {
+      "bytes": 777,
+      "sha256": "e716af1e9e6c37dc93432c8a628fd59c53149d987100ee1958ffdfe09fd28ad5"
+    },
+    "baseline-release-info.time": {
+      "bytes": 777,
+      "sha256": "eeb9874a8849ca803af2bf2a5f4409ace6c8d2c12c36a2340d5968ddfa472750"
+    },
+    "baseline-release-results.json": {
+      "bytes": 1014,
+      "sha256": "f145f40d758b9f9a73c7da48cf05670d10ffd8dab7e351ac7d5dbb16cee367e8"
+    },
+    "ci.log": {
+      "bytes": 142830,
+      "sha256": "ea788f073b55c34a966b4da95e77125e2bd1ad7281daa3e5f5f76ff25955e303"
+    },
+    "clippy-minimal.log": {
+      "bytes": 386,
+      "sha256": "2886585bcb8c6a356ea1ecb60426803be56a6ffc245497010cf16e7b09f4cedf"
+    },
+    "clippy.log": {
+      "bytes": 386,
+      "sha256": "a74e01e9a45b6f9b8c5b5f53dffbc7c831441ba2de9fa72d64dd3dc9a7d2984b"
+    },
+    "debug-auto-resimulate.time": {
+      "bytes": 777,
+      "sha256": "f5982029b1b87a81caac40118dd3aaafed7b98185e16bc7133ece209690314d7"
+    },
+    "debug-info.time": {
+      "bytes": 777,
+      "sha256": "a2d4c6cc8fb3dd808f0d41dd525ba79d09434535a3fc52802ad2c4ca9bfc45a9"
+    },
+    "debug-results.json": {
+      "bytes": 1014,
+      "sha256": "487b092b4d1320caa9039bb2bfc897dbdab714977183a8363227653c25b43371"
+    },
+    "engine-final-debug.log": {
+      "bytes": 8393,
+      "sha256": "37412ebe96935cbb5709d789bda74dff40c0ca6bc1bcadf2994c6c7acf71bc8a"
+    },
+    "engine-release.log": {
+      "bytes": 16575,
+      "sha256": "fd797dacc871a4d3cb23a819b52da2cbf0b16b34a6f8efde3ffd7f2351c61dad"
+    },
+    "initial-repair-reference-info.json": {
+      "bytes": 24213,
+      "sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+    },
+    "initial-repair-reference-info.stderr": {
+      "bytes": 71,
+      "sha256": "6a32f0f700833f0c3fde7bafac46f45587daf190b074e3047f56ad2a1216119c"
+    },
+    "initial-repair-reference-info.time": {
+      "bytes": 777,
+      "sha256": "84f0245363c739f35378fdba2ff66cc578769969384f0059db50f1c6fd059720"
+    },
+    "initial-repair-reference-inventory-upgrade.json": {
+      "bytes": 24214,
+      "sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+    },
+    "initial-repair-reference-inventory-upgrade.stderr": {
+      "bytes": 71,
+      "sha256": "6a32f0f700833f0c3fde7bafac46f45587daf190b074e3047f56ad2a1216119c"
+    },
+    "initial-repair-reference-inventory-upgrade.time": {
+      "bytes": 777,
+      "sha256": "00c5bf8d727eaeedacac5cceeb572d6330a061cfa9d6b0e7113e1c743fd75466"
+    },
+    "journal-debug.log": {
+      "bytes": 13760,
+      "sha256": "44e87a432270d89b6d8bb1bd6ede9b700f5ede62589230f5dc783200a4db7533"
+    },
+    "journal-release.log": {
+      "bytes": 13775,
+      "sha256": "f0754f03b009888a3b1e60a408816260dcc831c093f302c1510665d9856c1a75"
+    },
+    "metrics.json": {
+      "bytes": 2644,
+      "sha256": "e268cb83aae43f28d75b213fc108b43823cfd63efae28fe8859a80980b0fe42d"
+    },
+    "rebuild-debug.log": {
+      "bytes": 72,
+      "sha256": "8c233a54790c4800d3dd585436af679aa838da259bfdb129412e2d51cdb75cdc"
+    },
+    "rebuild-release.log": {
+      "bytes": 74,
+      "sha256": "6903e81247cf2cc3de52bceda85055cad8d1597a1255e8549dda2ba095aedf18"
+    },
+    "release-auto-resimulate.time": {
+      "bytes": 777,
+      "sha256": "c66771df3e8ee18a789896a3294e6d2b4c87af6247f4f22d42f4d94f820a8dc1"
+    },
+    "release-info.time": {
+      "bytes": 777,
+      "sha256": "0b6ff6e98d9b12e307c3689e1145fc08c5ebce665cddf32009b4be95b0fd45e7"
+    },
+    "release-results.json": {
+      "bytes": 1013,
+      "sha256": "ab7435a31a059fb8093ef6877e8b7f890e39300dc65b1d76b12b64d29310e7f4"
+    },
+    "repair-candidate-info.json": {
+      "bytes": 24213,
+      "sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+    },
+    "repair-candidate-info.stderr": {
+      "bytes": 71,
+      "sha256": "6a32f0f700833f0c3fde7bafac46f45587daf190b074e3047f56ad2a1216119c"
+    },
+    "repair-candidate-info.time": {
+      "bytes": 777,
+      "sha256": "9ff4c5e37c6d8aaf6020ceb1cf93610ea6f7050d8082568742cdefbb589f19b4"
+    },
+    "repair-candidate-inventory-upgrade.json": {
+      "bytes": 24213,
+      "sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+    },
+    "repair-candidate-inventory-upgrade.stderr": {
+      "bytes": 71,
+      "sha256": "6a32f0f700833f0c3fde7bafac46f45587daf190b074e3047f56ad2a1216119c"
+    },
+    "repair-candidate-inventory-upgrade.time": {
+      "bytes": 777,
+      "sha256": "492f9863e9987f7e0791ad53a359333ece757d842f1041e62c0ff0ae17fdf927"
+    },
+    "repair-candidate-resimulate.json": {
+      "bytes": 24214,
+      "sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+    },
+    "repair-candidate-resimulate.stderr": {
+      "bytes": 71,
+      "sha256": "6a32f0f700833f0c3fde7bafac46f45587daf190b074e3047f56ad2a1216119c"
+    },
+    "repair-candidate-resimulate.time": {
+      "bytes": 777,
+      "sha256": "1e50721ef31dd3bf82930230f634b7ab0b8e742c982b699c72feec75af4aab8a"
+    },
+    "repair-reference-info.json": {
+      "bytes": 24213,
+      "sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+    },
+    "repair-reference-info.stderr": {
+      "bytes": 71,
+      "sha256": "6a32f0f700833f0c3fde7bafac46f45587daf190b074e3047f56ad2a1216119c"
+    },
+    "repair-reference-info.time": {
+      "bytes": 777,
+      "sha256": "270aff192a3810c90707668bdd8fcd1e17a31a0722afe333b05528c45e6d0d7d"
+    },
+    "repair-reference-inventory-upgrade.json": {
+      "bytes": 24213,
+      "sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+    },
+    "repair-reference-inventory-upgrade.stderr": {
+      "bytes": 71,
+      "sha256": "6a32f0f700833f0c3fde7bafac46f45587daf190b074e3047f56ad2a1216119c"
+    },
+    "repair-reference-inventory-upgrade.time": {
+      "bytes": 777,
+      "sha256": "91027f800731c38b848831b3b29ebfb808035cfee379ffc62b275945e52070f0"
+    },
+    "repair-reference-resimulate.json": {
+      "bytes": 24214,
+      "sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+    },
+    "repair-reference-resimulate.stderr": {
+      "bytes": 71,
+      "sha256": "6a32f0f700833f0c3fde7bafac46f45587daf190b074e3047f56ad2a1216119c"
+    },
+    "repair-reference-resimulate.time": {
+      "bytes": 777,
+      "sha256": "7e21836e931f3ebba3ade122bfde7b905c3b355ce85267c79a20a2d2976c8f06"
+    },
+    "repair-results.json": {
+      "bytes": 3237,
+      "sha256": "2fa304d9771237221cb21c58877bbb1391615c57c4aa6c7d7dc1b6ef8c2cdbb3"
+    },
+    "second-corpus-auto-resimulate.time": {
+      "bytes": 777,
+      "sha256": "18bee3b759d6f79d9c038e24dae2e22480ae530fc5e674551d5539de0f72db4c"
+    },
+    "second-corpus-info.time": {
+      "bytes": 777,
+      "sha256": "dd2aa61c8b93db575638f6594ade9acd99b4b26620746015143a044c62a0ef0f"
+    },
+    "second-corpus-results.json": {
+      "bytes": 1007,
+      "sha256": "382812d47e7f0cb7f6047ac70efae2a088ee238c4f90fa440921152b576ec377"
+    }
+  }
+}

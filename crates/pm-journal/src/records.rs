@@ -342,6 +342,18 @@ pub(crate) fn durable_prepared_index(
     let mut index = PreparedIndex::default();
     while !bytes.is_empty() {
         let record = decode_at(bytes, 0).map_err(|_| ErrorKind::InvalidData)?;
+        index.observe(record)?;
+        bytes = bytes
+            .get(record.total_len()..)
+            .ok_or(ErrorKind::InvalidData)?;
+    }
+    Ok(index)
+}
+impl PreparedIndex {
+    pub(crate) fn observe(
+        &mut self,
+        record: pm_codec::RecordView<'_>,
+    ) -> std::result::Result<(), ErrorKind> {
         if record.header.kind == PREPARED {
             let (id, hash) = if record.payload.starts_with(b"private=") {
                 let receipt = crate::decode_prepared_receipt(record.payload)
@@ -352,15 +364,12 @@ pub(crate) fn durable_prepared_index(
                     decode_prepared(record.payload).map_err(|_| ErrorKind::InvalidData)?;
                 (prepared.intent_id(), *prepared.order_hash())
             };
-            if !index.ids.insert(id) || !index.hashes.insert(hash) {
+            if !self.ids.insert(id) || !self.hashes.insert(hash) {
                 return Err(ErrorKind::InvalidData);
             }
         } else if record.header.kind == CANCEL {
             decode_cancel(record.payload).map_err(|_| ErrorKind::InvalidData)?;
         }
-        bytes = bytes
-            .get(record.total_len()..)
-            .ok_or(ErrorKind::InvalidData)?;
+        Ok(())
     }
-    Ok(index)
 }

@@ -10,7 +10,7 @@ use pm_codec::{
     classify, decode_at, encode_record, CorruptReason, DurableBound, SyncPoint, Verdict,
 };
 use std::fs::{self, File, TryLockError};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 pub(crate) const GENESIS: &str = "seg-00000000000000000001.pmj";
 const GENESIS_TMP: &str = "seg-00000000000000000001.pmj.tmp";
@@ -310,7 +310,7 @@ impl Writer {
         ))
     }
 }
-fn segment(dir: &Path) -> Result<(Vec<u8>, Vec<PathBuf>), OpenError> {
+fn segment_path(dir: &Path) -> Result<(PathBuf, Vec<PathBuf>), OpenError> {
     let (mut finals, mut temps) = (Vec::new(), Vec::new());
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -337,7 +337,7 @@ fn segment(dir: &Path) -> Result<(Vec<u8>, Vec<PathBuf>), OpenError> {
             temps.push(entry.path());
         }
     }
-    let bytes = match finals.as_slice() {
+    let path = match finals.as_slice() {
         [] => {
             return Err(OpenError::Refused {
                 segment: 0,
@@ -345,20 +345,25 @@ fn segment(dir: &Path) -> Result<(Vec<u8>, Vec<PathBuf>), OpenError> {
                 reason: CorruptReason::DurableDamage,
             })
         }
-        [path] if *path == dir.join(GENESIS) => {
-            let bytes = fs::read(path)?;
-            let record = decode_at(&bytes, 0).map_err(|_| OpenError::NonGenesisSegment)?;
-            if record.header.seq != 1
-                || record.header.kind != SEGMENT_START
-                || record.payload != genesis_payload(record.header.run_id).as_bytes()
-            {
-                return Err(OpenError::NonGenesisSegment);
-            }
-            bytes
-        }
+        [path] if *path == dir.join(GENESIS) => path.clone(),
         [_] => return Err(OpenError::NonGenesisSegment),
         _ => return Err(OpenError::MultiSegment),
     };
+    Ok((path, temps))
+}
+fn check_genesis(record: pm_codec::RecordView<'_>) -> Result<(), OpenError> {
+    if record.header.seq != 1
+        || record.header.kind != SEGMENT_START
+        || record.payload != genesis_payload(record.header.run_id).as_bytes()
+    {
+        return Err(OpenError::NonGenesisSegment);
+    }
+    Ok(())
+}
+fn segment(dir: &Path) -> Result<(Vec<u8>, Vec<PathBuf>), OpenError> {
+    let (path, temps) = segment_path(dir)?;
+    let bytes = fs::read(path)?;
+    check_genesis(decode_at(&bytes, 0).map_err(|_| OpenError::NonGenesisSegment)?)?;
     Ok((bytes, temps))
 }
 fn clean_temps(dir: &Path, temps: Vec<PathBuf>) -> Result<(), OpenError> {
@@ -395,47 +400,62 @@ fn decide_tail(tail: &[u8], error: pm_codec::DecodeError) -> Result<CutKind, Cor
     Ok(kind)
 }
 pub(crate) fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult {
-    let (bytes, temps) = segment(dir)?;
+    use crate::{FrameReadError, FrameReader};
+    let (path, temps) = segment_path(dir)?;
+    let mut reader = FrameReader::new(BufReader::with_capacity(64 * 1024, File::open(path)?));
+    let genesis = reader
+        .next_record()
+        .map_err(|error| match error {
+            FrameReadError::Io(kind) => OpenError::Io(kind),
+            _ => OpenError::NonGenesisSegment,
+        })?
+        .ok_or(OpenError::NonGenesisSegment)?;
+    check_genesis(genesis)?;
     clean_temps(dir, temps)?;
-    let mut tail = bytes.as_slice();
-    let mut seq = 0u64;
-    let mut at = 0u64;
-    let mut decision = None;
-    while !tail.is_empty() {
-        let reason = match decode_at(tail, 0) {
-            Ok(frame) if seq.checked_add(1) == Some(frame.header.seq) => {
+    let mut seq = 1u64;
+    let mut index = crate::records::PreparedIndex::default();
+    let mut index_error = None;
+    let (at, decision) = loop {
+        let at = reader.offset();
+        let reason = match reader.next_record() {
+            Ok(None) => break (at, None),
+            Ok(Some(frame)) if seq.checked_add(1) == Some(frame.header.seq) => {
                 seq = frame.header.seq;
-                tail = tail
-                    .get(frame.total_len()..)
-                    .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
-                at = u64::try_from(bytes.len().saturating_sub(tail.len()))
-                    .map_err(|_| OpenError::Io(ErrorKind::InvalidData))?;
+                // Previously framing was scanned before payloads. Do not let an
+                // invalid Prepared hide a later CRC failure or sequence gap.
+                if index_error.is_none() {
+                    index_error = index.observe(frame).err();
+                }
                 continue;
             }
-            Ok(_) => CorruptReason::SeqGap,
-            Err(error) => match decide_tail(tail, error) {
-                Ok(kind) => {
-                    decision = Some(kind);
-                    break;
+            Ok(Some(_)) => CorruptReason::SeqGap,
+            Err(FrameReadError::Frame(error)) => {
+                let mut file = reader.into_inner().into_inner();
+                let len = file
+                    .metadata()?
+                    .len()
+                    .checked_sub(at)
+                    .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
+                match file_tail(&mut file, at, len, error)? {
+                    Ok(kind) => break (at, Some((kind, len))),
+                    Err(reason) => reason,
                 }
-                Err(reason) => reason,
-            },
+            }
+            Err(FrameReadError::Io(kind)) => return Err(OpenError::Io(kind)),
+            Err(FrameReadError::Failed) => return Err(OpenError::Io(ErrorKind::InvalidData)),
         };
         return Err(OpenError::Refused {
             segment: 0,
             offset: at,
             reason,
         });
+    };
+    if let Some(error) = index_error {
+        return Err(OpenError::Io(error));
     }
-    let kept = usize::try_from(at)
-        .ok()
-        .and_then(|n| bytes.get(..n))
-        .ok_or(OpenError::Io(ErrorKind::InvalidData))?;
-    let mut index = crate::records::durable_prepared_index(kept).map_err(OpenError::Io)?;
-    let (file, dropped_torn, new_cut) = if let Some(kind) = decision {
-        let len = u64::try_from(tail.len()).map_err(|_| OpenError::Io(ErrorKind::InvalidData))?;
+    let (file, dropped_torn, new_cut) = if let Some((kind, len)) = decision {
         let note = format!("auto:\tP1 offset={at} len={len} kind={kind:?} last_seq={seq}");
-        let (file, cut) = cut(dir, &bytes, kind, at, len, &note)?;
+        let (file, cut) = crate::backup::cut_file(dir, kind, at, len, &note)?;
         (file, Some(DroppedTorn { at, len }), Some(cut))
     } else {
         let file = File::options().append(true).open(dir.join(GENESIS))?;
@@ -464,6 +484,36 @@ pub(crate) fn reopen_on_disk(dir: &Path, lock: File, run_id: u32) -> OpenResult 
             dropped_torn,
         },
     ))
+}
+// A Short PMJ1 candidate fits within one frame. A larger suffix can only be
+// an oversized zero tail or durable damage; scanning it needs no growing buffer.
+fn file_tail(
+    file: &mut File,
+    at: u64,
+    len: u64,
+    error: pm_codec::DecodeError,
+) -> Result<Result<CutKind, CorruptReason>, OpenError> {
+    file.seek(SeekFrom::Start(at))?;
+    if len > pm_codec::MAX_ROUND_BYTES {
+        let mut scratch = [0; 64 * 1024];
+        loop {
+            match file.read(&mut scratch) {
+                Ok(0) => return Ok(Err(CorruptReason::TailTooLong)),
+                Ok(n) => {
+                    if scratch.get(..n).is_none_or(|b| b.iter().any(|&v| v != 0)) {
+                        return Ok(Err(CorruptReason::DurableDamage));
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+    let tail = crate::reader::suffix(file, at)?;
+    if u64::try_from(tail.len()).ok() != Some(len) {
+        return Err(OpenError::Io(ErrorKind::InvalidData));
+    }
+    Ok(decide_tail(&tail, error))
 }
 fn reopen(
     dir: &Path,
@@ -563,6 +613,10 @@ fn reopen_bytes(
         },
     ))
 }
+
+#[cfg(test)]
+#[path = "open_stream_tests.rs"]
+mod stream_tests;
 
 #[cfg(test)]
 mod tests {

@@ -933,6 +933,14 @@ fn held_prepared_requires_reconciliation() {
             Err(J::DuplicateIntent)
         );
         drop(w);
+        // Rebuild an old-format, nonempty inventory from only the damaged tail.
+        let legacy_inventory = (answer == ReconcileAnswer::Adopted).then(|| {
+            let path = hold.cut.backup.with_added_extension("inventory");
+            let bytes = fs::read(&path).unwrap();
+            assert!(!bytes.is_empty());
+            fs::remove_file(&path).unwrap();
+            (path, bytes)
+        });
         assert_eq!(
             reopen(&d, point)
                 .unwrap()
@@ -946,6 +954,9 @@ fn held_prepared_requires_reconciliation() {
                 .map(|p| p.seq()),
             Err(J::DuplicateIntent)
         );
+        if let Some((path, bytes)) = legacy_inventory {
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
         assert_eq!(
             Writer::open_acknowledged(&d.0, 7, OperatorAck::new("checked").unwrap())
                 .unwrap()

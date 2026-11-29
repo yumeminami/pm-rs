@@ -112,8 +112,11 @@ passed the complete scenario. The original Debug run exceeded its 60-second
 offline INFO deadline. The subsequent [recovery work](AUTOMATION_RECOVERY.md)
 retained and profiled a 37 MB corpus, reduced redundant digest/summary work, and
 passed a fresh complete Debug cycle under the same deadline. Its old-corpus
-Debug timing margin is small; log growth and bounded recovery still require
+Debug timing margin is small; log growth and total recovery time still require
 work. See [measurements and limitations](evidence/automation-recovery/README.md).
+The subsequent [streaming recovery change](AUTHENTICATED_STREAMING_RECOVERY.md)
+bounds raw-frame and automatic-repair buffers. It preserves the complete history
+and existing holds; authenticated rotation and retirement remain unfinished.
 
 Resident limits remain 128 markets, 256 instruments and 512 orders, with no
 authenticated archive/retirement path yet. Reaching a limit holds new work.

@@ -5,13 +5,13 @@
 //! Re-read and verify the backup before publishing the note. Call set_len only after both are durable.
 use crate::open::{Cut, CutKind, OpenError, GENESIS};
 use crate::{OperatorAck, PlacementHold};
-use pm_codec::sha256;
 use std::{
     fs::{self, File},
-    io::{self, ErrorKind, Write},
+    io::{self, Cursor, ErrorKind, Read, Seek, Write},
     os::unix::fs::MetadataExt,
     path::Path,
 };
+mod stream;
 
 pub(super) fn hex(hash: [u8; 32]) -> String {
     hash.map(|b| format!("{b:02x}")).concat()
@@ -28,6 +28,19 @@ pub(super) fn publish(
     bytes: &[u8],
     matches: impl FnOnce(&[u8]) -> bool,
 ) -> Result<(), OpenError> {
+    publish_with(
+        dir,
+        path,
+        |file| file.write_all(bytes),
+        |path| Ok(matches(&fs::read(path).map_err(failed)?)),
+    )
+}
+fn publish_with(
+    dir: &File,
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+    matches: impl FnOnce(&Path) -> Result<bool, OpenError>,
+) -> Result<(), OpenError> {
     let tmp = path.with_added_extension("tmp");
     // LOCK gives this publisher exclusive ownership of its stale temporary.
     match fs::remove_file(&tmp) {
@@ -35,20 +48,22 @@ pub(super) fn publish(
         result => result.map_err(failed)?,
     }
     let mut file = File::create_new(&tmp).map_err(failed)?;
-    file.write_all(bytes)
+    write(&mut file)
         .and_then(|_| file.sync_data())
         .map_err(failed)?;
     match fs::hard_link(&tmp, path) {
         Ok(()) => dir.sync_all().map_err(failed)?,
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {
             let metadata = fs::symlink_metadata(path).map_err(failed)?;
-            if !metadata.is_file()
-                || metadata.nlink() != 1
-                || !matches(&fs::read(path).map_err(failed)?)
-            {
+            if !metadata.is_file() || metadata.nlink() != 1 || !matches(path)? {
                 let _ = fs::remove_file(tmp);
                 return Err(collision(path));
             }
+            // Matching visible bytes alone do not prove that an existing file
+            // was synced. Make reused evidence durable before deleting its copy.
+            File::open(path)
+                .and_then(|file| file.sync_data())
+                .map_err(failed)?;
         }
         Err(e) => return Err(failed(e)),
     }
@@ -59,6 +74,32 @@ pub(super) fn publish(
 pub(super) fn cut(
     dir: &Path,
     bytes: &[u8],
+    kind: CutKind,
+    at: u64,
+    len: u64,
+    note: &str,
+) -> Result<(File, Cut), OpenError> {
+    cut_from(dir, &mut Cursor::new(bytes), kind, at, len, note)
+}
+pub(super) fn cut_file(
+    dir: &Path,
+    kind: CutKind,
+    at: u64,
+    len: u64,
+    note: &str,
+) -> Result<(File, Cut), OpenError> {
+    cut_from(
+        dir,
+        &mut File::open(dir.join(GENESIS))?,
+        kind,
+        at,
+        len,
+        note,
+    )
+}
+fn cut_from(
+    dir: &Path,
+    source: &mut (impl Read + Seek),
     kind: CutKind,
     at: u64,
     len: u64,
@@ -90,12 +131,28 @@ pub(super) fn cut(
             .checked_add(1)
             .ok_or(OpenError::BackupFailed(ErrorKind::InvalidData))?;
     };
-    let backup_sha256 = sha256(bytes);
-    let matches = |b: &[u8]| b.len() == bytes.len() && sha256(b) == backup_sha256;
+    let fingerprint = stream::transfer(source, &mut io::sink()).map_err(failed)?;
+    if at.checked_add(len) != Some(fingerprint.0) {
+        return Err(OpenError::BackupFailed(ErrorKind::InvalidData));
+    }
+    let backup_sha256 = fingerprint.1;
+    let matches = |path: &Path| {
+        Ok(
+            stream::transfer(&mut File::open(path).map_err(failed)?, &mut io::sink())
+                .map_err(failed)?
+                == fingerprint,
+        )
+    };
     let mut backup = root.clone();
     let mut counter = 0u64;
     loop {
-        match publish(&parent, &backup, bytes, matches) {
+        let write = |file: &mut File| {
+            if stream::transfer(source, file)? != fingerprint {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            Ok(())
+        };
+        match publish_with(&parent, &backup, write, matches) {
             Err(OpenError::BackupExists { .. }) if auto => {
                 // Only a completed auto-cut owns a generation. Foreign files
                 // and operator backups retain the original collision behavior.
@@ -115,7 +172,7 @@ pub(super) fn cut(
             }
         }
     }
-    if !matches(&fs::read(&backup).map_err(failed)?) {
+    if !matches(&backup)? {
         return Err(collision(&backup));
     }
     #[cfg(feature = "test-crash-hook")]
@@ -123,7 +180,7 @@ pub(super) fn cut(
         crash_after("backup")?;
     }
     if auto {
-        crate::held::publish_inventory(&parent, &backup, bytes, at)?;
+        crate::held::publish_inventory(&parent, &backup, at)?;
     }
     let content = format!("backup_sha256={}\tnote={note}\n", hex(backup_sha256));
     publish(

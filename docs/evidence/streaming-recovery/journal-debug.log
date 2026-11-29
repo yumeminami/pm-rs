@@ -1,0 +1,249 @@
+   Compiling pm-journal v0.1.0 (/Users/a32107/polymarket/pm-rs/crates/pm-journal)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.59s
+     Running unittests src/lib.rs (target/debug/deps/pm_journal-06b556310c9fc394)
+
+running 22 tests
+test reader::tests::io_errors_are_not_eof_or_repairable_torn_frames ... ok
+test reader::tests::bad_crc_does_not_skip_to_a_later_valid_record ... ok
+test backup::stream::tests::failed_or_zero_write_never_completes_the_copy ... ok
+test reader::tests::every_incomplete_boundary_refuses_and_poison_is_terminal ... ok
+test reader::tests::malicious_length_or_magic_never_allocates_or_reads_payload ... ok
+test reader::tests::short_interrupted_reads_match_slice_decoder ... ok
+test writer::segmented::tests::canonical_manifest_detects_byte_changes_and_noncanonical_rows ... ok
+test backup::stream::tests::multi_chunk_hash_and_copy_match_whole_file ... ok
+test backup::stream::tests::source_changed_during_copy_never_publishes_or_truncates ... ok
+test reader::tests::maximum_payload_and_repeated_frames_bound_the_reused_allocation ... ok
+test writer::segmented::tests::rejected_kinds_and_failed_publication_cannot_continue_writing ... ok
+test writer::tests::failed_io_poisons_typed_appends ... ok
+test open::tests::cut_zero_backs_up_whole_segment ... ok
+test writer::segmented::tests::only_an_empty_exactly_linked_orphan_can_be_adopted ... ok
+test writer::segmented::tests::legacy_migration_preserves_bytes_and_reopens_consecutive_chain ... ok
+test writer::tests::known_offset_boundary_refuses_past_end ... ok
+test writer::tests::failed_io_poisons_writer ... ok
+test open::stream_tests::streaming_preserves_private_prepared_uniqueness ... ok
+test writer::tests::seq_exhausted_at_u64_max ... ok
+test open::stream_tests::streaming_preserves_payload_error_precedence_and_hidden_frame_refusal ... ok
+test writer::segmented::tests::corrupt_missing_and_foreign_chain_bytes_are_preserved_and_refused ... ok
+test open::stream_tests::streaming_matches_reference_at_every_final_frame_cut_and_mutation ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.00s
+
+     Running tests/cut.rs (target/debug/deps/cut-84ba38579a2eee30)
+
+running 7 tests
+test open_cut_backup_verified_before_truncate ... ok
+test open_cut_backup_matches_original ... ok
+test open_cut_replaces_stale_publish_tmp ... ok
+test open_cut_writer_appends_after_cut ... ok
+test open_cut_backup_link_eexist_verified ... ok
+test open_note_mismatch_names_sidecar ... ok
+test open_cut_backup_alias_refused ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests/journal.rs (target/debug/deps/journal-e15291b8cbec969d)
+
+running 61 tests
+test application_evidence_directory_does_not_change_journal_replay ... ok
+test kind_table_boundaries ... ok
+test known_cleans_segment_temporaries_before_tail_refusal ... ok
+test known_on_disk_refuses_crc_and_missing_segment ... ok
+test known_on_disk_refuses_short_or_zero_region_before_valid_frame ... ok
+test c07_synced_length_flip ... ok
+test known_without_segment_refuses_durable_damage ... ok
+test open_discards_orphan_segment_tmp ... ok
+test open_fresh_refuses_nonempty_dir ... ok
+test open_genesis_payload_run_id_mismatch ... ok
+test known_on_disk_drops_partial_frame ... ok
+test append_failure_consumes_no_seq ... ok
+test open_refuses_multi_segment_until_chain ... ok
+test known_refused_passthrough_seqgap_tailtoolong ... ok
+test open_p9a_refuses_tail_untouched ... ok
+test open_refuses_symlinked_lock ... ok
+test largest_hold_releases_first_and_checks_release_hash ... ok
+test operator_ack_rejects_blank_note ... ok
+test open_segment_tmp_link_window ... ok
+test partial_prepared_is_not_inventoried ... ok
+test open_unknown_entry_refused_impostors ... ok
+test open_unknown_entry_refused ... ok
+test synced_point_after_reopen_is_clean_end ... ok
+test synced_point_only_after_sync ... ok
+test open_lone_nongenesis_segment_refused ... ok
+test typed_append::cancel_rejects_malformed_targets_and_fields ... ok
+test typed_append::append_cancel_round_trips_target_and_request ... ok
+test typed_append::append_prepared_persists_signed_bytes_and_separate_fields ... ok
+test typed_append::envelope_pairs_scheme_with_whole_signature_length_and_digest ... ok
+test typed_append::duplicate_durable_intent_refuses_reopen ... ok
+test typed_append::append_prepared_rejects_duplicate_intent ... ok
+test typed_append::duplicate_hash_refused_across_intents_and_reopen ... ok
+test disk_exact_zero_limit ... ok
+test typed_append::generic_append_still_rejects_prepared_and_cancel ... ok
+test typed_append::malformed_durable_cancel_refuses_reopen ... ok
+test typed_append::invalid_prepared_refuses_acknowledged_cut ... ok
+test placement_hold_survives_until_release ... ok
+test typed_append::post_only_receipt_requires_canonical_version_flag_and_compatible_lifetime ... ok
+test typed_append::malformed_durable_prepared_refuses_reopen ... ok
+test typed_append::order_type_boundaries_survive_reopen ... ok
+test typed_append::permit_requires_live_reservation ... ok
+test typed_append::private_receipt_rejects_ambiguous_or_unbounded_fields ... ok
+test typed_append::permits_require_their_durable_round ... ok
+test typed_append::prepared_fields_must_match_signed_bytes ... ok
+test typed_append::post_only_receipt_survives_reopen_without_reissuing_authority ... ok
+test typed_append::private_prepared_persists_only_receipt_and_releases_exact_bytes_once ... ok
+test typed_append::token_and_signature_digest_must_match_the_reserved_request ... ok
+test typed_append::reopen_decodes_without_issuing_permits ... ok
+test typed_append::reopen_recovers_every_prepared_intent ... ok
+test held_prepared_requires_reconciliation ... ok
+test typed_append::release_wrong_writer_refused ... ok
+test second_tear_groups_immutable_evidence ... ok
+test typed_append::replay_decodes_typed_owned_prepared_and_cancel ... ok
+test writer_lock_refuses_second_open ... ok
+test zero_in_middle_refuses ... ok
+test zero_then_valid_refuses ... ok
+test typed_append::typed_append_malformed_consumes_no_seq ... ok
+test disk_suffix_pins ... ok
+test zero_tail_at_eof_recovers ... ok
+test typed_append::round_full_leaves_intent_available ... ok
+test c11_page_boundary_tears ... ok
+
+test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.20s
+
+     Running tests/process.rs (target/debug/deps/process-a59e0c72e15a59be)
+
+running 2 tests
+
+running 1 test
+test known_on_disk_lock_held_by_live_process_refused ... ok
+
+running 1 test
+test known_on_disk_second_process_reopens_and_appends ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/segmented_kill.rs (target/debug/deps/segmented_kill-3ca2221ea54bdedb)
+
+running 2 tests
+test rotation_crash_child ... ok
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+test killed_rotations_recover_without_losing_or_duplicating_facts ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.33s
+
+     Running tests/stop.rs (target/debug/deps/stop-ad3e6202838add43)
+
+running 5 tests
+test failed_audit_cannot_prevent_stop_or_allow_clear ... ok
+test corrupted_files_and_replaced_roots_fail_closed ... ok
+test actual_write_guard_excludes_publication_and_releases_on_drop ... ok
+test clear_generation_written_before_unlink_is_safe_after_interruption ... ok
+test latch_survives_reopen_and_clear_invalidates_every_old_fence ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/torn_kill.rs (target/debug/deps/torn_kill-7671a3a371279892)
+
+running 7 tests
+test kill_full_matrix ... ignored
+test child_check ... ok
+test second_tear_crash_keeps_original_hold ... ok
+test crash_between_auto_cut_steps ... ok
+test kill_smoke ... ok
+test placement_hold_survives_sigkill_after_truncate ... ok
+test child_writer ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.43s
+
+   Doc-tests pm_journal
+
+running 66 tests
+test crates/pm-journal/src/open.rs - open::LiveBound (line 57) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 48) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 40) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 22) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 31) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 52) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 61) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 44) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 26) ... ok
+test crates/pm-journal/src/open.rs - open::LiveBound (line 35) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 145) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 154) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 163) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 158) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 149) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 181) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 172) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 167) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 176) ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 190) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 185) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 267) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 282) - compile fail ... ok
+test crates/pm-journal/src/open.rs - open::OperatorAck (line 194) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 297) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 274) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 289) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 21) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 36) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Outbox (line 305) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 51) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 28) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 43) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 66) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 58) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 102) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 117) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::Pending (line 73) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 109) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 132) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 147) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 124) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 162) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 139) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 154) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 178) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 170) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 196) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 213) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 186) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 226) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 204) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 219) ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 239) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 232) ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 102) - compile fail ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 107) - compile fail ... ok
+test crates/pm-journal/src/outbox.rs - outbox::SendPermit (line 245) ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 112) - compile fail ... ok
+test crates/pm-journal/src/records.rs - records::Prepared::from_intent (line 117) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 49) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 58) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 67) - compile fail ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 53) ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 62) ... ok
+test crates/pm-journal/src/writer.rs - writer::RecordedSync (line 71) ... ok
+
+test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.22s

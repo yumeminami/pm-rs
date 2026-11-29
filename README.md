@@ -58,6 +58,10 @@ market rollover now use this same account. Full evidence-gated revival/quarantin
 retirement and sustained operation still need integration.
 [Automatic market rollover](docs/AUTOMATION_CYCLE.md).
 [Recovery cost and compatibility evidence](docs/evidence/automation-recovery/README.md).
+Authenticated disk recovery now reads one frame at a time and streams whole-file
+repair backups; held-order inventory upgrades read only the bounded cut suffix.
+Account state, disk usage and total replay time still need retention work.
+[Recovery memory, repair compatibility and remaining limits](docs/evidence/streaming-recovery/README.md).
 [Ledger compatibility](docs/SHARED_EXECUTION_LEDGER.md),
 [shared order risk](docs/SHARED_ORDER_RISK.md) and
 [shared order lifecycle](docs/SHARED_ORDER_LIFECYCLE.md), and

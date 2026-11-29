@@ -1,0 +1,83 @@
+{
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "timeout_seconds": 60,
+  "synthetic": true,
+  "source": {
+    "LOCK": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "seg-00000000000000000001.pmj": "1e9c1be1ca0c9252f407947ef5007618cf0fb3884175d46a2071958e2d324781"
+  },
+  "suffix_hex": "504d4a31",
+  "backup_sha256": "a22eb439632070e3e365eafdca80b8d81bc3e7d18635cb209695c263a81fab5a",
+  "runs": [
+    {
+      "name": "reference",
+      "binary_sha256": "854a1276da308735a50026e4338065944a417276e2f4cbe874b3d5f522f4714a",
+      "runs": [
+        {
+          "command": "info",
+          "seconds": 3.561382917,
+          "timeout": false,
+          "returncode": 0,
+          "stdout_sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+        },
+        {
+          "command": "info",
+          "seconds": 3.3908157919999997,
+          "timeout": false,
+          "returncode": 0,
+          "stdout_sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+        },
+        {
+          "command": "auto-resimulate",
+          "seconds": 3.418540124999999,
+          "timeout": false,
+          "returncode": 0,
+          "stdout_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+        }
+      ],
+      "backup_files": {
+        "seg-00000000000000000001.pmj.cut-37015009.1": "a22eb439632070e3e365eafdca80b8d81bc3e7d18635cb209695c263a81fab5a",
+        "seg-00000000000000000001.pmj.cut-37015009.1.inventory": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seg-00000000000000000001.pmj.cut-37015009.1.note": "7a3351ce6f6943be7677d6141db70fba1901a44676a7dde308e14f001dfd8b04"
+      },
+      "journal_matches_original": true,
+      "inventory_upgrade_exact": true,
+      "placement_held": true
+    },
+    {
+      "name": "candidate",
+      "binary_sha256": "e96c1bc7139b5ef77ca6cdc8620b8293f660e33c67a166f88c4d5cdfca8204cd",
+      "runs": [
+        {
+          "command": "info",
+          "seconds": 3.6604097919999994,
+          "timeout": false,
+          "returncode": 0,
+          "stdout_sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+        },
+        {
+          "command": "info",
+          "seconds": 3.321363166000001,
+          "timeout": false,
+          "returncode": 0,
+          "stdout_sha256": "69f6de6198805072318845fbf666a5ce4aa9cbe2453f7c93a7b1fb4db2236d4b"
+        },
+        {
+          "command": "auto-resimulate",
+          "seconds": 3.3908413329999973,
+          "timeout": false,
+          "returncode": 0,
+          "stdout_sha256": "d6facc9cf77ce49a71b1fb84168339cf6034e665f67ad6d3cc86fcd8df256ed8"
+        }
+      ],
+      "backup_files": {
+        "seg-00000000000000000001.pmj.cut-37015009.1": "a22eb439632070e3e365eafdca80b8d81bc3e7d18635cb209695c263a81fab5a",
+        "seg-00000000000000000001.pmj.cut-37015009.1.inventory": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "seg-00000000000000000001.pmj.cut-37015009.1.note": "7a3351ce6f6943be7677d6141db70fba1901a44676a7dde308e14f001dfd8b04"
+      },
+      "journal_matches_original": true,
+      "inventory_upgrade_exact": true,
+      "placement_held": true
+    }
+  ]
+}

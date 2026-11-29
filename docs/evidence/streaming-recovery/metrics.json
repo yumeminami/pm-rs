@@ -1,0 +1,130 @@
+[
+  {
+    "run": "baseline-debug",
+    "command": "auto-resimulate",
+    "real_seconds": 59.96,
+    "user_seconds": 59.82,
+    "rss_bytes": 52805632,
+    "rss_mib": 50.36
+  },
+  {
+    "run": "baseline-debug",
+    "command": "info",
+    "real_seconds": 59.45,
+    "user_seconds": 59.18,
+    "rss_bytes": 52674560,
+    "rss_mib": 50.23
+  },
+  {
+    "run": "debug",
+    "command": "auto-resimulate",
+    "real_seconds": 59.34,
+    "user_seconds": 59.19,
+    "rss_bytes": 16056320,
+    "rss_mib": 15.31
+  },
+  {
+    "run": "debug",
+    "command": "info",
+    "real_seconds": 59.38,
+    "user_seconds": 58.7,
+    "rss_bytes": 16023552,
+    "rss_mib": 15.28
+  },
+  {
+    "run": "baseline-release",
+    "command": "auto-resimulate",
+    "real_seconds": 3.38,
+    "user_seconds": 3.36,
+    "rss_bytes": 45989888,
+    "rss_mib": 43.86
+  },
+  {
+    "run": "baseline-release",
+    "command": "info",
+    "real_seconds": 3.35,
+    "user_seconds": 3.32,
+    "rss_bytes": 45924352,
+    "rss_mib": 43.8
+  },
+  {
+    "run": "release",
+    "command": "auto-resimulate",
+    "real_seconds": 3.33,
+    "user_seconds": 3.31,
+    "rss_bytes": 8994816,
+    "rss_mib": 8.58
+  },
+  {
+    "run": "release",
+    "command": "info",
+    "real_seconds": 3.74,
+    "user_seconds": 3.31,
+    "rss_bytes": 8863744,
+    "rss_mib": 8.45
+  },
+  {
+    "run": "repair",
+    "command": "candidate-info",
+    "real_seconds": 3.61,
+    "user_seconds": 3.49,
+    "rss_bytes": 8912896,
+    "rss_mib": 8.5
+  },
+  {
+    "run": "repair",
+    "command": "candidate-inventory-upgrade",
+    "real_seconds": 3.31,
+    "user_seconds": 3.27,
+    "rss_bytes": 8814592,
+    "rss_mib": 8.41
+  },
+  {
+    "run": "repair",
+    "command": "candidate-resimulate",
+    "real_seconds": 3.33,
+    "user_seconds": 3.31,
+    "rss_bytes": 9043968,
+    "rss_mib": 8.62
+  },
+  {
+    "run": "repair",
+    "command": "reference-info",
+    "real_seconds": 3.55,
+    "user_seconds": 3.45,
+    "rss_bytes": 82542592,
+    "rss_mib": 78.72
+  },
+  {
+    "run": "repair",
+    "command": "reference-inventory-upgrade",
+    "real_seconds": 3.37,
+    "user_seconds": 3.32,
+    "rss_bytes": 82673664,
+    "rss_mib": 78.84
+  },
+  {
+    "run": "repair",
+    "command": "reference-resimulate",
+    "real_seconds": 3.41,
+    "user_seconds": 3.38,
+    "rss_bytes": 46104576,
+    "rss_mib": 43.97
+  },
+  {
+    "run": "second-corpus",
+    "command": "auto-resimulate",
+    "real_seconds": 2.8,
+    "user_seconds": 2.78,
+    "rss_bytes": 9027584,
+    "rss_mib": 8.61
+  },
+  {
+    "run": "second-corpus",
+    "command": "info",
+    "real_seconds": 2.79,
+    "user_seconds": 2.76,
+    "rss_bytes": 8847360,
+    "rss_mib": 8.44
+  }
+]

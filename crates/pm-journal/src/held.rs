@@ -34,10 +34,7 @@ fn find_bytes(bytes: &[u8], needle: &[u8]) -> Option<usize> {
 // A length flip can hide a complete Prepared followed by a partial frame.
 // The writer ends every Prepared payload with the fixed-width signature
 // digest. Recover that boundary in memory and verify the original frame CRC.
-fn dropped(bytes: &[u8], at: u64) -> Result<Vec<Prepared>, OpenError> {
-    let tail = bytes
-        .get(usize::try_from(at).map_err(|_| INVALID)?..)
-        .ok_or(INVALID)?;
+fn dropped(tail: &[u8]) -> Result<Vec<Prepared>, OpenError> {
     let mut orders = Vec::new();
     let mut frame = tail;
     'frames: while frame.starts_with(&pm_codec::MAGIC) {
@@ -92,13 +89,9 @@ fn inventory(orders: &[Prepared]) -> String {
         .collect()
 }
 
-pub(super) fn publish_inventory(
-    parent: &File,
-    backup: &Path,
-    bytes: &[u8],
-    at: u64,
-) -> Result<(), OpenError> {
-    let row = inventory(&dropped(bytes, at)?);
+pub(super) fn publish_inventory(parent: &File, backup: &Path, at: u64) -> Result<(), OpenError> {
+    let tail = crate::reader::suffix(&mut File::open(backup)?, at)?;
+    let row = inventory(&dropped(&tail)?);
     publish(
         parent,
         &backup.with_added_extension("inventory"),
@@ -171,7 +164,7 @@ fn evidence(dir: &Path) -> Result<Vec<Evidence>, OpenError> {
         let row = match fs::read_to_string(&index) {
             // Upgrade notes created before inventory was introduced, under LOCK.
             Err(e) if e.kind() == ErrorKind::NotFound => {
-                publish_inventory(&File::open(&folder)?, &backup, &fs::read(&backup)?, at)?;
+                publish_inventory(&File::open(&folder)?, &backup, at)?;
                 fs::read_to_string(index)?
             }
             r => r?,
@@ -254,7 +247,8 @@ pub fn reconcile_held_orders(dir: &Path, venue: &impl VenueReconcile) -> Result<
         if definitive(&row, "resolved")?.is_some() {
             continue;
         }
-        let prepared = dropped(&fs::read(&row.backup)?, row.at)?
+        let tail = crate::reader::suffix(&mut File::open(&row.backup)?, row.at)?;
+        let prepared = dropped(&tail)?
             .into_iter()
             .find(|p| p.intent_id() == row.id && p.order_hash() == &row.hash)
             .ok_or(INVALID)?;

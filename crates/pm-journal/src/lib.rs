@@ -29,7 +29,9 @@ mod open;
 mod outbox;
 pub use outbox::{Claim, Digest, Outbox, Pending, QueueError, ReleaseError, SendPermit};
 mod private_prepared;
+mod reader;
 mod records;
+pub use reader::{FrameReadError, FrameReader};
 #[cfg(unix)]
 mod stop;
 pub use private_prepared::{decode_prepared_receipt, PreparedReceipt, PrivatePrepared};
