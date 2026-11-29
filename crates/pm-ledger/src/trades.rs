@@ -13,6 +13,11 @@ impl ExecutionKey {
     pub fn order(self) -> IntentId {
         self.order
     }
+    pub fn trade_id(&self) -> Result<&[u8], TypesError> {
+        self.id
+            .get(..usize::from(self.length))
+            .ok_or(TypesError::Format)
+    }
     pub fn new(order: IntentId, id: &[u8]) -> Result<Self, TypesError> {
         if id.is_empty() || id.len() > 128 || !id.iter().all(u8::is_ascii_graphic) {
             return Err(TypesError::Format);

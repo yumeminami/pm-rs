@@ -20,6 +20,7 @@ pub enum PortfolioError {
     Unsettled,
     ClosedInstrument,
     ChangedPayout,
+    HistoricalExecution,
 }
 impl From<TypesError> for PortfolioError {
     fn from(value: TypesError) -> Self {
@@ -108,6 +109,7 @@ pub struct PortfolioBook {
     cash: Asset,
     inventories: BTreeMap<InstrumentId, Asset>,
     trades: BTreeMap<ExecutionKey, PortfolioTrade>,
+    historical: Option<(ExecutionKey, PortfolioTrade)>,
     redemptions: BTreeMap<InstrumentId, Redemption>,
     instrument_capacity: usize,
     execution_capacity: usize,
@@ -138,6 +140,7 @@ impl PortfolioBook {
             cash,
             inventories,
             trades: BTreeMap::new(),
+            historical: None,
             redemptions: BTreeMap::new(),
             instrument_capacity,
             execution_capacity,
@@ -146,6 +149,7 @@ impl PortfolioBook {
     /// Register a newly discovered instrument; never reset a resident inventory.
     /// Callers using retirement must also check their durable historical index.
     pub fn register(&mut self, instrument: InstrumentId) -> Result<()> {
+        self.check_detached()?;
         if self.inventories.contains_key(&instrument) {
             return Err(PortfolioError::DuplicateInstrument);
         }
@@ -181,7 +185,12 @@ impl PortfolioBook {
         self.inventories.keys().copied()
     }
     pub fn trade(&self, key: &ExecutionKey) -> Option<&PortfolioTrade> {
-        self.trades.get(key)
+        self.trades.get(key).or_else(|| {
+            self.historical
+                .as_ref()
+                .filter(|(id, _)| id == key)
+                .map(|(_, row)| row)
+        })
     }
     pub fn trades(&self) -> impl Iterator<Item = (&ExecutionKey, &PortfolioTrade)> {
         self.trades.iter()
@@ -192,11 +201,77 @@ impl PortfolioBook {
     pub fn is_empty(&self) -> bool {
         self.trades.is_empty()
     }
+    /// Internal overlay only; len/trades continue to describe the resident set.
+    pub fn historical_attached(&self) -> Option<ExecutionKey> {
+        self.historical.map(|(key, _)| key)
+    }
+    fn check_detached(&self) -> Result<()> {
+        if self.historical.is_some() {
+            return Err(PortfolioError::HistoricalExecution);
+        }
+        Ok(())
+    }
+    /// Keep aggregate money/revision unchanged. The journal owner must retain
+    /// the returned identity and terminal terms before publishing this removal.
+    pub fn retire_terminal(&mut self, key: &ExecutionKey) -> Result<PortfolioTrade> {
+        self.check_detached()?;
+        let row = *self
+            .trades
+            .get(key)
+            .ok_or(PortfolioError::HistoricalExecution)?;
+        if !matches!(
+            row.trade.state(),
+            Some(Settlement::Final | Settlement::Reversed)
+        ) {
+            return Err(PortfolioError::Unsettled);
+        }
+        self.trades.remove(key);
+        Ok(row)
+    }
+    /// The owner proves this exact key/row was retired and its money is already
+    /// booked. Restore one terminal identity without booking or consuming a slot.
+    /// Only this key may be observed until detach; this is never new-fill capacity.
+    pub fn attach_terminal(
+        &mut self,
+        key: ExecutionKey,
+        instrument: InstrumentId,
+        execution: Execution,
+        state: Settlement,
+    ) -> Result<()> {
+        self.check_detached()?;
+        if self.trades.contains_key(&key) {
+            return Err(PortfolioError::HistoricalExecution);
+        }
+        if !matches!(state, Settlement::Final | Settlement::Reversed) {
+            return Err(PortfolioError::Unsettled);
+        }
+        self.ledger(instrument)?;
+        self.historical = Some((
+            key,
+            PortfolioTrade {
+                instrument,
+                trade: Trade {
+                    execution,
+                    state: Some(state),
+                },
+            },
+        ));
+        Ok(())
+    }
+    pub fn detach_terminal(&mut self, key: &ExecutionKey) -> Result<PortfolioTrade> {
+        let (id, row) = self.historical.ok_or(PortfolioError::HistoricalExecution)?;
+        if id != *key {
+            return Err(PortfolioError::HistoricalExecution);
+        }
+        self.historical = None;
+        Ok(row)
+    }
     /// Remove redeemed, empty inventories and their terminal execution objects.
     /// Cash (including all fees and other instruments' provisional holds) stays
     /// unchanged. This is not an eviction policy or an identity-reuse permit:
     /// the journal owner must check retired identities before register/observe.
     pub fn retire_redeemed(&mut self, instruments: &[InstrumentId]) -> Result<PortfolioArchive> {
+        self.check_detached()?;
         if instruments.is_empty() || instruments.len() > self.inventories.len() {
             return Err(PortfolioError::UnknownInstrument);
         }
@@ -242,6 +317,7 @@ impl PortfolioBook {
     /// Authority is supplied by the caller. No price, elapsed time or stream fact
     /// establishes that authority here. Persist the evidence before visibility.
     pub fn redeem(&mut self, instrument: InstrumentId, payout: Micros) -> Result<Redemption> {
+        self.check_detached()?;
         if let Some(old) = self.redemptions.get(&instrument) {
             return if old.payout_micros == payout.micros() {
                 Ok(*old)
@@ -295,7 +371,10 @@ impl PortfolioBook {
         reported: Settlement,
         evidence: Evidence,
     ) -> Result<ExecutionChange> {
-        let mut row = if let Some(old) = self.trades.get(&key) {
+        if self.historical.is_some_and(|(id, _)| id != key) {
+            return Err(PortfolioError::HistoricalExecution);
+        }
+        let mut row = if let Some(old) = self.trade(&key) {
             if old.instrument != instrument {
                 return Err(PortfolioError::ChangedInstrument);
             }
@@ -375,7 +454,13 @@ impl PortfolioBook {
         self.execution_revision = change.revision;
         self.cash = change.ledger.cash;
         self.inventories.insert(instrument, change.ledger.shares);
-        self.trades.insert(key, change.row);
+        if let Some((_, row)) = &mut self.historical {
+            // prepare admits only the attached key; terminal observation cannot
+            // change its economic terms/state or any aggregate money.
+            *row = change.row;
+        } else {
+            self.trades.insert(key, change.row);
+        }
         Ok(change)
     }
 }
