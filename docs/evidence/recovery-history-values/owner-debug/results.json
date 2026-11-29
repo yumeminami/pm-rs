@@ -1,0 +1,30 @@
+{
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "binary_sha256": "bc17cfb3c40995e171ea3b8bdbdfff2431293e2c05d5b4240dce77812a642130",
+  "journals": {
+    "seg-00000000000000000001.pmj": "0e69cf4e01fc0063fbc136fe7d4516391e2ccce413e0e5dd2b57b9c49a729ef0"
+  },
+  "reference_sha256": "adc2ec7f004360f0851cac365b7b9746656f93f2a80916b3023d6e3b7b2b20af",
+  "timeout_seconds": 60,
+  "cache": "warm filesystem; no concurrent builds or profilers",
+  "runs": [
+    {
+      "command": "info",
+      "seconds": 52.61168029089458,
+      "timeout": false,
+      "returncode": 0,
+      "journal_unchanged": true,
+      "stdout_sha256": "adc2ec7f004360f0851cac365b7b9746656f93f2a80916b3023d6e3b7b2b20af",
+      "matches_reference": true
+    },
+    {
+      "command": "auto-resimulate",
+      "seconds": 52.08423287514597,
+      "timeout": false,
+      "returncode": 0,
+      "journal_unchanged": true,
+      "stdout_sha256": "adc2ec7f004360f0851cac365b7b9746656f93f2a80916b3023d6e3b7b2b20af",
+      "matches_reference": true
+    }
+  ]
+}

@@ -72,6 +72,12 @@ pub(super) struct Prepared {
     value: Arc<Vec<u8>>,
     patches: Vec<Patch>,
 }
+impl Prepared {
+    #[cfg(feature = "auto-strategy")]
+    pub fn value(&self) -> (Arc<Vec<u8>>, Hash) {
+        (self.value.clone(), self.hash)
+    }
+}
 pub(super) struct Store {
     namespace: Namespace,
     identity: Arc<()>,

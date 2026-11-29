@@ -1,0 +1,9 @@
+{
+  "profile": "debug",
+  "sampled_diagnostic": true,
+  "acceptance": false,
+  "elapsed_seconds": 75.142,
+  "exit_code": 0,
+  "binary_sha256": "bc17cfb3c40995e171ea3b8bdbdfff2431293e2c05d5b4240dce77812a642130",
+  "stdout_sha256": "ac401adbfd4fa9274167f7f7206687779089b685ae92a6045b9876c709eb7709"
+}

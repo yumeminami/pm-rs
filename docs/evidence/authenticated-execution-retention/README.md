@@ -71,10 +71,10 @@ python3 scripts/smoke_execution_history.py --binary /path/to/pm-engine \
 ```
 
 Full workspace Debug/all-features, Debug/default and Release/all-features report
-721, 532 and 721 passing tests respectively; these groups overlap. The two new
-expensive engine cases are ignored in the ordinary matrix and are exercised
-explicitly by the capacity/service workflow. Other ignored stress cases remain
-skipped. Static, layer and production checks pass; exact scopes and log hashes
+721, 532 and 721 passing tests respectively; these groups overlap. The service
+workflow explicitly runs the ignored seeded-account case. The separate
+4,128-receipt owner test is opt-in and is not counted in this ordinary matrix.
+Other ignored stress cases remain skipped. Static, layer and production checks pass; exact scopes and log hashes
 are in validation.json. Linux has not been executed here.
 
 This result does not remove per-order discovery limits, instrument/market bounds,

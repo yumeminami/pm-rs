@@ -1,6 +1,7 @@
 //! Journal-derived authenticated order history. See AUTHENTICATED_HISTORY.md.
 //! Cache bytes never grant POST authority; every financial mutation uses the
 //! original managed order and the same execution account before detaching it.
+mod decoded;
 mod entry;
 mod execution_totals;
 mod executions;
@@ -55,6 +56,7 @@ impl Event {
 }
 pub(crate) struct Cache {
     store: Store,
+    decoded: decoded::Decoded,
     poisoned: bool,
 }
 pub(crate) struct Lease {
@@ -94,6 +96,7 @@ impl Cache {
     pub fn new(path: &Path) -> Self {
         Self {
             store: Store::authenticated(path),
+            decoded: decoded::Decoded::default(),
             poisoned: false,
         }
     }
@@ -106,17 +109,14 @@ impl Cache {
         let Some(bytes) = self.store.get(key)? else {
             return Ok(None);
         };
-        let entry = match serde_json::from_slice::<Entry>(&bytes) {
-            Ok(e) => e,
+        let (entry, hash) = match self.decoded.get(bytes) {
+            Ok(value) => value,
             Err(error) => {
                 self.poisoned = true;
-                return Err(error.into());
+                return Err(error);
             }
         };
-        Ok(Some(Lease {
-            entry,
-            hash: pm_codec::sha256(&bytes),
-        }))
+        Ok(Some(Lease { entry, hash }))
     }
     pub fn open(&mut self, account: &mut Account, id: u64) -> Result<Option<Lease>> {
         self.check()?;
@@ -142,14 +142,19 @@ impl Cache {
         // Any failure after attachment prevents this owner from doing more work.
         self.poisoned = true;
         let order = account.execution.detach_historical(lease.entry.input.id)?;
-        let entry = Entry::capture(&order, lease.entry.strategy)?;
-        if entry.digest()? != lease.hash {
+        let entry = Entry::capture(&order, lease.entry.strategy.clone())?;
+        if entry != lease.entry {
+            let bytes = entry.bytes()?;
+            let digest = pm_codec::sha256(&bytes);
             let mut next = state(account)?.clone();
-            next.revise(&order, entry.digest()?, false)?;
-            self.publish(Update {
-                old: Some(lease.hash),
-                entry,
-            })?;
+            next.revise(&order, digest, false)?;
+            self.publish_bytes(
+                Update {
+                    old: Some(lease.hash),
+                    entry,
+                },
+                bytes,
+            )?;
             *state(account)? = next;
         }
         self.poisoned = false;
@@ -178,13 +183,19 @@ impl Cache {
         })
     }
     fn publish(&mut self, update: Update) -> Result<()> {
-        let keys = [key_id(update.entry.input.id), key_hash(update.entry.hash)];
         let bytes = update.entry.bytes()?;
+        self.publish_bytes(update, bytes)
+    }
+    fn publish_bytes(&mut self, update: Update, bytes: Vec<u8>) -> Result<()> {
+        let keys = [key_id(update.entry.input.id), key_hash(update.entry.hash)];
         let prepared = match update.old {
             Some(old) => self.store.replace(&keys, old, bytes)?,
             None => self.store.prepare(&keys, bytes)?,
         };
-        self.store.publish(prepared)
+        let (bytes, hash) = prepared.value();
+        self.store.publish(prepared)?;
+        self.decoded.remember(bytes, update.entry, hash);
+        Ok(())
     }
     pub fn plan(&mut self, account: &Account, record: &Record) -> Result<Plan> {
         self.check()?;

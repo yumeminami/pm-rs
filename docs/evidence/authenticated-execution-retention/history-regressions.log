@@ -20,4 +20,3 @@ test engine::automation_commands::tests::history_tests::executions::stale_shared
 test engine::automation_commands::tests::history_tests::executions::retirement_preserves_funds_cost_and_supported_cuts_and_old_receipts_never_rebook ... ok
 
 test result: ok. 13 passed; 0 failed; 2 ignored; 0 measured; 122 filtered out; finished in 1.55s
-

@@ -1,0 +1,35 @@
+{
+  "status": "owner-recovery-passed-service-debug-open",
+  "production_qualified": false,
+  "deadline_seconds": 60,
+  "groups_overlap": true,
+  "checks": {
+    "all-debug": {
+      "passed": 258,
+      "ignored": 2,
+      "log_sha256": "e571a28327f8e4a3b9cabb5c235f01bfc4b645ae0e9730fe1d2ff43b882868ef"
+    },
+    "all-release": {
+      "passed": 258,
+      "ignored": 2,
+      "log_sha256": "34efaf53160578a4859a80e438e25406ed4e90b43d6ebf13fdb7f7f743a6c39e"
+    },
+    "focused": {
+      "passed": 28,
+      "ignored": 2,
+      "log_sha256": "9bdf5f0fe82c53833555f67ea073efd3cae3872296aaef195c80f03bc0936ed6"
+    }
+  },
+  "sample_sha256": "8ba52bca11e6981d3f8001eb510aa44ec31e79569841a0c28f99f35d2acd0625",
+  "source_base": "e2ee7492e89e3c9a4c47e419aa149dc8ae290424",
+  "rust_source_patch_sha256": "49f5d85542cec4ca4ed0a0f44105f82e090badf28d13f255ebb1ef36e132e242",
+  "static_checks": {
+    "all_feature_clippy": true,
+    "default_clippy": true,
+    "paired_paper_only_check": true,
+    "core_and_layers": true,
+    "design_comments": true,
+    "format": true
+  },
+  "linux_executed": false
+}
