@@ -56,6 +56,16 @@ fn hold(o: &Order) -> i64 {
     }
     .expect("cash reservation")
 }
+#[test]
+fn historical_restore_requires_terminal_closed_state_and_keeps_debt() {
+    let mut o = order();
+    assert!(Order::from_terminal_checkpoint(S::Canceled, *o.risk()).is_err());
+    o.observe_state(S::Canceled, 2_000_000, true).unwrap();
+    let restored = Order::from_terminal_checkpoint(o.state(), *o.risk()).unwrap();
+    assert_eq!(restored, o);
+    assert_eq!(hold(&restored), 980_000);
+    assert!(Order::from_terminal_checkpoint(S::Live, *o.risk()).is_err());
+}
 
 #[test]
 fn cancel_reply_and_missing_execution_share_one_financial_lifecycle() {

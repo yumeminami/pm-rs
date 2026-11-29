@@ -22,21 +22,77 @@ pub struct Discovery {
     pub pending: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Limit {
+pub enum OrderLimit {
     Intent { cash_fee: i64, share_fee: i64 },
     CashCeiling(i64),
+}
+/// Data only: provenance must be verified before restoring a checkpoint.
+/// It is neither execution evidence nor permission to release a reservation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrderRiskCheckpoint {
+    pub execution_revision: u64,
+    pub intent: Intent,
+    pub limit: OrderLimit,
+    pub totals: ExecutionTotals,
+    pub matched: i64,
+    pub closed: bool,
+    pub reconcile: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrderRisk {
     execution_revision: u64,
     intent: Intent,
-    limit: Limit,
+    limit: OrderLimit,
     totals: ExecutionTotals,
     matched: i64,
     closed: bool,
     reconcile: bool,
 }
 impl OrderRisk {
+    pub fn checkpoint(&self) -> OrderRiskCheckpoint {
+        OrderRiskCheckpoint {
+            execution_revision: self.execution_revision,
+            intent: self.intent,
+            limit: self.limit,
+            totals: self.totals,
+            matched: self.matched,
+            closed: self.closed,
+            reconcile: self.reconcile,
+        }
+    }
+    /// Restore an authenticated, journal-derived checkpoint. Structural checks
+    /// do not authenticate its source; the adapter must establish that first.
+    pub fn from_checkpoint(saved: OrderRiskCheckpoint) -> Result<Self> {
+        let mut restored = match saved.limit {
+            OrderLimit::Intent {
+                cash_fee,
+                share_fee,
+            } => Self::new(saved.intent, Micros::new(cash_fee), Micros::new(share_fee))?,
+            OrderLimit::CashCeiling(cap) => Self::cash_ceiling(saved.intent, Micros::new(cap))?,
+        };
+        restored.observe_matched(saved.matched)?;
+        let t = saved.totals;
+        let tracks_cash =
+            saved.intent.budget().is_some() || matches!(saved.limit, OrderLimit::CashCeiling(_));
+        if t.gross < 0
+            || t.net < 0
+            || t.net > t.gross
+            || t.cash_fees < 0
+            || t.share_fees < 0
+            || t.gross_cash.is_some_and(|n| n < 0)
+            || t.gross_cash.is_some() != (tracks_cash && saved.execution_revision > 0)
+            || (saved.execution_revision == 0 && t != ExecutionTotals::default())
+            || (saved.execution_revision > 0 && t.gross == 0)
+            || u64::from(t.reversed) > saved.execution_revision
+        {
+            return Err(TypesError::OutOfRange);
+        }
+        restored.execution_revision = saved.execution_revision;
+        restored.totals = t;
+        restored.closed = saved.closed;
+        restored.reconcile = saved.reconcile;
+        Ok(restored)
+    }
     pub fn new(intent: Intent, cash_fee: Micros, share_fee: Micros) -> Result<Self> {
         if cash_fee.micros() < 0 || share_fee.micros() < 0 {
             return Err(TypesError::OutOfRange);
@@ -44,7 +100,7 @@ impl OrderRisk {
         Ok(Self {
             execution_revision: 0,
             intent,
-            limit: Limit::Intent {
+            limit: OrderLimit::Intent {
                 cash_fee: cash_fee.micros(),
                 share_fee: share_fee.micros(),
             },
@@ -67,7 +123,7 @@ impl OrderRisk {
             return Err(TypesError::OutOfRange);
         }
         let mut state = Self::new(intent, Micros::new(0), Micros::new(0))?;
-        state.limit = Limit::CashCeiling(ceiling.micros());
+        state.limit = OrderLimit::CashCeiling(ceiling.micros());
         Ok(state)
     }
     pub fn totals(&self) -> ExecutionTotals {
@@ -87,19 +143,19 @@ impl OrderRisk {
     }
     pub fn ceiling(&self) -> Option<Micros> {
         match self.limit {
-            Limit::CashCeiling(cap) => Some(Micros::new(cap)),
+            OrderLimit::CashCeiling(cap) => Some(Micros::new(cap)),
             _ => None,
         }
     }
     pub fn spent(&self) -> Result<Micros> {
-        if matches!(self.limit, Limit::Intent { .. }) && self.intent.budget().is_none() {
+        if matches!(self.limit, OrderLimit::Intent { .. }) && self.intent.budget().is_none() {
             return Err(TypesError::OutOfRange);
         }
         add(self.totals.gross_cash.unwrap_or(0), self.totals.cash_fees).map(Micros::new)
     }
     pub fn within_ceiling(&self) -> Result<bool> {
         match self.limit {
-            Limit::CashCeiling(cap) => Ok(self.spent()?.micros() <= cap),
+            OrderLimit::CashCeiling(cap) => Ok(self.spent()?.micros() <= cap),
             _ => Ok(true),
         }
     }
@@ -143,7 +199,7 @@ impl OrderRisk {
         next.execution_revision = change.revision();
         let quantity = execution.gross_shares()?.micros();
         if change.is_new() {
-            if self.intent.budget().is_some() || matches!(self.limit, Limit::CashCeiling(_)) {
+            if self.intent.budget().is_some() || matches!(self.limit, OrderLimit::CashCeiling(_)) {
                 next.totals.gross_cash = Some(add(
                     self.totals.gross_cash.unwrap_or(0),
                     execution.gross_cash()?.micros(),
@@ -185,7 +241,7 @@ impl OrderRisk {
         let matched = self.matched.max(discovery.quantity);
         let missing = matched.saturating_sub(self.totals.gross).max(0);
         let terminal_clear = self.closed && missing == 0 && !self.pending(discovery);
-        if let Limit::CashCeiling(cap) = self.limit {
+        if let OrderLimit::CashCeiling(cap) = self.limit {
             return Ok(Hold::Cash(Micros::new(if terminal_clear {
                 0
             } else if self.reconcile {
@@ -194,7 +250,7 @@ impl OrderRisk {
                 cap.saturating_sub(self.spent()?.micros()).max(0)
             })));
         }
-        let Limit::Intent {
+        let OrderLimit::Intent {
             cash_fee,
             share_fee,
         } = self.limit

@@ -51,6 +51,71 @@ fn held(risk: &OrderRisk) -> i64 {
     }
 }
 #[test]
+fn historical_checkpoint_preserves_revision_debt_and_rejects_invalid_totals() {
+    let mut ledger = book();
+    let mut risk = OrderRisk::cash_ceiling(intent(Side::Buy), Micros::new(2_400_000)).unwrap();
+    risk.close();
+    let execution = terms(Side::Buy, 400_000, 1_000_000, 1000, 0);
+    let first = ledger
+        .observe_change(
+            token("1"),
+            key(b"late"),
+            execution,
+            Settlement::Provisional,
+            Evidence::Direct,
+        )
+        .unwrap();
+    risk.observe_execution(first).unwrap();
+    let mut restored = OrderRisk::from_checkpoint(risk.checkpoint()).unwrap();
+    assert_eq!(restored, risk);
+    assert!(restored.observe_execution(first).is_err());
+    let reversed = ledger
+        .observe_change(
+            token("1"),
+            key(b"late"),
+            execution,
+            Settlement::Reversed,
+            Evidence::Direct,
+        )
+        .unwrap();
+    restored.observe_execution(reversed).unwrap();
+    assert!(restored.needs_reconcile());
+    assert_eq!(
+        OrderRisk::from_checkpoint(restored.checkpoint()).unwrap(),
+        restored
+    );
+    let valid = restored.checkpoint();
+    for invalid in [
+        pm_risk::OrderRiskCheckpoint {
+            execution_revision: 0,
+            ..valid
+        },
+        pm_risk::OrderRiskCheckpoint {
+            totals: pm_risk::ExecutionTotals {
+                net: 2_000_000,
+                ..valid.totals
+            },
+            ..valid
+        },
+        pm_risk::OrderRiskCheckpoint {
+            totals: pm_risk::ExecutionTotals {
+                cash_fees: -1,
+                ..valid.totals
+            },
+            ..valid
+        },
+        pm_risk::OrderRiskCheckpoint {
+            totals: pm_risk::ExecutionTotals {
+                gross_cash: None,
+                ..valid.totals
+            },
+            ..valid
+        },
+    ] {
+        assert!(OrderRisk::from_checkpoint(invalid).is_err());
+    }
+}
+#[test]
 fn terminal_order_retains_missing_money_and_reversal_requires_direct_reconciliation() {
     let mut risk = OrderRisk::new(
         intent(Side::Buy),

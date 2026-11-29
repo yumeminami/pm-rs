@@ -9,7 +9,7 @@
 
 use pm_types::{notional, Intent, IntentId, Micros, Qty, Side, TypesError};
 mod order;
-pub use order::{Discovery, ExecutionTotals, OrderRisk};
+pub use order::{Discovery, ExecutionTotals, OrderLimit, OrderRisk, OrderRiskCheckpoint};
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum RiskDecision {

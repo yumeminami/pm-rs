@@ -14,6 +14,15 @@ pub struct Order {
     risk: OrderRisk,
 }
 impl Order {
+    /// Data-only recovery of a journal-verified historical terminal context.
+    /// Lifecycle and risk must agree; no submission capability is constructed.
+    pub fn from_terminal_checkpoint(state: OrderState, risk: OrderRisk) -> Result<Self> {
+        let order = Self { state, risk };
+        if !order.terminal() || !order.risk.is_closed() {
+            return Err(TypesError::InvalidTransition);
+        }
+        Ok(order)
+    }
     /// The caller's journal commits before publication or adapter dispatch.
     pub fn prepared(risk: OrderRisk) -> Result<Self> {
         if risk.is_closed()
