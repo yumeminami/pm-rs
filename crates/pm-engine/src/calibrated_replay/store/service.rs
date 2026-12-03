@@ -1,4 +1,5 @@
 //! Read-only Manager and public feeds driving an isolated calibrated account.
+mod mm_tape;
 mod signals;
 mod sources;
 use super::{add, Event, Market, Owner, Profile, Request, Series, UTC_DAY_MS};
@@ -14,6 +15,11 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+pub(super) use mm_tape::replay_mm;
+
+const MIN_DECISION_INTERVAL: Duration = Duration::from_millis(250);
+const IDLE_DECISION_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -195,10 +201,11 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
         };
         let observed = now_ms()?;
         let before_due = observed < order.simulator.due_ms();
+        let book: Quote = quote.as_ref().into();
+        let signal_paper = matches!(owner.state.profile, Profile::DualMm | Profile::Wvm);
         if before_due
-            && !quote.as_ref().is_some_and(|book| {
-                book.fresh(observed) && book.bid_pips.is_some_and(|b| b <= intent.price().pips())
-            })
+            && !(order.simulator.can_join_bid(observed, book.into())
+                && (signal_paper || quote.as_ref().is_some_and(|book| book.fresh(observed))))
         {
             continue;
         }
@@ -218,9 +225,7 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
             None
         };
         let at = now_ms()?;
-        let book: Quote = quote.as_ref().into();
-        let has_delivery_rules = !matches!(owner.state.profile, Profile::DualMm | Profile::Wvm);
-        let delivery_rejected = if !before_due && has_delivery_rules {
+        let delivery_rejected = if !before_due && !signal_paper {
             let draft = preview.get_or_insert_with(|| owner.state.clone());
             let mut simulation = order.simulator.clone();
             let level = top
@@ -345,8 +350,7 @@ fn complete_frame(
     if let Some(settlement) = runtime.settlement(&owner.state, now_ms()?)? {
         commit(owner, vec![settlement], cohort)?;
     }
-    // These five deployed workers wait for their current simulated deliveries.
-    // The candidate copies that policy so this run can measure parity first.
+    // The calibrated Python workers wait for their current simulated deliveries.
     if !decision_ready
         || owner
             .state
@@ -368,10 +372,12 @@ fn complete_frame(
     }
     for &series in settings.series(owner.state.profile) {
         let Some(snapshot) = Snapshot::capture(feed, series, window)? else {
+            marks.clear_quotes(series);
             continue;
         };
         let at = now_ms()?;
         if at < snapshot.market.start_ms()? || at >= snapshot.market.end_ms()? {
+            marks.clear_quotes(series);
             continue;
         }
         let mut open = Vec::new();
@@ -431,6 +437,8 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
     let mut last_report = start;
     let mut market_errors = 0u64;
     let mut decision_after = start;
+    let mut idle_decision = start;
+    let same_mm_schedule = matches!(owner.state.profile, Profile::DualMm | Profile::Wvm);
     let base_rules = settings.rules;
     let mut next_override = start;
     loop {
@@ -458,7 +466,27 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
             if let Some(left) = decision_after.checked_duration_since(Instant::now()) {
                 std::thread::sleep(left);
             }
-            match feed.wait_for_update(revision, 250) {
+            let received = loop {
+                let wait_ms = if same_mm_schedule {
+                    let remaining = idle_decision.saturating_duration_since(Instant::now());
+                    u32::try_from(remaining.as_millis().min(1_000))
+                        .map_err(|_| Error::Invalid("paper market wait"))?
+                } else {
+                    250
+                };
+                match feed.wait_for_update(revision, wait_ms) {
+                    Ok(received)
+                        if same_mm_schedule
+                            && Some(received) == revision
+                            && wait_ms != 0
+                            && Instant::now() < idle_decision =>
+                    {
+                        owner.stop.check()?;
+                    }
+                    result => break result,
+                }
+            };
+            match received {
                 Ok(received) => {
                     revision = Some(received);
                 }
@@ -499,9 +527,13 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
             Instant::now() >= decision_after,
         ) {
             Ok(true) => {
-                decision_after = Instant::now()
-                    .checked_add(Duration::from_millis(250))
+                let decided = Instant::now();
+                decision_after = decided
+                    .checked_add(MIN_DECISION_INTERVAL)
                     .ok_or(Error::Invalid("paper decision deadline"))?;
+                idle_decision = decided
+                    .checked_add(IDLE_DECISION_INTERVAL)
+                    .ok_or(Error::Invalid("paper idle deadline"))?;
             }
             Ok(false) => (),
             Err(error) if matches!(error, Error::Feeds(_)) => {

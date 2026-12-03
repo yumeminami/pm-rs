@@ -105,6 +105,15 @@ impl CalibratedOrder {
         self.eligible
     }
 
+    pub fn can_join_bid(&self, now_ms: u64, book: Book) -> bool {
+        self.role == PaperRole::Maker
+            && !self.finished
+            && !self.eligible
+            && now_ms <= self.due_ms
+            && book.fresh(now_ms)
+            && book.bid_pips.is_some_and(|bid| bid <= self.price.pips())
+    }
+
     /// Deployed WVM Paper delivers a taker signal against its submitted level.
     pub fn immediate_taker(mut self, at_ms: u64) -> super::Result<Self> {
         if self.role != PaperRole::Taker || self.finished || at_ms >= self.end_ms {
@@ -129,11 +138,7 @@ impl CalibratedOrder {
         if self.finished {
             return None;
         }
-        if !self.eligible
-            && now_ms <= self.due_ms
-            && book.fresh(now_ms)
-            && book.bid_pips.is_some_and(|bid| bid <= self.price.pips())
-        {
+        if self.can_join_bid(now_ms, book) {
             self.eligible = true;
         }
         if now_ms < self.due_ms {

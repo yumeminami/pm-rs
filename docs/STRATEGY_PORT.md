@@ -339,6 +339,7 @@ sample index. ASK, Hydrogen and Bosona recheck constraints at delivery.
 cargo build --locked -p pm-engine --features paper,strategy
 pm-engine paper-calibrated-init PAPER_DIRECTORY opening.json
 pm-engine paper-calibrated-serve PAPER_DIRECTORY settings.json
+pm-engine paper-calibrated-mm-replay PAPER_DIRECTORY settings.json tape.json
 pm-engine paper-calibrated-info PAPER_DIRECTORY
 pm-engine paper-calibrated-export PAPER_DIRECTORY receipts.jsonl
 ```
@@ -349,7 +350,8 @@ and can carry unresolved positions, cost basis, the existing order watermark,
 settled P&L for the UTC day, and earned and credited rebates. The Python
 repository provides a read-only SQLite opening exporter and a Dashboard
 projection reader. The exporter requires a consistent snapshot with no in-flight
-Paper orders from the outgoing worker.
+Paper orders from the outgoing worker. It restores the WVM outcomes that have
+already used their immediate Taker entry for a window.
 
 Settings select the Unix socket, cohort file, profile limits and rules. Optional
 `start_at_window` and `stop_at_window` restrict new simulated orders to
@@ -371,3 +373,12 @@ markets and the existing Dashboard queries could read the projected history.
 That cold start had a different account basis, and WVM's deployed overrides
 were initially missing. A separate warm run used SQLite snapshots and the
 effective live Paper parameters for both market-making profiles.
+
+The Dual MM and WVM offline comparison runs the same multi-market planner and
+Maker delivery code as the Rust owner. Each frame supplies BTC5 and ETH5 books,
+their timestamps and the unshrunk model estimate. A frame can be marked
+`poll_only` to deliver orders while strategy decisions are asleep. The Python
+oracle loads the deployed quote, risk and simulated delivery code. The report
+checks each order, Maker terminal receipt, fill and ending cash. Use
+`scripts/compare_paper_mm_runtime.py --help` for the inputs. Provide an exported
+`--opening` to reuse the deployed holdings, fees and Maker sample sequence.
