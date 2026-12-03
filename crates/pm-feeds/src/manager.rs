@@ -44,6 +44,7 @@ pub struct ManagerMarket {
     pub tick_pips: u32,
     pub minimum_size_micros: i64,
     pub fee_rate_ppm: Option<u32>,
+    pub supports_twap60: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -80,6 +81,10 @@ struct RawMarket {
     tick: Number,
     min_order_size: Number,
     fee_schedule: Option<FeeSchedule>,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    resolution_source: String,
 }
 
 #[derive(Deserialize)]
@@ -258,6 +263,11 @@ impl ManagerFeed {
             tick_pips: price(&market.tick)?,
             minimum_size_micros: positive_qty(&market.min_order_size)?,
             fee_rate_ppm,
+            supports_twap60: {
+                let text = format!("{} {}", market.description, market.resolution_source)
+                    .to_ascii_lowercase();
+                text.contains("chainlink") && text.contains("twap-60s")
+            },
         }))
     }
 

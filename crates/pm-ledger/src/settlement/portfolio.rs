@@ -175,6 +175,25 @@ impl PortfolioBook {
     pub fn settled_cash(&self) -> Micros {
         Micros::new(self.cash.settled)
     }
+    /// Apply an externally journalled cash credit outside order settlement.
+    pub fn credit_cash(&mut self, amount: Micros) -> Result<()> {
+        self.check_detached()?;
+        if amount.micros() <= 0 {
+            return Err(PortfolioError::Amount(TypesError::OutOfRange));
+        }
+        let settled = self
+            .cash
+            .settled
+            .checked_add(amount.micros())
+            .ok_or(TypesError::Overflow)?;
+        let revision = self
+            .execution_revision
+            .checked_add(1)
+            .ok_or(TypesError::Overflow)?;
+        self.cash.settled = settled;
+        self.execution_revision = revision;
+        Ok(())
+    }
     pub fn cash_fees(&self) -> Micros {
         Micros::new(self.cash.fees)
     }

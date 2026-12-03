@@ -1283,6 +1283,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     pm_journal::StopDirectory::for_journal(dir)?
         .fence()?
         .check()?;
+    #[cfg(feature = "paper")]
+    if command.starts_with("paper-calibrated-") {
+        return crate::calibrated_replay::store::run(command, dir, &rest);
+    }
     #[cfg(feature = "paired-paper")]
     if command.starts_with("paired-") {
         return crate::paired::run(command, dir, &rest);

@@ -326,3 +326,48 @@ the existing matcher. Recorded real-input comparison, soak
 qualification, standalone package, calibration and live gates remain required.
 See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md) and the
 [current FVM target](FVM_IMPLEMENTATION.md).
+
+### Persistent calibrated Paper profiles
+
+The Paper runner is built with `--features paper,strategy`. One owner holds one
+PMJ account. It reads the existing Manager Unix socket and public market data.
+The runner uses the historical Maker samples, fresh-depth Taker limits and the
+WVM immediate Taker path. The WVM immediate path does not consume a calibrated
+sample index. ASK, Hydrogen and Bosona recheck constraints at delivery.
+
+```sh
+cargo build --locked -p pm-engine --features paper,strategy
+pm-engine paper-calibrated-init PAPER_DIRECTORY opening.json
+pm-engine paper-calibrated-serve PAPER_DIRECTORY settings.json
+pm-engine paper-calibrated-info PAPER_DIRECTORY
+pm-engine paper-calibrated-export PAPER_DIRECTORY receipts.jsonl
+```
+
+The five opening profile identifiers are `dual_mm`, `wvm`,
+`ask-for-approval`, `dsp-hydrogen` and `bosona-g2`. An opening includes cash
+and can carry unresolved positions, cost basis, the existing order watermark,
+settled P&L for the UTC day, and earned and credited rebates. The Python
+repository provides a read-only SQLite opening exporter and a Dashboard
+projection reader. The exporter requires a consistent snapshot with no in-flight
+Paper orders from the outgoing worker.
+
+Settings select the Unix socket, cohort file, profile limits and rules. Optional
+`start_at_window` and `stop_at_window` restrict new simulated orders to
+five-minute window starts. Existing orders can finish and settled payouts still
+enter the account. `mm_override_file` reads the deployed MM lot, spread and
+shrink parameters, along with WVM's taker edge. `projection_file` must be
+beside the journal. On restart the engine rebuilds this JSONL file from validated
+PMJ history, then appends receipts after each commit. Inspecting or exporting
+a journal directly requires its active owner to be stopped.
+
+For Paper settlement the runner verifies the condition, market slug and both
+outcome token IDs against the public CLOB market. It requires a closed market
+and exactly one winning outcome. The journal stores the observed winner and
+response hash. Live execution and redemption use their separate evidence path.
+
+The Ireland shadow run on 2026-12-03 produced 66 simulated fills across the five
+accounts. After restarting the shadow workers, the same journals reconciled 14
+markets and the existing Dashboard queries could read the projected history.
+That cold start had a different account basis, and WVM's deployed overrides
+were initially missing. A separate warm run used SQLite snapshots and the
+effective live Paper parameters for both market-making profiles.

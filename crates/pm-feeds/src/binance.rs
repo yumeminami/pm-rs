@@ -29,6 +29,7 @@ pub struct BinancePoint {
     pub price_micros: i64,
 }
 
+#[derive(Clone)]
 pub struct BinanceHistory {
     symbol: BinanceSymbol,
     spot: VecDeque<BinancePoint>,

@@ -26,6 +26,9 @@ impl Endpoint {
     pub fn binance() -> Result<Self> {
         Self::parse_for("https://api.binance.com", "api.binance.com")
     }
+    pub fn clob() -> Result<Self> {
+        Self::parse_for("https://clob.polymarket.com", "clob.polymarket.com")
+    }
     fn parse_for(origin: &str, allowed: &str) -> Result<Self> {
         require(
             origin.len() <= 512 && !origin.contains('#'),
