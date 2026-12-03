@@ -1229,6 +1229,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     if command == "strategy-decision" {
         return crate::strategy_decision_cli::run(dir, &rest);
     }
+    #[cfg(feature = "strategy")]
+    if command == "strategy-btc5-opening" {
+        return crate::btc5_opening_cli::run(dir, &rest);
+    }
     // Check before reading an identity/credential file or opening the writer.
     pm_journal::StopDirectory::for_journal(dir)?
         .fence()?
