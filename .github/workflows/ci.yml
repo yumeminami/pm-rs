@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   redemption-work:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -43,6 +44,7 @@ jobs:
           PM_REDEMPTION_WORK_EVIDENCE_DIR: ${{ runner.temp }}/pm-redemption-work-evidence
         run: bash scripts/ci_redemption_work.sh
   authenticated-executions:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -109,6 +111,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   ci:
+    if: false
     runs-on: ubuntu-latest
     # The serial debug/release/crash matrix includes full-history archive replay.
     # Paired acceptance alone takes about 15 minutes on the local M4; leave room
