@@ -114,8 +114,15 @@ pub fn client(path: &Path) -> Result<ClobClient> {
         .parent()
         .unwrap_or(Path::new("."))
         .join(config.credentials_file);
+    Ok(ClobClient::new(
+        &config.endpoint,
+        read_credentials(&credential)?,
+    )?)
+}
+
+pub(crate) fn read_credentials(credential: &Path) -> Result<pm_venue::ApiCredentials> {
     require(
-        fs::symlink_metadata(&credential)?.is_file(),
+        fs::symlink_metadata(credential)?.is_file(),
         "credential must be a regular file",
     )?;
     let file = fs::File::open(credential)?;
@@ -144,10 +151,9 @@ pub fn client(path: &Path) -> Result<ClobClient> {
             .checked_add(n)
             .ok_or(Error::Invalid("credential bound"))?;
     }
-    let credentials = pm_venue::ApiCredentials::from_json(
+    Ok(pm_venue::ApiCredentials::from_json(
         bytes
             .get(..used)
             .ok_or(Error::Invalid("credential bound"))?,
-    )?;
-    Ok(ClobClient::new(&config.endpoint, credentials)?)
+    )?)
 }

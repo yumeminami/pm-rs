@@ -147,6 +147,23 @@ hostname. A public run dials the documented public IPv4 directly, while a
 PrivateLink run uses the system resolver. It uses public GET requests without
 credentials. [Official network configuration](https://docs.polymarket.com/nex/connect)
 
+`pm-engine nex-prepare ORDER.json [CREDENTIALS.json]` accepts a private piped
+signing key. It checks the EOA, V3 post-only GTD limit buy, supplied tick and
+minimum size, and cash cap. It signs for Polygon Amoy and returns the same
+redacted receipt fields used for order preparation. The optional private Nex
+credentials file binds the request fingerprint to its API owner. The offline
+preview uses a fixture owner and does not send the order.
+
+Run `python3 scripts/compare_nex_signing.py --binary target/debug/pm-engine` in an
+environment with the pinned `polymarket-client==0.20.1` to reproduce the Amoy
+signature, order hash and request fingerprint comparisons with public fixtures.
+
+`pm-engine nex-order-status public|private-link CREDENTIALS.json ORDER_ID` uses
+the authenticated read path with the fixed Nex origin. The credentials file uses
+`api_key`, `api_secret`, `passphrase` and `address` and must be private. The reply
+must match the order ID, EOA and API owner. An absent order remains unconfirmed.
+Sandbox order dispatch, fills and chain reconciliation still need qualification.
+
 ## Acceptance and current omissions
 
 Reproduce all component checks without credentials or network inputs:
