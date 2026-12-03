@@ -10,9 +10,13 @@ mod discovery;
 pub use asset_discovery::{fetch_asset_trades, AssetPage, TradeAllocation, ASSET_ALLOCATION_LIMIT};
 mod market_order;
 mod nex;
+mod open_orders;
 mod order_wire;
 pub use market_order::MarketOrder;
-pub use nex::{check_nex, read_nex_order, NexCheck, NexRoute, NEX_AMOY_CHAIN_ID};
+pub use nex::{
+    check_nex, read_nex_open_orders, read_nex_order, NexCheck, NexRoute, NEX_AMOY_CHAIN_ID,
+};
+pub use open_orders::{OpenOrder, OpenOrdersPage, OpenOrdersQuery};
 mod orders;
 mod time;
 mod time_reader;

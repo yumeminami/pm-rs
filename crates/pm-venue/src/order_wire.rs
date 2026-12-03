@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 #[path = "order_wire_tests.rs"]
 mod v3_tests;
-fn word(value: &str) -> Result<[u8; 32]> {
+pub(crate) fn word(value: &str) -> Result<[u8; 32]> {
     require(
         value.len() <= 78 && !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()),
         "uint256",
@@ -22,7 +22,7 @@ fn word(value: &str) -> Result<[u8; 32]> {
 fn fixed<const N: usize>(value: &str) -> Result<[u8; N]> {
     crate::receipts::bytes(value)
 }
-fn hash(value: &str) -> Result<String> {
+pub(crate) fn hash(value: &str) -> Result<String> {
     Ok(format!("0x{}", hex::encode(fixed::<32>(value)?)))
 }
 fn order_type(value: &str) -> Result<OrderType> {

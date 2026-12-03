@@ -1,5 +1,8 @@
 //! Public Nex sandbox reads using the official TLS origin. See docs/STRATEGY_PORT.md.
-use crate::{http, require, ApiCredentials, ClobClient, Error, Exchange, Result};
+use crate::{
+    http, require, ApiCredentials, ClobClient, Error, Exchange, OpenOrdersPage, OpenOrdersQuery,
+    Result,
+};
 use http_body_util::Full;
 use hyper::{body::Bytes, Request};
 use pm_types::{InstrumentId, Micros, Price, BOOK_SIDE_LIMIT};
@@ -138,6 +141,17 @@ fn read_order_at(
     timestamp: u64,
 ) -> Result<Exchange> {
     ClobClient::from_endpoint(endpoint, credentials).get(order_hash, timestamp)
+}
+
+/// Fetch one open-order page using a sandbox-only endpoint.
+pub async fn read_nex_open_orders(
+    route: NexRoute,
+    credentials: &ApiCredentials,
+    query: &OpenOrdersQuery,
+    timestamp: u64,
+) -> Result<OpenOrdersPage> {
+    let endpoint = sandbox_endpoint(route)?;
+    crate::open_orders::read(&endpoint, credentials, query, timestamp).await
 }
 
 async fn check_endpoint(
