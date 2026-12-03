@@ -354,6 +354,39 @@ fn compatible_seed_clock_and_resume_journal_recovers_and_resimulates_as_v1() {
 }
 
 #[test]
+fn signed_makers_with_stale_depth_after_grace_require_v2() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    for (id, hash) in [(1, 42), (2, 43)] {
+        let input = e.account.execution.orders()[&id].input.clone();
+        e.account.prepared(input, [hash; 32]).unwrap();
+    }
+    let event = Event {
+        sequence: e.account.automation.as_ref().unwrap().sequence + 1,
+        at_ms: 1_005_001,
+        input: Source::Clock,
+    };
+    let (next, record) = e.account.plan_automation(event).unwrap();
+    assert_eq!(record.automation_version, 2);
+
+    let mut legacy = record.clone();
+    legacy.automation_version = 1;
+    let mut recovered = e.account.automation_snapshot().unwrap();
+    recovered.apply_automation(&legacy, false).unwrap();
+    assert_eq!(recovered.automation_digest().unwrap(), record.after);
+
+    assert!(matches!(
+        e.account.apply_automation(&legacy, true),
+        Err(crate::Error::Invalid(
+            "automation policy resimulation differs"
+        ))
+    ));
+    e.account.apply_automation(&record, true).unwrap();
+    assert_eq!(e.account.automation_digest().unwrap(), record.after);
+    assert_eq!(next.automation_digest().unwrap(), record.after);
+}
+
+#[test]
 fn recovery_drops_the_verified_predecessor_across_other_record_kinds() {
     let (dir, mut e) = super::super::tests::portfolio::ready();
     seed(&mut e, false);

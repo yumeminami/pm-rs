@@ -1219,11 +1219,10 @@ input and concrete ordered operations, verifies both digests, and never runs
 policy or constructs a client. Explicit `auto-resimulate` additionally verifies
 policy output against the same prior account data. Readers without this feature
 reject the payload; PMJ1 framing and previous account records are unchanged.
-Version 1 remains the write version when the original automatic depth
-cancellation followed by the recorded operations succeeds and produces the
-planned after digest. Version 2 is written only when the recorded state
-depends on the new depth handling, which gives transient depth loss to the
-maker planner. A previous binary that accepts only version 1 cannot run
+Version 1 is written only when re-planning with version 1 ingestion produces
+the same event, decisions, and before and after digests. Otherwise, the writer
+uses version 2, whose ingestion leaves transient depth loss to the maker
+planner. A previous binary that accepts only version 1 cannot run
 `info` on the journal once a version 2 record has been appended.
 Resimulation uses the ingestion rules for the recorded policy version.
 

@@ -37,12 +37,18 @@ pub(crate) struct VerifiedPredecessor {
 }
 impl Account {
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
-        let (next, mut record) =
-            self.plan_automation_before(event, self.automation_digest()?, 2, None)?;
-        // A frozen reader replays the recorded operations with legacy ingestion.
-        // Keep writing its version when that path verifies the same result.
-        if self.recover_automation(&record, true, None).is_ok() {
-            record.automation_version = 1;
+        let before = self.automation_digest()?;
+        let (next, record) = self.plan_automation_before(event, before, 2, None)?;
+        let legacy = Record {
+            automation_version: 1,
+            ..record.clone()
+        };
+        // Version 1 must reproduce the decisions as well as the account digest.
+        if self
+            .plan_automation_before(legacy.event.clone(), before, 1, None)
+            .is_ok_and(|(_, expected)| expected == legacy)
+        {
+            return Ok((next, legacy));
         }
         Ok((next, record))
     }
