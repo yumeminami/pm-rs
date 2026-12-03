@@ -4,7 +4,11 @@ use crate::{require, Error, Result};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{body::Bytes, Request, Uri};
 use hyper_util::rt::TokioIo;
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 use tokio_rustls::{
     rustls::{pki_types::ServerName, ClientConfig, RootCertStore},
     TlsConnector,
@@ -22,6 +26,7 @@ pub(crate) struct Endpoint {
     pub(crate) path: String,
     pub(crate) tls: bool,
     pub(crate) identity: [u8; 32],
+    pub(crate) connect_ip: Option<IpAddr>,
 }
 impl Endpoint {
     pub(crate) fn parse(value: &str) -> Result<Self> {
@@ -55,7 +60,15 @@ impl Endpoint {
             path: uri.path_and_query().map_or("/", |p| p.as_str()).to_owned(),
             tls,
             identity,
+            connect_ip: None,
         })
+    }
+
+    async fn connect(&self) -> std::io::Result<tokio::net::TcpStream> {
+        match self.connect_ip {
+            Some(ip) => tokio::net::TcpStream::connect(SocketAddr::new(ip, self.port)).await,
+            None => tokio::net::TcpStream::connect((self.host.as_str(), self.port)).await,
+        }
     }
 }
 struct Driver(tokio::task::JoinHandle<()>);
@@ -132,13 +145,10 @@ pub(crate) async fn request_guarded(
         clock.bounds()?;
     }
     tokio::time::timeout(Duration::from_secs(3), async {
-        let socket = tokio::time::timeout(
-            Duration::from_secs(2),
-            tokio::net::TcpStream::connect((endpoint.host.as_str(), endpoint.port)),
-        )
-        .await
-        .map_err(|_| Error::Transport("RPC connect deadline"))?
-        .map_err(|_| Error::Transport("RPC connect"))?;
+        let socket = tokio::time::timeout(Duration::from_secs(2), endpoint.connect())
+            .await
+            .map_err(|_| Error::Transport("RPC connect deadline"))?
+            .map_err(|_| Error::Transport("RPC connect"))?;
         // Guard ciphertext writes too: TLS can buffer after accepting plaintext.
         let socket = crate::clock_stream::ClockStream::guarded(socket, clock, stop);
         if endpoint.tls {
