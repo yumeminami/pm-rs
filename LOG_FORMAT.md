@@ -1219,9 +1219,13 @@ input and concrete ordered operations, verifies both digests, and never runs
 policy or constructs a client. Explicit `auto-resimulate` additionally verifies
 policy output against the same prior account data. Readers without this feature
 reject the payload; PMJ1 framing and previous account records are unchanged.
-Version 2 gives transient depth loss to the maker planner. Version 1 replay
-applies its original automatic depth cancellation before the recorded
-operations. Resimulation uses the policy version that wrote the record.
+Version 1 remains the write version when the original automatic depth
+cancellation followed by the recorded operations succeeds and produces the
+planned after digest. Version 2 is written only when the recorded state
+depends on the new depth handling, which gives transient depth loss to the
+maker planner. A previous binary that accepts only version 1 cannot run
+`info` on the journal once a version 2 record has been appended.
+Resimulation uses the ingestion rules for the recorded policy version.
 
 A recorded Place creates an unsigned common-account hold. It is not a Prepared,
 exchange hash or send permit. The later existing private Prepared must match its

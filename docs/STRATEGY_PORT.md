@@ -259,9 +259,12 @@ flat BTC5 opening selector also stays post-only and keeps the 9,900-pip pair cap
 
 The runtime cache rebuilds from successful valuations already present in
 replayed decisions. Without last-good evidence, normal cancellation applies
-until a fresh valuation is available. Account automation records use version 2
-for the new depth handling. Version 1 retains its recorded-operation recovery
-rules. Historical policy resimulation uses the matching policy version.
+until a fresh valuation is available. Account automation writes use version 1
+when the frozen ingestion rules and recorded operations succeed and produce
+the planned account digest. Version 2 is reserved for records whose state
+depends on the new depth handling. Once a version 2 record has been appended,
+a previous binary that accepts only version 1 cannot run `info` on the journal.
+Historical policy resimulation uses the ingestion rules for the recorded version.
 
 Quantity is floored to share micros. Reservation cost products are accumulated
 before division, so sub-micro costs do not create extra capacity. Decimal prices

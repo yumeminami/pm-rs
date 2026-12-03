@@ -169,10 +169,6 @@ fn maker_with_policy(
             eligible(price)? && usable.is_none_or(|((_, ask), _)| price < i128::from(ask))
         };
         if keep_price {
-            if size(old.unit_cost_ppt, None)? == 0 {
-                decision.reason = Reason::RiskLimit;
-                return Ok(decision);
-            }
             if old.remaining_micros > size(old.unit_cost_ppt, Some(old.id))? {
                 decision.reason = if source_parity {
                     Reason::CancelPending

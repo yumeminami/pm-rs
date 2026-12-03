@@ -37,21 +37,29 @@ pub(crate) struct VerifiedPredecessor {
 }
 impl Account {
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
-        self.plan_automation_before(event, self.automation_digest()?, None)
+        let (next, mut record) =
+            self.plan_automation_before(event, self.automation_digest()?, 2, None)?;
+        // A frozen reader replays the recorded operations with legacy ingestion.
+        // Keep writing its version when that path verifies the same result.
+        if self.recover_automation(&record, true, None).is_ok() {
+            record.automation_version = 1;
+        }
+        Ok((next, record))
     }
     fn plan_automation_before(
         &self,
         event: Event,
         before: [u8; 32],
+        version: u8,
         cache: Option<&mut DigestCache>,
     ) -> Result<(Self, Record)> {
         let mut next = self.automation_snapshot()?;
-        next.ingest_automation(&event, false)?;
+        next.ingest_automation(&event, version == 1)?;
         let decisions = strategy_runtime::decide(&mut next)?;
         next.validate_automation_decisions(&decisions)?;
         next.automation_mut()?.decisions = decisions.clone();
         let record = Record {
-            automation_version: 2,
+            automation_version: version,
             event,
             decisions,
             before,
@@ -93,8 +101,12 @@ impl Account {
             "automation record predecessor",
         )?;
         if resimulate {
-            let (next, expected) =
-                self.plan_automation_before(record.event.clone(), before, cache)?;
+            let (next, expected) = self.plan_automation_before(
+                record.event.clone(),
+                before,
+                record.automation_version,
+                cache,
+            )?;
             require(
                 expected == *record,
                 "automation policy resimulation differs",
@@ -104,8 +116,17 @@ impl Account {
             *self = next;
             return Ok(());
         }
+        *self = self.recover_automation(record, record.automation_version == 1, cache)?;
+        Ok(())
+    }
+    fn recover_automation(
+        &self,
+        record: &Record,
+        legacy_depth_cancel: bool,
+        cache: Option<&mut DigestCache>,
+    ) -> Result<Self> {
         let mut next = self.automation_snapshot()?;
-        next.ingest_automation(&record.event, record.automation_version == 1)?;
+        next.ingest_automation(&record.event, legacy_depth_cancel)?;
         next.validate_automation_decisions(&record.decisions)?;
         for step in &record.decisions.steps {
             for op in &step.operations {
@@ -121,8 +142,7 @@ impl Account {
             digest_cache::digest(&next, cache)? == record.after,
             "automation record result",
         )?;
-        *self = next;
-        Ok(())
+        Ok(next)
     }
     fn validate_automation_decisions(&self, decisions: &Decisions) -> Result<()> {
         let state = self.automation_state()?;
