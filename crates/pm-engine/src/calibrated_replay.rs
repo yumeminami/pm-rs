@@ -63,6 +63,8 @@ struct Sample {
     recorded_size_micros: i64,
     recorded_fill_micros: i64,
     delay_ms: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fractional_delay_ms: bool,
     refused: bool,
 }
 impl From<CalibratedSample> for Sample {
@@ -71,6 +73,7 @@ impl From<CalibratedSample> for Sample {
             recorded_size_micros: sample.recorded_size_micros,
             recorded_fill_micros: sample.recorded_fill_micros,
             delay_ms: sample.delay_ms,
+            fractional_delay_ms: sample.fractional_delay_ms,
             refused: sample.refused,
         }
     }
@@ -182,6 +185,7 @@ fn candidate(
                 recorded_size_micros: s.recorded_size_micros,
                 recorded_fill_micros: s.recorded_fill_micros,
                 delay_ms: s.delay_ms,
+                fractional_delay_ms: s.fractional_delay_ms,
                 refused: s.refused,
             });
             let sample = match (sample, cohort, maker) {
