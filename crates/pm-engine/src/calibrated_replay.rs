@@ -13,31 +13,34 @@ use pm_oms::{
 };
 use pm_risk::{Hold, OrderRisk};
 use pm_types::{InstrumentId, Intent, IntentId, Micros, OrderType, Price, Qty, Side, UnixSeconds};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
+
+pub(super) mod store;
 
 #[derive(Clone)]
 struct Pending {
     simulator: CalibratedOrder,
     fee_rate_ppm: u32,
+    nominal_fee_rate_ppm: u32,
     full_taker: bool,
 }
 impl crate::account::Context for Pending {}
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Role {
     Maker,
     Taker,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "UPPERCASE")]
 enum Direction {
     Buy,
     Sell,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Quote {
     bid_pips: Option<u32>,
@@ -54,7 +57,7 @@ impl From<Quote> for Book {
         }
     }
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Sample {
     recorded_size_micros: i64,
@@ -62,7 +65,17 @@ struct Sample {
     delay_ms: u64,
     refused: bool,
 }
-#[derive(Deserialize)]
+impl From<CalibratedSample> for Sample {
+    fn from(sample: CalibratedSample) -> Self {
+        Self {
+            recorded_size_micros: sample.recorded_size_micros,
+            recorded_fill_micros: sample.recorded_fill_micros,
+            delay_ms: sample.delay_ms,
+            refused: sample.refused,
+        }
+    }
+}
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Input {
     Order {
@@ -76,13 +89,17 @@ enum Input {
         maker_sample: Option<Sample>,
         fee_rate_ppm: u32,
         full_taker: bool,
+        #[serde(default)]
+        immediate_taker: bool,
     },
     Poll {
         quote: Quote,
         executable_top: Option<(u32, i64)>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        delivery_rejected: bool,
     },
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Point {
     at_ms: u64,
@@ -125,6 +142,7 @@ fn candidate(
             maker_sample,
             fee_rate_ppm,
             full_taker,
+            immediate_taker,
         } => {
             require(fee_rate_ppm <= 1_000_000, "paper fee rate")?;
             let side = match side {
@@ -151,6 +169,7 @@ fn candidate(
                 },
                 UnixSeconds::new(if maker { end_ms.div_ceil(1000) } else { 0 }),
             )?;
+            let nominal_fee_rate_ppm = fee_rate_ppm;
             let fee_rate_ppm = if maker { 0 } else { fee_rate_ppm };
             let worst_fee = ceil(
                 i128::from(size_micros)
@@ -189,12 +208,20 @@ fn candidate(
                 sample,
             )
             .map_err(|_| Error::Invalid("paper calibration order"))?;
+            let simulator = if immediate_taker {
+                simulator
+                    .immediate_taker(at_ms)
+                    .map_err(|_| Error::Invalid("paper immediate taker"))?
+            } else {
+                simulator
+            };
             let due = simulator.due_ms();
             let mut order = Record::new(
                 risk,
                 Pending {
                     simulator,
                     fee_rate_ppm,
+                    nominal_fee_rate_ppm,
                     full_taker,
                 },
             )?;
@@ -206,6 +233,12 @@ fn candidate(
                 }
             };
             if !room {
+                let mut rejected = order.clone();
+                rejected.observe_state(OrderState::Rejected, 0, true)?;
+                account.insert(order)?;
+                *account
+                    .order_mut(&id.get())
+                    .ok_or(Error::Invalid("paper rejected order owner"))? = rejected;
                 return Ok(json!({"status":"insufficient_funds"}));
             }
             let prepared = order.clone();
@@ -220,6 +253,7 @@ fn candidate(
         Input::Poll {
             quote,
             executable_top,
+            delivery_rejected,
         } => {
             let order = account
                 .orders()
@@ -248,6 +282,9 @@ fn candidate(
             };
             let row = match result {
                 CalibratedResult::Closed(reason) => json!({"status":format!("{reason:?}")}),
+                CalibratedResult::Fill(_) if delivery_rejected => {
+                    json!({"status":"risk_not_admitted"})
+                }
                 CalibratedResult::Fill(fill) => {
                     let price = i128::from(fill.price.pips());
                     let size = fill.size;
@@ -261,7 +298,7 @@ fn candidate(
                         .map_err(|_| Error::Invalid("paper calibration notional"))?;
                     account.observe(ExecutionFact {
                         instrument,
-                        key: ExecutionKey::new(id, b"calibrated-paper-fill")?,
+                        key: fill_key(id)?,
                         execution: Execution::new(
                             intent.side(),
                             Micros::new(cash),
@@ -286,6 +323,10 @@ fn candidate(
             Ok(row)
         }
     }
+}
+
+fn fill_key(id: IntentId) -> Result<ExecutionKey> {
+    Ok(ExecutionKey::new(id, b"calibrated-paper-fill")?)
 }
 
 pub(super) fn run(path: &Path, args: &[&str]) -> Result<String> {

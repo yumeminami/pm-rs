@@ -10,6 +10,7 @@ mod lifecycle;
 #[cfg(unix)]
 mod manager;
 mod market;
+mod paper_resolution;
 mod parse;
 mod reader;
 mod reference;
@@ -42,6 +43,7 @@ pub use lifecycle::{
 #[cfg(unix)]
 pub use manager::{ManagerBook, ManagerDepth, ManagerFeed, ManagerMarket, ManagerSeries};
 pub use market::{MarketBinding, MarketData, MarketFault, MarketObservation, Route, BODY_LIMIT};
+pub use paper_resolution::{paper_market_outcome, PaperMarketOutcome};
 pub use parse::parse_market;
 pub use reader::{MarketClient, MarketRead};
 #[cfg(feature = "market-stream")]

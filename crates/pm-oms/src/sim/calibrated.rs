@@ -101,6 +101,23 @@ impl CalibratedOrder {
         self.due_ms
     }
 
+    pub fn eligible(&self) -> bool {
+        self.eligible
+    }
+
+    /// Deployed WVM Paper delivers a taker signal against its submitted level.
+    pub fn immediate_taker(mut self, at_ms: u64) -> super::Result<Self> {
+        if self.role != PaperRole::Taker || self.finished || at_ms >= self.end_ms {
+            return Err(TypesError::InvalidTransition.into());
+        }
+        self.due_ms = at_ms;
+        Ok(self)
+    }
+
+    pub fn uses_depth(&self) -> bool {
+        self.role == PaperRole::Taker
+    }
+
     /// `level` is the executable top ask for BUY or top bid for SELL, from fresh depth.
     pub fn poll(
         &mut self,
