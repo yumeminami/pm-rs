@@ -10,10 +10,12 @@ import hashlib
 import hmac
 import json
 import os
+import socket
 import subprocess
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
@@ -25,6 +27,7 @@ parser.add_argument("--post-only", action="store_true", help="Verify maker-only 
 parser.add_argument("--binary", type=Path)
 parser.add_argument("--legacy-binary", type=Path, help="Write BUY with this retained binary; continue SELL with --binary and verify both readers")
 parser.add_argument("--crash-at", choices=("after-response-commit",))
+parser.add_argument("--single-order-test", action="store_true", help="Exercise the capped Maker test path, including lost POST and cancel recovery")
 args = parser.parse_args()
 mode, buy_kind = args.mode, args.buy_kind
 root = Path(__file__).resolve().parents[1]
@@ -35,6 +38,7 @@ rows = json.loads((root / "docs/evidence/signing/v3_vectors.json").read_text())[
 orders = [next(r for r in rows if r["mode"] == mode and r["kind"] == "smoke" and r["fields"]["side"] == side) for side in (0, 1)]
 budget = buy_kind != "GTD"
 assert not (budget and args.post_only), "post-only requires GTD"
+assert not args.single_order_test or (not budget and not legacy and not args.crash_at)
 if budget:
     budgets = json.loads((root / "docs/evidence/signing/budget_vectors.json").read_text())["orders"]
     orders[0] = next(r for r in budgets if r["mode"] == mode and r["kind"] == buy_kind)
@@ -70,11 +74,18 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
     reader_checks = []
     lock = threading.Lock()
     phase, generation = "balances", 0
+    if args.single_order_test:
+        # Keep the fixture's clock and block samples fresh through the test.
+        while not 2 <= int(time.time()) % 300 < 155:
+            time.sleep(.25)
     sample = dict(height=99, hash="0x" + "03" * 32, timestamp=int(time.time()) - 10, cash=10_000_000, shares=0)
     received = set()
     metadata = json.loads((root / "fixtures/market_position_5m.json").read_text())
     metadata["slug"] = "btc-updown-5m-1795709400"
     metadata["closed"] = True
+    test_order = dict(open_page_cursor="", hash=None, canceled=False)
+    if args.single_order_test:
+        counts["open_orders"] = 0
 
     def key():
         key_file.write_text(first["private_key"] + "\n")
@@ -82,7 +93,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
 
     def run(action, *arguments, failure=False, crash=False, binary=None):
         command = [str(binary or writer), action, str(work / "account")]
-        if action in ("place-clob", "recover-clob", "cancel-clob"):
+        if action in ("place-clob", "check-clob-test", "place-clob-test", "recover-clob", "cancel-clob"):
             command.append(str(work / "clob.json"))
         if crash:
             process = subprocess.Popen(command + list(arguments), text=True, stdout=subprocess.PIPE,
@@ -99,7 +110,8 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         process = subprocess.run(command + list(arguments), text=True, capture_output=True, env=env, timeout=12)
         assert not errors, errors
         if failure:
-            assert process.returncode and "collateral-budget accounting" in process.stderr, process.stderr
+            message = failure if isinstance(failure, str) else "collateral-budget accounting"
+            assert process.returncode and message in process.stderr, process.stderr
             return
         assert process.returncode == 0, (action, process.stderr)
         return json.loads(process.stdout)
@@ -163,7 +175,7 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
                     counts[field] += 1
                 self.send(int(time.time()) + 2 if field == "time" else metadata)
                 return
-            if self.path == "/order" or self.path.startswith("/data/order/"):
+            if self.path in ("/order", "/data/orders") or self.path.startswith("/data/order/"):
                 timestamp = self.headers["POLY_TIMESTAMP"]
                 message = (timestamp + self.command + self.path).encode() + body
                 signature = base64.urlsafe_b64encode(hmac.new(base64.urlsafe_b64decode(credentials["api_secret"]), message, hashlib.sha256).digest()).decode()
@@ -172,8 +184,40 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
                 assert self.headers["POLY_PASSPHRASE"] == credentials["passphrase"]
                 assert self.headers["POLY_ADDRESS"] == identity["signer"]
                 assert int(time.time()) <= int(timestamp) <= int(time.time()) + 4
+                if self.path == "/data/orders":
+                    assert args.single_order_test and self.command == "GET"
+                    counts["open_orders"] += 1
+                    self.send(dict(count=0, data=[], next_cursor=test_order["open_page_cursor"]))
+                    return
                 with lock:
                     counts[self.command.lower()] += 1
+                if args.single_order_test:
+                    if self.command == "POST":
+                        envelope = json.loads(body)
+                        actual_order = envelope["order"]
+                        expected_order = dict(first["envelope"]["order"],
+                            timestamp=str(test_order["timestamp_ms"]), expiration=str(test_order["expiration"]))
+                        signature = actual_order.pop("signature")
+                        expected_order.pop("signature")
+                        assert actual_order == expected_order
+                        assert envelope == dict(order=expected_order, owner=credentials["api_key"],
+                            orderType="GTD", postOnly=True, deferExec=False)
+                        signatures.append(signature)
+                        self.connection.shutdown(socket.SHUT_RDWR)
+                    elif self.command == "GET":
+                        order_hash = self.path.removeprefix("/data/order/")
+                        assert counts["post"] == 1 and len(bytes.fromhex(order_hash[2:])) == 32
+                        assert test_order["hash"] in (None, order_hash)
+                        test_order["hash"] = order_hash
+                        self.send(dict(id=order_hash, status="CANCELED" if test_order["canceled"] else "LIVE",
+                            asset_id=token, side="BUY", price="0.44", original_size="5", size_matched="0",
+                            expiration=str(test_order["expiration"]), owner=credentials["api_key"],
+                            maker_address=maker, order_type="GTD"))
+                    else:
+                        assert self.command == "DELETE" and json.loads(body) == {"orderID": test_order["hash"]}
+                        test_order["canceled"] = True
+                        self.send(dict(canceled=[test_order["hash"]], not_canceled={}))
+                    return
                 if self.command == "POST":
                     actual = json.loads(body)
                     order_id = actual["order"]["salt"]
@@ -278,6 +322,48 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
         phase, generation = "authorizations", 1
         assert run("check-authorizations", str(work / "balances.json"))["available_cash_micros"] == 5_000_000
         key_file.unlink()
+        if args.single_order_test:
+            start = int(time.time()) // 300 * 300
+            metadata.update(slug=f"btc-updown-5m-{start}", closed=False, closedTime=None,
+                            acceptingOrders=True, active=True, enableOrderBook=True,
+                            endDate=datetime.fromtimestamp(start + 300, timezone.utc).isoformat(),
+                            positionIds=[token, str(int(token) + 1)])
+            (work / "market.json").write_text(json.dumps(dict(endpoint=origins[0], market_id=metadata["id"], outcome="Up")))
+            assert run("check-market", str(work / "market.json"))["market"]["gate"] == "Checked"
+            timestamp_ms = time.time_ns() // 1_000_000
+            test_order.update(timestamp_ms=timestamp_ms, expiration=start + 360)
+            intent = dict(token=token, price="0.44", size="5", timestamp_ms=timestamp_ms,
+                          id=1, salt=1, side="BUY", order_type="GTD", expiration=start + 360, post_only=True)
+            input_path = work / "input.json"
+            input_path.write_text(json.dumps(intent))
+            run("place-clob-test", str(input_path), "2199999", failure="test cash commitment exceeds cap")
+            test_order["open_page_cursor"] = "MQ=="
+            run("place-clob-test", str(input_path), "2200000", failure="requires no working orders on the venue")
+            assert counts["post"] == 0 and not run("info")["orders"]
+            test_order["open_page_cursor"] = "LTE="
+            checked_test = run("check-clob-test", str(input_path), "2200000")
+            assert checked_test["test_preflight"] == "checked" and not checked_test["account"]["orders"]
+            assert counts["post"] == 0
+            key()
+            order = run("place-clob-test", str(input_path), "2200000")["orders"][0]
+            assert order["state"] == "Unknown" and order["held"] == 2_200_000
+            key_file.unlink()
+            run("place-clob-test", str(input_path), "2200000", failure="requires a fresh id")
+            assert run("recover-clob")["orders"][0]["state"] == "Live"
+            canceled = run("cancel-clob", "1")
+            assert canceled["orders"][0]["state"] == "Canceled"
+            assert canceled["ledger_available_cash_micros"] == 10_000_000
+            assert canceled["orders"][0]["held"] == 0
+            assert not canceled["financial_pending"]
+            assert run("recover-clob")["orders"][0]["state"] == "Canceled"
+            assert run("check-market", str(work / "market.json"))["available_cash_micros"] == 5_000_000
+            assert counts["post"] == 1 and counts["delete"] == 1 and counts["open_orders"] == 3
+            durable = b"".join(p.read_bytes() for p in (work / "account").rglob("*") if p.is_file())
+            for secret in [first["private_key"], credentials["api_key"], credentials["api_secret"], credentials["passphrase"], *signatures]:
+                assert secret.encode() not in durable
+            print(json.dumps(dict(counts=counts, recovered_without_key=True, duplicate_blocked=True,
+                                  test_hold_released_only_after_cancel_lookup=True)))
+            raise SystemExit(0)
         base = dict(token=token, price="0.44", size="5", timestamp_ms=1700000000000, cash_fee_cap=100000)
         for kind in ("FAK", "FOK"):
             (work / "input.json").write_text(json.dumps(dict(base, id=1, salt=1, side="BUY", order_type=kind, expiration=0)))
