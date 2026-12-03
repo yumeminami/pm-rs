@@ -1,10 +1,12 @@
 //! One-leg source decisions. Call Up then apply its result before evaluating Down.
 //! Proposals do not own funds or prove fills; see docs/STRATEGY_PORT.md.
+mod btc5_hedge;
 mod maker;
 mod paired_opening;
 mod paired_opening_risk;
 mod taker;
 use super::{sub, Error, Outcome, Result, SCALE};
+pub use btc5_hedge::{btc5_share_hedge, HedgeAsk, HedgeDepth, HedgeParams, HedgeQuote};
 pub use maker::{maker, MakerDecision, MakerParams, MakerQuote};
 pub use paired_opening::{btc5_opening_prices, OpeningPrices};
 pub use paired_opening_risk::{

@@ -129,8 +129,21 @@ The capture directory contains `tape.json.gz` and `spot.jsonl`. The Python
 environment needs the deployed strategy dependencies and the `captured_spot`
 reader from the Python research tree. The sizing comparison uses six constructed
 portfolio states over the recorded books. This verifies prices and admission
-given the same inputs. The Rust Binance fair-value model, hedges after a fill and
-exchange execution need their own checks.
+given the same inputs. The Rust Binance fair-value model and exchange execution
+need their own checks.
+
+The BTC5 batch input also accepts an optional `hedge` case. It supplies confirmed
+Up and Down shares, all-in cost, both ask timestamps, visible ask levels, venue
+minimums and whether any order can still fill in the current market. The quote
+rounds the deficit down to hundredths of a share and reserves the limit price
+and a conservative fee bound. It prefers a profitable pair. An explicit
+`defensive_loss_cap_micros` permits a separate quote when a full fill improves the
+worst outcome and stays within that cap. This value applies after the full hedge.
+A partial fill can still leave a greater settlement loss.
+
+The offline adapter makes the quote available for comparison. Live portfolio
+admission, completion of the earlier orders, final depth and market-rule checks,
+and signed share-limited execution remain the execution owner's responsibility.
 
 Nex sandbox execution requires an approved network route, sandbox credentials,
 test collateral and a signing and reconciliation path bound to Polygon Amoy

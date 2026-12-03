@@ -1,8 +1,8 @@
-//! Offline BTC5 opening comparison. All inputs come from the batch.
+//! Offline BTC5 opening and share hedge comparison. All inputs come from the batch.
 use crate::{require, strategy_cli, strategy_decision_cli, Error, Result};
 use pm_oms::strategy::{
-    btc5_opening_prices, size_btc5_opening, Book, OpeningLimits, OpeningMarket, OpeningPrices,
-    OpeningReservation,
+    btc5_opening_prices, btc5_share_hedge, size_btc5_opening, Book, HedgeAsk, HedgeDepth,
+    HedgeParams, OpeningLimits, OpeningMarket, OpeningPrices, OpeningReservation,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -37,6 +37,7 @@ struct Case {
     down: Option<Bbo>,
     fair_up_ppt: Option<i64>,
     sizing: Option<Sizing>,
+    hedge: Option<Hedge>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +47,71 @@ struct Market {
     up_micros: i64,
     down_micros: i64,
     spent_picos: i64,
+}
+
+impl From<Market> for OpeningMarket {
+    fn from(m: Market) -> Self {
+        Self {
+            window_start: m.window_start,
+            up_micros: m.up_micros,
+            down_micros: m.down_micros,
+            spent_picos: m.spent_picos,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Hedge {
+    market: Market,
+    outcome: strategy_decision_cli::Outcome,
+    received_at_ms: u64,
+    event_at_ms: u64,
+    asks: Vec<(u32, i64)>,
+    has_working_orders: bool,
+    minimum_micros: i64,
+    fee_rate_ppm: u32,
+    window_loss_cap_micros: i64,
+    defensive_loss_cap_micros: Option<i64>,
+}
+
+impl Hedge {
+    fn evaluate(self, now_ms: u64, tick_pips: u32) -> Result<serde_json::Value> {
+        let asks: Vec<_> = self
+            .asks
+            .into_iter()
+            .map(|(price_pips, shares_micros)| HedgeAsk {
+                price_pips,
+                shares_micros,
+            })
+            .collect();
+        let quote = btc5_share_hedge(
+            self.market.into(),
+            HedgeDepth {
+                outcome: self.outcome.into(),
+                received_at_ms: self.received_at_ms,
+                event_at_ms: self.event_at_ms,
+                asks: &asks,
+            },
+            now_ms,
+            self.has_working_orders,
+            HedgeParams {
+                tick_pips,
+                minimum_micros: self.minimum_micros,
+                fee_rate_ppm: self.fee_rate_ppm,
+                window_loss_cap_micros: self.window_loss_cap_micros,
+                defensive_loss_cap_micros: self.defensive_loss_cap_micros,
+            },
+        )
+        .map_err(|_| Error::Invalid("BTC5 hedge inputs"))?;
+        Ok(quote.map_or(serde_json::Value::Null, |q| {
+            json!({
+                "outcome": format!("{:?}", q.outcome), "limit_pips": q.limit_pips,
+                "shares_micros": q.shares_micros, "cost_cap_micros": q.cost_cap_micros,
+                "full_fill_floor_picos": q.full_fill_floor_picos, "defensive": q.defensive,
+            })
+        }))
+    }
 }
 
 #[derive(Deserialize)]
@@ -77,16 +143,7 @@ impl Sizing {
             self.markets.len() <= 128 && self.reservations.len() <= 512,
             "BTC5 sizing portfolio bound",
         )?;
-        let markets: Vec<_> = self
-            .markets
-            .into_iter()
-            .map(|m| OpeningMarket {
-                window_start: m.window_start,
-                up_micros: m.up_micros,
-                down_micros: m.down_micros,
-                spent_picos: m.spent_picos,
-            })
-            .collect();
+        let markets: Vec<_> = self.markets.into_iter().map(OpeningMarket::from).collect();
         let reservations: Vec<_> = self
             .reservations
             .into_iter()
@@ -145,15 +202,19 @@ pub(super) fn run(path: &Path, args: &[&str]) -> Result<String> {
             .map_err(|_| Error::Invalid("BTC5 opening tick or fair value"))?
             .flatten();
         let prices_pips = selected.map(|pair| [pair.up_pips, pair.down_pips]);
-        let output = if let Some(sizing) = case.sizing {
+        let mut output = serde_json::Map::new();
+        output.insert("id".into(), json!(case.id));
+        output.insert("prices_pips".into(), json!(prices_pips));
+        if let Some(sizing) = case.sizing {
             let result = match selected {
                 Some(prices) => sizing.evaluate(prices)?,
                 None => serde_json::Value::Null,
             };
-            json!({"id": case.id, "prices_pips": prices_pips, "sizing": result})
-        } else {
-            json!({"id": case.id, "prices_pips": prices_pips})
-        };
+            output.insert("sizing".into(), result);
+        }
+        if let Some(hedge) = case.hedge {
+            output.insert("hedge".into(), hedge.evaluate(case.now_ms, case.tick_pips)?);
+        }
         cases.push(output);
     }
     Ok(serde_json::to_string(
