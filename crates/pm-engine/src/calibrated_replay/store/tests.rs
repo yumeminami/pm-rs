@@ -205,6 +205,8 @@ fn batch_rejection_preserves_prior_commit_and_imported_cost_basis() {
         },
         down: Holding::default(),
         realized_micros: 0,
+        took_up: false,
+        took_down: false,
     }];
     let mut owner = Owner::init(&dir.0, config).unwrap();
     let first = owner.view().unwrap();

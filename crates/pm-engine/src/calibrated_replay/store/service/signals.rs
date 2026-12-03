@@ -9,6 +9,7 @@ use crate::{require, Error, Result};
 use pm_oms::strategy::{
     self as strategy, AskProfile, Book, Context, Limits, Outcome, PaperAction, PaperLeg,
     PaperMmLane, PaperMmProfile, PaperMmStrategy, PaperRole, PaperSignal, Portfolio, Position,
+    Reservation,
 };
 use pm_types::Side;
 use serde::Deserialize;
@@ -145,7 +146,24 @@ impl Rules {
 }
 
 #[derive(Default)]
-pub(super) struct Cache(BTreeMap<String, (i64, u64)>);
+pub(super) struct Cache {
+    fair_values: BTreeMap<String, (i64, u64)>,
+    btc_quotes: Vec<Reservation>,
+    eth_quotes: Vec<Reservation>,
+}
+
+impl Cache {
+    fn quotes(&mut self, series: Series) -> &mut Vec<Reservation> {
+        match series {
+            Series::Btc5 => &mut self.btc_quotes,
+            Series::Eth5 => &mut self.eth_quotes,
+        }
+    }
+
+    pub(super) fn clear_quotes(&mut self, series: Series) {
+        self.quotes(series).clear();
+    }
+}
 
 fn candidate_id(window: &Window) -> u64 {
     window
@@ -159,15 +177,15 @@ fn candidate_id(window: &Window) -> u64 {
     clippy::too_many_arguments,
     reason = "Bundled stream snapshot with an explicit portfolio"
 )]
-fn mm_actions(
+pub(super) fn mm_actions(
     state: &State,
     snap: &Snapshot,
     window: &Window,
     at: u64,
     fee: u32,
     settings: &Settings,
-    workers: &mut Workers,
     cache: &mut Cache,
+    read_model: impl FnOnce() -> Option<i64>,
 ) -> Result<Vec<PaperAction>> {
     let Rules::Mm {
         base_qty_micros,
@@ -180,26 +198,34 @@ fn mm_actions(
     else {
         return Err(Error::Invalid("paper MM rules"));
     };
-    if !snap.supports_twap60 {
+    let series = snap.market.series;
+    cache.clear_quotes(series);
+    let elapsed = at.saturating_sub(window.market.start_ms()?);
+    let policy = if matches!(state.profile, Profile::Wvm) {
+        if !(30_000..=270_000).contains(&elapsed) {
+            return Ok(Vec::new());
+        }
+        PaperMmStrategy::Wvm
+    } else {
+        PaperMmStrategy::DualMm
+    };
+    if !snap.supports_twap60 || snap.market.start_s < 1_786_665_600 {
         return Ok(Vec::new());
     }
-    cache.0.retain(|key, (_, time)| {
+    cache.fair_values.retain(|key, (_, time)| {
         key == &snap.market.condition_id || at.saturating_sub(*time) < 600_000
     });
     let key = &snap.market.condition_id;
-    let fair = match cache.0.get(key).copied() {
+    let fair = match cache.fair_values.get(key).copied() {
         Some((v, stamp)) if at.saturating_sub(stamp) < fair_refresh_ms => Some((v, stamp)),
         _ => {
-            let up = snap.up.as_ref().ok_or(Error::Invalid("paper up quote"))?;
-            let model = workers
-                .fair(snap.market.series, snap.market.start_s, at)
-                .and_then(|model| {
-                    strategy::shrink(model, up.bid_pips?, up.ask_pips?, shrink_ppt).ok()
-                });
+            let model = snap.up.as_ref().and_then(|up| {
+                strategy::shrink(read_model()?, up.bid_pips?, up.ask_pips?, shrink_ppt).ok()
+            });
             if let Some(value) = model {
-                cache.0.insert(key.clone(), (value, at));
+                cache.fair_values.insert(key.clone(), (value, at));
             } else {
-                cache.0.remove(key);
+                cache.fair_values.remove(key);
             }
             model.map(|value| (value, at))
         }
@@ -208,11 +234,7 @@ fn mm_actions(
         return Ok(Vec::new());
     };
     let profile = PaperMmProfile {
-        strategy: if matches!(state.profile, Profile::Wvm) {
-            PaperMmStrategy::Wvm
-        } else {
-            PaperMmStrategy::DualMm
-        },
+        strategy: policy,
         delta_ppt,
         min_maker_edge_ppt,
         min_taker_edge_ppt,
@@ -228,10 +250,32 @@ fn mm_actions(
             total_cost_micros: settings.risk.total_cost_micros,
         },
     };
+    let market = candidate_id(window);
+    let mut reserves = cache
+        .btc_quotes
+        .iter()
+        .chain(&cache.eth_quotes)
+        .copied()
+        .filter(|r| {
+            state
+                .windows
+                .values()
+                .any(|row| row.payout.is_none() && candidate_id(row) == r.market)
+        })
+        .collect::<Vec<_>>();
+    let mut maker_quotes = Vec::new();
     let mut positions = state
         .windows
         .values()
-        .filter(|row| row.payout.is_none())
+        .filter(|row| {
+            row.payout.is_none()
+                && (row.up.shares_micros > 0
+                    || row.down.shares_micros > 0
+                    || row.up.cost_micros > 0
+                    || row.down.cost_micros > 0
+                    || candidate_id(row) == market
+                    || reserves.iter().any(|r| r.market == candidate_id(row)))
+        })
         .map(|row| Position {
             market: candidate_id(row),
             up_micros: row.up.shares_micros,
@@ -240,7 +284,6 @@ fn mm_actions(
         })
         .collect::<Vec<_>>();
     let mut actions = Vec::new();
-    let market = candidate_id(window);
     let credits = state
         .rebates
         .as_ref()
@@ -248,10 +291,13 @@ fn mm_actions(
         .transpose()?
         .unwrap_or_default();
     for role in [PaperRole::Maker, PaperRole::Taker] {
+        if role == PaperRole::Taker && policy == PaperMmStrategy::DualMm {
+            break;
+        }
         for outcome in [Outcome::Up, Outcome::Down] {
-            let quote = snap
-                .quote(outcome)
-                .ok_or(Error::Invalid("paper MM quote"))?;
+            let Some(quote) = snap.quote(outcome).filter(|book| book.fresh(at)) else {
+                continue;
+            };
             let lane = PaperMmLane {
                 context: Context {
                     market,
@@ -271,8 +317,8 @@ fn mm_actions(
                 tick_pips: snap.tick,
                 minimum_micros: snap.minimum,
                 fee_rate_ppm: fee,
-                credits_micros: 0,
-                elapsed_ms: at.saturating_sub(window.market.start_ms()?),
+                credits_micros: credits,
+                elapsed_ms: elapsed,
                 taker_taken: if outcome == Outcome::Up {
                     window.took_up
                 } else {
@@ -281,14 +327,28 @@ fn mm_actions(
             };
             let portfolio = Portfolio {
                 positions: &positions,
-                reservations: &[],
-                realized_micros: state.realized_micros.saturating_add(credits),
+                reservations: &reserves,
+                realized_micros: state.realized_micros,
             };
             let action = strategy::paper_mm_signal(lane, profile, portfolio, role)
                 .map_err(|_| Error::Invalid("paper MM signal"))?;
             if let Some(action) = action {
-                if let (PaperRole::Taker, Some(position)) =
-                    (role, positions.iter_mut().find(|row| row.market == market))
+                if role == PaperRole::Maker {
+                    // Accepted Maker lots count against later legs until this
+                    // series clears its previous quote pass.
+                    let reservation = Reservation {
+                        id: market
+                            .saturating_mul(2)
+                            .saturating_add(u64::from(outcome == Outcome::Down)),
+                        market,
+                        outcome,
+                        remaining_micros: action.size_micros,
+                        unit_cost_ppt: i64::from(action.price_pips).saturating_mul(100_000_000),
+                        cancel_ready_ms: None,
+                    };
+                    reserves.push(reservation);
+                    maker_quotes.push(reservation);
+                } else if let Some(position) = positions.iter_mut().find(|row| row.market == market)
                 {
                     match outcome {
                         Outcome::Up => {
@@ -308,6 +368,7 @@ fn mm_actions(
             }
         }
     }
+    *cache.quotes(series) = maker_quotes;
     Ok(actions)
 }
 
@@ -494,6 +555,11 @@ pub(super) fn plan(
         .windows
         .get(&snap.market.condition_id)
         .ok_or(Error::Invalid("paper decision window"))?;
+    if matches!(settings.rules, Rules::Mm { .. }) {
+        return mm_actions(state, snap, row, at, fee, settings, cache, || {
+            workers.fair(snap.market.series, snap.market.start_s, at)
+        });
+    }
     let (Some(up), Some(down)) = (snap.up.as_ref(), snap.down.as_ref()) else {
         return Ok(Vec::new());
     };
@@ -570,7 +636,7 @@ pub(super) fn plan(
                 flatten_before_ms,
             },
         ),
-        Rules::Mm { .. } => return mm_actions(state, snap, row, at, fee, settings, workers, cache),
+        Rules::Mm { .. } => return Err(Error::Invalid("paper replica rules")),
     }
     .map_err(|_| Error::Invalid("paper replica signal"))?;
     admit(
@@ -613,4 +679,134 @@ pub(super) fn admit_delivery(
         vec![action],
     )?;
     Ok(!admitted.is_empty())
+}
+
+#[cfg(test)]
+#[allow(clippy::indexing_slicing, clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::calibrated_replay::store::{Market, Opening};
+
+    const START: u64 = 1_796_281_800;
+    const AT: u64 = 1_796_281_840_000;
+
+    fn snapshot(series: Series, cue: u32, ask: u32) -> Snapshot {
+        let (slug, byte, up, down) = match series {
+            Series::Btc5 => ("btc", "ab", "12345", "56789"),
+            Series::Eth5 => ("eth", "cd", "12346", "56790"),
+        };
+        let book = |bid, ask| pm_feeds::ManagerBook {
+            bid_pips: Some(bid),
+            ask_pips: Some(ask),
+            bid_size_micros: None,
+            ask_size_micros: None,
+            bbo_at_ms: AT,
+            depth_at_ms: None,
+        };
+        Snapshot {
+            market: Market {
+                series,
+                start_s: START,
+                slug: format!("{slug}-updown-5m-{START}"),
+                condition_id: format!("0x{}", byte.repeat(32)),
+                up_token: up.into(),
+                down_token: down.into(),
+            },
+            up: Some(book(cue, ask)),
+            down: Some(book(
+                10_000u32.saturating_sub(ask),
+                10_000u32.saturating_sub(cue),
+            )),
+            tick: 100,
+            minimum: 5_000_000,
+            fee: None,
+            supports_twap60: true,
+        }
+    }
+
+    fn state(profile: Profile, snapshots: &[&Snapshot]) -> State {
+        let mut state = State::new(Opening {
+            version: 1,
+            profile,
+            cash_micros: 5_000_000_000,
+            realized_micros: 0,
+            last_order_id: 0,
+            positions: Vec::new(),
+            rebates: None,
+            daily_realized: None,
+            calibration_sequence: Some(0),
+        })
+        .unwrap();
+        for snapshot in snapshots {
+            state.market(snapshot.market.clone()).unwrap();
+        }
+        state
+    }
+
+    fn settings(delta_ppt: i64) -> Settings {
+        serde_json::from_value(serde_json::json!({
+            "feed_socket":"/tmp/unused", "maker_samples":"/tmp/unused",
+            "btc_fee_rate_ppm":50000, "eth_fee_rate_ppm":10000,
+            "risk":{"initial_cash_micros":5_000_000_000i64,"window_cost_micros":100000000,
+                    "total_cost_micros":200000000,"window_net_micros":20000000,"total_net_micros":40000000},
+            "rules":{"kind":"mm","base_qty_micros":17000000,"delta_ppt":delta_ppt,
+                     "shrink_ppt":750_000_000_000i64,"fair_refresh_ms":5000,
+                     "min_maker_edge_ppt":10_000_000_000i64,"min_taker_edge_ppt":20_000_000_000i64}
+        })).unwrap()
+    }
+
+    #[test]
+    fn maker_quotes_reserve_capacity_before_the_other_market() {
+        let btc = snapshot(Series::Btc5, 4900, 5100);
+        let eth = snapshot(Series::Eth5, 4900, 5100);
+        let state = state(Profile::DualMm, &[&btc, &eth]);
+        let settings = settings(24_000_000_000);
+        let mut cache = Cache::default();
+        let mut run = |snap: &Snapshot| {
+            let window = &state.windows[&snap.market.condition_id];
+            mm_actions(
+                &state,
+                snap,
+                window,
+                AT,
+                50_000,
+                &settings,
+                &mut cache,
+                || Some(500_000_000_000),
+            )
+            .unwrap()
+        };
+        let btc_orders = run(&btc);
+        let eth_orders = run(&eth);
+        assert_eq!(
+            btc_orders
+                .iter()
+                .map(|order| order.size_micros)
+                .collect::<Vec<_>>(),
+            [17_000_000, 17_000_000]
+        );
+        assert_eq!(eth_orders.len(), 1);
+        assert_eq!(eth_orders[0].size_micros, 6_000_000);
+        assert_eq!(eth_orders[0].outcome, Outcome::Up);
+    }
+
+    #[test]
+    fn wvm_taker_admission_includes_its_same_side_maker() {
+        let btc = snapshot(Series::Btc5, 4000, 4100);
+        let state = state(Profile::Wvm, &[&btc]);
+        let window = &state.windows[&btc.market.condition_id];
+        let plan = mm_actions(
+            &state,
+            &btc,
+            window,
+            AT,
+            50_000,
+            &settings(46_000_000_000),
+            &mut Cache::default(),
+            || Some(950_000_000_000),
+        )
+        .unwrap();
+        assert_eq!(plan.len(), 2);
+        assert!(plan.iter().all(|action| action.role == PaperRole::Maker));
+    }
 }

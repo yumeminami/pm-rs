@@ -47,7 +47,8 @@ pub struct ManagerMarket {
     pub supports_twap60: bool,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ManagerBook {
     pub bid_pips: Option<u32>,
     pub ask_pips: Option<u32>,

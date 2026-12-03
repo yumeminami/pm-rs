@@ -149,6 +149,10 @@ struct OpeningWindow {
     up: Holding,
     down: Holding,
     realized_micros: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    took_up: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    took_down: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -390,8 +394,8 @@ impl State {
                 last_book_prices: None,
                 fills: 0,
                 halted: false,
-                took_up: false,
-                took_down: false,
+                took_up: row.took_up,
+                took_down: row.took_down,
                 settled_at_ms: None,
             },
         );
@@ -412,6 +416,8 @@ impl State {
             up: Holding::default(),
             down: Holding::default(),
             realized_micros: 0,
+            took_up: false,
+            took_down: false,
         })?;
         Ok(json!({"status":"market_registered"}))
     }
@@ -1104,6 +1110,10 @@ pub(crate) fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
         ("paper-calibrated-export", [file]) => export(dir, Path::new(file)),
         #[cfg(all(unix, feature = "strategy"))]
         ("paper-calibrated-serve", [settings]) => service::serve(dir, read(Path::new(settings))?),
+        #[cfg(all(unix, feature = "strategy"))]
+        ("paper-calibrated-mm-replay", [settings, tape]) => {
+            service::replay_mm(Owner::load(dir)?, read(Path::new(settings))?, Path::new(tape))
+        }
         ("paper-calibrated-apply", [batch] | [batch, _]) => {
             let request = read(Path::new(batch))?;
             let cohort = args.get(1).map(|file| MakerCohort::load(Path::new(file))).transpose()?;
