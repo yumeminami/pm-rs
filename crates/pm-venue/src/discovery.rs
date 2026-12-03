@@ -68,12 +68,13 @@ impl ApiCredentials {
     ) -> Result<Request<Full<Bytes>>> {
         require(timestamp > 0, "authentication timestamp")?;
         let timestamp = timestamp.to_string();
+        let signed_path = path.split_once('?').map_or(path, |(path, _)| path);
         let signature = pm_sign::hmac(
             &self.secret,
             &[
                 timestamp.as_bytes(),
                 method.as_bytes(),
-                path.as_bytes(),
+                signed_path.as_bytes(),
                 &body,
             ],
         )
@@ -177,7 +178,7 @@ impl DiscoveryPage {
         Ok(())
     }
 }
-fn encoded_cursor(text: &str) -> String {
+pub(crate) fn encoded_cursor(text: &str) -> String {
     // Cursor syntax is already constrained. Only the three base64 punctuation
     // bytes need URL escaping; '+' must not become a form-encoded space.
     text.replace('+', "%2B")

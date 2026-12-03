@@ -164,6 +164,15 @@ the authenticated read path with the fixed Nex origin. The credentials file uses
 must match the order ID, EOA and API owner. An absent order remains unconfirmed.
 Sandbox order dispatch, fills and chain reconciliation still need qualification.
 
+`pm-engine open-orders clob|nex-public|nex-private-link CREDENTIALS.json [QUERY.json]`
+reads one page of open orders from the selected venue using its own credentials.
+The optional query accepts `market`, `asset_id` and `cursor`. An asset filter
+requires the market condition ID. Pass the returned `next_cursor` as `cursor`
+to fetch the next page. The output contains order identities, prices and matched
+sizes. It omits API owners and does not use the deprecated `associate_trades`
+field. This read does not change positions or release reservations.
+[Polymarket Get user orders](https://docs.polymarket.com/api-reference/trade/get-user-orders)
+
 ## Acceptance and current omissions
 
 Reproduce all component checks without credentials or network inputs:

@@ -1,12 +1,15 @@
-//! Offline Amoy order preparation and authenticated Nex order reads.
+//! Offline Amoy order preparation and authenticated venue diagnostics.
 use crate::{identity, model::Input, require, transport, wire, Error, Result};
 use pm_types::{price_on_market_tick, Price, Qty};
-use pm_venue::{ApiCredentials, NexRoute, NEX_AMOY_CHAIN_ID};
+use pm_venue::{ApiCredentials, ClobClient, NexRoute, OpenOrdersQuery, NEX_AMOY_CHAIN_ID};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{io::IsTerminal, path::Path};
 
 const PREVIEW_OWNER: &str = "nex-offline-preview";
+const CLOB_ORIGIN: &str = "https://clob.polymarket.com";
+const OPEN_ORDERS_USAGE: &str =
+    "open-orders clob|nex-public|nex-private-link CREDENTIALS.json [QUERY.json]";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -159,6 +162,38 @@ fn order_status(route: NexRoute, credential_file: &str, order_id: &str) -> Resul
     Ok(json!({"order_id": id, "http_status": exchange.status, "order": order}))
 }
 
+fn open_orders(target: &str, credential_file: &str, query_file: Option<&str>) -> Result<String> {
+    let route = match target {
+        "clob" => None,
+        "nex-public" => Some(NexRoute::Public),
+        "nex-private-link" => Some(NexRoute::PrivateLink),
+        _ => return Err(Error::Invalid(OPEN_ORDERS_USAGE)),
+    };
+    let query: OpenOrdersQuery = match query_file {
+        Some(path) => serde_json::from_slice(&crate::engine::read_input(Path::new(path))?)?,
+        None => OpenOrdersQuery::default(),
+    };
+    let credentials = transport::read_credentials(Path::new(credential_file))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let timestamp = transport::timestamp()?;
+    let page = match route {
+        Some(route) => runtime.block_on(pm_venue::read_nex_open_orders(
+            route,
+            &credentials,
+            &query,
+            timestamp,
+        )),
+        None => {
+            let client = ClobClient::new(CLOB_ORIGIN, credentials)?;
+            runtime.block_on(client.open_orders(&query, timestamp))
+        }
+    };
+    runtime.shutdown_background();
+    Ok(serde_json::to_string(&page?)?)
+}
+
 pub(super) fn run(command: &str, args: &[&str]) -> Result<String> {
     let result = match (command, args) {
         ("nex-check", [connection] | [connection, _]) => {
@@ -189,6 +224,10 @@ pub(super) fn run(command: &str, args: &[&str]) -> Result<String> {
         ("nex-order-status", [connection, credentials, order_id]) => {
             order_status(route(connection)?, credentials, order_id)?
         }
+        ("open-orders", [target, credentials] | [target, credentials, _]) => {
+            return open_orders(target, credentials, args.get(2).copied());
+        }
+        ("open-orders", _) => return Err(Error::Invalid(OPEN_ORDERS_USAGE)),
         ("nex-check", _) => return Err(Error::Invalid("nex-check public|private-link [ASSET_ID]")),
         ("nex-prepare", _) => {
             return Err(Error::Invalid("nex-prepare ORDER.json [CREDENTIALS.json]"))

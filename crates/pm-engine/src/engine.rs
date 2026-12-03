@@ -1219,7 +1219,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
-    if matches!(command, "nex-check" | "nex-prepare" | "nex-order-status") {
+    if matches!(
+        command,
+        "nex-check" | "nex-prepare" | "nex-order-status" | "open-orders"
+    ) {
         return crate::nex_cli::run(command, &args.collect::<Vec<_>>());
     }
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);

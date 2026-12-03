@@ -286,6 +286,15 @@ impl ClobClient {
             Dispatch::default(),
         )
     }
+
+    pub async fn open_orders(
+        &self,
+        query: &crate::OpenOrdersQuery,
+        timestamp: u64,
+    ) -> Result<crate::OpenOrdersPage> {
+        crate::open_orders::read(&self.endpoint, &self.credentials, query, timestamp).await
+    }
+
     fn exchange(
         &self,
         operation: Operation,
