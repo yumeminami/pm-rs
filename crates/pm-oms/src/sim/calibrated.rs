@@ -8,6 +8,7 @@ pub struct CalibratedSample {
     pub recorded_size_micros: i64,
     pub recorded_fill_micros: i64,
     pub delay_ms: u64,
+    pub fractional_delay_ms: bool,
     pub refused: bool,
 }
 
@@ -39,6 +40,7 @@ pub struct CalibratedOrder {
     quantity_micros: i64,
     eligible: bool,
     refused: bool,
+    queue_through_ms: u64,
     due_ms: u64,
     end_ms: u64,
     finished: bool,
@@ -60,30 +62,35 @@ impl CalibratedOrder {
         }
         let price = Price::new(action.price_pips);
         Qty::new(action.size_micros)?;
-        let (quantity_micros, delay_ms, eligible, refused) = match (action.role, sample) {
-            (PaperRole::Taker, None) => (action.size_micros, 250, true, false),
-            (PaperRole::Maker, Some(sample)) => {
-                Qty::new(sample.recorded_size_micros)?;
-                if !(0..=sample.recorded_size_micros).contains(&sample.recorded_fill_micros) {
-                    return Err(TypesError::OutOfRange.into());
+        let (quantity_micros, delay_ms, fractional_delay_ms, eligible, refused) =
+            match (action.role, sample) {
+                (PaperRole::Taker, None) => (action.size_micros, 250, false, true, false),
+                (PaperRole::Maker, Some(sample)) => {
+                    Qty::new(sample.recorded_size_micros)?;
+                    if !(0..=sample.recorded_size_micros).contains(&sample.recorded_fill_micros) {
+                        return Err(TypesError::OutOfRange.into());
+                    }
+                    let size = i128::from(action.size_micros)
+                        .checked_mul(sample.recorded_fill_micros.into())
+                        .and_then(|size| size.checked_div(sample.recorded_size_micros.into()))
+                        .and_then(|size| i64::try_from(size).ok())
+                        .ok_or(TypesError::Overflow)?;
+                    let refused =
+                        sample.refused || book.ask_pips.is_none_or(|ask| action.price_pips >= ask);
+                    (
+                        size,
+                        sample.delay_ms,
+                        sample.fractional_delay_ms,
+                        book.bid_pips.is_some_and(|bid| action.price_pips >= bid),
+                        refused,
+                    )
                 }
-                let size = i128::from(action.size_micros)
-                    .checked_mul(sample.recorded_fill_micros.into())
-                    .and_then(|size| size.checked_div(sample.recorded_size_micros.into()))
-                    .and_then(|size| i64::try_from(size).ok())
-                    .ok_or(TypesError::Overflow)?;
-                let refused =
-                    sample.refused || book.ask_pips.is_none_or(|ask| action.price_pips >= ask);
-                (
-                    size,
-                    sample.delay_ms,
-                    book.bid_pips.is_some_and(|bid| action.price_pips >= bid),
-                    refused,
-                )
-            }
-            _ => return Err(TypesError::InvalidTransition.into()),
-        };
-        let due_ms = submitted_ms.saturating_add(delay_ms).min(end_ms);
+                _ => return Err(TypesError::InvalidTransition.into()),
+            };
+        let queue_through_ms = submitted_ms.saturating_add(delay_ms);
+        let due_ms = queue_through_ms
+            .saturating_add(u64::from(fractional_delay_ms))
+            .min(end_ms);
         Ok(Self {
             side: action.side,
             role: action.role,
@@ -91,6 +98,7 @@ impl CalibratedOrder {
             quantity_micros,
             eligible,
             refused,
+            queue_through_ms,
             due_ms,
             end_ms,
             finished: false,
@@ -110,6 +118,7 @@ impl CalibratedOrder {
             && !self.finished
             && !self.eligible
             && now_ms <= self.due_ms
+            && now_ms <= self.queue_through_ms
             && book.fresh(now_ms)
             && book.bid_pips.is_some_and(|bid| bid <= self.price.pips())
     }
@@ -216,6 +225,7 @@ mod tests {
             recorded_size_micros: 15_000_000,
             recorded_fill_micros: 3_000_000,
             delay_ms: 750,
+            fractional_delay_ms: false,
             refused: false,
         });
         let mut order = CalibratedOrder::new(
@@ -249,6 +259,33 @@ mod tests {
         .unwrap();
         assert_eq!(
             away.poll(10750, book(4400, 4500, 7000), None, false),
+            Some(CalibratedResult::Closed(CalibratedTerminal::AwayFromBid))
+        );
+    }
+
+    #[test]
+    fn fractional_maker_deadline_closes_on_next_ms_without_extending_queue() {
+        let mut order = CalibratedOrder::new(
+            action(PaperRole::Maker, Side::Buy),
+            book(4600, 4700, 10000),
+            10000,
+            20000,
+            Some(CalibratedSample {
+                recorded_size_micros: 5_000_000,
+                recorded_fill_micros: 5_000_000,
+                delay_ms: 751,
+                fractional_delay_ms: true,
+                refused: false,
+            }),
+        )
+        .unwrap();
+        assert_eq!(order.due_ms(), 10752);
+        assert_eq!(
+            order.poll(10751, book(4600, 4700, 10751), None, false),
+            None
+        );
+        assert_eq!(
+            order.poll(10752, book(4500, 4600, 10752), None, false),
             Some(CalibratedResult::Closed(CalibratedTerminal::AwayFromBid))
         );
     }

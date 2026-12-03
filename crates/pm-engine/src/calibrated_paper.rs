@@ -44,14 +44,17 @@ impl MakerCohort {
             .duration
             .as_ref()
             .ok_or(Error::Invalid("maker sample duration"))?;
-        let delay_ms = micros(delay)?
-            .checked_div(1000)
+        let delay = delay
+            .as_f64()
             .ok_or(Error::Invalid("maker sample duration"))?;
+        let delay = std::time::Duration::try_from_secs_f64(delay)
+            .map_err(|_| Error::Invalid("maker sample duration"))?;
         Ok(pm_oms::sim::CalibratedSample {
             recorded_size_micros: micros(&record.size)?,
             recorded_fill_micros: micros(&record.filled)?,
-            delay_ms: u64::try_from(delay_ms)
+            delay_ms: u64::try_from(delay.as_millis())
                 .map_err(|_| Error::Invalid("maker sample duration"))?,
+            fractional_delay_ms: !delay.subsec_nanos().is_multiple_of(1_000_000),
             refused: record.refused,
         })
     }
