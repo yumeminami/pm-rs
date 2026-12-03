@@ -356,3 +356,10 @@ Verify the filtered release bundle builds offline so filtering cannot hide a mis
 Select ring alone. Require empty inverse-tree output for `cargo tree -i aws-lc-rs`.
 Exercise both WS and HTTPS connection setup when transport lands. Competing TLS
 providers have caused connection-time panics or hangs (plan 3.2, PA-8).
+
+## CI-only: actions/upload-artifact
+
+The authenticated-strategy job alone uses this GitHub Action to upload smoke
+evidence. It is pinned to commit `ea165f8d65b6e75b540449e92b4886f43607fa02`
+(v4). It adds no Cargo or Rust package and changes no dependency ceiling or
+counting scope.

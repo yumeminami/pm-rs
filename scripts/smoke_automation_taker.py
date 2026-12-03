@@ -15,6 +15,7 @@ from pathlib import Path
 import selectors
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -172,7 +173,9 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-taker-') as directory:
         while True:
             state=info()
             if predicate(state): return state
-            assert time.monotonic()<deadline,('scenario deadline',counts,state)
+            before_deadline=time.monotonic()<deadline
+            if not before_deadline: print(json.dumps(state,indent=2,default=str),file=sys.stderr)
+            assert before_deadline,('scenario deadline',counts,state)
             time.sleep(.05)
     def start_service():
         process=subprocess.Popen([str(a.binary),'serve',str(work/'account'),str(work/'service.json')],env=env,
@@ -240,8 +243,9 @@ with tempfile.TemporaryDirectory(prefix='pm-auto-taker-') as directory:
         assert state['runtime']['paused'] and state['automation']['paused'] and counts['post']==1
         assert any(o['held']==448_192 for o in state['orders'])
         filled_at=int(time.time()); settled=True
-        state=wait(lambda s: s['cash_micros']==9_570_000 and not s['financial_pending'] and all(o['held']==0 for o in s['orders']))
-        assert state['cash_fees_micros']==30_000 and not state['alarm']
+        state=wait(lambda s: s['cash_micros']==9_570_000 and not s['financial_pending'] and all(o['held']==0 for o in s['orders'])
+            and s['cash_fees_micros']==30_000 and not s['alarm'])
+        assert state['cash_fees_micros']==30_000 and not state['alarm'],('settled snapshot',state)
         assert {i['token']:i['inventory_micros'] for i in state['instruments']}==dict(zip(tokens,[0,4_000_000]))
         time.sleep(.5); assert counts['post']==1 and info()['cash_micros']==9_570_000
         command('shutdown','budget fixture complete'); stdout,stderr=process.communicate(timeout=5)
