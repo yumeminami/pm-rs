@@ -223,9 +223,16 @@ mod tests {
             }],
             ..depth
         };
-        let Ok(Some(quote)) = btc5_share_hedge(position, cheaper, 300_100, false, params) else {
-            panic!("profit hedge missing");
-        };
-        assert!(!quote.defensive);
+        assert_eq!(
+            btc5_share_hedge(position, cheaper, 300_100, false, params),
+            Ok(Some(HedgeQuote {
+                outcome: Outcome::Down,
+                limit_pips: 2700,
+                shares_micros: 10_000_000,
+                cost_cap_micros: 2_950_000,
+                full_fill_floor_picos: 150_000_000_000,
+                defensive: false,
+            }))
+        );
     }
 }
