@@ -458,6 +458,39 @@ only. `init-clob DIR CASH TOKEN IDENTITY.json CLOB.json` creates this account.
 `place-clob DIR CLOB.json INPUT.json`, `recover-clob DIR CLOB.json` and
 `cancel-clob DIR CLOB.json ID` use it. Signing credentials remain separate.
 
+### Manual BTC5 CLOB test
+
+Use `check-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS` to check the
+exact input with current venue time, BTC5 market rules, chain funds, cash
+allowance and authenticated open orders. It returns `test_preflight: checked`
+after those checks. It records the observations in the journal before exiting.
+The signing key is only needed for `place-clob-test` with the same arguments.
+
+`place-clob-test` permits a single manual post-only GTD buy with an explicit
+all-in cash cap. The account must use an unmanaged journal and its earlier
+orders must be terminal. An incomplete or nonempty venue order page blocks the
+test. The command rechecks the input at signing, commits the exact order hash
+and reservation, then consumes the existing one-use POST permit. Use a dedicated
+account writer for the test and keep the same journal for recovery. Loss of the
+POST response leaves the order unknown and its cash held. `recover-clob` looks
+up that hash, and `cancel-clob` requests cancellation and verifies it by lookup.
+Use `sync-trades` and chain receipt reconciliation if a test order traded.
+
+The authenticated loopback reproduction uses a synthetic wallet and a $2.20
+cap. It checks local cap rejection, an incomplete open-order page, preflight
+without a signing key, a lost reply, duplicate submission prevention, and
+cancel confirmation without a signing key.
+
+```sh
+cargo build --locked -p pm-engine
+python3 scripts/smoke_v3.py --binary target/debug/pm-engine --mode owner --single-order-test
+```
+
+The automated placement gate remains closed until the strategy and transport
+complete live qualification. The manual test verifies the execution path for
+the one supplied order. A 5–10 window strategy assessment uses separate runtime
+and reconciliation evidence.
+
 A private prepared request contains validated outbound bytes only in memory.
 Its durable receipt contains intent ID, order hash, signature hash, request hash
 and length, order type and expiration. Kind 1/2 records and the committed account
@@ -610,8 +643,9 @@ later incoming assets cannot raise that chain budget. Cancels and reads continue
 
 info remains a deterministic offline view as of the last recorded event; it
 reports the balance sample, comparison, gate, and that event time. It does not
-pretend an old sample is current. The production placement gate remains closed
-until independent hash, authorization, clock and operational qualification exists.
+pretend an old sample is current. Ordinary and automated production
+placement remain subject to independent hash, authorization, clock and
+operational qualification.
 
 Rejected alternatives: trusting one RPC or balance-allowance, mixing heights,
 comparing all finalized ledger entries with an older chain block, adopting an

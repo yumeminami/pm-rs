@@ -32,6 +32,8 @@ mod automation_commands;
 #[cfg(feature = "auto-strategy")]
 #[path = "automation_service.rs"]
 mod automation_service;
+#[path = "clob_test.rs"]
+mod clob_test;
 #[path = "clock_commands.rs"]
 mod clock_commands;
 #[path = "discovery_batch_commands.rs"]
@@ -805,13 +807,14 @@ impl Engine {
         input: Input,
         _automatic: bool,
     ) -> Result<()> {
-        self.place_guarded(transport, input, _automatic, &|| Ok(()))
+        self.place_guarded(transport, input, _automatic, None, &|| Ok(()))
     }
     fn place_guarded(
         &mut self,
         transport: Transport<'_>,
         input: Input,
         _automatic: bool,
+        test: Option<clob_test::ClobTest>,
         live_gate: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         live_gate()?;
@@ -835,9 +838,14 @@ impl Engine {
             "managed account requires active resumed service",
         )?;
         transport.validate(&self.account.opening)?;
+        if let Some(test) = test {
+            self.check_clob_test_scope(transport, &input, instrument, test.cash_cap)?;
+        }
         self.tick_balances()?;
         self.tick_authorizations()?;
-        transport.placement_gate()?;
+        if test.is_none() {
+            transport.placement_gate()?;
+        }
         self.refresh_clock(false)?;
         require(
             self.account.clock.is_none() || self.time_lease.is_some(),
@@ -858,6 +866,15 @@ impl Engine {
             "placements held",
         )?;
         let reservation = self.account.reserve(&input)?;
+        if let Some(test) = test {
+            self.check_clob_test_funds(&input, instrument, &reservation, test.cash_cap)?;
+            clob_test::check_empty_venue(transport, self.authentication_timestamp()?)?;
+            self.check_runtime_clock()?;
+            self.check_market_order(&input)?;
+            if !test.submit {
+                return Ok(());
+            }
+        }
         let (body, hash, sig) = crate::identity::prepare(
             input.clone(),
             self.account.identity,
@@ -872,7 +889,10 @@ impl Engine {
         self.tick_authorizations()?;
         self.check_runtime_clock()?;
         self.check_market_order(&input)?;
-        self.account.reserve(&input)?;
+        let current_reservation = self.account.reserve(&input)?;
+        if let Some(test) = test {
+            self.check_clob_test_funds(&input, instrument, &current_reservation, test.cash_cap)?;
+        }
         #[cfg(feature = "auto-strategy")]
         if _automatic {
             self.automation_send_gate(&input)?;
@@ -1216,7 +1236,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | check-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | place-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     if matches!(
@@ -1403,6 +1423,27 @@ pub fn run(args: Vec<String>) -> Result<String> {
                 Transport::Authenticated(&client),
                 serde_json::from_slice(&read_input(Path::new(input))?)?,
             )?;
+        }
+        ("place-clob-test" | "check-clob-test", [config, input, cap]) => {
+            let client = transport::client(Path::new(config))?;
+            engine.place_guarded(
+                Transport::Authenticated(&client),
+                serde_json::from_slice(&read_input(Path::new(input))?)?,
+                false,
+                Some(clob_test::ClobTest {
+                    cash_cap: cap.parse().map_err(|_| Error::Invalid("test cash cap"))?,
+                    submit: command == "place-clob-test",
+                }),
+                &|| Ok(()),
+            )?;
+            if command == "check-clob-test" {
+                return Ok(serde_json::to_string(&serde_json::json!({
+                    "test_preflight": "checked",
+                    "account": serde_json::from_str::<serde_json::Value>(
+                        &engine.account.summary(engine.placement_hold)?,
+                    )?,
+                }))?);
+            }
         }
         ("recover-clob", [config]) => {
             let client = transport::client(Path::new(config))?;
