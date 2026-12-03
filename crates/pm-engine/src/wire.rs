@@ -69,6 +69,7 @@ pub fn build_for(
     identity: &crate::identity::Identity,
     signer: &pm_sign::EoaSigner,
 ) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    identity.validate()?;
     build_envelope(input, identity, signer, OWNER, false)
 }
 pub fn build_for_owner(
@@ -77,6 +78,25 @@ pub fn build_for_owner(
     signer: &pm_sign::EoaSigner,
     owner: &str,
 ) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    identity.validate()?;
+    build_envelope(input, identity, signer, owner, true)
+}
+pub(crate) fn build_for_nex(
+    input: &Input,
+    identity: &crate::identity::Identity,
+    signer: &pm_sign::EoaSigner,
+    owner: &str,
+) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
+    identity.validate_for_chain(pm_venue::NEX_AMOY_CHAIN_ID)?;
+    let intent = input.intent()?;
+    require(
+        identity.positions()? == pm_venue::PositionLedger::PositionManager
+            && identity.signature_type == 0
+            && intent.order_type() == pm_types::OrderType::Gtd
+            && intent.side() == Side::Buy
+            && input.post_only,
+        "Nex preparation requires an Amoy V3 EOA post-only GTD buy",
+    )?;
     build_envelope(input, identity, signer, owner, true)
 }
 fn build_envelope(
@@ -86,7 +106,6 @@ fn build_envelope(
     owner: &str,
     numeric_salt: bool,
 ) -> Result<(Vec<u8>, [u8; 32], [u8; 32])> {
-    identity.validate()?;
     require(
         signer.address()? == identity.signer,
         "signer identity mismatch",

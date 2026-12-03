@@ -11,6 +11,8 @@ mod automation;
 mod balances;
 #[cfg(feature = "market-stream")]
 mod book_feed;
+#[cfg(feature = "strategy")]
+mod btc5_opening_cli;
 mod clocks;
 mod control_socket;
 mod discovery;
@@ -26,6 +28,7 @@ mod instruments;
 mod markets;
 mod model;
 mod network;
+mod nex_cli;
 #[cfg(feature = "paired-paper")]
 mod paired;
 #[cfg(feature = "paper")]

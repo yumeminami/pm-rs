@@ -107,6 +107,85 @@ retain the same account and bind every later record to the effective fingerprint
 the [authenticated owner](AUTOMATION_PARAMETERS.md) uses the same document.
 Deployment provenance and parameter selection on forward inputs remain unfinished.
 
+## BTC5 paired opening
+
+The current Binance-driven BTC5 policy has a separate offline comparison command,
+`strategy-btc5-opening INPUT.json`. An optional `sizing` snapshot provides the
+inputs to choose an equal quantity for both quotes. Admission includes unsettled costs, outstanding order
+reservations, the window loss cap, and the account loss limit. Both orders use
+shared cash and the loss check includes a fill of either leg alone. Old unsettled
+markets count towards shared cash and downside. They count towards total net
+shares while they have outstanding orders.
+
+Use the deployed Python strategy source and local CLOB/spot recordings for the comparison.
+
+```sh
+cargo build -p pm-engine --features strategy --locked
+python3 scripts/compare_btc5_opening.py --python-repo /path/to/python/source \
+  --binary target/debug/pm-engine --sample-ms 50 --with-sizing /path/to/capture
+```
+
+The capture directory contains `tape.json.gz` and `spot.jsonl`. The Python
+environment needs the deployed strategy dependencies and the `captured_spot`
+reader from the Python research tree. The sizing comparison uses six constructed
+portfolio states over the recorded books. This verifies prices and admission
+given the same inputs. The Rust Binance fair-value model and exchange execution
+need their own checks.
+
+The BTC5 batch input also accepts an optional `hedge` case. It supplies confirmed
+Up and Down shares, all-in cost, both ask timestamps, visible ask levels, venue
+minimums and whether any order can still fill in the current market. The quote
+rounds the deficit down to hundredths of a share and reserves the limit price
+and a conservative fee bound. It prefers a profitable pair. An explicit
+`defensive_loss_cap_micros` permits a separate quote when a full fill improves the
+worst outcome and stays within that cap. This value applies after the full hedge.
+A partial fill can still leave a greater settlement loss.
+
+The offline adapter makes the quote available for comparison. Live portfolio
+admission, completion of the earlier orders, final depth and market-rule checks,
+and signed share-limited execution remain the execution owner's responsibility.
+
+Nex sandbox execution requires an approved network route, sandbox credentials,
+test collateral and a signing and reconciliation path bound to Polygon Amoy
+(`80002`). The authenticated venue code currently binds CLOB and chain evidence
+to Polygon production. [Nex sandbox configuration](https://docs.polymarket.com/nex/start-trading)
+
+### Nex connectivity
+
+Run `pm-engine nex-check public` from the host whose outbound IPv4 is on the
+allowlist. Use `pm-engine nex-check private-link` from an approved VPC with the
+service DNS configured. Once `/health` passes, add a sandbox outcome asset ID to
+check `/book` in the same invocation. The command uses the official sandbox TLS
+hostname. A public run dials the documented public IPv4 directly, while a
+PrivateLink run uses the system resolver. It uses public GET requests without
+credentials. [Official network configuration](https://docs.polymarket.com/nex/connect)
+
+`pm-engine nex-prepare ORDER.json [CREDENTIALS.json]` accepts a private piped
+signing key. It checks the EOA, V3 post-only GTD limit buy, supplied tick and
+minimum size, and cash cap. It signs for Polygon Amoy and returns the same
+redacted receipt fields used for order preparation. The optional private Nex
+credentials file binds the request fingerprint to its API owner. The offline
+preview uses a fixture owner and does not send the order.
+
+Run `python3 scripts/compare_nex_signing.py --binary target/debug/pm-engine` in an
+environment with the pinned `polymarket-client==0.20.1` to reproduce the Amoy
+signature, order hash and request fingerprint comparisons with public fixtures.
+
+`pm-engine nex-order-status public|private-link CREDENTIALS.json ORDER_ID` uses
+the authenticated read path with the fixed Nex origin. The credentials file uses
+`api_key`, `api_secret`, `passphrase` and `address` and must be private. The reply
+must match the order ID, EOA and API owner. An absent order remains unconfirmed.
+Sandbox order dispatch, fills and chain reconciliation still need qualification.
+
+`pm-engine open-orders clob|nex-public|nex-private-link CREDENTIALS.json [QUERY.json]`
+reads one page of open orders from the selected venue using its own credentials.
+The optional query accepts `market`, `asset_id` and `cursor`. An asset filter
+requires the market condition ID. Pass the returned `next_cursor` as `cursor`
+to fetch the next page. The output contains order identities, prices and matched
+sizes. It omits API owners and does not use the deprecated `associate_trades`
+field. This read does not change positions or release reservations.
+[Polymarket Get user orders](https://docs.polymarket.com/api-reference/trade/get-user-orders)
+
 ## Acceptance and current omissions
 
 Reproduce all component checks without credentials or network inputs:

@@ -151,16 +151,18 @@ pub struct ClobClient {
 }
 impl ClobClient {
     pub fn new(origin: &str, credentials: ApiCredentials) -> Result<Self> {
-        let endpoint = endpoint(origin)?;
+        Ok(Self::from_endpoint(endpoint(origin)?, credentials))
+    }
+    pub(crate) fn from_endpoint(endpoint: http::Endpoint, credentials: ApiCredentials) -> Self {
         let binding = ClobBinding {
             origin: canonical(&endpoint),
             owner_sha256: pm_codec::sha256(credentials.owner().as_bytes()),
         };
-        Ok(Self {
+        Self {
             endpoint,
             credentials,
             binding,
-        })
+        }
     }
     pub fn binding(&self) -> &ClobBinding {
         &self.binding
@@ -284,6 +286,15 @@ impl ClobClient {
             Dispatch::default(),
         )
     }
+
+    pub async fn open_orders(
+        &self,
+        query: &crate::OpenOrdersQuery,
+        timestamp: u64,
+    ) -> Result<crate::OpenOrdersPage> {
+        crate::open_orders::read(&self.endpoint, &self.credentials, query, timestamp).await
+    }
+
     fn exchange(
         &self,
         operation: Operation,

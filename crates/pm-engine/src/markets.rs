@@ -52,6 +52,13 @@ pub struct Tracking {
     pub last_order: Option<OrderDecision>,
 }
 impl Tracking {
+    pub(crate) fn is_btc5(&self) -> bool {
+        self.last
+            .as_ref()
+            .and_then(|observation| observation.data.as_ref())
+            .is_some_and(|market| market.slug.starts_with("btc-updown-5m-"))
+    }
+
     pub fn ready(&self) -> bool {
         !self.pending
             && self.fault.is_none()

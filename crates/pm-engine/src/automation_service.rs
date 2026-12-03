@@ -482,7 +482,7 @@ impl Feed {
                 "automation live links held",
             )
         };
-        match engine.place_guarded(route, input, true, &gate) {
+        match engine.place_guarded(route, input, true, None, &gate) {
             Ok(()) => self.dispatch_reason = "placement-dispatched",
             // These checks precede every Prepared append. Everything else stops;
             // a journal/invariant error must never be treated as transient readiness.
