@@ -2,10 +2,14 @@
 //! Proposals do not own funds or prove fills; see docs/STRATEGY_PORT.md.
 mod maker;
 mod paired_opening;
+mod paired_opening_risk;
 mod taker;
 use super::{sub, Error, Outcome, Result, SCALE};
 pub use maker::{maker, MakerDecision, MakerParams, MakerQuote};
 pub use paired_opening::{btc5_opening_prices, OpeningPrices};
+pub use paired_opening_risk::{
+    size_btc5_opening, OpeningLimits, OpeningMarket, OpeningReservation, OpeningSize,
+};
 pub use taker::{taker, PendingTake, TakeProposal, TakerDecision, TakerParams};
 pub const LATENCY_MS: u64 = 250;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

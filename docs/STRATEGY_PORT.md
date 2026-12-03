@@ -107,6 +107,36 @@ retain the same account and bind every later record to the effective fingerprint
 the [authenticated owner](AUTOMATION_PARAMETERS.md) uses the same document.
 Deployment provenance and parameter selection on forward inputs remain unfinished.
 
+## BTC5 paired opening
+
+The current Binance-driven BTC5 policy has a separate offline comparison command,
+`strategy-btc5-opening INPUT.json`. An optional `sizing` snapshot provides the
+inputs to choose an equal quantity for both quotes. Admission includes unsettled costs, outstanding order
+reservations, the window loss cap, and the account loss limit. Both orders use
+shared cash and the loss check includes a fill of either leg alone. Old unsettled
+markets count towards shared cash and downside. They count towards total net
+shares while they have outstanding orders.
+
+Use the deployed Python strategy source and local CLOB/spot recordings for the comparison.
+
+```sh
+cargo build -p pm-engine --features strategy --locked
+python3 scripts/compare_btc5_opening.py --python-repo /path/to/python/source \
+  --binary target/debug/pm-engine --sample-ms 50 --with-sizing /path/to/capture
+```
+
+The capture directory contains `tape.json.gz` and `spot.jsonl`. The Python
+environment needs the deployed strategy dependencies and the `captured_spot`
+reader from the Python research tree. The sizing comparison uses six constructed
+portfolio states over the recorded books. This verifies prices and admission
+given the same inputs. The Rust Binance fair-value model, hedges after a fill and
+exchange execution need their own checks.
+
+Nex sandbox execution requires an approved network route, sandbox credentials,
+test collateral and a signing and reconciliation path bound to Polygon Amoy
+(`80002`). The authenticated venue code currently binds CLOB and chain evidence
+to Polygon production. [Nex sandbox configuration](https://docs.polymarket.com/nex/start-trading)
+
 ## Acceptance and current omissions
 
 Reproduce all component checks without credentials or network inputs:
