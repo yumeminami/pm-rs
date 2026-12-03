@@ -137,6 +137,16 @@ test collateral and a signing and reconciliation path bound to Polygon Amoy
 (`80002`). The authenticated venue code currently binds CLOB and chain evidence
 to Polygon production. [Nex sandbox configuration](https://docs.polymarket.com/nex/start-trading)
 
+### Nex connectivity
+
+Run `pm-engine nex-check public` from the host whose outbound IPv4 is on the
+allowlist. Use `pm-engine nex-check private-link` from an approved VPC with the
+service DNS configured. Once `/health` passes, add a sandbox outcome asset ID to
+check `/book` in the same invocation. The command uses the official sandbox TLS
+hostname. A public run dials the documented public IPv4 directly, while a
+PrivateLink run uses the system resolver. It uses public GET requests without
+credentials. [Official network configuration](https://docs.polymarket.com/nex/connect)
+
 ## Acceptance and current omissions
 
 Reproduce all component checks without credentials or network inputs:
