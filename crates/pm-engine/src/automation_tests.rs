@@ -272,7 +272,7 @@ fn invalid_input_or_decision_changes_never_publish_a_partial_preview() {
     for bad in 0..6 {
         let mut damaged = record.clone();
         match bad {
-            0 => damaged.automation_version = 2,
+            0 => damaged.automation_version = 3,
             1 => damaged.before = [0; 32],
             2 => damaged.after = [0; 32],
             3 => damaged.decisions.valuations[0].reason = "x".repeat(65),
@@ -485,4 +485,56 @@ fn excluding_own_hold_before_clipping_cannot_restore_revoked_allowance() {
     .unwrap();
     assert!(e.account.reserve(&input).is_err());
     assert_eq!(e.account.available().unwrap().0, 9_183_616);
+}
+
+#[test]
+fn account_depth_grace_survives_recovery_but_book_gap_fences_immediately() {
+    let (dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    let held = e.account.available().unwrap();
+    e.automation_event(1_002_001, Source::Clock).unwrap();
+    assert_eq!(e.account.available().unwrap(), held);
+    drop(e);
+
+    let mut e = Engine::load(&dir.0).unwrap();
+    e.automation_event(1_005_000, Source::Clock).unwrap();
+    assert_eq!(e.account.available().unwrap(), held);
+
+    let event = Event {
+        sequence: e.account.automation.as_ref().unwrap().sequence + 1,
+        at_ms: 1_005_000,
+        input: Source::BookGap { market: 1 },
+    };
+    let (next, mut record) = e.account.plan_automation(event).unwrap();
+    assert_eq!(next.available().unwrap().0, 10_000_000);
+    record.automation_version = 1;
+    e.account.apply_automation(&record, false).unwrap();
+    assert_eq!(e.account.available().unwrap(), next.available().unwrap());
+}
+
+#[test]
+fn account_dispatch_can_retry_maker_on_recovered_depth_during_spot_grace() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    e.automation_event(1_002_501, Source::Clock).unwrap();
+    let input = e.account.execution.orders()[&1].input.clone();
+    assert!(e.account.automation_sendable(&input, 1_002_501).is_err());
+    for leg in [Leg::Up, Leg::Down] {
+        e.automation_event(
+            1_002_502,
+            Source::Book {
+                market: 1,
+                leg,
+                source_ms: 1_002_502,
+                bids: vec![(4000, 20_000_000)],
+                asks: vec![(6000, 20_000_000)],
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        e.account.automation.as_ref().unwrap().decisions.valuations[0].reason,
+        "SigmaStale"
+    );
+    e.account.automation_sendable(&input, 1_002_502).unwrap();
 }

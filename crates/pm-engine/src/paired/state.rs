@@ -274,6 +274,7 @@ pub struct State {
     pub references: BTreeMap<Symbol, Reference>,
     pub venues: BTreeMap<(u64, bool), Venue>,
     pub rows: Vec<Row>,
+    pub(super) quote_values: crate::strategy_runtime::QuoteValues,
     pub valuations: Vec<super::decisions::Valuation>,
 }
 pub fn key(market: u64, leg: Leg) -> (u64, bool) {
@@ -328,6 +329,7 @@ impl State {
             references,
             venues,
             rows: Vec::new(),
+            quote_values: Default::default(),
             valuations: Vec::new(),
         })
     }
@@ -523,6 +525,7 @@ impl State {
     }
     pub(super) fn gap(&mut self, market: u64) -> Result<()> {
         self.market(market)?;
+        self.quote_values.fence(Some(market));
         let ids: Vec<_> = self
             .execution
             .orders()
@@ -595,6 +598,7 @@ impl State {
             Input::Parameters { expected, document } => self.configure(*expected, document)?,
             Input::Clock | Input::Trade { .. } => {}
             Input::Pause | Input::Restart => {
+                self.quote_values.fence(None);
                 self.paused = true;
                 for id in self.execution.orders().keys().copied().collect::<Vec<_>>() {
                     self.finish(id, "paused")?;

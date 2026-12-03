@@ -21,7 +21,7 @@ use crate::{require, Error, Result};
 use config::{Leg, Market, Params};
 use pm_oms::strategy as s;
 pub use types::{Decisions, Kind, Op, Spec, Step, Valuation};
-pub use valuation::valuation;
+pub use valuation::{valuation, QuoteValues};
 
 fn add(a: u64, b: u64) -> Result<u64> {
     a.checked_add(b)
@@ -53,6 +53,7 @@ pub struct Lane {
     pub positions: Vec<s::Position>,
     pub reservations: Vec<s::Reservation>,
     pub book: s::Book,
+    pub quote_value: Option<(u64, i64)>,
     pub old_maker: Option<u64>,
     pub pending: Option<s::PendingTake>,
     pub taken: bool,
@@ -203,7 +204,7 @@ pub fn decide(runtime: &mut impl Runtime) -> Result<Decisions> {
             (true, Leg::Up),
             (true, Leg::Down),
         ] {
-            let Some(lane) = runtime.lane(v.market, leg)? else {
+            let Some(mut lane) = runtime.lane(v.market, leg)? else {
                 continue;
             };
             let context = s::Context {
@@ -251,6 +252,18 @@ pub fn decide(runtime: &mut impl Runtime) -> Result<Decisions> {
                 .checked_mul(1000)
                 .ok_or(Error::Invalid("paired expiration"))?;
             if !taker {
+                let retry_depth = v.retry_depth();
+                let context = match lane.quote_value {
+                    Some((at, fv)) if retry_depth || v.retry_spot() => s::Context {
+                        fair_value_ppt: Some(fv),
+                        fair_value_at_ms: at,
+                        ..context
+                    },
+                    _ => context,
+                };
+                if retry_depth {
+                    lane.book.depth_at_ms = None;
+                }
                 let d = policy(s::maker(
                     context,
                     portfolio,
@@ -296,6 +309,11 @@ pub fn decide(runtime: &mut impl Runtime) -> Result<Decisions> {
                     )?;
                 }
             } else {
+                // The maker pass owns unavailable-FV cancellation. The
+                // taker still consumes pending reservations as before.
+                if v.fair_value_ppt.is_none() {
+                    lane.old_maker = None;
+                }
                 let d = policy(s::taker(
                     context,
                     portfolio,

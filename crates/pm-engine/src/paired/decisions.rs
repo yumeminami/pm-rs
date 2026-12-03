@@ -88,6 +88,7 @@ impl State {
                 "paired valuation identity",
             )?;
         }
+        self.quote_values.record(self.now, &decisions.valuations);
         self.valuations = decisions.valuations.clone();
         for step in &decisions.steps {
             require(
@@ -113,6 +114,7 @@ impl crate::strategy_runtime::Runtime for State {
             .iter()
             .map(|m| self.valuation(m.id))
             .collect::<Result<Vec<_>>>()?;
+        self.quote_values.record(self.now, &values);
         self.valuations = values.clone();
         Ok(values)
     }
@@ -144,6 +146,7 @@ impl crate::strategy_runtime::Runtime for State {
             positions: self.positions()?,
             reservations: self.reservations()?,
             book: self.book(market, leg)?,
+            quote_value: self.quote_values.get(market, self.now),
             old_maker: self.active_id(market, leg, Kind::Maker),
             pending,
             taken: self.venue(market, leg)?.taken,

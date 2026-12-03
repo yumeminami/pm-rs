@@ -7,7 +7,7 @@ mod paired_opening_risk;
 mod taker;
 use super::{sub, Error, Outcome, Result, SCALE};
 pub use btc5_hedge::{btc5_share_hedge, HedgeAsk, HedgeDepth, HedgeParams, HedgeQuote};
-pub use maker::{maker, MakerDecision, MakerParams, MakerQuote};
+pub use maker::{maker, maker_source, MakerDecision, MakerParams, MakerQuote, QUOTE_GRACE_MS};
 pub use paired_opening::{btc5_opening_prices, OpeningPrices};
 pub use paired_opening_risk::{
     size_btc5_opening, OpeningLimits, OpeningMarket, OpeningReservation, OpeningSize,

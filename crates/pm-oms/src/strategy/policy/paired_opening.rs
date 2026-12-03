@@ -1,4 +1,7 @@
-//! Price selection for a new, flat BTC5 Dual MM round.
+//! Pure price selection for a new, flat BTC5 Dual MM round.
+//! A paired proposal needs two fresh BBOs and a combined price at or below $0.99.
+//! The selector joins or backs off the bid. A later snapshot can be evaluated
+//! again after missing depth, with no execution state or implicit take.
 use super::{Book, Error, Result, SCALE};
 use crate::strategy::{add, mul, sub};
 use core::cmp::Reverse;
@@ -108,6 +111,23 @@ mod tests {
             Ok(Some(OpeningPrices {
                 up_pips: 4900,
                 down_pips: 5000,
+            }))
+        );
+    }
+
+    #[test]
+    fn opening_retries_missing_depth_and_joins_bids_when_caps_cross_asks() {
+        let up = bbo(3700, 3800, 1000);
+        let down = bbo(5900, 6000, 1000);
+        assert_eq!(
+            btc5_opening_prices(Book::default(), down, 100, 1000, 390_000_000_000),
+            Ok(None)
+        );
+        assert_eq!(
+            btc5_opening_prices(up, down, 100, 1000, 390_000_000_000),
+            Ok(Some(OpeningPrices {
+                up_pips: 3700,
+                down_pips: 5900
             }))
         );
     }

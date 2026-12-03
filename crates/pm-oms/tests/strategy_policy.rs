@@ -299,7 +299,7 @@ fn sequential_up_then_down_cannot_each_spend_the_same_capacity() {
 #[test]
 fn replacement_keeps_old_hold_and_does_not_reuse_its_queue() {
     let positions = [position(1)];
-    let reservations = [hold(1, Outcome::Up, 3_000_000, 390_000_000_000)];
+    let reservations = [hold(1, Outcome::Up, 3_000_000, 450_000_000_000)];
     let mut params = maker_params();
     params.limits.total_net_micros = 5_000_000;
     let d = maker(
@@ -388,4 +388,64 @@ fn mature_taker_consumes_its_hold_but_requires_causal_fresh_depth_and_never_fill
     assert!(invalid.proposal.is_none());
     assert_eq!(reservations.first().unwrap().remaining_micros, 5_000_000);
     assert_eq!(positions.first().unwrap().up_micros, 0);
+}
+
+#[test]
+fn maker_keeps_queue_through_missing_or_stale_depth_until_grace_expires() {
+    let positions = [position(1)];
+    let reservations = [hold(1, Outcome::Up, 5_000_000, 400_000_000_000)];
+    let portfolio = Portfolio {
+        positions: &positions,
+        reservations: &reservations,
+        realized_micros: 0,
+    };
+    for (depth, reason) in [
+        (Book::default(), Reason::MissingBook),
+        (book(), Reason::StaleDepth),
+    ] {
+        let run = |age| {
+            maker(
+                Context {
+                    now_ms: NOW + age,
+                    ..context(Outcome::Up)
+                },
+                portfolio,
+                depth,
+                maker_params(),
+                Some(1),
+                NOW + 20_000,
+            )
+            .unwrap()
+        };
+        let held = run(QUOTE_GRACE_MS);
+        assert_eq!(held.reason, reason);
+        assert_eq!(held.keep, Some(1));
+        assert!(held.cancel.is_none() && held.place.is_none());
+        let expired = run(QUOTE_GRACE_MS + 1);
+        assert_eq!(expired.cancel.unwrap().id, 1);
+        assert!(expired.keep.is_none() && expired.place.is_none());
+    }
+}
+
+#[test]
+fn maker_rests_off_bid_when_old_price_still_meets_edge_and_intent() {
+    let positions = [position(1)];
+    let reservations = [hold(1, Outcome::Up, 5_000_000, 390_000_000_000)];
+    let mut params = maker_params();
+    params.min_edge_ppt = 105_000_000_000;
+    let d = maker(
+        context(Outcome::Up),
+        Portfolio {
+            positions: &positions,
+            reservations: &reservations,
+            realized_micros: 0,
+        },
+        book(),
+        params,
+        Some(1),
+        NOW + 1000,
+    )
+    .unwrap();
+    assert_eq!(d.keep, Some(1));
+    assert!(d.cancel.is_none() && d.place.is_none());
 }

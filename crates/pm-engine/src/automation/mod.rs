@@ -1,5 +1,7 @@
 //! Policy planning on the authenticated account's actual money and reservations.
 //! No writer or send capability is copied. See docs/STRATEGY_DISPATCH.md.
+//! Replay keeps the original ingestion rules for version 1 records so their
+//! account digests remain verifiable after maker grace was introduced.
 mod costs;
 pub mod cycle;
 mod digest_cache;
@@ -44,12 +46,12 @@ impl Account {
         cache: Option<&mut DigestCache>,
     ) -> Result<(Self, Record)> {
         let mut next = self.automation_snapshot()?;
-        next.ingest_automation(&event)?;
+        next.ingest_automation(&event, false)?;
         let decisions = strategy_runtime::decide(&mut next)?;
         next.validate_automation_decisions(&decisions)?;
         next.automation_mut()?.decisions = decisions.clone();
         let record = Record {
-            automation_version: 1,
+            automation_version: 2,
             event,
             decisions,
             before,
@@ -87,7 +89,7 @@ impl Account {
         cache: Option<&mut DigestCache>,
     ) -> Result<()> {
         require(
-            record.automation_version == 1 && record.before == before,
+            matches!(record.automation_version, 1 | 2) && record.before == before,
             "automation record predecessor",
         )?;
         if resimulate {
@@ -103,14 +105,18 @@ impl Account {
             return Ok(());
         }
         let mut next = self.automation_snapshot()?;
-        next.ingest_automation(&record.event)?;
+        next.ingest_automation(&record.event, record.automation_version == 1)?;
         next.validate_automation_decisions(&record.decisions)?;
         for step in &record.decisions.steps {
             for op in &step.operations {
                 next.apply(step.market, step.leg, op)?;
             }
         }
-        next.automation_mut()?.decisions = record.decisions.clone();
+        let state = next.automation_mut()?;
+        state
+            .quote_values
+            .record(state.now, &record.decisions.valuations);
+        state.decisions = record.decisions.clone();
         require(
             digest_cache::digest(&next, cache)? == record.after,
             "automation record result",

@@ -1,6 +1,13 @@
-//! Visible-bid maker proposal; preserve existing queue by ID only after both room checks.
+//! Post-only maker decisions preserve queue identity during transient input gaps.
+//! The caller supplies the timestamped valuation and clears it on source fences.
+//! Fresh depth gates placements. Risk failures cancel instead of extending grace.
+//! Crossing intent joins the visible bid without converting it to a taker.
+//! The historical oracle calls the same risk checks with its original pricing rules.
 use super::{Book, Cancel, Context, Reason, LATENCY_MS};
 use crate::strategy::{add, div, mul, room, sub, Error, Limits, Outcome, Portfolio, Result, SCALE};
+
+/// Maximum age of the last successful valuation used by the maker overlay.
+pub const QUOTE_GRACE_MS: u64 = 5_000;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MakerParams {
     pub delta_ppt: i64,
@@ -42,6 +49,30 @@ pub fn maker(
     old_id: Option<u64>,
     expires_ms: u64,
 ) -> Result<MakerDecision> {
+    maker_with_policy(context, portfolio, book, params, old_id, expires_ms, false)
+}
+
+/// Historical comparison entry point for the offline Python oracle.
+pub fn maker_source(
+    context: Context,
+    portfolio: Portfolio<'_>,
+    book: Book,
+    params: MakerParams,
+    old_id: Option<u64>,
+    expires_ms: u64,
+) -> Result<MakerDecision> {
+    maker_with_policy(context, portfolio, book, params, old_id, expires_ms, true)
+}
+
+fn maker_with_policy(
+    context: Context,
+    portfolio: Portfolio<'_>,
+    book: Book,
+    params: MakerParams,
+    old_id: Option<u64>,
+    expires_ms: u64,
+    source_parity: bool,
+) -> Result<MakerDecision> {
     portfolio.check(params.limits)?;
     book.check()?;
     if params.base_qty_micros <= 0
@@ -67,10 +98,14 @@ pub fn maker(
     let Some(fv) = context.fair_value()? else {
         return Ok(decision);
     };
-    let (Some(bid), Some(ask)) = (book.bid_pips, book.ask_pips) else {
-        decision.reason = Reason::MissingBook;
+    if !source_parity && context.now_ms.saturating_sub(context.fair_value_at_ms) > QUOTE_GRACE_MS {
         return Ok(decision);
-    };
+    }
+    let usable = book
+        .bid_pips
+        .zip(book.ask_pips)
+        .zip(book.bid_size_micros)
+        .filter(|_| book.fresh(context.now_ms));
     let net = sub(i128::from(local.up_micros), i128::from(local.down_micros))?;
     let skew = div(
         mul(net, SCALE / 100)?,
@@ -85,23 +120,27 @@ pub fn maker(
             skew
         },
     )?;
-    let rounded = round_mill(
-        raw.min(sub(mul(i128::from(ask), 100_000_000)?, SCALE / 100)?)
-            .min(mul(i128::from(bid), 100_000_000)?),
-    )?;
-    if rounded < 100
-        || rounded != i128::from(bid)
-        || sub(fv, mul(rounded, 100_000_000)?)? < i128::from(params.min_edge_ppt)
-    {
-        decision.reason = Reason::PriceOrEdge;
-        return Ok(decision);
-    }
-    let Some(queue) = book.bid_size_micros.filter(|_| book.fresh(context.now_ms)) else {
-        decision.reason = Reason::StaleDepth;
-        return Ok(decision);
+    let intended = if source_parity {
+        let Some((bid, ask)) = book.bid_pips.zip(book.ask_pips) else {
+            decision.reason = Reason::MissingBook;
+            return Ok(decision);
+        };
+        let source_cap = sub(mul(i128::from(ask), 100_000_000)?, SCALE / 100)?;
+        let price = round_mill(raw.min(source_cap).min(mul(i128::from(bid), 100_000_000)?))?;
+        if price != i128::from(bid) {
+            decision.reason = Reason::PriceOrEdge;
+            return Ok(decision);
+        }
+        price
+    } else {
+        round_mill(raw)?
     };
-    let unit = i64::try_from(mul(rounded, 100_000_000)?).map_err(|_| Error::Overflow)?;
-    let size = |exclude| {
+    let eligible = |price: i128| -> Result<bool> {
+        Ok((100..10_000).contains(&price)
+            && price <= intended
+            && sub(fv, mul(price, 100_000_000)?)? >= i128::from(params.min_edge_ppt))
+    };
+    let size = |unit, exclude| {
         room(
             portfolio,
             context.market,
@@ -113,20 +152,55 @@ pub fn maker(
             exclude,
         )
     };
-    let qty = size(None)?;
-    if qty == 0 {
-        decision.reason = Reason::RiskLimit;
+    decision.reason = match usable {
+        None if book.bid_pips.is_none() || book.ask_pips.is_none() => Reason::MissingBook,
+        None => Reason::StaleDepth,
+        Some(_) => Reason::PriceOrEdge,
+    };
+    if source_parity && !eligible(intended)? {
+        decision.reason = Reason::PriceOrEdge;
         return Ok(decision);
     }
-    if let Some(old) = old.filter(|old| old.unit_cost_ppt == unit) {
-        if old.remaining_micros <= size(Some(old.id))? {
+    if let Some(old) = old {
+        let price = i128::from(old.unit_cost_ppt / 100_000_000);
+        let keep_price = if source_parity {
+            price == intended && usable.is_some()
+        } else {
+            eligible(price)? && usable.is_none_or(|((_, ask), _)| price < i128::from(ask))
+        };
+        if keep_price {
+            if size(old.unit_cost_ppt, None)? == 0 {
+                decision.reason = Reason::RiskLimit;
+                return Ok(decision);
+            }
+            if old.remaining_micros > size(old.unit_cost_ppt, Some(old.id))? {
+                decision.reason = if source_parity {
+                    Reason::CancelPending
+                } else {
+                    Reason::RiskLimit
+                };
+                return Ok(decision);
+            }
             decision.cancel = None;
             decision.keep = Some(old.id);
-            decision.reason = Reason::Quoted;
-        } else {
-            decision.reason = Reason::CancelPending;
+            if usable.is_some() {
+                decision.reason = Reason::Quoted;
+            }
+            return Ok(decision);
         }
-    } else {
+    }
+    if let Some(((bid, _), queue)) = usable {
+        if !eligible(i128::from(bid))? {
+            return Ok(decision);
+        }
+        let unit = i64::from(bid)
+            .checked_mul(100_000_000)
+            .ok_or(Error::Overflow)?;
+        let qty = size(unit, None)?;
+        if qty == 0 {
+            decision.reason = Reason::RiskLimit;
+            return Ok(decision);
+        }
         decision.place = Some(MakerQuote {
             price_pips: bid,
             qty_micros: qty,

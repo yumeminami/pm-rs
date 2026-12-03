@@ -1,7 +1,51 @@
-//! One fair-value and shrink calculation for both execution adapters.
+//! Shared valuation and timestamped maker fallback for both execution adapters.
+//! Missing depth yields an unavailable valuation. The cache keeps successful model
+//! evidence without manufacturing freshness or changing model thresholds.
+//! Recovery rebuilds it from existing recorded valuations.
 use super::{config::Market, policy, Valuation};
-use crate::{Error, Result};
+use crate::Result;
 use pm_oms::strategy as s;
+use std::collections::BTreeMap;
+
+impl Valuation {
+    pub(super) fn retry_depth(&self) -> bool {
+        matches!(self.reason.as_str(), "paired_book_coverage" | "MissingBook")
+    }
+
+    pub(crate) fn retry_spot(&self) -> bool {
+        matches!(self.reason.as_str(), "SigmaStale" | "Spot" | "SigmaGap")
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct QuoteValues(BTreeMap<u64, (u64, Valuation)>);
+
+impl QuoteValues {
+    pub fn record(&mut self, now: u64, values: &[Valuation]) {
+        self.0.retain(|market, (at, _)| {
+            now.saturating_sub(*at) <= s::QUOTE_GRACE_MS
+                && values.iter().any(|v| v.market == *market)
+        });
+        for v in values.iter().filter(|v| v.fair_value_ppt.is_some()) {
+            self.0.insert(v.market, (now, v.clone()));
+        }
+    }
+
+    pub fn get(&self, market: u64, now: u64) -> Option<(u64, i64)> {
+        let (at, v) = self.0.get(&market)?;
+        (*at <= now && now.saturating_sub(*at) <= s::QUOTE_GRACE_MS)
+            .then_some((*at, v.fair_value_ppt?))
+    }
+
+    pub fn fence(&mut self, market: Option<u64>) {
+        if let Some(market) = market {
+            self.0.remove(&market);
+        } else {
+            self.0.clear();
+        }
+    }
+}
+
 pub fn valuation(
     market: &Market,
     now: u64,
@@ -24,6 +68,10 @@ pub fn valuation(
         v.reason = reason.into();
         return Ok(v);
     }
+    let Some((bid, ask)) = book.bid_pips.zip(book.ask_pips) else {
+        v.reason = "MissingBook".into();
+        return Ok(v);
+    };
     let points = |raw: &[(u64, i64)]| {
         raw.iter()
             .map(|(at_ms, price_micros)| s::Point {
@@ -35,12 +83,7 @@ pub fn valuation(
     match s::fair_value(&points(spot), &points(twap), market.start_s, 300, now) {
         Err(e) => v.reason = format!("{e:?}"),
         Ok(model) => {
-            v.fair_value_ppt = Some(policy(s::shrink(
-                model.probability_ppt,
-                book.bid_pips.ok_or(Error::Invalid("paired bid"))?,
-                book.ask_pips.ok_or(Error::Invalid("paired ask"))?,
-                shrink,
-            ))?);
+            v.fair_value_ppt = Some(policy(s::shrink(model.probability_ppt, bid, ask, shrink))?);
             v.probability_ppt = Some(model.probability_ppt);
             v.reference_micros = Some(model.reference_micros);
             v.spot_micros = Some(model.spot_micros);

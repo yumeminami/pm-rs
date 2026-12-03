@@ -1212,13 +1212,16 @@ bytes and expected verdicts so a changed recovery decision is visible.
 ### Recorded authenticated strategy decisions
 
 With `auto-strategy`, a format-6 account may enroll an exact paired market set.
-Kind 13 then accepts a distinct `automation_version: 1` payload with `event`,
+Kind 13 accepts `automation_version: 1` and `automation_version: 2` payloads with `event`,
 `decisions`, `before` and `after`. It cannot be combined with execution, balance,
 authorization, clock, book or market payload fields. Recovery applies its source
 input and concrete ordered operations, verifies both digests, and never runs
 policy or constructs a client. Explicit `auto-resimulate` additionally verifies
 policy output against the same prior account data. Readers without this feature
 reject the payload; PMJ1 framing and previous account records are unchanged.
+Version 2 gives transient depth loss to the maker planner. Version 1 replay
+applies its original automatic depth cancellation before the recorded
+operations. Resimulation uses the policy version that wrote the record.
 
 A recorded Place creates an unsigned common-account hold. It is not a Prepared,
 exchange hash or send permit. The later existing private Prepared must match its

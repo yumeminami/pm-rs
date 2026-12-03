@@ -231,6 +231,38 @@ oracle freezes wall time per decision; it does not reproduce the source's multip
 wall-clock reads drifting during one callback. The future runtime must bind one
 recorded decision clock and apply latency exactly once.
 
+### Dual MM maker quote lifecycle
+
+The paired and account runtimes retain the last successful model valuation for
+**5 seconds from its evaluation time**. This covers several 1-second HTTP spot
+polls. The offline `strategy-decision` comparison retains the historical maker
+policy. The model still applies the 2.5-second sigma age and sample-gap limits
+and the 15-second spot limit. The maker overlay uses the saved valuation and
+its original timestamp during transient book coverage loss and spot failures
+(`Spot`, `SigmaStale`, or `SigmaGap`). An unusable paired book prevents new
+placements. Existing quotes that still pass the price and reservation checks
+keep their order and queue IDs. After the interval expires, ordinary maker
+cancellation applies. Disconnects, source gaps, tick changes, binding removal
+and operator fences keep their immediate cancellation rules.
+
+When depth returns within grace, the planner recomputes the intended bid from
+the saved fair value and current inventory if a fresh valuation is unavailable.
+The maker joins the visible bid when the intended price would cross and the
+bid satisfies the edge and risk checks. A still-valid off-bid quote may rest.
+An invalid quote can be replaced at the visible bid, subject to capacity for
+both orders while the cancellation is pending. Post-only remains enforced
+through submission. If the book moves across a simulated order during latency,
+the next planning pass can retry against the updated bid. Crossing maker intent
+never creates a taker order. The independent WVM taker still evaluates current
+fair value and consumes pending reservations under its existing policy. The
+flat BTC5 opening selector also stays post-only and keeps the 9,900-pip pair cap.
+
+The runtime cache rebuilds from successful valuations already present in
+replayed decisions. Without last-good evidence, normal cancellation applies
+until a fresh valuation is available. Account automation records use version 2
+for the new depth handling. Version 1 retains its recorded-operation recovery
+rules. Historical policy resimulation uses the matching policy version.
+
 Quantity is floored to share micros. Reservation cost products are accumulated
 before division, so sub-micro costs do not create extra capacity. Decimal prices
 use deterministic ties-to-even rounding to 0.001, while the source uses Python
