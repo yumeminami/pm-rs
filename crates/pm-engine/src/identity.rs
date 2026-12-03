@@ -88,9 +88,13 @@ impl Identity {
         Ok(result)
     }
     pub fn validate(&self) -> Result<()> {
+        self.validate_for_chain(137)
+    }
+    pub(crate) fn validate_for_chain(&self, chain_id: u64) -> Result<()> {
         self.wallet_signer.signature_len(self.signature_type)?;
         require(
-            self.protocol_version == self.positions()?.domain_version() && self.chain_id == 137,
+            self.protocol_version == self.positions()?.domain_version()
+                && self.chain_id == chain_id,
             "unsupported account protocol/chain",
         )?;
         require(
@@ -168,6 +172,10 @@ fn credential_signer() -> Result<pm_sign::EoaSigner> {
             "signing credential must be private",
         )?;
     }
+    read_signer(&mut &file)
+}
+
+pub(crate) fn read_signer(source: &mut impl Read) -> Result<pm_sign::EoaSigner> {
     // Fixed capacity prevents reallocating a secret-bearing Vec while reading.
     let mut bytes = Zeroizing::new([0u8; 69]);
     let mut used = 0usize;
@@ -178,7 +186,7 @@ fn credential_signer() -> Result<pm_sign::EoaSigner> {
         if tail.is_empty() {
             return Err(Error::Invalid("signing credential bound"));
         }
-        let read = (&file).read(tail)?;
+        let read = source.read(tail)?;
         if read == 0 {
             break;
         }

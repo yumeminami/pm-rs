@@ -28,6 +28,7 @@ mod instruments;
 mod markets;
 mod model;
 mod network;
+mod nex_cli;
 #[cfg(feature = "paired-paper")]
 mod paired;
 #[cfg(feature = "paper")]

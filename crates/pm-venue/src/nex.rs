@@ -1,5 +1,5 @@
 //! Public Nex sandbox reads using the official TLS origin. See docs/STRATEGY_PORT.md.
-use crate::{http, require, Error, Result};
+use crate::{http, require, ApiCredentials, ClobClient, Error, Exchange, Result};
 use http_body_util::Full;
 use hyper::{body::Bytes, Request};
 use pm_types::{InstrumentId, Micros, Price, BOOK_SIDE_LIMIT};
@@ -9,6 +9,7 @@ use tokio_rustls::TlsConnector;
 
 const ORIGIN: &str = "https://nex.preprod.defi.euw2.polymarket.sh";
 const PUBLIC_IP: Ipv4Addr = Ipv4Addr::new(51, 24, 102, 79);
+pub const NEX_AMOY_CHAIN_ID: u64 = 80_002;
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -119,6 +120,26 @@ pub async fn check_nex(route: NexRoute, asset_id: Option<&str>) -> Result<NexChe
     check_endpoint(&endpoint, route, asset_id).await
 }
 
+/// Fetch an order using sandbox credentials and the approved Nex route.
+/// Keep the underlying authenticated client scoped to this read.
+pub fn read_nex_order(
+    route: NexRoute,
+    credentials: ApiCredentials,
+    order_hash: [u8; 32],
+    timestamp: u64,
+) -> Result<Exchange> {
+    read_order_at(sandbox_endpoint(route)?, credentials, order_hash, timestamp)
+}
+
+fn read_order_at(
+    endpoint: http::Endpoint,
+    credentials: ApiCredentials,
+    order_hash: [u8; 32],
+    timestamp: u64,
+) -> Result<Exchange> {
+    ClobClient::from_endpoint(endpoint, credentials).get(order_hash, timestamp)
+}
+
 async fn check_endpoint(
     endpoint: &http::Endpoint,
     route: NexRoute,
@@ -215,5 +236,57 @@ mod tests {
         assert_eq!(private.connect_ip, None);
         assert!(book_summary(BOOK.as_bytes(), asset("5678").unwrap()).is_err());
         assert!(asset("1234&market=9").is_err());
+    }
+
+    #[test]
+    fn authenticated_read_hides_the_credential_owner_and_keeps_production_origin_separate() {
+        const KEY: &str = "nex-fixture-owner";
+        let auth = serde_json::json!({
+            "api_key": KEY, "api_secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "passphrase": "nex-fixture-passphrase", "address": format!("0x{}", "12".repeat(20)),
+        });
+        let auth = serde_json::to_vec(&auth).unwrap();
+        assert!(ClobClient::new(ORIGIN, ApiCredentials::from_json(&auth).unwrap()).is_err());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let endpoint = http::Endpoint::parse(&format!("http://{address}")).unwrap();
+        let hash = [0xab; 32];
+        let id = format!("0x{}", hex::encode(hash));
+        let peer = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let lines: Vec<_> = BufReader::new(&stream)
+                .lines()
+                .map_while(std::io::Result::ok)
+                .take_while(|line| !line.is_empty())
+                .collect();
+            assert_eq!(
+                lines.first(),
+                Some(&format!("GET /data/order/{id} HTTP/1.1"))
+            );
+            assert!(lines
+                .iter()
+                .any(|line| line.starts_with("poly_signature: ")));
+            let body = serde_json::json!({"id":id,"status":"LIVE","asset_id":"1234",
+                "side":"BUY","price":"0.44","original_size":"5","size_matched":"0",
+                "expiration":"1800000120","owner":KEY,"maker_address":format!("0x{}", "12".repeat(20)),
+                "order_type":"GTD"}).to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let reply = read_order_at(
+            endpoint,
+            ApiCredentials::from_json(&auth).unwrap(),
+            hash,
+            1_800_000_000,
+        )
+        .unwrap();
+        peer.join().unwrap();
+        assert_eq!(reply.status, 200);
+        assert!(reply.error.is_none());
+        assert!(!std::str::from_utf8(&reply.body).unwrap().contains(KEY));
     }
 }

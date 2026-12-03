@@ -1215,27 +1215,12 @@ impl Engine {
     }
 }
 
-fn nex_check(route: Option<&str>, asset: Option<&str>, extra: Option<&str>) -> Result<String> {
-    use pm_venue::NexRoute;
-    let route = match (route, extra) {
-        (Some("public"), None) => NexRoute::Public,
-        (Some("private-link"), None) => NexRoute::PrivateLink,
-        _ => return Err(Error::Invalid("nex-check public|private-link [ASSET_ID]")),
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    let result = runtime.block_on(pm_venue::check_nex(route, asset));
-    runtime.shutdown_background();
-    Ok(serde_json::to_string(&result?)?)
-}
-
 pub fn run(args: Vec<String>) -> Result<String> {
     let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
-    if command == "nex-check" {
-        return nex_check(args.next(), args.next(), args.next());
+    if matches!(command, "nex-check" | "nex-prepare" | "nex-order-status") {
+        return crate::nex_cli::run(command, &args.collect::<Vec<_>>());
     }
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
     let rest: Vec<_> = args.collect();

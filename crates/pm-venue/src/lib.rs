@@ -12,7 +12,7 @@ mod market_order;
 mod nex;
 mod order_wire;
 pub use market_order::MarketOrder;
-pub use nex::{check_nex, NexCheck, NexRoute};
+pub use nex::{check_nex, read_nex_order, NexCheck, NexRoute, NEX_AMOY_CHAIN_ID};
 mod orders;
 mod time;
 mod time_reader;
