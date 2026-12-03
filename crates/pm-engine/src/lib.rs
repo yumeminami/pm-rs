@@ -9,10 +9,16 @@ mod authorizations;
 #[cfg(feature = "auto-strategy")]
 mod automation;
 mod balances;
+#[cfg(feature = "paper")]
+mod binance_cli;
 #[cfg(feature = "market-stream")]
 mod book_feed;
 #[cfg(feature = "strategy")]
 mod btc5_opening_cli;
+#[cfg(feature = "paper")]
+mod calibrated_paper;
+#[cfg(feature = "paper")]
+mod calibrated_replay;
 mod clocks;
 mod control_socket;
 mod discovery;
@@ -25,6 +31,8 @@ mod history;
 mod history_store;
 mod identity;
 mod instruments;
+#[cfg(all(unix, feature = "paper"))]
+mod manager_cli;
 mod markets;
 mod model;
 mod network;
@@ -33,6 +41,8 @@ mod nex_cli;
 mod paired;
 #[cfg(feature = "paper")]
 mod paper;
+#[cfg(feature = "strategy")]
+mod paper_signals_cli;
 mod read_worker;
 #[cfg(feature = "auto-strategy")]
 mod redemption_work;

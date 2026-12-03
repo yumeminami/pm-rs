@@ -23,6 +23,9 @@ impl Endpoint {
     pub fn parse_data(origin: &str) -> Result<Self> {
         Self::parse_for(origin, "data-api.polymarket.com")
     }
+    pub fn binance() -> Result<Self> {
+        Self::parse_for("https://api.binance.com", "api.binance.com")
+    }
     fn parse_for(origin: &str, allowed: &str) -> Result<Self> {
         require(
             origin.len() <= 512 && !origin.contains('#'),
@@ -81,7 +84,7 @@ impl Drop for Driver {
         self.0.abort();
     }
 }
-async fn http<S>(socket: S, request: Request<Full<Bytes>>) -> Result<Reply>
+async fn http<S>(socket: S, request: Request<Full<Bytes>>, bound: usize) -> Result<Reply>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -96,7 +99,7 @@ where
         .await
         .map_err(|_| Error::Transport("HTTP exchange"))?;
     let status = reply.status().as_u16();
-    let body = Limited::new(reply.into_body(), crate::BODY_LIMIT)
+    let body = Limited::new(reply.into_body(), bound)
         .collect()
         .await
         .map_err(|_| Error::Transport("body bound/read"))?
@@ -115,6 +118,7 @@ async fn secure_http<S>(
     tls: &TlsConnector,
     endpoint: &Endpoint,
     request: Request<Full<Bytes>>,
+    bound: usize,
 ) -> Result<Reply>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -125,12 +129,21 @@ where
         .connect(name, socket)
         .await
         .map_err(|_| Error::Transport("TLS handshake"))?;
-    http(stream, request).await
+    http(stream, request, bound).await
 }
 pub(crate) fn fetch_path_proxy(
     endpoint: &Endpoint,
     path: &str,
     proxy: Option<&crate::stream_proxy::Proxy>,
+) -> Result<Reply> {
+    fetch_path_bounded(endpoint, path, proxy, crate::BODY_LIMIT)
+}
+
+pub(crate) fn fetch_path_bounded(
+    endpoint: &Endpoint,
+    path: &str,
+    proxy: Option<&crate::stream_proxy::Proxy>,
+    bound: usize,
 ) -> Result<Reply> {
     require(
         proxy.is_none() || endpoint.tls,
@@ -168,7 +181,7 @@ pub(crate) fn fetch_path_proxy(
                 .await
                 .map_err(|_| Error::Transport("metadata proxy deadline"))?
                 .map_err(Error::Transport)?;
-                return secure_http(socket, &tls, endpoint, request).await;
+                return secure_http(socket, &tls, endpoint, request, bound).await;
             }
             let socket = tokio::time::timeout(
                 Duration::from_secs(2),
@@ -178,9 +191,9 @@ pub(crate) fn fetch_path_proxy(
             .map_err(|_| Error::Transport("metadata connect deadline"))?
             .map_err(|_| Error::Transport("metadata connect"))?;
             if endpoint.tls {
-                secure_http(socket, &tls, endpoint, request).await
+                secure_http(socket, &tls, endpoint, request, bound).await
             } else {
-                http(socket, request).await
+                http(socket, request, bound).await
             }
         })
         .await
