@@ -1,5 +1,6 @@
 //! Price selection for a new, flat BTC5 Dual MM round.
 use super::{Book, Error, Result, SCALE};
+use crate::strategy::{add, mul, sub};
 use core::cmp::Reverse;
 
 const PIP_PPT: i128 = 100_000_000;
@@ -24,9 +25,9 @@ pub fn btc5_opening_prices(
     if !(1..10_000).contains(&tick_pips) || !(0..=SCALE).contains(&fair_up) {
         return Err(Error::Range);
     }
-    let tick = i128::from(tick_pips) * PIP_PPT;
-    let [up_cap, down_cap] =
-        [fair_up, SCALE - fair_up].map(|fair| fair + tick + FLOAT_TOLERANCE_PPT);
+    let allowance = add(mul(i128::from(tick_pips), PIP_PPT)?, FLOAT_TOLERANCE_PPT)?;
+    let up_cap = add(fair_up, allowance)?;
+    let down_cap = add(sub(SCALE, fair_up)?, allowance)?;
     let up_prices = maker_choices(up, tick_pips, now_ms, up_cap);
     let down_prices = maker_choices(down, tick_pips, now_ms, down_cap);
     let selected = up_prices
@@ -38,8 +39,8 @@ pub fn btc5_opening_prices(
                 .flatten()
                 .map(move |down| (up, down))
         })
-        .filter(|(up, down)| up + down <= 9_900)
-        .max_by_key(|&(up, down)| (up + down, Reverse(up.max(down)), up));
+        .filter(|(up, down)| up.saturating_add(*down) <= 9_900)
+        .max_by_key(|&(up, down)| (up.saturating_add(down), Reverse(up.max(down)), up));
     Ok(selected.map(|(up_pips, down_pips)| OpeningPrices { up_pips, down_pips }))
 }
 
@@ -48,17 +49,21 @@ fn maker_choices(book: Book, tick: u32, now_ms: u64, cap: i128) -> [Option<u32>;
     let Some((bid, ask)) = book.bid_pips.zip(book.ask_pips).filter(|_| usable) else {
         return [None, None];
     };
-    let top = bid.min(ask.saturating_sub(tick)) / tick * tick;
+    let Some(ticks) = bid.min(ask.saturating_sub(tick)).checked_div(tick) else {
+        return [None, None];
+    };
+    let top = ticks.saturating_mul(tick);
     [top, top.saturating_sub(tick)].map(|price| {
         ((501..9500).contains(&price)
             && price < ask
-            && bid - price < 2 * tick
-            && i128::from(price) * PIP_PPT <= cap)
+            && bid.saturating_sub(price) < tick.saturating_mul(2)
+            && i128::from(price).saturating_mul(PIP_PPT) <= cap)
             .then_some(price)
     })
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_macros, reason = "Unit test assertions")]
 mod tests {
     use super::*;
 

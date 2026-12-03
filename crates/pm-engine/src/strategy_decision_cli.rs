@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 #[derive(Clone, Copy, Deserialize)]
-enum Outcome {
+pub(super) enum Outcome {
     Up,
     Down,
 }
@@ -53,11 +53,21 @@ struct Portfolio {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Limits {
+pub(super) struct Limits {
     market_net_micros: i64,
     market_cost_micros: i64,
     total_net_micros: i64,
     total_cost_micros: i64,
+}
+impl From<Limits> for s::Limits {
+    fn from(value: Limits) -> Self {
+        Self {
+            market_net_micros: value.market_net_micros,
+            market_cost_micros: value.market_cost_micros,
+            total_net_micros: value.total_net_micros,
+            total_cost_micros: value.total_cost_micros,
+        }
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -162,12 +172,7 @@ fn evaluate(c: Case) -> s::Result<Value> {
         ask_size_micros: c.book.ask_size_micros,
         depth_at_ms: c.book.depth_at_ms,
     };
-    let limits = s::Limits {
-        market_net_micros: c.limits.market_net_micros,
-        market_cost_micros: c.limits.market_cost_micros,
-        total_net_micros: c.limits.total_net_micros,
-        total_cost_micros: c.limits.total_cost_micros,
-    };
+    let limits = c.limits.into();
     match c.request {
         Request::Maker {
             delta_ppt,
