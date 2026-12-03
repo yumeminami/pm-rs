@@ -11,6 +11,8 @@ mod automation;
 mod balances;
 #[cfg(feature = "market-stream")]
 mod book_feed;
+#[cfg(feature = "strategy")]
+mod btc5_opening_cli;
 mod clocks;
 mod control_socket;
 mod discovery;

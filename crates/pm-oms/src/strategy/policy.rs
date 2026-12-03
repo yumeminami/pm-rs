@@ -1,9 +1,11 @@
 //! One-leg source decisions. Call Up then apply its result before evaluating Down.
 //! Proposals do not own funds or prove fills; see docs/STRATEGY_PORT.md.
 mod maker;
+mod paired_opening;
 mod taker;
 use super::{sub, Error, Outcome, Result, SCALE};
 pub use maker::{maker, MakerDecision, MakerParams, MakerQuote};
+pub use paired_opening::{btc5_opening_prices, OpeningPrices};
 pub use taker::{taker, PendingTake, TakeProposal, TakerDecision, TakerParams};
 pub const LATENCY_MS: u64 = 250;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
