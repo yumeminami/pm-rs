@@ -153,14 +153,11 @@ impl Account {
                 "automation cycle starts paused",
             )?;
             require(
-                state
-                    .config
-                    .markets
-                    .iter()
-                    .all(|m| policy.symbols.contains(&m.symbol))
-                    && self
-                        .instrument_ids()
-                        .all(|id| self.instrument(id).is_ok_and(|a| a.market.is_none())),
+                state.config.markets.iter().all(|m| {
+                    policy.symbols.contains(&m.symbol) && policy.allows_market_start(m.start_s)
+                }) && self
+                    .instrument_ids()
+                    .all(|id| self.instrument(id).is_ok_and(|a| a.market.is_none())),
                 "automation cycle source ownership",
             )?;
             if let Some(old) = &state.cycle {
@@ -275,6 +272,29 @@ impl Account {
         };
         let data =
             pm_feeds::discover_market(reply.body.as_bytes(), &cycle.policy.gamma_origin, slug)?;
+        if let Some(trial) = &cycle.policy.dual_mm_btc5 {
+            let raw: serde_json::Value = serde_json::from_str(&reply.body)?;
+            let fee = raw
+                .get("feeSchedule")
+                .ok_or(Error::Invalid("BTC5 fee schedule missing"))?;
+            let rate = |key: &str| -> Option<i64> {
+                let n = fee.get(key)?;
+                let decimal = n.as_number()?.to_string();
+                pm_types::Micros::from_decimal_str(&decimal)
+                    .ok()
+                    .map(pm_types::Micros::micros)
+            };
+            require(
+                raw.get("feesEnabled").and_then(serde_json::Value::as_bool) == Some(true)
+                    && fee.get("exponent").and_then(serde_json::Value::as_u64) == Some(1)
+                    && fee.get("takerOnly").and_then(serde_json::Value::as_bool) == Some(true)
+                    && fee
+                        .get("makerRate")
+                        .is_none_or(|_| rate("makerRate") == Some(0))
+                    && rate("rate") == Some(i64::from(trial.fee_rate_ppm)),
+                "BTC5 verified fee schedule differs",
+            )?;
+        }
         require(
             data.route == self.market_route()?,
             "automation discovery settlement route",

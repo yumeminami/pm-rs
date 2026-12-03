@@ -7,6 +7,7 @@ pub enum Kind {
     Maker,
     WaitingTake,
     Fok,
+    ShareHedge,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

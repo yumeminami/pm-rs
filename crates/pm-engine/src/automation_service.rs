@@ -13,14 +13,18 @@ use crate::{
         stream_credentials::credentials,
     },
 };
-use pm_feeds::{MarketStream, ReferenceConfig, ReferenceStream, StreamConfig};
+use pm_feeds::{MarketStream, ReferenceConfig, ReferenceStream, ReferenceSymbol, StreamConfig};
 use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
 };
 
+#[path = "automation_binance.rs"]
+mod binance;
 #[path = "automation_bootstrap.rs"]
 mod bootstrap;
+#[path = "automation_pair_post.rs"]
+mod pair_post;
 pub(super) use bootstrap::initialize;
 
 #[derive(Deserialize)]
@@ -33,19 +37,20 @@ struct Market {
 #[serde(deny_unknown_fields)]
 pub(super) struct Config {
     version: u8,
-    reference: ReferenceConfig,
-    credentials_file: String,
+    reference: Option<ReferenceConfig>,
+    credentials_file: Option<String>,
     markets: Vec<Market>,
     #[serde(default)]
     cycle: Option<crate::strategy_runtime::cycle_source::CycleConfig>,
 }
 pub(super) struct Feed {
-    reference: ReferenceStream,
+    reference: ReferenceFeed,
     books: Vec<MarketStream>,
     clock: Clock,
     resets: Vec<Option<u64>>,
     recovery: BTreeSet<u64>,
     last_dispatch: Instant,
+    last_pair_timing: Option<pair_post::PairTiming>,
     dispatch_reason: &'static str,
     cycle: Option<CycleFeed>,
 }
@@ -56,6 +61,71 @@ struct CycleFeed {
     last_clock: Instant,
     cursor: usize,
     resolution_cursor: usize,
+}
+enum ReferenceFeed {
+    Chainlink(ReferenceStream),
+    Binance(binance::Reader),
+}
+impl Config {
+    fn reference_identity(&self) -> Result<([u8; 32], Vec<ReferenceSymbol>)> {
+        if self
+            .cycle
+            .as_ref()
+            .is_some_and(|c| c.dual_mm_btc5.is_some())
+        {
+            require(
+                self.reference.is_none() && self.credentials_file.is_none(),
+                "BTC5 requires the Binance reference",
+            )?;
+            return Ok((
+                crate::strategy_runtime::source_binding::binance_btc_provider(),
+                vec![ReferenceSymbol::Btc],
+            ));
+        }
+        let reference = self
+            .reference
+            .as_ref()
+            .ok_or(Error::Invalid("automation reference configuration"))?;
+        require(
+            self.credentials_file
+                .as_ref()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 4096),
+            "automation reference credentials path",
+        )?;
+        Ok((reference.binding()?, reference.symbols.clone()))
+    }
+}
+impl ReferenceFeed {
+    fn observed(&self, now: u64) -> Result<Link> {
+        Ok(match self {
+            Self::Chainlink(reader) => {
+                let s = reader.status()?;
+                Link {
+                    generation: s.generation,
+                    online: s.online,
+                    fault: s.fault.map(str::to_owned),
+                }
+            }
+            Self::Binance(reader) => reader.link(now),
+        })
+    }
+    fn take(&self) -> Result<Option<StreamInput>> {
+        match self {
+            Self::Chainlink(reader) => reader
+                .take()?
+                .map(|d| {
+                    Ok(StreamInput::Reference {
+                        generation: d.generation,
+                        sequence: d.sequence,
+                        received_ns: d.received_ns,
+                        age_ms: millis(d.received.elapsed())?,
+                        fact: d.fact,
+                    })
+                })
+                .transpose(),
+            Self::Binance(reader) => reader.take(),
+        }
+    }
 }
 fn sources(account: &Account) -> Result<&Sources> {
     account
@@ -68,6 +138,11 @@ fn millis(duration: Duration) -> Result<u64> {
     u64::try_from(duration.as_millis()).map_err(|_| Error::Invalid("automation duration"))
 }
 impl Feed {
+    pub(super) fn btc5_low_latency(&self) -> bool {
+        self.cycle
+            .as_ref()
+            .is_some_and(|c| c.config.dual_mm_btc5.is_some())
+    }
     pub(super) fn new(engine: &mut Engine, config: Config, base: &Path, uid: u32) -> Result<Self> {
         require(
             config.version == 1
@@ -76,11 +151,10 @@ impl Feed {
                 } else {
                     !config.markets.is_empty()
                 })
-                && config.markets.len() <= 8
-                && !config.credentials_file.is_empty()
-                && config.credentials_file.len() <= 4096,
+                && config.markets.len() <= 8,
             "automation stream configuration",
         )?;
+        let (reference_provider, symbols) = config.reference_identity()?;
         let clock = Clock::new(0)?;
         require(
             config.cycle.is_some()
@@ -92,7 +166,7 @@ impl Feed {
             "automation cycle sources required",
         )?;
         let cycle = if let Some(c) = config.cycle {
-            let policy = c.policy(&config.reference)?;
+            let policy = c.policy_for_symbols(&symbols)?;
             engine.automation_event(
                 clock.now()?,
                 Source::Cycle {
@@ -123,8 +197,8 @@ impl Feed {
             .ok_or(Error::Invalid("automation enrollment"))?;
         let mut bindings = Bindings {
             version: 1,
-            reference_provider: config.reference.binding()?,
-            symbols: config.reference.symbols.clone(),
+            reference_provider,
+            symbols,
             books: Vec::new(),
         };
         let mut readers = Vec::new();
@@ -151,7 +225,6 @@ impl Feed {
             bindings.books = state.cycle_books()?;
         }
         bindings.check_mode(&state.config, cycle.is_some())?;
-        let secrets = credentials(&base.join(config.credentials_file), uid)?;
         let session = engine
             .account
             .runtime
@@ -164,7 +237,14 @@ impl Feed {
                 source: Box::new(StreamInput::Start { session, bindings }),
             },
         )?;
-        let reference = ReferenceStream::start(&config.reference, secrets)?;
+        let reference = match (config.reference, config.credentials_file) {
+            (Some(reference), Some(file)) => ReferenceFeed::Chainlink(ReferenceStream::start(
+                &reference,
+                credentials(&base.join(file), uid)?,
+            )?),
+            (None, None) => ReferenceFeed::Binance(binance::Reader::start()?),
+            _ => return Err(Error::Invalid("automation reference configuration")),
+        };
         let books = readers
             .into_iter()
             .map(|(c, t)| MarketStream::start(&c, t))
@@ -187,6 +267,7 @@ impl Feed {
             clock,
             recovery,
             last_dispatch: Instant::now(),
+            last_pair_timing: None,
             dispatch_reason: "startup-paused",
             cycle,
         })
@@ -302,12 +383,7 @@ impl Feed {
         Ok(true)
     }
     fn observed(&self) -> Result<Vec<Link>> {
-        let s = self.reference.status()?;
-        let mut links = vec![Link {
-            generation: s.generation,
-            online: s.online,
-            fault: s.fault.map(str::to_owned),
-        }];
+        let mut links = vec![self.reference.observed(self.clock.now()?)?];
         for reader in &self.books {
             let s = reader.status()?;
             links.push(Link {
@@ -343,32 +419,73 @@ impl Feed {
     pub(super) fn advance(&mut self, engine: &mut Engine) -> Result<bool> {
         let cycle_changed = self.advance_cycle(engine)?;
         let mut changed = self.links(engine)? || cycle_changed;
-        if let Some(delivery) = self.reference.take()? {
-            self.links(engine)?;
-            self.record(
-                engine,
-                StreamInput::Reference {
-                    generation: delivery.generation,
-                    sequence: delivery.sequence,
-                    received_ns: delivery.received_ns,
-                    age_ms: millis(delivery.received.elapsed())?,
-                    fact: delivery.fact,
-                },
-            )?;
-            changed = true;
-        }
-        for (index, reader) in self.books.iter().enumerate() {
-            if let Some(delivery) = reader.take()? {
+        if self.btc5_low_latency() {
+            let mut frames: Vec<_> = self.reference.take()?.into_iter().collect();
+            let mut book_bytes: usize = 0;
+            // Drain already-queued frames fairly across outcomes. This does not
+            // wait for another event or skip intermediate book updates.
+            for _ in 0..2 {
+                for (index, reader) in self.books.iter().enumerate() {
+                    if let Some(delivery) = reader.take()? {
+                        let size = match &delivery.event {
+                            pm_feeds::StreamEvent::Frame { text, .. } => text.len(),
+                            _ => 0,
+                        };
+                        let input = StreamInput::Market {
+                            source: index.saturating_add(1),
+                            age_ms: millis(delivery.received.elapsed())?,
+                            event: delivery.event,
+                        };
+                        // Bound the journal record even if all text bytes need
+                        // JSON escaping. A large snapshot retains its own record.
+                        const BATCH_BOOK_BYTES: usize = 96 * 1024;
+                        if book_bytes.saturating_add(size) > BATCH_BOOK_BYTES && !frames.is_empty()
+                        {
+                            self.links(engine)?;
+                            engine.automation_event(
+                                self.clock.now()?,
+                                Source::Btc5Frames {
+                                    frames: std::mem::take(&mut frames),
+                                },
+                            )?;
+                            book_bytes = 0;
+                            changed = true;
+                        }
+                        if size > BATCH_BOOK_BYTES {
+                            self.links(engine)?;
+                            self.record(engine, input)?;
+                            changed = true;
+                        } else {
+                            frames.push(input);
+                            book_bytes = book_bytes.saturating_add(size);
+                        }
+                    }
+                }
+            }
+            if !frames.is_empty() {
                 self.links(engine)?;
-                self.record(
-                    engine,
-                    StreamInput::Market {
-                        source: index.saturating_add(1),
-                        age_ms: millis(delivery.received.elapsed())?,
-                        event: delivery.event,
-                    },
-                )?;
+                engine.automation_event(self.clock.now()?, Source::Btc5Frames { frames })?;
                 changed = true;
+            }
+        } else {
+            if let Some(input) = self.reference.take()? {
+                self.links(engine)?;
+                self.record(engine, input)?;
+                changed = true;
+            }
+            for (index, reader) in self.books.iter().enumerate() {
+                if let Some(delivery) = reader.take()? {
+                    self.links(engine)?;
+                    self.record(
+                        engine,
+                        StreamInput::Market {
+                            source: index.saturating_add(1),
+                            age_ms: millis(delivery.received.elapsed())?,
+                            event: delivery.event,
+                        },
+                    )?;
+                    changed = true;
+                }
             }
         }
         self.links(engine)?;
@@ -385,7 +502,9 @@ impl Feed {
             };
             if link.online && fenced && *reset != Some(link.generation) {
                 if index == 0 {
-                    self.reference.resnapshot(link.generation)?;
+                    if let ReferenceFeed::Chainlink(reader) = &self.reference {
+                        reader.resnapshot(link.generation)?;
+                    }
                 } else {
                     self.books
                         .get(index.saturating_sub(1))
@@ -402,8 +521,11 @@ impl Feed {
         engine: &mut Engine,
         route: Transport<'_>,
         maintenance_fresh: bool,
+        input_event: bool,
     ) -> Result<()> {
-        if self.last_dispatch.elapsed() < Duration::from_millis(100) {
+        if self.last_dispatch.elapsed() < Duration::from_millis(100)
+            && !(input_event && self.btc5_low_latency())
+        {
             return Ok(());
         }
         self.last_dispatch = Instant::now();
@@ -414,7 +536,9 @@ impl Feed {
         engine.tick_balances()?;
         engine.tick_authorizations()?;
         engine.release_automation_cost(self.clock.now()?)?;
-        engine.automation_event(self.clock.now()?, Source::Clock)?;
+        if !(input_event && self.btc5_low_latency()) {
+            engine.automation_event(self.clock.now()?, Source::Clock)?;
+        }
         if engine
             .account
             .runtime
@@ -441,7 +565,7 @@ impl Feed {
             self.dispatch_reason = "maintenance-scan-stale";
             return Ok(());
         }
-        if route.placement_gate().is_err() {
+        if engine.automatic_placement_route(route).is_err() {
             self.dispatch_reason = "production-placement-held";
             return Ok(());
         }
@@ -482,7 +606,18 @@ impl Feed {
                 "automation live links held",
             )
         };
-        match engine.place_guarded(route, input, true, None, &gate) {
+        let result = if engine.account.is_btc5_pair_leg(id) {
+            let Some(pair) = engine.account.btc5_pair_inputs(id)? else {
+                self.dispatch_reason = "waiting-for-both-paired-orders";
+                return Ok(());
+            };
+            engine.place_btc5_pair(route, pair, &gate).map(|timing| {
+                self.last_pair_timing = Some(timing);
+            })
+        } else {
+            engine.place_guarded(route, input, true, None, &gate)
+        };
+        match result {
             Ok(()) => self.dispatch_reason = "placement-dispatched",
             // These checks precede every Prepared append. Everything else stops;
             // a journal/invariant error must never be treated as transient readiness.
@@ -490,6 +625,9 @@ impl Feed {
                 "automation live links held"
                 | "automation dispatch held"
                 | "automation dispatch stale book"
+                | "BTC5 hedge changed before dispatch"
+                | "BTC5 Maker crosses current book"
+                | "BTC5 pilot placement held"
                 | "automation cycle metadata held"
                 | "automation cycle clock held"
                 | "automation cycle order held",
@@ -504,7 +642,7 @@ impl Feed {
         Ok(
             serde_json::json!({"enabled":true,"strategy_driven":true,"current_links":self.observed()?,
             "recorded_sources":sources(account)?.view()?,"startup_queries_remaining":self.recovery.len(),
-            "dispatch_reason":self.dispatch_reason,"local_clock":self.clock.view(),
+            "dispatch_reason":self.dispatch_reason,"local_clock":self.clock.view(),"last_pair_timing":self.last_pair_timing,
             "cycle":account.automation.as_ref().and_then(|s| s.cycle.as_ref()),
             "production_qualified":false}),
         )

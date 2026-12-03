@@ -113,6 +113,8 @@ fn init(home: &Home) -> Owner {
         quote_delay_s: 0,
         quote_cutoff_s: 0,
         settlement_delay_ms: 1000,
+        btc5_trial_start_s: None,
+        dual_mm_btc5: None,
     };
     apply(&mut owner, 1_200_000, Input::CycleStart { policy });
     owner

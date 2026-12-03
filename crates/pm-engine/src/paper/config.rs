@@ -123,6 +123,7 @@ impl OrderInput {
         pm_types::price_on_market_tick(price, tick)?;
         let kind = match self.kind.as_str() {
             "GTD" => OrderType::Gtd,
+            "GTC" => OrderType::Gtc,
             "FAK" => OrderType::Fak,
             "FOK" => OrderType::Fok,
             _ => return Err(Error::Invalid("paper kind")),
@@ -152,6 +153,6 @@ impl OrderInput {
             _ => return Err(Error::Invalid("paper exactly one amount")),
         };
         pm_oms::Submission::new(intent, self.post_only)
-            .map_err(|_| Error::Invalid("paper post-only GTD"))
+            .map_err(|_| Error::Invalid("paper post-only requires GTC or GTD"))
     }
 }

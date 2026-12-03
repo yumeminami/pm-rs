@@ -154,6 +154,12 @@ pub enum OrderType {
     Gtd,
     Fak,
     Fok,
+    Gtc,
+}
+impl OrderType {
+    pub const fn can_rest(self) -> bool {
+        matches!(self, Self::Gtc | Self::Gtd)
+    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct Intent {
@@ -208,7 +214,7 @@ impl Intent {
         budget: BuyBudget,
         order_type: OrderType,
     ) -> Result<Self, TypesError> {
-        if order_type == OrderType::Gtd {
+        if order_type.can_rest() {
             return Err(TypesError::BadExpiration);
         }
         Ok(Self {

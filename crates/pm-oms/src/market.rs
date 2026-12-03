@@ -19,7 +19,7 @@ pub enum MarketRejection {
 pub const fn send_lead_ns(kind: OrderType) -> u64 {
     match kind {
         OrderType::Gtd => 125_000_000_000,
-        OrderType::Fak | OrderType::Fok => 5_000_000_000,
+        OrderType::Gtc | OrderType::Fak | OrderType::Fok => 5_000_000_000,
     }
 }
 pub fn check_market_window(
@@ -71,7 +71,7 @@ pub fn check_market_terms(
                 .and_then(|n| n.checked_add(60))
                 .ok_or(MarketRejection::Expiration)?
         }
-        OrderType::Fak | OrderType::Fok => 0,
+        OrderType::Gtc | OrderType::Fak | OrderType::Fok => 0,
     };
     if expiration.seconds() != expected {
         return Err(MarketRejection::Expiration);

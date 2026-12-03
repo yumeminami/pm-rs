@@ -685,6 +685,7 @@ dependencies = [
  "pm-journal",
  "pm-ledger",
  "pm-oms",
+ "pm-risk",
  "pm-sign",
  "pm-types",
  "serde",

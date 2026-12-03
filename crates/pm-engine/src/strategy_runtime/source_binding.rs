@@ -26,6 +26,9 @@ pub fn symbol(s: ReferenceSymbol) -> Symbol {
         ReferenceSymbol::Eth => Symbol::Eth,
     }
 }
+pub(crate) fn binance_btc_provider() -> [u8; 32] {
+    pm_codec::sha256(b"binance-btcusdt-spot-closed-1s-v1")
+}
 impl Bindings {
     pub fn check_mode(&self, config: &Config, cycle: bool) -> Result<()> {
         require(

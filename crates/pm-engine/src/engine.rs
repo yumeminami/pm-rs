@@ -72,6 +72,8 @@ struct Control {
 struct Engine {
     #[cfg(feature = "auto-strategy")]
     history: crate::history::Cache,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    btc5_pilot: Option<btc5_pilot::Pilot>,
     service_active: bool,
     stop: pm_journal::StopFence,
     directory: PathBuf,
@@ -132,6 +134,12 @@ fn append<T: Serialize>(writer: &mut Writer, kind: u16, value: &T) -> Result<u64
 fn commit(writer: &mut Writer) -> Result<pm_journal::Committed> {
     writer.commit()?.ok_or(Error::Invalid("empty money commit"))
 }
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "btc5_pilot.rs"]
+mod btc5_pilot;
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "btc5_pilot_start.rs"]
+mod btc5_pilot_start;
 fn apply_control(account: &mut Account, command: &Control) -> Result<()> {
     require(!command.reason.trim().is_empty(), "missing control reason")?;
     let order = account
@@ -221,6 +229,8 @@ impl Engine {
         Ok(Self {
             #[cfg(feature = "auto-strategy")]
             history: crate::history::Cache::new(dir),
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            btc5_pilot: None,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -466,6 +476,8 @@ impl Engine {
         let mut engine = Self {
             #[cfg(feature = "auto-strategy")]
             history,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            btc5_pilot: None,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -825,6 +837,10 @@ impl Engine {
                 "managed strategy owns new placements",
             )?;
             if _automatic {
+                require(
+                    !self.account.is_btc5_pair_leg(input.id),
+                    "BTC5 opening requires paired dispatch",
+                )?;
                 self.automation_send_gate(&input)?;
             }
         }
@@ -844,6 +860,13 @@ impl Engine {
         self.tick_balances()?;
         self.tick_authorizations()?;
         if test.is_none() {
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            if _automatic {
+                self.automatic_placement_route(transport)?;
+            } else {
+                transport.placement_gate()?;
+            }
+            #[cfg(not(all(unix, feature = "auto-strategy")))]
             transport.placement_gate()?;
         }
         self.refresh_clock(false)?;
@@ -896,6 +919,8 @@ impl Engine {
         #[cfg(feature = "auto-strategy")]
         if _automatic {
             self.automation_send_gate(&input)?;
+            #[cfg(unix)]
+            self.automatic_placement_route(transport)?;
         }
         live_gate()?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
@@ -1251,9 +1276,17 @@ pub fn run(args: Vec<String>) -> Result<String> {
     }
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
     let rest: Vec<_> = args.collect();
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if let ("btc5-pilot-prepare", []) = (command, rest.as_slice()) {
+        return btc5_pilot_start::prepare(dir);
+    }
     #[cfg(all(unix, feature = "paper"))]
     if command == "paper-manager-input" {
         return crate::manager_cli::run(dir, &rest);
+    }
+    #[cfg(all(unix, feature = "paper"))]
+    if command == "btc5-pair-audit" {
+        return crate::btc5_pair_audit::run(dir, &rest);
     }
     #[cfg(feature = "paper")]
     if command == "paper-maker-draw" {
@@ -1387,7 +1420,17 @@ pub fn run(args: Vec<String>) -> Result<String> {
         return automation_commands::run(&mut engine, command, &rest);
     }
     match (command, rest.as_slice()) {
-        ("serve", [config]) => return service::serve(engine, Path::new(config)),
+        ("serve", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::Standard)
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("serve-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::Pilot)
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("check-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::PilotCheck)
+        }
         ("info", []) => {}
         ("journal-info" | "journal-rotate", []) => {
             if command == "journal-rotate" {

@@ -110,3 +110,34 @@ R12: this integration exceeds 400 net lines because persisted source validation,
 the running owner, source/Prepared race checks and independent protocol fixtures
 must be reviewed together. Shared binding/credential code was moved without
 changing paper schemas; strategy math, signing and receipt rules are unchanged.
+### Bounded BTC5 Dual MM candidate
+
+Set `cycle.btc5_trial_start_s` to a five-minute boundary and provide
+`cycle.dual_mm_btc5` with `window_loss_micros`, `cumulative_loss_micros`,
+`take_profit_micros`, and the expected `fee_rate_ppm`. Omit `reference` and
+`credentials_file` in the strategy feed configuration to use the native Binance
+BTCUSDT closed one-second history. CLOB credentials are still supplied through
+the existing authenticated account configuration. A missing or different public
+market fee schedule holds admission. Omit `defensive_loss_micros` for
+profit-only completion. An explicit bound permits a separate loss-reducing
+hedge, which does not count as locked profit.
+
+The owner consumes already queued book updates together, with the original
+per-feed ordering and no batching timer. Opening prices use two fresh books
+and the Binance reference. Both Maker legs reserve shared risk together and
+reach the CLOB in one `/orders` request, using two signed orders and one
+durable preparation commit. Each leg retains its own order hash, liability,
+and response. An unknown result keeps that leg funded for lookup by hash.
+The two orders can fill separately. [Polymarket batch submission](https://docs.polymarket.com/api-reference/trade/post-multiple-orders)
+
+A share-sized hedge waits for the prior working orders to drain and for the
+required fill evidence. It uses the fee-inclusive bound and cannot exceed the
+confirmed share deficit. Any GTC remainder enters the cancel and reconciliation
+path before another order may use its reserve. The candidate still uses the
+existing placement gate in the generic service. The dedicated
+`serve-btc5-pilot` entry admits one frozen 12-window production run after the
+account, clock, exposure, and CLOB heartbeat checks pass. The
+`check-btc5-pilot` entry runs the read-only startup checks. A true local clock
+fault stops new orders and starts cancellation and reconciliation. Loopback
+validation covers the decision, signing, and batch response handling.
+Production response time and fill performance require real-window evidence.

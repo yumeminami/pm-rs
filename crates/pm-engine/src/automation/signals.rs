@@ -49,6 +49,9 @@ pub enum Input {
     Stream {
         source: Box<super::streams::Input>,
     },
+    Btc5Frames {
+        frames: Vec<super::streams::Input>,
+    },
     Reference {
         symbol: Symbol,
         twap: bool,
@@ -76,6 +79,8 @@ pub(super) struct Reference {
 #[derive(Clone, Default, Serialize)]
 pub(super) struct Book {
     pub at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub received_ms: Option<u64>,
     pub bids: Vec<(u32, i64)>,
     pub asks: Vec<(u32, i64)>,
 }
@@ -259,6 +264,8 @@ impl State {
                     b.at.is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
                         && !b.bids.is_empty()
                         && !b.asks.is_empty()
+                        && b.received_ms
+                            .is_none_or(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
                 })
             })
     }
@@ -383,6 +390,26 @@ impl Account {
                 }
             }
             Input::Stream { source } => state.ingest_stream(source)?,
+            Input::Btc5Frames { frames } => {
+                require(
+                    state
+                        .cycle
+                        .as_ref()
+                        .is_some_and(|c| c.policy.dual_mm_btc5.is_some())
+                        && (1..=33).contains(&frames.len())
+                        && frames.iter().all(|frame| {
+                            matches!(
+                                frame,
+                                super::streams::Input::BinanceBtc { .. }
+                                    | super::streams::Input::Market { .. }
+                            )
+                        }),
+                    "BTC5 feed batch contents",
+                )?;
+                for frame in frames {
+                    state.ingest_stream(frame)?;
+                }
+            }
             Input::Reference {
                 symbol,
                 twap,

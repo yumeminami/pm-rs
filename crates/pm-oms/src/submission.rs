@@ -5,12 +5,12 @@ use pm_types::{Intent, OrderType};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SubmissionError {
-    PostOnlyRequiresGtd,
+    PostOnlyRequiresRestingOrder,
 }
 
 pub fn check_order_options(kind: OrderType, post_only: bool) -> Result<(), SubmissionError> {
-    if post_only && kind != OrderType::Gtd {
-        return Err(SubmissionError::PostOnlyRequiresGtd);
+    if post_only && !kind.can_rest() {
+        return Err(SubmissionError::PostOnlyRequiresRestingOrder);
     }
     Ok(())
 }

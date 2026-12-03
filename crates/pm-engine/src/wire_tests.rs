@@ -5,6 +5,10 @@ use crate::model::{Account, Opening};
 use serde_json::{json, Value};
 
 fn fixture(version: u8) -> (Account, Value) {
+    fixture_for(version, "GTD", 2_000_000_000)
+}
+
+fn fixture_for(version: u8, kind: &str, expiration: u64) -> (Account, Value) {
     let input = Input {
         post_only: false,
         buy_budget: None,
@@ -13,8 +17,8 @@ fn fixture(version: u8) -> (Account, Value) {
         side: "BUY".into(),
         price: "0.44".into(),
         size: "5".into(),
-        order_type: "GTD".into(),
-        expiration: 2000000000,
+        order_type: kind.into(),
+        expiration,
         salt: 1,
         timestamp_ms: 1700000000000,
         cash_fee_cap: 0,
@@ -32,8 +36,18 @@ fn fixture(version: u8) -> (Account, Value) {
     })
     .unwrap();
     account.prepared(input, hash).unwrap();
-    let base = json!({"id":format!("0x{}",hex::encode(hash)),"status":"LIVE","asset_id":"1234","side":"BUY","price":"0.44","original_size":"5","size_matched":"0","expiration":"2000000000","owner":OWNER,"maker_address":format!("0x{}",hex::encode(signer().unwrap().address().unwrap())),"order_type":"GTD"});
+    let base = json!({"id":format!("0x{}",hex::encode(hash)),"status":"LIVE","asset_id":"1234","side":"BUY","price":"0.44","original_size":"5","size_matched":"0","expiration":expiration.to_string(),"owner":OWNER,"maker_address":format!("0x{}",hex::encode(signer().unwrap().address().unwrap())),"order_type":kind});
     (account, base)
+}
+
+#[test]
+fn share_limit_gtc_snapshot_cannot_increase_the_working_quantity() {
+    let (account, mut body) = fixture_for(2, "GTC", 0);
+    body["size_matched"] = json!("3.5");
+    assert_eq!(classify_body(&account, &body).matched, 3_500_000);
+    body["size_matched"] = json!("5.000001");
+    assert!(classify_body(&account, &body).alarm);
+    assert_eq!(account.available().unwrap(), (7_800_000, 0));
 }
 fn classify_body(account: &Account, body: &Value) -> Observation {
     classify(

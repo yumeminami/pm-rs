@@ -28,6 +28,7 @@ pub(crate) fn hash(value: &str) -> Result<String> {
 fn order_type(value: &str) -> Result<OrderType> {
     match value {
         "GTD" => Ok(OrderType::Gtd),
+        "GTC" => Ok(OrderType::Gtc),
         "FOK" => Ok(OrderType::Fok),
         "FAK" => Ok(OrderType::Fak),
         _ => Err(Error::Field("order type")),
@@ -76,7 +77,7 @@ pub(crate) fn verify(
         "outbound routing",
     )?;
     pm_oms::check_order_options(receipt.order_type(), e.post_only)
-        .map_err(|_| Error::Field("outbound post-only requires GTD"))?;
+        .map_err(|_| Error::Field("outbound post-only requires GTC or GTD"))?;
     let s = e.order;
     let o = pm_sign::Order {
         salt: pm_sign::word(&s.salt.to_be_bytes()).map_err(|_| Error::Field("salt"))?,
@@ -144,6 +145,21 @@ struct Post {
     #[serde(rename = "orderID")]
     order_id: Option<String>,
     status: String,
+}
+pub(crate) fn batch_hash(bytes: &[u8]) -> Result<Option<String>> {
+    #[derive(Deserialize)]
+    struct Identity {
+        #[serde(rename = "orderID")]
+        order_id: Option<String>,
+    }
+    let result: Identity =
+        serde_json::from_slice(bytes).map_err(|_| Error::Field("POST batch identity"))?;
+    result
+        .order_id
+        .as_deref()
+        .filter(|v| !v.is_empty())
+        .map(hash)
+        .transpose()
 }
 #[derive(Deserialize, Serialize)]
 struct Open {

@@ -76,12 +76,12 @@ fn incompatible_post_only_orders_fail_before_any_matcher_mutation() {
             let before = m.clone();
             assert_eq!(
                 Submission::new(intent, true),
-                Err(SubmissionError::PostOnlyRequiresGtd)
+                Err(SubmissionError::PostOnlyRequiresRestingOrder)
             );
             assert_eq!(
                 m.submit(intent, true),
                 Err(Error::InvalidSubmission(
-                    SubmissionError::PostOnlyRequiresGtd
+                    SubmissionError::PostOnlyRequiresRestingOrder
                 ))
             );
             assert_eq!(m, before);
@@ -140,6 +140,28 @@ fn buy_budget_spends_cash_and_does_not_stop_at_signed_minimum_shares() {
     assert_eq!(f.iter().map(|f| f.cash).sum::<i64>(), 2_200_000);
     assert_eq!(f.iter().map(|f| f.shares).sum::<i64>(), 6_285_714);
     assert_eq!(m.order(i.id()).unwrap().state, OrderState::Matched);
+}
+
+#[test]
+fn share_limit_gtc_fills_at_most_its_size_and_rests_any_unfilled_shares() {
+    let mut m = Matcher::new(Model::Conservative);
+    m.observe(&book(1, &[], &[(3500, 6_000_000)])).unwrap();
+    let full = order(1, Side::Buy, 4000, 5_000_000, OrderType::Gtc);
+    let fills = m.submit(full, false).unwrap();
+    assert_eq!(fills.iter().map(|f| f.shares).sum::<i64>(), 5_000_000);
+    assert_eq!(fills.iter().map(|f| f.cash).sum::<i64>(), 1_750_000);
+    assert_eq!(m.order(full.id()).unwrap().state, OrderState::Matched);
+
+    let partial = order(2, Side::Buy, 4000, 5_000_000, OrderType::Gtc);
+    let fills = m.submit(partial, false).unwrap();
+    assert_eq!(fills.iter().map(|f| f.shares).sum::<i64>(), 1_000_000);
+    assert_eq!(
+        m.order(partial.id()).unwrap().state,
+        OrderState::PartiallyFilled
+    );
+    let fills = m.trade(Side::Sell, Price::new(4000), 5_000_000).unwrap();
+    assert_eq!(fills.iter().map(|f| f.shares).sum::<i64>(), 4_000_000);
+    assert_eq!(m.order(partial.id()).unwrap().state, OrderState::Matched);
 }
 #[test]
 fn external_arrivals_join_behind_existing_order_and_a_print_is_shared() {

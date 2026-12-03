@@ -5,6 +5,10 @@ use pm_journal::{PreparedReceipt, SendPermit};
 use pm_types::{CancelOrder, PlaceOrder};
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+#[path = "order_pair_tests.rs"]
+mod pair_tests;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ClobBinding {
@@ -139,6 +143,13 @@ pub struct PostAuthorization<'a> {
     pub expected: &'a ExpectedSignedOrder,
     pub stop: &'a pm_journal::StopFence,
 }
+pub struct BatchLeg<'a> {
+    pub permit: SendPermit<PlaceOrder>,
+    pub sequence: u64,
+    pub receipt: &'a PreparedReceipt,
+    pub expected: &'a ExpectedSignedOrder,
+    pub market: crate::MarketOrder,
+}
 #[derive(Clone, Copy, Default)]
 struct Dispatch<'a> {
     clock: Option<&'a crate::TimeLease>,
@@ -172,6 +183,48 @@ impl ClobClient {
     }
     pub fn is_loopback(&self) -> bool {
         !self.endpoint.tls
+    }
+    pub fn require_opening_enabled(&self, timestamp: u64) -> Result<()> {
+        let reply = self
+            .send_http(
+                "GET",
+                "/auth/ban-status/closed-only",
+                Vec::new(),
+                timestamp,
+                Dispatch {
+                    clock: None,
+                    stop: None,
+                },
+            )?
+            .ok_or(Error::Transport("closed-only check unavailable"))?;
+        require(reply.status == 200, "closed-only status unavailable")?;
+        let status: serde_json::Value =
+            serde_json::from_slice(&reply.body).map_err(|_| Error::Field("closed-only result"))?;
+        require(
+            status
+                .get("closed_only")
+                .and_then(serde_json::Value::as_bool)
+                == Some(false),
+            "CLOB account does not allow opening orders",
+        )
+    }
+
+    pub fn heartbeat(&self, id: &str, timestamp: u64) -> Result<(bool, String)> {
+        let body = serde_json::to_vec(&serde_json::json!({"heartbeat_id":id}))
+            .map_err(|_| Error::Field("heartbeat body"))?;
+        let reply = self
+            .send_http(
+                "POST",
+                "/v1/heartbeats",
+                body,
+                timestamp,
+                Dispatch {
+                    clock: None,
+                    stop: None,
+                },
+            )?
+            .ok_or(Error::Transport("CLOB heartbeat unavailable"))?;
+        heartbeat_result(reply.status, &reply.body)
     }
     pub fn post(
         &self,
@@ -215,6 +268,95 @@ impl ClobClient {
         )?;
         self.post_inner(permit, seq, auth, clock.timestamp()?, Some(&clock))
     }
+    pub fn post_pair(
+        &self,
+        legs: [BatchLeg<'_>; 2],
+        clock: &crate::TimeLease,
+        stop: &pm_journal::StopFence,
+    ) -> Result<[Exchange; 2]> {
+        let [up, down] = legs;
+        let a = up.market;
+        let b = down.market;
+        require(
+            clock.provider() == self.endpoint.identity
+                && a.metadata.start_ns == b.metadata.start_ns
+                && a.metadata.end_ns == b.metadata.end_ns
+                && a.intent.instrument() != b.intent.instrument()
+                && a.intent.id() != b.intent.id()
+                && [a, b].iter().all(|m| {
+                    m.intent.side() == pm_types::Side::Buy
+                        && m.intent.order_type() == pm_types::OrderType::Gtc
+                })
+                && up.expected.post_only
+                && down.expected.post_only,
+            "CLOB pair window/identity/order type",
+        )?;
+        stop.check()
+            .map_err(|_| Error::Field("persistent stop fence"))?;
+        let bounds = clock.bounds()?;
+        let body = |leg: BatchLeg<'_>| -> Result<_> {
+            leg.market.check(leg.receipt, leg.expected, bounds)?;
+            let (request, bytes) =
+                self.verified_order(leg.permit, leg.sequence, leg.receipt, leg.expected)?;
+            Ok((*leg.receipt.order_hash(), request, bytes))
+        };
+        let (up_hash, up_request, up_body) = body(up)?;
+        let (down_hash, down_request, down_body) = body(down)?;
+        require(up_hash != down_hash, "duplicate CLOB pair hash")?;
+        let clock = clock.for_window(
+            a.metadata.start_ns,
+            a.metadata.end_ns,
+            pm_oms::send_lead_ns(a.intent.order_type()),
+        )?;
+        let timestamp = clock.timestamp()?;
+        let mut payload = vec![b'['];
+        payload.extend(up_body);
+        payload.push(b',');
+        payload.extend(down_body);
+        payload.push(b']');
+        let reply = self.send_http(
+            "POST",
+            "/orders",
+            payload,
+            timestamp,
+            Dispatch {
+                clock: Some(&clock),
+                stop: Some(stop),
+            },
+        )?;
+        // Only a uniquely identified result can transition a leg. A rejected row
+        // without an ID, a malformed response, or a lost packet requires a GET.
+        let rows = reply
+            .as_ref()
+            .filter(|r| r.status == 200)
+            .and_then(|r| serde_json::from_slice::<Vec<&serde_json::value::RawValue>>(&r.body).ok())
+            .filter(|rows| rows.len() == 2);
+        let project = |hash, request| {
+            self.project_exchange(
+                Operation::Post,
+                hash,
+                request,
+                timestamp,
+                reply.as_ref(),
+                |_| {
+                    let expected = format!("0x{}", hex::encode(hash));
+                    let mut matches = rows.iter().flatten().filter(|row| {
+                        order_wire::batch_hash(row.get().as_bytes())
+                            .is_ok_and(|id| id.as_deref() == Some(&expected))
+                    });
+                    let row = matches
+                        .next()
+                        .filter(|_| matches.next().is_none())
+                        .ok_or(Error::Field("CLOB pair result unavailable"))?;
+                    order_wire::project(Operation::Post, row.get().as_bytes())
+                },
+            )
+        };
+        Ok([
+            project(up_hash, up_request),
+            project(down_hash, down_request),
+        ])
+    }
     fn post_inner(
         &self,
         permit: SendPermit<PlaceOrder>,
@@ -230,16 +372,7 @@ impl ClobClient {
         } = auth;
         stop.check()
             .map_err(|_| Error::Field("persistent stop fence"))?;
-        let (actual_seq, digest, _, bytes) = permit.into_request();
-        let request = RequestBinding::new(actual_seq, &bytes);
-        require(
-            actual_seq > 0
-                && actual_seq == seq
-                && digest.as_bytes() == &request.sha256
-                && request == RequestBinding::prepared(seq, receipt),
-            "POST permit binding",
-        )?;
-        order_wire::verify(&bytes, receipt, expected, &self.credentials)?;
+        let (request, bytes) = self.verified_order(permit, seq, receipt, expected)?;
         self.exchange(
             Operation::Post,
             *receipt.order_hash(),
@@ -251,6 +384,25 @@ impl ClobClient {
                 stop: Some(stop),
             },
         )
+    }
+    fn verified_order(
+        &self,
+        permit: SendPermit<PlaceOrder>,
+        seq: u64,
+        receipt: &PreparedReceipt,
+        expected: &ExpectedSignedOrder,
+    ) -> Result<(RequestBinding, Vec<u8>)> {
+        let (actual_seq, digest, _, bytes) = permit.into_request();
+        let request = RequestBinding::new(actual_seq, &bytes);
+        require(
+            actual_seq > 0
+                && actual_seq == seq
+                && digest.as_bytes() == &request.sha256
+                && request == RequestBinding::prepared(seq, receipt),
+            "POST permit binding",
+        )?;
+        order_wire::verify(&bytes, receipt, expected, &self.credentials)?;
+        Ok((request, bytes))
     }
     pub fn cancel(
         &self,
@@ -310,13 +462,27 @@ impl ClobClient {
         } else {
             "/order".into()
         };
-        let request = self.credentials.request(
-            &self.endpoint.authority,
-            operation.method(),
-            &path,
+        let reply = self.send_http(operation.method(), &path, body, timestamp, dispatch)?;
+        Ok(self.project_exchange(
+            operation,
+            hash,
+            request_binding,
             timestamp,
-            body,
-        )?;
+            reply.as_ref(),
+            |reply| order_wire::project(operation, &reply.body),
+        ))
+    }
+    fn send_http(
+        &self,
+        method: &str,
+        path: &str,
+        body: Vec<u8>,
+        timestamp: u64,
+        dispatch: Dispatch<'_>,
+    ) -> Result<Option<http::Reply>> {
+        let request =
+            self.credentials
+                .request(&self.endpoint.authority, method, path, timestamp, body)?;
         let tls = http::tls()?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -331,6 +497,17 @@ impl ClobClient {
             dispatch.stop,
         ));
         runtime.shutdown_background();
+        Ok(result.ok())
+    }
+    fn project_exchange(
+        &self,
+        operation: Operation,
+        hash: [u8; 32],
+        request_binding: RequestBinding,
+        timestamp: u64,
+        result: Option<&http::Reply>,
+        project: impl FnOnce(&http::Reply) -> Result<Vec<u8>>,
+    ) -> Exchange {
         let mut evidence = ExchangeEvidence {
             operation,
             order_hash: hash,
@@ -342,13 +519,13 @@ impl ClobClient {
             response_len: 0,
             class: "transport".into(),
         };
-        let Ok(reply) = result else {
-            return Ok(Exchange {
+        let Some(reply) = result else {
+            return Exchange {
                 evidence,
                 status: 0,
                 body: Vec::new(),
                 error: Some("authenticated transport failed"),
-            });
+            };
         };
         evidence.response_sha256 = pm_codec::sha256(&reply.body);
         evidence.response_len = reply.body.len();
@@ -359,9 +536,7 @@ impl ClobClient {
             _ => "other",
         }
         .into();
-        let projected = (reply.status == 200)
-            .then(|| order_wire::project(operation, &reply.body))
-            .transpose();
+        let projected = (reply.status == 200).then(|| project(reply)).transpose();
         let (body, error) = match projected {
             Ok(Some(body)) => {
                 evidence.class = "projected".into();
@@ -369,11 +544,53 @@ impl ClobClient {
             }
             _ => (Vec::new(), Some("authenticated response unavailable")),
         };
-        Ok(Exchange {
+        Exchange {
             evidence,
             status: reply.status,
             body,
             error,
-        })
+        }
     }
+}
+
+fn heartbeat_result(status: u16, body: &[u8]) -> Result<(bool, String)> {
+    require(matches!(status, 200 | 400), "CLOB heartbeat status")?;
+    let value: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| Error::Field("CLOB heartbeat result"))?;
+    require(
+        status == 200
+            || value.get("error_msg").and_then(serde_json::Value::as_str)
+                == Some("Invalid Heartbeat ID"),
+        "CLOB heartbeat rejected",
+    )?;
+    let id = value
+        .get("heartbeat_id")
+        .and_then(serde_json::Value::as_str)
+        .ok_or(Error::Field("CLOB heartbeat id"))?;
+    require(
+        id.len() <= 128
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && (status == 400 || !id.is_empty()),
+        "CLOB heartbeat id",
+    )?;
+    Ok((status == 200, id.into()))
+}
+
+#[cfg(test)]
+#[test]
+fn heartbeat_accepts_only_confirmed_id_or_explicit_resync() {
+    assert_eq!(
+        heartbeat_result(200, br#"{"heartbeat_id":"abc-123"}"#).ok(),
+        Some((true, "abc-123".into()))
+    );
+    assert_eq!(
+        heartbeat_result(
+            400,
+            br#"{"error_msg":"Invalid Heartbeat ID","heartbeat_id":""}"#
+        )
+        .ok(),
+        Some((false, String::new()))
+    );
+    assert!(heartbeat_result(400, br#"{"error":"invalid","heartbeat_id":"abc-123"}"#).is_err());
+    assert!(heartbeat_result(200, br#"{"heartbeat_id":""}"#).is_err());
 }

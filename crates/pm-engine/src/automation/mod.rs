@@ -3,6 +3,7 @@
 mod costs;
 pub mod cycle;
 mod digest_cache;
+mod dual_mm;
 mod parameters;
 mod runtime;
 mod signals;
@@ -45,7 +46,11 @@ impl Account {
     ) -> Result<(Self, Record)> {
         let mut next = self.automation_snapshot()?;
         next.ingest_automation(&event)?;
-        let decisions = strategy_runtime::decide(&mut next)?;
+        let decisions = if next.btc5_trial().is_some() {
+            next.decide_dual_mm_btc5()?
+        } else {
+            strategy_runtime::decide(&mut next)?
+        };
         next.validate_automation_decisions(&decisions)?;
         next.automation_mut()?.decisions = decisions.clone();
         let record = Record {

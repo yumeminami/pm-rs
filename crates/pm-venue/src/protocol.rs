@@ -59,7 +59,7 @@ impl PositionLedger {
     }
     pub(crate) fn check_amount(self, side: Side, kind: OrderType, budget: bool) -> Result<()> {
         require(
-            budget == (!self.is_ctf() && side == Side::Buy && kind != OrderType::Gtd),
+            budget == (!self.is_ctf() && side == Side::Buy && !kind.can_rest()),
             if budget {
                 "collateral-budget/order protocol mismatch"
             } else {

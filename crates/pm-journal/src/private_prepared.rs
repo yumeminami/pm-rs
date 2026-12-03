@@ -147,6 +147,7 @@ pub fn decode_prepared_receipt(payload: &[u8]) -> Result<PreparedReceipt> {
         expiration: UnixSeconds::new(records::decimal(get("expiration")?)?),
         order_type: match get("order_type")? {
             "Gtd" => OrderType::Gtd,
+            "Gtc" => OrderType::Gtc,
             "Fak" => OrderType::Fak,
             "Fok" => OrderType::Fok,
             _ => return Err(MalformedRequest),

@@ -159,7 +159,7 @@ with tempfile.TemporaryDirectory(prefix="pm-post-only-") as temporary:
             for side in ("BUY", "SELL"):
                 for kind in ("FAK", "FOK"):
                     input_path.write_text(json.dumps(dict(value, side=side, order_type=kind, expiration=0, post_only=True)))
-                    assert "post-only requires GTD" in run(engine, account, "place-clob", input_path, fail=True)
+                    assert "post-only requires GTC or GTD" in run(engine, account, "place-clob", input_path, fail=True)
             assert current["post"] == 0 and run(engine, account, "info")["orders"] == []
             if post_only:
                 value["post_only"] = True

@@ -238,6 +238,28 @@ pub fn prepare(
         .map_err(|_| Error::Invalid("signer thread failed"))?
 }
 
+#[cfg(feature = "auto-strategy")]
+pub(super) type SignedWire = (Vec<u8>, [u8; 32], [u8; 32]);
+
+#[cfg(feature = "auto-strategy")]
+pub(super) fn prepare_pair(
+    [a, b]: [Input; 2],
+    identity: Identity,
+    owner: String,
+) -> Result<[SignedWire; 2]> {
+    std::thread::Builder::new()
+        .name("pm-pair-signer".into())
+        .spawn(move || {
+            let signer = credential_signer()?;
+            Ok([
+                crate::wire::build_for_owner(&a, &identity, &signer, &owner)?,
+                crate::wire::build_for_owner(&b, &identity, &signer, &owner)?,
+            ])
+        })?
+        .join()
+        .map_err(|_| Error::Invalid("pair signer thread failed"))?
+}
+
 pub fn authorization_challenge(
     context: pm_venue::AuthorizationContext,
 ) -> Result<pm_venue::AuthorizationChallenge> {

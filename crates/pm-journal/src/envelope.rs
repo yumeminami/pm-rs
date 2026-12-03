@@ -25,6 +25,7 @@ pub(crate) fn check(
         OrderType::Fok => "FOK",
         OrderType::Fak => "FAK",
         OrderType::Gtd => "GTD",
+        OrderType::Gtc => "GTC",
     };
     let (mut seen_type, mut seen_order) = (false, false);
     json.object(|json, key| match key.as_str() {
