@@ -86,6 +86,19 @@ struct Pending {
     ready_ms: u64,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SignalProfile {
+    DualMm,
+    Wvm,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SignalRole {
+    Maker,
+    Taker,
+}
+#[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
     Maker {
@@ -102,6 +115,22 @@ enum Request {
         old_maker: Option<u64>,
         pending: Option<Pending>,
         already_taken: bool,
+    },
+    SignalPaper {
+        strategy: SignalProfile,
+        role: SignalRole,
+        bbo_at_ms: u64,
+        tick_pips: u32,
+        minimum_micros: i64,
+        fee_rate_ppm: u32,
+        credits_micros: i64,
+        elapsed_ms: u64,
+        taker_taken: bool,
+        delta_ppt: i64,
+        min_maker_edge_ppt: i64,
+        min_taker_edge_ppt: i64,
+        base_qty_micros: i64,
+        initial_cash_micros: i64,
     },
 }
 #[derive(Deserialize)]
@@ -224,6 +253,55 @@ fn evaluate(c: Case) -> s::Result<Value> {
                 already_taken,
             )?;
             Ok(taker_decision(d))
+        }
+        Request::SignalPaper {
+            strategy,
+            role,
+            bbo_at_ms,
+            tick_pips,
+            minimum_micros,
+            fee_rate_ppm,
+            credits_micros,
+            elapsed_ms,
+            taker_taken,
+            delta_ppt,
+            min_maker_edge_ppt,
+            min_taker_edge_ppt,
+            base_qty_micros,
+            initial_cash_micros,
+        } => {
+            let kind = match strategy {
+                SignalProfile::DualMm => s::PaperMmStrategy::DualMm,
+                SignalProfile::Wvm => s::PaperMmStrategy::Wvm,
+            };
+            let role = match role {
+                SignalRole::Maker => s::PaperRole::Maker,
+                SignalRole::Taker => s::PaperRole::Taker,
+            };
+            let profile = s::PaperMmProfile {
+                strategy: kind,
+                delta_ppt,
+                min_maker_edge_ppt,
+                min_taker_edge_ppt,
+                base_qty_micros,
+                initial_cash_micros,
+                limits,
+            };
+            let lane = s::PaperMmLane {
+                context,
+                book,
+                bbo_at_ms,
+                tick_pips,
+                minimum_micros,
+                fee_rate_ppm,
+                credits_micros,
+                elapsed_ms,
+                taker_taken,
+            };
+            let action = s::paper_mm_signal(lane, profile, portfolio, role)?;
+            Ok(json!(action.map(
+                |a| json!({"price_pips":a.price_pips,"size_micros":a.size_micros,"reason":a.reason})
+            )))
         }
     }
 }

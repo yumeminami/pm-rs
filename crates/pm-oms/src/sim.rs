@@ -7,7 +7,11 @@ use alloc::{
 };
 use pm_types::{DepthBook, Intent, IntentId, OrderType, Price, Side, TypesError};
 
+mod calibrated;
 mod depth;
+pub use calibrated::{
+    CalibratedFill, CalibratedOrder, CalibratedResult, CalibratedSample, CalibratedTerminal,
+};
 use depth::Depth;
 
 pub const ORDER_LIMIT: usize = 512;

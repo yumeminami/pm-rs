@@ -2,9 +2,13 @@
 //! See docs/STRATEGY_PORT.md for contracts and the interim package boundary.
 mod math;
 mod model;
+mod paper_signals;
 mod policy;
 mod portfolio;
 pub use model::{fair_value, shrink, Model, Point};
+pub use paper_signals::{
+    ask_v3, bosona_g2, hydrogen_v2, AskProfile, PaperAction, PaperLeg, PaperRole, PaperSignal,
+};
 pub use policy::*;
 pub use portfolio::{room, Limits, Outcome, Portfolio, Position, Reservation};
 pub const SCALE: i128 = 1_000_000_000_000;

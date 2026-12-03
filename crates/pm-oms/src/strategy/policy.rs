@@ -3,6 +3,7 @@
 mod maker;
 mod paired_opening;
 mod paired_opening_risk;
+mod paper_mm;
 mod taker;
 use super::{sub, Error, Outcome, Result, SCALE};
 pub use maker::{maker, MakerDecision, MakerParams, MakerQuote};
@@ -10,6 +11,7 @@ pub use paired_opening::{btc5_opening_prices, OpeningPrices};
 pub use paired_opening_risk::{
     size_btc5_opening, OpeningLimits, OpeningMarket, OpeningReservation, OpeningSize,
 };
+pub use paper_mm::{paper_mm_signal, PaperMmLane, PaperMmProfile, PaperMmStrategy};
 pub use taker::{taker, PendingTake, TakeProposal, TakerDecision, TakerParams};
 pub const LATENCY_MS: u64 = 250;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -99,7 +101,7 @@ impl Book {
         }
         Ok(())
     }
-    fn fresh(self, now_ms: u64) -> bool {
+    pub(crate) fn fresh(self, now_ms: u64) -> bool {
         self.depth_at_ms
             .is_some_and(|at| at <= now_ms && now_ms.saturating_sub(at) <= 2000)
     }

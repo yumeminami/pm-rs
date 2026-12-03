@@ -1225,8 +1225,24 @@ pub fn run(args: Vec<String>) -> Result<String> {
     ) {
         return crate::nex_cli::run(command, &args.collect::<Vec<_>>());
     }
+    #[cfg(feature = "paper")]
+    if command == "paper-binance-input" {
+        return crate::binance_cli::run(&args.collect::<Vec<_>>());
+    }
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
     let rest: Vec<_> = args.collect();
+    #[cfg(all(unix, feature = "paper"))]
+    if command == "paper-manager-input" {
+        return crate::manager_cli::run(dir, &rest);
+    }
+    #[cfg(feature = "paper")]
+    if command == "paper-maker-draw" {
+        return crate::calibrated_paper::run(dir, &rest);
+    }
+    #[cfg(feature = "paper")]
+    if command == "paper-calibrated-replay" {
+        return crate::calibrated_replay::run(dir, &rest);
+    }
     #[cfg(feature = "strategy")]
     if command == "strategy-model" {
         return crate::strategy_cli::run(dir, &rest);
@@ -1238,6 +1254,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     #[cfg(feature = "strategy")]
     if command == "strategy-btc5-opening" {
         return crate::btc5_opening_cli::run(dir, &rest);
+    }
+    #[cfg(feature = "strategy")]
+    if command == "paper-signals" {
+        return crate::paper_signals_cli::run(dir, &rest);
     }
     // Check before reading an identity/credential file or opening the writer.
     pm_journal::StopDirectory::for_journal(dir)?

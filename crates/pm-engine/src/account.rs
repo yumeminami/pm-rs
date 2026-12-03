@@ -526,7 +526,7 @@ impl<Data: Context> ExecutionAccount<Data> {
     pub fn held_cash(&self) -> Result<i64> {
         narrow(self.reservations_after(None, None)?.0)
     }
-    #[cfg(any(feature = "paired-paper", test))]
+    #[cfg(any(feature = "paper", feature = "paired-paper", test))]
     pub fn free_cash(&self) -> Result<i64> {
         difference(
             self.ledger.available_cash()?.micros(),
