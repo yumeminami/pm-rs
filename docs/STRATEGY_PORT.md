@@ -382,3 +382,60 @@ oracle loads the deployed quote, risk and simulated delivery code. The report
 checks each order, Maker terminal receipt, fill and ending cash. Use
 `scripts/compare_paper_mm_runtime.py --help` for the inputs. Provide an exported
 `--opening` to reuse the deployed holdings, fees and Maker sample sequence.
+
+### Evidence-driven execution candidate
+
+Dual MM and WVM can now compare the existing history-sampled model with a
+market-evidence model using the same planner and durable account. Use a fresh
+Paper directory for each run. Add this section to the candidate replay settings:
+
+```json
+{
+  "evidence_execution": {
+    "arrival_ms": 250,
+    "maker_lifetime_ms": 1000,
+    "cancel_ms": 100
+  }
+}
+```
+
+These values are illustrative. Freeze them from an earlier calibration period
+before scoring independent windows. Keep the remaining strategy settings and
+starting holdings the same across both runs.
+
+In `paper-calibrated-mm-replay`, each frame can carry an `evidence` array with
+market input received after the prior frame and through the current frame.
+Every item has `at_ms` (local receive time) and `input`:
+
+- `{"kind":"depth","token":"12345","bids":[[4500,100000000]],"asks":[[4700,8000000]]}`
+- `{"kind":"trade","token":"12345","print_id":"feed-47","matched_ms":300399,"aggressor":"SELL","price_pips":4500,"size_micros":60000000}`
+- `{"kind":"gap","token":"12345"}` invalidates depth and cancels that token's simulated orders.
+- `{"kind":"cancel","id":21}` starts the configured simulated cancellation latency.
+
+Use source-order receive timestamps. The print source timestamp prevents
+pre-arrival trades from filling the quote or advancing a queue measured later.
+The input must provide canonical print identities per market. An upstream
+normalizer is responsible for collapsing mirrored outcome views and retaining
+distinct fills within a transaction. A print key repeated unchanged is ignored.
+A conflicting payload for that key fails the batch. The base candidate uses
+only the supplied maker-side book for each print, so it may underfill when a
+complementary trade cannot be attributed. Feed gaps and late public prints are
+modeled conservatively and cannot confirm exchange allocation.
+
+Resting orders share one conservative visible-depth queue per token. Prices and
+depth changes alone do not create fills. Taker orders arrive against the latest
+causal snapshot, walk across levels within the limit, and deplete shadow depth.
+Each actual simulated fill is committed separately with its own fee and partial
+reservation update. The WVM strategy replay submits FAK Takers. For a frozen
+order comparison, `paper-calibrated-apply` also supports `evidence_order` events
+with an explicit `full_taker: true` for FOK orders. Official result observations
+can be supplied in the frame's `settlements` array with condition ID and
+payout evidence. Orders outside the recorded depth coverage are not filled.
+
+The PMJ transcript contains nested `reports` for simulated acceptance, fills and
+terminal outcomes. Read them with `paper-calibrated-export`. The existing online
+Manager runner requires a sequenced market-evidence adapter before enabling
+this mode. It rejects evidence settings or a journal from this mode instead of
+falling back to sample-based fills. The deployed Dashboard projection still
+uses legacy Paper receipts. This replay verifies execution behavior and is not
+evidence of the actual venue queue or of profitability.

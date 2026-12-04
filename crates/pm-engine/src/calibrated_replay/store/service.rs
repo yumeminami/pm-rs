@@ -26,6 +26,7 @@ const IDLE_DECISION_INTERVAL: Duration = Duration::from_secs(2);
 pub(super) struct Settings {
     feed_socket: PathBuf,
     maker_samples: PathBuf,
+    evidence_execution: Option<super::execution_evidence::Timing>,
     stop_after_seconds: Option<u64>,
     projection_file: Option<PathBuf>,
     mm_override_file: Option<PathBuf>,
@@ -50,6 +51,13 @@ impl Settings {
                 && self.eth_fee_rate_ppm <= 1_000_000,
             "paper service settings",
         )?;
+        if let Some(timing) = self.evidence_execution {
+            require(
+                matches!(profile, Profile::DualMm | Profile::Wvm),
+                "paper evidence execution profile",
+            )?;
+            timing.check()?;
+        }
         self.risk.check()?;
         self.rules.check(profile)
     }
@@ -428,6 +436,8 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
         None => Owner::load(dir)?,
     };
     settings.check(owner.state.profile)?;
+    require(settings.evidence_execution.is_none() && !owner.state.evidence.enabled(),
+        "evidence execution requires recorded market inputs through paper-calibrated-mm-replay or paper-calibrated-apply")?;
     let cohort = MakerCohort::load(&settings.maker_samples)?;
     let mut feed = ManagerFeed::new(&settings.feed_socket);
     let mut workers = sources::Workers::new(owner.state.profile)?;
