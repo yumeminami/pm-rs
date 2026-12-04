@@ -7,6 +7,7 @@ mod book_parse;
 mod http;
 mod lifecycle;
 mod market;
+pub mod outcome_venues;
 mod parse;
 mod reader;
 mod reference;

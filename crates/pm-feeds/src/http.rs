@@ -15,6 +15,7 @@ pub(crate) struct Endpoint {
     authority: String,
     port: u16,
     pub(crate) tls: bool,
+    prefer_ipv4: bool,
 }
 impl Endpoint {
     pub fn parse(origin: &str) -> Result<Self> {
@@ -22,6 +23,14 @@ impl Endpoint {
     }
     pub fn parse_data(origin: &str) -> Result<Self> {
         Self::parse_for(origin, "data-api.polymarket.com")
+    }
+    pub(crate) fn okx() -> Result<Self> {
+        let mut endpoint = Self::parse_for("https://www.okx.com", "www.okx.com")?;
+        endpoint.prefer_ipv4 = true;
+        Ok(endpoint)
+    }
+    pub(crate) fn hyperliquid() -> Result<Self> {
+        Self::parse_for("https://api.hyperliquid.xyz", "api.hyperliquid.xyz")
     }
     fn parse_for(origin: &str, allowed: &str) -> Result<Self> {
         require(
@@ -68,6 +77,7 @@ impl Endpoint {
             authority,
             port,
             tls,
+            prefer_ipv4: false,
         })
     }
 }
@@ -81,7 +91,7 @@ impl Drop for Driver {
         self.0.abort();
     }
 }
-async fn http<S>(socket: S, request: Request<Full<Bytes>>) -> Result<Reply>
+async fn http<S>(socket: S, request: Request<Full<Bytes>>, bound: usize) -> Result<Reply>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
@@ -96,7 +106,7 @@ where
         .await
         .map_err(|_| Error::Transport("HTTP exchange"))?;
     let status = reply.status().as_u16();
-    let body = Limited::new(reply.into_body(), crate::BODY_LIMIT)
+    let body = Limited::new(reply.into_body(), bound)
         .collect()
         .await
         .map_err(|_| Error::Transport("body bound/read"))?
@@ -115,6 +125,7 @@ async fn secure_http<S>(
     tls: &TlsConnector,
     endpoint: &Endpoint,
     request: Request<Full<Bytes>>,
+    bound: usize,
 ) -> Result<Reply>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -125,25 +136,44 @@ where
         .connect(name, socket)
         .await
         .map_err(|_| Error::Transport("TLS handshake"))?;
-    http(stream, request).await
+    http(stream, request, bound).await
 }
 pub(crate) fn fetch_path_proxy(
     endpoint: &Endpoint,
     path: &str,
     proxy: Option<&crate::stream_proxy::Proxy>,
 ) -> Result<Reply> {
+    request_path(endpoint, path, proxy, crate::BODY_LIMIT, None)
+}
+
+// Hyperliquid's public info endpoint uses POST for read-only data requests.
+pub(crate) fn public_info(endpoint: &Endpoint, body: Vec<u8>, bound: usize) -> Result<Reply> {
+    request_path(endpoint, "/info", None, bound, Some(body))
+}
+
+fn request_path(
+    endpoint: &Endpoint,
+    path: &str,
+    proxy: Option<&crate::stream_proxy::Proxy>,
+    bound: usize,
+    body: Option<Vec<u8>>,
+) -> Result<Reply> {
     require(
         proxy.is_none() || endpoint.tls,
         "metadata proxy requires TLS",
     )?;
-    let request = Request::builder()
-        .method("GET")
+    let mut builder = Request::builder();
+    if body.is_some() {
+        builder = builder.header("Content-Type", "application/json");
+    }
+    let request = builder
+        .method(if body.is_some() { "POST" } else { "GET" })
         .uri(path)
         .header("Host", &endpoint.authority)
         .header("Connection", "close")
         .header("Cache-Control", "no-cache, no-store")
         .header("Pragma", "no-cache")
-        .body(Full::new(Bytes::new()))
+        .body(Full::new(Bytes::from(body.unwrap_or_default())))
         .map_err(|_| Error::Field("metadata request"))?;
     let config =
         ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
@@ -168,23 +198,43 @@ pub(crate) fn fetch_path_proxy(
                 .await
                 .map_err(|_| Error::Transport("metadata proxy deadline"))?
                 .map_err(Error::Transport)?;
-                return secure_http(socket, &tls, endpoint, request).await;
+                return secure_http(socket, &tls, endpoint, request, bound).await;
             }
-            let socket = tokio::time::timeout(
-                Duration::from_secs(2),
-                tokio::net::TcpStream::connect((endpoint.host.as_str(), endpoint.port)),
-            )
-            .await
-            .map_err(|_| Error::Transport("metadata connect deadline"))?
-            .map_err(|_| Error::Transport("metadata connect"))?;
+            let socket = tokio::time::timeout(Duration::from_secs(2), connect(endpoint))
+                .await
+                .map_err(|_| Error::Transport("metadata connect deadline"))?
+                .map_err(|_| Error::Transport("metadata connect"))?;
             if endpoint.tls {
-                secure_http(socket, &tls, endpoint, request).await
+                secure_http(socket, &tls, endpoint, request, bound).await
             } else {
-                http(socket, request).await
+                http(socket, request, bound).await
             }
         })
         .await
     });
     runtime.shutdown_background();
     result.map_err(|_| Error::Transport("metadata call deadline"))?
+}
+
+async fn connect(endpoint: &Endpoint) -> std::io::Result<tokio::net::TcpStream> {
+    let target = (endpoint.host.as_str(), endpoint.port);
+    if !endpoint.prefer_ipv4 {
+        return tokio::net::TcpStream::connect(target).await;
+    }
+    let mut addresses: Vec<_> = tokio::net::lookup_host(target).await?.collect();
+    // A slow first CDN address must not consume the entire connect deadline.
+    addresses.sort_by_key(std::net::SocketAddr::is_ipv6);
+    let mut candidates = tokio::task::JoinSet::new();
+    for address in addresses.into_iter().take(8) {
+        candidates.spawn(tokio::net::TcpStream::connect(address));
+    }
+    while let Some(connected) = candidates.join_next().await {
+        if let Ok(Ok(socket)) = connected {
+            return Ok(socket);
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::NotConnected,
+        "outcome feed address unavailable",
+    ))
 }
