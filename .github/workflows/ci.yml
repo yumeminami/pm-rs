@@ -95,7 +95,19 @@ jobs:
         env:
           PM_AUTO_LEGACY_ENGINE: ${{ runner.temp }}/pm-auto-legacy-target/debug/pm-engine
           PM_AUTO_SDK_PYTHON: ${{ runner.temp }}/pm-auto-sdk/bin/python
+          PM_AUTO_EVIDENCE_DIR: ${{ runner.temp }}/pm-auto-evidence
         run: bash scripts/ci_auto.sh
+      - name: Upload authenticated-strategy evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: authenticated-strategy-evidence
+          path: |
+            ${{ runner.temp }}/pm-auto-evidence/
+            !${{ runner.temp }}/pm-auto-evidence/*-tests
+            !${{ runner.temp }}/pm-auto-evidence/*-artifacts.jsonl
+          if-no-files-found: warn
+          retention-days: 14
   ci:
     runs-on: ubuntu-latest
     # The serial debug/release/crash matrix includes full-history archive replay.
