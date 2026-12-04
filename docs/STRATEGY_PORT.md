@@ -186,6 +186,64 @@ sizes. It omits API owners and does not use the deprecated `associate_trades`
 field. This read does not change positions or release reservations.
 [Polymarket Get user orders](https://docs.polymarket.com/api-reference/trade/get-user-orders)
 
+## Five active Paper profiles, 2026-12-03
+
+The Ireland systemd inventory showed five Python Paper workers. Dual MM was
+running from `workspace-dual-mm-full-window-Yub9Zp`. WVM, ASK FOR APPROVAL, DSP
+Hydrogen, and Bosona G2 were running from `workspace-20261202-nLWcV7`. Dual MM
+and WVM subscribe to BTC5 and ETH5. The other three subscribe to BTC5. Both
+releases use `live-maker-20261130-depth-taker-v1` and the same 757-row eligible
+Maker cohort. The dormant Rust Paper units did not furnish a current baseline.
+
+| Check | Evidence | Result |
+|---|---|---|
+| Dual MM and WVM quote and admission | `compare_paper_mm.py` with each worker's release source, including fixed-point fees and the independent starting cash and exposure limits | 3,600 cases, zero disagreements |
+| ASK FOR APPROVAL, Hydrogen and Bosona pure rules | `compare_paper_signals.py` with the deployed source functions | 3,600 boundary/seeded cases, zero disagreements |
+| Those three rules on the Ireland Manager's BTC5 books | 346 snapshots from 13:03:11 to 13:09:10 Beijing time, with three constructed inventory states per eligible snapshot and profile | 134 fresh snapshots, 1,206 cases, zero disagreements |
+| Hydrogen and Bosona position-aware decisions | `replica_observations` joined to `replica_windows` in the two Paper databases, timestamps 12:15:00 to 13:09:29 Beijing time. Filtered for fresh paired quotes and quantized the supplied pre-decision shares and costs | 1,086 cases, zero disagreements |
+| Empirical Maker schedule and fill quantity | Most recent 80 terminal Maker orders per profile in `paper_order_lifecycle`, excluding restart cancellations. Sample from December 2 11:57:57 to December 3 13:20:59 Beijing time | 400 due times matched within 1 microsecond. The 19 matched orders agreed on sample quantity within 1 microshare |
+| Public input adapters | `paper-manager-input` executed on Ireland against the production Manager socket. `paper-binance-input` fetched closed one-second BTCUSDT and ETHUSDT klines | Both pairs read successfully. An ETH5 sample with missing books returned `source_hold`. Each Binance response provided 1,000 closes and 941 rolling references |
+| Shared-account simulation | `paper-calibrated-replay` checked an order reserving cash across two assets, a rejected order, Maker partial fill, duplicate poll, and a Taker sell with fees | The remaining reservations, inventory and cash matched the fixture |
+
+The pinned Python `paper/signal_paper.py` and `mm_simulation.py` had identical
+SHA-256 hashes across these two releases (`0e879680b294f96507c0b84d34727dd0c37dbab8df75cb50449533d5b513df17`
+and `32c551523e7aacceb7bf88a05740e94a56ae75429be425d1aa1455184e420a83`). The
+cohort `research/btc5_paper_20261130/orders.jsonl` matched the local source at
+`e2ba417ff286ae5da7b000b44a9e69a8a798fbf20d3d29376b301cdb84e66cfc`.
+The read-only observation exports and comparison outputs remain in the local
+`/tmp/pm-rs-paper-comparison.z7eoXA/` directory. The regular fill model in the
+deployed releases allows a sampled Maker fill once it becomes eligible before
+the deadline. The working Python tree has a later freshness recheck. WVM in
+the deployed release records a Taker signal immediately at its signal price.
+Keep those model differences explicit when wiring the account owner.
+
+```sh
+cargo build -p pm-engine --locked --features paper,strategy
+python3 -B scripts/compare_paper_signals.py --python-repo /path/to/pinned-python \
+    --binary target/debug/pm-engine --capture /path/to/btc5.jsonl \
+    --observations /path/to/observations.jsonl
+python3 -B scripts/compare_paper_mm.py --python-repo /path/to/pinned-python \
+    --dual-python-repo /path/to/pinned-dual-mm --binary target/debug/pm-engine
+```
+
+The decision commands compare like-for-like input. `paper-calibrated-replay`
+runs simulated fills and the shared cash account on explicit ordered inputs.
+Passing `ORDERS.jsonl PROFILE` after the tape uses the pinned cohort and the
+order ID to select Maker evidence inside the replay.
+The persistent Paper controller still needs the five profile schedulers,
+window settlement, immutable ledger recovery and the Dashboard's historical
+and new-trade projection. In particular, the sampled Maker eligibility flag
+lives in the Python worker's memory and cannot be recovered from its SQLite
+order row while the worker is still running. A handoff must account for those
+orders and preserve historical order IDs, cash, holdings and settled results.
+The read-only `handoff-baseline.json` snapshot found one pending ASK order and
+unsettled inventory in five market windows across Dual MM, WVM, ASK and
+Hydrogen, so an empty-account restart would skip active state.
+Continuous Python/Rust parity is required before replacing the five workers.
+The NEX approval is independent of this Paper work. The Paper candidate can
+consume the existing read-only market socket and public Binance API without
+venue trading credentials. [Binance Kline documentation](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints#klinecandlestick-data)
+
 ## Acceptance and current omissions
 
 Reproduce all component checks without credentials or network inputs:
@@ -268,3 +326,59 @@ the existing matcher. Recorded real-input comparison, soak
 qualification, standalone package, calibration and live gates remain required.
 See [runtime design and limits](PAIRED_STRATEGY_RUNTIME.md) and the
 [current FVM target](FVM_IMPLEMENTATION.md).
+
+### Persistent calibrated Paper profiles
+
+The Paper runner is built with `--features paper,strategy`. One owner holds one
+PMJ account. It reads the existing Manager Unix socket and public market data.
+The runner uses the historical Maker samples, fresh-depth Taker limits and the
+WVM immediate Taker path. The WVM immediate path does not consume a calibrated
+sample index. ASK, Hydrogen and Bosona recheck constraints at delivery.
+
+```sh
+cargo build --locked -p pm-engine --features paper,strategy
+pm-engine paper-calibrated-init PAPER_DIRECTORY opening.json
+pm-engine paper-calibrated-serve PAPER_DIRECTORY settings.json
+pm-engine paper-calibrated-mm-replay PAPER_DIRECTORY settings.json tape.json
+pm-engine paper-calibrated-info PAPER_DIRECTORY
+pm-engine paper-calibrated-export PAPER_DIRECTORY receipts.jsonl
+```
+
+The five opening profile identifiers are `dual_mm`, `wvm`,
+`ask-for-approval`, `dsp-hydrogen` and `bosona-g2`. An opening includes cash
+and can carry unresolved positions, cost basis, the existing order watermark,
+settled P&L for the UTC day, and earned and credited rebates. The Python
+repository provides a read-only SQLite opening exporter and a Dashboard
+projection reader. The exporter requires a consistent snapshot with no in-flight
+Paper orders from the outgoing worker. It restores the WVM outcomes that have
+already used their immediate Taker entry for a window.
+
+Settings select the Unix socket, cohort file, profile limits and rules. Optional
+`start_at_window` and `stop_at_window` restrict new simulated orders to
+five-minute window starts. Existing orders can finish and settled payouts still
+enter the account. `mm_override_file` reads the deployed MM lot, spread and
+shrink parameters, along with WVM's taker edge. `projection_file` must be
+beside the journal. On restart the engine rebuilds this JSONL file from validated
+PMJ history, then appends receipts after each commit. Inspecting or exporting
+a journal directly requires its active owner to be stopped.
+
+For Paper settlement the runner verifies the condition, market slug and both
+outcome token IDs against the public CLOB market. It requires a closed market
+and exactly one winning outcome. The journal stores the observed winner and
+response hash. Live execution and redemption use their separate evidence path.
+
+The Ireland shadow run on 2026-12-03 produced 66 simulated fills across the five
+accounts. After restarting the shadow workers, the same journals reconciled 14
+markets and the existing Dashboard queries could read the projected history.
+That cold start had a different account basis, and WVM's deployed overrides
+were initially missing. A separate warm run used SQLite snapshots and the
+effective live Paper parameters for both market-making profiles.
+
+The Dual MM and WVM offline comparison runs the same multi-market planner and
+Maker delivery code as the Rust owner. Each frame supplies BTC5 and ETH5 books,
+their timestamps and the unshrunk model estimate. A frame can be marked
+`poll_only` to deliver orders while strategy decisions are asleep. The Python
+oracle loads the deployed quote, risk and simulated delivery code. The report
+checks each order, Maker terminal receipt, fill and ending cash. Use
+`scripts/compare_paper_mm_runtime.py --help` for the inputs. Provide an exported
+`--opening` to reuse the deployed holdings, fees and Maker sample sequence.

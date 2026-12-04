@@ -2,9 +2,11 @@
 //! Validate before publishing either ledger or order; projections grant no sends.
 //! See docs/SHARED_EXECUTION_ACCOUNT.md for history and adapter boundaries.
 use crate::{require, Result};
+#[cfg(any(feature = "paper", feature = "paired-paper", test))]
+use pm_ledger::PortfolioArchive;
+#[cfg(any(feature = "paper", feature = "paired-paper", test))]
+use pm_ledger::Redemption;
 use pm_ledger::{Evidence, Execution, ExecutionChange, ExecutionKey, PortfolioBook, Settlement};
-#[cfg(any(feature = "paired-paper", test))]
-use pm_ledger::{PortfolioArchive, Redemption};
 use pm_oms::{Order, OrderEvent, OrderState};
 use pm_risk::{Discovery, Hold, OrderRisk};
 use pm_types::{InstrumentId, Micros, Qty, TypesError};
@@ -234,6 +236,10 @@ impl<Data: Context> ExecutionAccount<Data> {
     }
     pub fn book(&self) -> &PortfolioBook {
         &self.ledger
+    }
+    #[cfg(feature = "paper")]
+    pub fn credit_cash(&mut self, amount: Micros) -> Result<()> {
+        Ok(self.ledger.credit_cash(amount)?)
     }
     #[cfg(feature = "auto-strategy")]
     pub fn retire_execution(&mut self, key: &ExecutionKey) -> Result<pm_ledger::PortfolioTrade> {
@@ -526,7 +532,7 @@ impl<Data: Context> ExecutionAccount<Data> {
     pub fn held_cash(&self) -> Result<i64> {
         narrow(self.reservations_after(None, None)?.0)
     }
-    #[cfg(any(feature = "paired-paper", test))]
+    #[cfg(any(feature = "paper", feature = "paired-paper", test))]
     pub fn free_cash(&self) -> Result<i64> {
         difference(
             self.ledger.available_cash()?.micros(),
@@ -573,7 +579,7 @@ impl<Data: Context> ExecutionAccount<Data> {
             difference(ledger.available_shares()?.micros(), held.1)?,
         ))
     }
-    #[cfg(any(feature = "paired-paper", test))]
+    #[cfg(any(feature = "paper", feature = "paired-paper", test))]
     pub fn retire(&mut self, through: u64, expected: &[u64]) -> Result<()> {
         require(
             self.ledger.historical_attached().is_none(),
@@ -609,11 +615,11 @@ impl<Data: Context> ExecutionAccount<Data> {
         self.retired_through = through;
         Ok(())
     }
-    #[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
+    #[cfg(any(feature = "paper", feature = "paired-paper", feature = "auto-strategy"))]
     pub fn register(&mut self, instrument: InstrumentId) -> Result<()> {
         Ok(self.ledger.register(instrument)?)
     }
-    #[cfg(any(feature = "paired-paper", test))]
+    #[cfg(any(feature = "paper", feature = "paired-paper", test))]
     pub fn redeem(&mut self, instrument: InstrumentId, payout: Micros) -> Result<Redemption> {
         Ok(self.ledger.redeem(instrument, payout)?)
     }
@@ -660,7 +666,7 @@ impl<Data: Context> ExecutionAccount<Data> {
         self.ledger = self.conversion(inventories, proceeds)?;
         Ok(())
     }
-    #[cfg(any(feature = "paired-paper", test))]
+    #[cfg(any(feature = "paper", feature = "paired-paper", test))]
     pub fn retire_redeemed(&mut self, instruments: &[InstrumentId]) -> Result<PortfolioArchive> {
         require(
             self.orders

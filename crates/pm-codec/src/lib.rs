@@ -24,5 +24,11 @@ pub use frame::{
 };
 pub use sha256::{sha256, HashLength, Sha256State};
 
+/// Hash a UTF-8 seed for compatibility with Python's version-2 random seeding.
+pub fn sha512(bytes: &[u8]) -> [u8; 64] {
+    use sha2::{Digest, Sha512};
+    Sha512::digest(bytes).into()
+}
+
 /// Maximum byte count of a commit round and of a recoverable zero tail.
 pub const MAX_ROUND_BYTES: u64 = 4 << 20;
