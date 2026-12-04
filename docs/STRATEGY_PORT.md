@@ -439,3 +439,30 @@ this mode. It rejects evidence settings or a journal from this mode instead of
 falling back to sample-based fills. The deployed Dashboard projection still
 uses legacy Paper receipts. This replay verifies execution behavior and is not
 evidence of the actual venue queue or of profitability.
+
+### OKX and Hyperliquid BTC outcome Paper
+
+`pm-engine paper-calibrated-external-serve DIRECTORY SETTINGS.json` creates or
+resumes one BTC Paper ledger for the configured venue. The initial baseline
+uses the shared Dual MM Maker planner with the venue's own midpoint, since the
+existing Binance/TWAP signal was built against Polymarket settlement. The
+external profiles use separate balances and market identities. They never
+enable the authenticated exchange clients.
+
+OKX BTC5 uses its rolling Up/Down series and the exchange's finalized outcome.
+The Hyperliquid adapter discovers a five-minute BTC perpetual candle-close
+threshold, inside the five-minute observation window, and obtains the
+published HIP-4 settlement fraction. These products can resolve differently.
+OKX uses the published Maker coefficient with settlement fee waived.
+Hyperliquid uses zero entry fee and the explicitly configured settlement fee
+assumption. The included profile uses 700 ppm of winning payout. This is a
+Paper assumption and does not represent a verified private account fee tier.
+
+Each venue uses one canonical Up/Yes book and visible queue. A simulated No
+buy uses the opposite side of that same book. A public execution is therefore
+counted once. Public REST snapshots and trade histories are used at their
+observed arrival time. A missing depth or a truncated trade history fences the
+current simulated quotes. The first quote after a reconnect cannot consume
+the backlog. The strategy preserves an isolated PMJ journal and unconfirmed
+official settlement stays payable. This baseline does not model the actual
+queue or claim subsecond feed coverage.

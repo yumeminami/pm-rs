@@ -28,9 +28,9 @@ const ROUNDING_CUSHION: i64 = 8_192;
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(in super::super) struct Timing {
-    arrival_ms: u64,
-    maker_lifetime_ms: u64,
-    cancel_ms: u64,
+    pub arrival_ms: u64,
+    pub maker_lifetime_ms: u64,
+    pub cancel_ms: u64,
 }
 
 impl Timing {
@@ -90,12 +90,24 @@ pub(in super::super) enum EvidenceInput {
 struct Schedule {
     #[serde(serialize_with = "serialize_instrument")]
     instrument: InstrumentId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mirrored_book: Option<[u8; 32]>,
     arrival: u64,
     end: u64,
     cancel: u64,
     cancel_delay: u64,
     arrived: bool,
     fills: u64,
+}
+
+impl Schedule {
+    fn book(self) -> Result<InstrumentId> {
+        self.mirrored_book
+            .map(InstrumentId::new)
+            .transpose()
+            .map(|book| book.unwrap_or(self.instrument))
+            .map_err(Into::into)
+    }
 }
 
 #[derive(Clone)]
@@ -205,7 +217,7 @@ impl State {
             "paper evidence only supports Dual MM and WVM buys",
         )?;
         let instrument = token(&order.token)?;
-        let (condition, _) = self
+        let (condition, outcome) = self
             .instruments
             .get(&instrument)
             .ok_or(Error::Invalid("paper evidence instrument"))?;
@@ -214,6 +226,11 @@ impl State {
             .get(condition)
             .ok_or(Error::Invalid("paper evidence window"))?
             .market;
+        let mirrored_book = if market.external.is_some() && *outcome == super::Outcome::Down {
+            Some(token(&market.up_token)?.bytes())
+        } else {
+            None
+        };
         let end = market.end_ms()?;
         let at = self.now_ms;
         require(
@@ -308,6 +325,7 @@ impl State {
             order.id,
             Schedule {
                 instrument,
+                mirrored_book,
                 arrival,
                 end,
                 cancel,
@@ -328,7 +346,8 @@ impl State {
             .scheduled
             .remove(&id)
             .ok_or(Error::Invalid("paper evidence schedule"))?;
-        if let Some(venue) = self.evidence.venues.get_mut(&schedule.instrument) {
+        let instrument = schedule.book()?;
+        if let Some(venue) = self.evidence.venues.get_mut(&instrument) {
             let intent = IntentId::new(id)?;
             if venue.matcher.order(intent).is_some() {
                 venue.matcher.cancel(intent).map_err(matcher_error)?;
@@ -337,7 +356,7 @@ impl State {
                     .evidence
                     .scheduled
                     .iter()
-                    .filter(|(_, s)| s.instrument == schedule.instrument && !s.arrived)
+                    .filter(|(_, s)| s.book().is_ok_and(|book| book == instrument) && !s.arrived)
                     .map(|(&id, _)| id.saturating_sub(1))
                     .min()
                     .unwrap_or(self.last_order_id);
@@ -367,6 +386,13 @@ impl State {
             .ok_or(Error::Invalid("paper evidence fill schedule"))?;
         schedule.fills = add(schedule.fills, 1)?;
         let instrument = schedule.instrument;
+        let price_pips = if schedule.mirrored_book.is_some() {
+            10_000u32.saturating_sub(fill.price.pips())
+        } else {
+            fill.price.pips()
+        };
+        let cash =
+            sim::collateral(Price::new(price_pips), fill.shares, true).map_err(matcher_error)?;
         let key = ExecutionKey::new(
             fill.id,
             format!("market-evidence-{}", schedule.fills).as_bytes(),
@@ -377,7 +403,7 @@ impl State {
             .get(&id)
             .ok_or(Error::Invalid("paper evidence fill owner"))?;
         let rate = i128::from(row.fee_rate_ppm);
-        let p = i128::from(fill.price.pips());
+        let p = i128::from(price_pips);
         let fee = ceil(
             i128::from(fill.shares)
                 .checked_mul(rate)
@@ -392,7 +418,7 @@ impl State {
             key,
             execution: Execution::new(
                 Side::Buy,
-                Micros::new(fill.cash),
+                Micros::new(cash),
                 size,
                 Micros::new(fee),
                 Micros::new(0),
@@ -414,10 +440,45 @@ impl State {
             OrderState::PartiallyFilled
         };
         row.observe_state(state, matched, true)?;
-        let earned = self.fill(fill.id, instrument, fill.price.pips(), key)?;
+        let mut earned = self
+            .fill(fill.id, instrument, price_pips, key)?
+            .unwrap_or_default();
+        let (condition, _) = self
+            .instruments
+            .get(&instrument)
+            .ok_or(Error::Invalid("paper evidence fill instrument"))?;
+        let window = self
+            .windows
+            .get_mut(condition)
+            .ok_or(Error::Invalid("paper evidence fill market"))?;
+        if fill.maker
+            && window
+                .market
+                .external
+                .as_ref()
+                .is_some_and(|m| m.venue == pm_feeds::outcome_venues::Venue::Okx)
+        {
+            let numerator = i128::from(fill.shares)
+                .checked_mul(9_000)
+                .and_then(|n| n.checked_mul(p))
+                .and_then(|n| n.checked_mul(10_000i128.saturating_sub(p)))
+                .ok_or(Error::Invalid("OKX Paper maker rebate"))?;
+            let rebate = i64::try_from(
+                numerator
+                    .checked_div(100_000_000_000_000)
+                    .ok_or(Error::Invalid("OKX Paper maker rebate"))?,
+            )
+            .map_err(|_| Error::Invalid("OKX Paper maker rebate"))?;
+            if rebate > 0 {
+                self.account.credit_cash(Micros::new(rebate))?;
+                window.realized_micros = super::money(window.realized_micros.checked_add(rebate))?;
+                self.realized_micros = super::money(self.realized_micros.checked_add(rebate))?;
+                earned = super::money(earned.checked_add(rebate))?;
+            }
+        }
         Ok(
-            json!({"status":"fill","id":id,"price_pips":fill.price.pips(),"filled_micros":fill.shares,
-            "fee_micros":fee,"maker":fill.maker,"rebate_micros":earned.unwrap_or_default()}),
+            json!({"status":"fill","id":id,"price_pips":price_pips,"filled_micros":fill.shares,
+            "fee_micros":fee,"maker":fill.maker,"rebate_micros":earned}),
         )
     }
 
@@ -427,7 +488,8 @@ impl State {
             .scheduled
             .get_mut(&id)
             .ok_or(Error::Invalid("paper evidence arrival schedule"))?;
-        let found = self.evidence.venues.get_mut(&schedule.instrument);
+        let book = schedule.book()?;
+        let found = self.evidence.venues.get_mut(&book);
         let Some(venue) = found.filter(|venue| {
             venue.depth_at.is_some_and(|at| {
                 ready
@@ -443,11 +505,29 @@ impl State {
             .order_mut(&id)
             .ok_or(Error::Invalid("paper evidence arrival owner"))?;
         let intent = row.core().risk().intent();
+        let intent = if schedule.mirrored_book.is_some() {
+            Intent::new(
+                intent.id(),
+                book,
+                Side::Sell,
+                Price::new(10_000u32.saturating_sub(intent.price().pips())),
+                intent.signed_shares(),
+                intent.order_type(),
+                intent.expiration(),
+            )?
+        } else {
+            intent
+        };
         let maker = intent.order_type() == OrderType::Gtd;
         let fills = match venue.matcher.submit_at(intent, maker, ready) {
             Ok(fills) => fills,
-            Err(sim::Error::PostOnly) => {
-                reports.push(self.close_evidence(id, "post_only_cross")?);
+            Err(error @ (sim::Error::PostOnly | sim::Error::SelfCross)) => {
+                let reason = if error == sim::Error::PostOnly {
+                    "post_only_cross"
+                } else {
+                    "self_cross"
+                };
+                reports.push(self.close_evidence(id, reason)?);
                 return Ok(());
             }
             Err(error) => return Err(matcher_error(error)),
@@ -499,6 +579,21 @@ impl State {
         Ok(())
     }
 
+    fn canonical_evidence(&self, instrument: InstrumentId) -> Result<()> {
+        let (condition, outcome) = self
+            .instruments
+            .get(&instrument)
+            .ok_or(Error::Invalid("paper market evidence instrument"))?;
+        let window = self
+            .windows
+            .get(condition)
+            .ok_or(Error::Invalid("paper market evidence window"))?;
+        require(
+            window.market.external.is_none() || *outcome == super::Outcome::Up,
+            "external Paper evidence must use the single Yes book",
+        )
+    }
+
     pub(super) fn apply_evidence(&mut self, input: EvidenceInput) -> Result<Value> {
         self.enable_evidence()?;
         let now = self.now_ms;
@@ -511,10 +606,7 @@ impl State {
                 ref asks,
             } => {
                 let id = super::token(token)?;
-                require(
-                    self.instruments.contains_key(&id),
-                    "paper evidence depth instrument",
-                )?;
+                self.canonical_evidence(id)?;
                 let levels = |rows: &[(u32, i64)]| -> Result<Vec<_>> {
                     require(rows.len() <= pm_types::BOOK_SIDE_LIMIT, "paper depth bound")?;
                     rows.iter()
@@ -530,16 +622,13 @@ impl State {
             }
             EvidenceInput::Gap { ref token } => {
                 let instrument = super::token(token)?;
-                require(
-                    self.instruments.contains_key(&instrument),
-                    "paper evidence gap instrument",
-                )?;
+                self.canonical_evidence(instrument)?;
                 self.evidence.venues.remove(&instrument);
                 let canceled = self
                     .evidence
                     .scheduled
                     .iter()
-                    .filter(|(_, scheduled)| scheduled.instrument == instrument)
+                    .filter(|(_, scheduled)| scheduled.book().is_ok_and(|book| book == instrument))
                     .map(|(&id, _)| id)
                     .collect::<Vec<_>>();
                 for id in canceled {
@@ -569,6 +658,7 @@ impl State {
         } = input
         {
             let instrument = super::token(&token)?;
+            self.canonical_evidence(instrument)?;
             let (condition, _) = self
                 .instruments
                 .get(&instrument)

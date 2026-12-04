@@ -25,6 +25,9 @@ const UTC_DAY_MS: u64 = 86_400_000;
 type TranscriptSink<'a> = &'a mut dyn FnMut(&str) -> Result<()>;
 
 mod execution_evidence;
+mod external_market;
+#[cfg(all(unix, feature = "strategy"))]
+mod external_service;
 mod rebate;
 #[cfg(all(unix, feature = "strategy"))]
 mod service;
@@ -79,6 +82,8 @@ struct Market {
     condition_id: String,
     up_token: String,
     down_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    external: Option<external_market::ExternalMarket>,
 }
 
 fn token(text: &str) -> Result<InstrumentId> {
@@ -88,6 +93,13 @@ fn token(text: &str) -> Result<InstrumentId> {
 
 impl Market {
     fn validate(&self, profile: Profile) -> Result<()> {
+        if let Some(external) = &self.external {
+            require(
+                matches!(profile, Profile::DualMm | Profile::Wvm),
+                "external Paper profile",
+            )?;
+            return external.validate(self);
+        }
         let condition = self.condition_id.strip_prefix("0x");
         require(
             condition.is_some_and(|hex| {
@@ -189,6 +201,8 @@ struct Payout {
     winner: Outcome,
     resolved_at_ms: u64,
     evidence_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    yes_fraction_micros: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -649,22 +663,17 @@ impl State {
             }),
             "paper payout has pending orders",
         )?;
-        let upper = self.account.redeem(
-            up,
-            Micros::new(if payout.winner == Outcome::Up {
-                1_000_000
-            } else {
-                0
-            }),
-        )?;
-        let lower = self.account.redeem(
-            down,
-            Micros::new(if payout.winner == Outcome::Down {
-                1_000_000
-            } else {
-                0
-            }),
-        )?;
+        let (yes, no) = match (&window.market.external, payout.yes_fraction_micros) {
+            (Some(market), Some(yes)) => (
+                market.net_payout(yes)?,
+                market.net_payout(1_000_000i64.saturating_sub(yes))?,
+            ),
+            (None, None) if payout.winner == Outcome::Up => (1_000_000, 0),
+            (None, None) => (0, 1_000_000),
+            _ => return Err(Error::Invalid("paper payout venue identity")),
+        };
+        let upper = self.account.redeem(up, Micros::new(yes))?;
+        let lower = self.account.redeem(down, Micros::new(no))?;
         let cash = money(upper.cash_micros.checked_add(lower.cash_micros))?;
         let net = money(
             cash.checked_sub(window.up.cost_micros)
@@ -1145,6 +1154,9 @@ pub(crate) fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
         ("paper-calibrated-mm-replay", [settings, tape]) => {
             service::replay_mm(Owner::load(dir)?, read(Path::new(settings))?, Path::new(tape))
         }
+        #[cfg(all(unix, feature = "strategy"))]
+        ("paper-calibrated-external-serve", [settings]) =>
+            external_service::serve(dir, read(Path::new(settings))?),
         ("paper-calibrated-apply", [batch] | [batch, _]) => {
             let request = read(Path::new(batch))?;
             let cohort = args.get(1).map(|file| MakerCohort::load(Path::new(file))).transpose()?;

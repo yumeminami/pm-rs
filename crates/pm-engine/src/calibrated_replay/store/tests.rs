@@ -36,6 +36,7 @@ fn window() -> Market {
         condition_id: format!("0x{}", "ab".repeat(32)),
         up_token: "12345".into(),
         down_token: "98765".into(),
+        external: None,
     }
 }
 
@@ -65,6 +66,7 @@ fn settle(sequence: u64, at_ms: u64, winner: Outcome) -> Request {
                 winner,
                 resolved_at_ms: at_ms,
                 evidence_sha256: "d2".repeat(32),
+                yes_fraction_micros: None,
             },
         }],
     }
@@ -432,4 +434,80 @@ fn depth_only_and_feed_gap_cannot_book_maker_fills() {
     assert_eq!(rows[5]["reports"][0]["reason"], "market_data_gap");
     assert_eq!(rows[6]["reports"], json!([]));
     assert_eq!(owner.state.account.free_cash().unwrap(), 10_000_000);
+}
+
+#[test]
+fn external_no_uses_the_yes_sell_queue_and_venue_settlement_fee() {
+    use pm_feeds::outcome_venues::{Market as PublicMarket, Venue};
+    let dir = Directory::new();
+    let mut owner = Owner::init(&dir.0, evidence_opening(Profile::DualMm)).unwrap();
+    let market = external_market::ExternalMarket::bind(
+        &PublicMarket {
+            venue: Venue::Hyperliquid,
+            id: "#582890".into(),
+            label: "BTC5",
+            market_type: "close_threshold",
+            settlement_reference: "verified fixture",
+            starts_at_ms: None,
+            expires_at_ms: 600_000,
+            threshold: Some("60000".into()),
+            collateral: "USDC".into(),
+        },
+        700,
+    )
+    .unwrap();
+    let at = 300_000;
+    let order = serde_json::from_value(json!({"kind":"evidence_order","at_ms":at,
+      "order":{"id":21,"token":market.down_token,"side":"BUY","role":"maker","price_pips":4500,
+      "size_micros":5_000_000,"fee_rate_ppm":0,
+      "timing":{"arrival_ms":250,"maker_lifetime_ms":1000,"cancel_ms":100}}}))
+    .unwrap();
+    observe(
+        &mut owner,
+        vec![
+            Event::Market {
+                at_ms: at,
+                market: market.clone(),
+            },
+            evidence(
+                at,
+                json!({"kind":"depth","token":market.up_token,"bids":[[4400,4_000_000]],"asks":[[5500,5_000_000]]}),
+            ),
+            order,
+        ],
+    );
+    let rows = observe(
+        &mut owner,
+        vec![
+            evidence(
+                300_400,
+                json!({"kind":"trade","token":market.up_token,"print_id":"one",
+            "matched_ms":300_399,"aggressor":"BUY","price_pips":5500,"size_micros":8_000_000}),
+            ),
+            evidence(
+                300_401,
+                json!({"kind":"trade","token":market.up_token,"print_id":"one",
+            "matched_ms":300_399,"aggressor":"BUY","price_pips":5500,"size_micros":8_000_000}),
+            ),
+            evidence(600_000, json!({"kind":"clock"})),
+            Event::Settlement {
+                at_ms: 600_000,
+                condition_id: market.condition_id.clone(),
+                payout: Payout {
+                    winner: Outcome::Down,
+                    resolved_at_ms: 600_000,
+                    evidence_sha256: "9f".repeat(32),
+                    yes_fraction_micros: Some(0),
+                },
+            },
+        ],
+    );
+    assert_eq!(rows[0]["reports"][1]["filled_micros"], 3_000_000);
+    assert_eq!(rows[0]["reports"][1]["price_pips"], 4500);
+    assert_eq!(rows[1]["status"], "duplicate_trade");
+    assert_eq!(rows[3]["payout_micros"], 2_997_900);
+    assert_eq!(rows[3]["net_pnl_micros"], 1_647_900);
+    let before = owner.state.view().unwrap();
+    drop(owner);
+    assert_eq!(Owner::load(&dir.0).unwrap().state.view().unwrap(), before);
 }
