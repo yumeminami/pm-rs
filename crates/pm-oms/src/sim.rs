@@ -7,7 +7,11 @@ use alloc::{
 };
 use pm_types::{DepthBook, Intent, IntentId, OrderType, Price, Side, TypesError};
 
+mod calibrated;
 mod depth;
+pub use calibrated::{
+    CalibratedFill, CalibratedOrder, CalibratedResult, CalibratedSample, CalibratedTerminal,
+};
 use depth::Depth;
 
 pub const ORDER_LIMIT: usize = 512;
@@ -382,6 +386,17 @@ impl Matcher {
                 break;
             }
             let lane = next.lanes.get_mut(&k).ok_or(Error::BookRequired)?;
+            // A print from before the first live own quote also predates
+            // the queue measured for that quote. Do not spend its queue.
+            if !lane.iter().any(|segment| match segment {
+                Segment::Own(id) => next
+                    .orders
+                    .get(id)
+                    .is_some_and(|order| order.arrived_ms <= at_ms),
+                Segment::External(_) => false,
+            }) {
+                continue;
+            }
             while left > 0 {
                 match lane.front().cloned() {
                     None => break,

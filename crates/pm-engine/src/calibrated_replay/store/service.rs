@@ -1,0 +1,575 @@
+//! Read-only Manager and public feeds driving an isolated calibrated account.
+mod mm_tape;
+mod signals;
+mod sources;
+use super::{add, Event, Market, Owner, Profile, Request, Series, UTC_DAY_MS};
+use crate::calibrated_replay::{Direction, Input, MakerCohort, Point, Quote, Role};
+use crate::{require, Error, Result};
+use pm_feeds::{ManagerBook, ManagerFeed, ManagerSeries};
+use pm_oms::sim::CalibratedResult;
+use pm_oms::strategy::{Outcome as SignalOutcome, PaperAction, PaperRole};
+use pm_types::{Price, Qty, Side};
+use serde::Deserialize;
+use serde_json::json;
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+pub(super) use mm_tape::replay_mm;
+
+const MIN_DECISION_INTERVAL: Duration = Duration::from_millis(250);
+const IDLE_DECISION_INTERVAL: Duration = Duration::from_secs(2);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Settings {
+    feed_socket: PathBuf,
+    maker_samples: PathBuf,
+    evidence_execution: Option<super::execution_evidence::Timing>,
+    stop_after_seconds: Option<u64>,
+    projection_file: Option<PathBuf>,
+    mm_override_file: Option<PathBuf>,
+    #[serde(default)]
+    start_at_window: u64,
+    stop_at_window: Option<u64>,
+    btc_fee_rate_ppm: u32,
+    eth_fee_rate_ppm: u32,
+    risk: signals::Risk,
+    rules: signals::Rules,
+}
+
+impl Settings {
+    fn check(&self, profile: Profile) -> Result<()> {
+        require(
+            self.start_at_window.is_multiple_of(300)
+                && self.stop_after_seconds != Some(0)
+                && self.stop_at_window.is_none_or(|window| {
+                    window.is_multiple_of(300) && window > self.start_at_window
+                })
+                && self.btc_fee_rate_ppm <= 1_000_000
+                && self.eth_fee_rate_ppm <= 1_000_000,
+            "paper service settings",
+        )?;
+        if let Some(timing) = self.evidence_execution {
+            require(
+                matches!(profile, Profile::DualMm | Profile::Wvm),
+                "paper evidence execution profile",
+            )?;
+            timing.check()?;
+        }
+        self.risk.check()?;
+        self.rules.check(profile)
+    }
+
+    fn series(&self, profile: Profile) -> &'static [Series] {
+        if matches!(profile, Profile::DualMm | Profile::Wvm) {
+            &[Series::Btc5, Series::Eth5]
+        } else {
+            &[Series::Btc5]
+        }
+    }
+}
+
+struct Snapshot {
+    market: Market,
+    up: Option<ManagerBook>,
+    down: Option<ManagerBook>,
+    tick: u32,
+    minimum: i64,
+    fee: Option<u32>,
+    supports_twap60: bool,
+}
+
+fn now_ms() -> Result<u64> {
+    Ok(pm_venue::wall_time_ns()?
+        .checked_div(1_000_000)
+        .unwrap_or_default())
+}
+
+impl Snapshot {
+    fn capture(feed: &mut ManagerFeed, series: Series, window: u64) -> Result<Option<Self>> {
+        let route = match series {
+            Series::Btc5 => ManagerSeries::Btc5,
+            Series::Eth5 => ManagerSeries::Eth5,
+        };
+        let Some(public) = feed.market(route, window)? else {
+            return Ok(None);
+        };
+        let up = feed.book(&public.up_token)?;
+        let down = feed.book(&public.down_token)?;
+        Ok(Some(Self {
+            market: Market {
+                series,
+                start_s: window,
+                slug: public.slug,
+                condition_id: public.condition_id,
+                up_token: public.up_token,
+                down_token: public.down_token,
+            },
+            up,
+            down,
+            tick: public.tick_pips,
+            minimum: public.minimum_size_micros,
+            fee: public.fee_rate_ppm,
+            supports_twap60: public.supports_twap60,
+        }))
+    }
+
+    fn prices(&self) -> Option<[u32; 4]> {
+        let (up, down) = (self.up.as_ref()?, self.down.as_ref()?);
+        Some([up.bid_pips?, up.ask_pips?, down.bid_pips?, down.ask_pips?])
+    }
+
+    fn quote(&self, side: SignalOutcome) -> Option<&ManagerBook> {
+        match side {
+            SignalOutcome::Up => self.up.as_ref(),
+            SignalOutcome::Down => self.down.as_ref(),
+        }
+    }
+
+    fn asset(&self, outcome: SignalOutcome) -> &str {
+        match outcome {
+            SignalOutcome::Up => &self.market.up_token,
+            SignalOutcome::Down => &self.market.down_token,
+        }
+    }
+}
+
+impl From<Option<&ManagerBook>> for Quote {
+    fn from(book: Option<&ManagerBook>) -> Self {
+        Self {
+            bid_pips: book.and_then(|b| b.bid_pips),
+            ask_pips: book.and_then(|b| b.ask_pips),
+            depth_at_ms: book.and_then(|b| b.depth_at_ms),
+        }
+    }
+}
+
+fn commit(owner: &mut Owner, events: Vec<Event>, cohort: &MakerCohort) -> Result<()> {
+    if events.is_empty() {
+        return Ok(());
+    }
+    owner.apply(
+        Request {
+            sequence: add(owner.sequence, 1)?,
+            events,
+        },
+        Some(cohort),
+    )?;
+    for row in &owner.latest {
+        let status = row
+            .get("status")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        if status != "known_market" && status != "pending" {
+            println!(
+                "{}",
+                json!({"profile":owner.state.profile, "sequence":owner.sequence,"clock_ms":owner.state.now_ms,"result":row})
+            );
+        }
+    }
+    Ok(())
+}
+
+fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Result<Vec<Event>> {
+    let mut out = Vec::new();
+    let mut preview = None;
+    for (id, order) in owner
+        .state
+        .account
+        .orders()
+        .iter()
+        .filter(|(_, order)| !order.terminal())
+    {
+        let intent = order.core().risk().intent();
+        let instrument = intent.instrument();
+        let (market, outcome) = owner
+            .state
+            .instruments
+            .get(&instrument)
+            .ok_or(Error::Invalid("paper pending market"))?;
+        let row = owner
+            .state
+            .windows
+            .get(market)
+            .ok_or(Error::Invalid("paper pending window"))?;
+        let asset = match outcome {
+            super::Outcome::Up => &row.market.up_token,
+            super::Outcome::Down => &row.market.down_token,
+        };
+        let now = now_ms()?;
+        // Expiration never waits on the feed. Maker polls before due only when
+        // a resting quote becomes eligible, so quiet books add no journal churn.
+        let expired = now >= row.market.end_ms()?;
+        let quote = if !expired && !order.simulator.eligible() {
+            feed.book(asset).ok().flatten()
+        } else {
+            None
+        };
+        let observed = now_ms()?;
+        let before_due = observed < order.simulator.due_ms();
+        let book: Quote = quote.as_ref().into();
+        let signal_paper = matches!(owner.state.profile, Profile::DualMm | Profile::Wvm);
+        if before_due
+            && !(order.simulator.can_join_bid(observed, book.into())
+                && (signal_paper || quote.as_ref().is_some_and(|book| book.fresh(observed))))
+        {
+            continue;
+        }
+        let top = if !before_due && !expired && order.simulator.uses_depth() {
+            feed.depth(asset, observed)
+                .ok()
+                .flatten()
+                .and_then(|d| {
+                    if intent.side() == Side::Buy {
+                        d.book.best_ask()
+                    } else {
+                        d.book.best_bid()
+                    }
+                })
+                .map(|(p, q)| (p.pips(), q.micros()))
+        } else {
+            None
+        };
+        let at = now_ms()?;
+        let delivery_rejected = if !before_due && !signal_paper {
+            let draft = preview.get_or_insert_with(|| owner.state.clone());
+            let mut simulation = order.simulator.clone();
+            let level = top
+                .map(|(p, q)| Qty::new(q).map(|q| (Price::new(p), q)))
+                .transpose()?;
+            if let Some(CalibratedResult::Fill(fill)) =
+                simulation.poll(at, book.into(), level, order.full_taker)
+            {
+                let action = PaperAction {
+                    side: intent.side(),
+                    outcome: match outcome {
+                        super::Outcome::Up => SignalOutcome::Up,
+                        super::Outcome::Down => SignalOutcome::Down,
+                    },
+                    price_pips: fill.price.pips(),
+                    size_micros: fill.size.micros(),
+                    role: if simulation.uses_depth() {
+                        PaperRole::Taker
+                    } else {
+                        PaperRole::Maker
+                    },
+                    reason: "delivery",
+                };
+                !signals::admit_delivery(draft, market, settings, at, order.fee_rate_ppm, action)?
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        let event = Event::Execution {
+            point: Point {
+                id: *id,
+                at_ms: at,
+                input: Input::Poll {
+                    quote: book,
+                    executable_top: top,
+                    delivery_rejected,
+                },
+            },
+            book_prices: None,
+        };
+        if let Some(draft) = preview.as_mut() {
+            draft.apply(event.clone())?;
+        }
+        out.push(event);
+    }
+    Ok(out)
+}
+
+fn orders(
+    owner: &Owner,
+    snapshot: &Snapshot,
+    actions: &[PaperAction],
+    fee: u32,
+    at: u64,
+) -> Result<Vec<Event>> {
+    let mut id = owner.state.last_order_id;
+    let mut events = Vec::new();
+    for action in actions {
+        id = add(id, 1)?;
+        let immediate =
+            matches!(owner.state.profile, Profile::Wvm) && action.role == PaperRole::Taker;
+        let quote: Quote = snapshot.quote(action.outcome).into();
+        events.push(Event::Execution {
+            point: Point {
+                id,
+                at_ms: at,
+                input: Input::Order {
+                    token: snapshot.asset(action.outcome).into(),
+                    side: if action.side == Side::Buy {
+                        Direction::Buy
+                    } else {
+                        Direction::Sell
+                    },
+                    role: if action.role == PaperRole::Maker {
+                        Role::Maker
+                    } else {
+                        Role::Taker
+                    },
+                    price_pips: action.price_pips,
+                    size_micros: action.size_micros,
+                    end_ms: snapshot.market.end_ms()?,
+                    quote,
+                    maker_sample: None,
+                    fee_rate_ppm: fee,
+                    full_taker: false,
+                    immediate_taker: immediate,
+                },
+            },
+            book_prices: snapshot.prices(),
+        });
+        if immediate {
+            events.push(Event::Execution {
+                point: Point {
+                    id,
+                    at_ms: at,
+                    input: Input::Poll {
+                        quote,
+                        executable_top: Some((action.price_pips, action.size_micros)),
+                        delivery_rejected: false,
+                    },
+                },
+                book_prices: None,
+            });
+        }
+    }
+    Ok(events)
+}
+
+fn complete_frame(
+    owner: &mut Owner,
+    feed: &mut ManagerFeed,
+    cohort: &MakerCohort,
+    runtime: &mut sources::Workers,
+    settings: &Settings,
+    marks: &mut signals::Cache,
+    decision_ready: bool,
+) -> Result<bool> {
+    let completed = completions(owner, feed, settings)?;
+    commit(owner, completed, cohort)?;
+    if let Some(settlement) = runtime.settlement(&owner.state, now_ms()?)? {
+        commit(owner, vec![settlement], cohort)?;
+    }
+    // The calibrated Python workers wait for their current simulated deliveries.
+    if !decision_ready
+        || owner
+            .state
+            .account
+            .orders()
+            .values()
+            .any(|order| !order.terminal())
+    {
+        return Ok(false);
+    }
+    let at = now_ms()?;
+    let window = at
+        .checked_div(300_000)
+        .unwrap_or_default()
+        .saturating_mul(300);
+    if window < settings.start_at_window || settings.stop_at_window.is_some_and(|end| window >= end)
+    {
+        return Ok(true);
+    }
+    for &series in settings.series(owner.state.profile) {
+        let Some(snapshot) = Snapshot::capture(feed, series, window)? else {
+            marks.clear_quotes(series);
+            continue;
+        };
+        let at = now_ms()?;
+        if at < snapshot.market.start_ms()? || at >= snapshot.market.end_ms()? {
+            marks.clear_quotes(series);
+            continue;
+        }
+        let mut open = Vec::new();
+        let condition = &snapshot.market.condition_id;
+        if let Some(existing) = owner.state.windows.get(condition) {
+            require(
+                existing.market == snapshot.market,
+                "paper live market identity changed",
+            )?;
+        } else {
+            open.push(Event::Market {
+                at_ms: at,
+                market: snapshot.market.clone(),
+            });
+        }
+        if matches!(owner.state.profile, Profile::BosonaG2)
+            && (5_000..=13_000).contains(&at.saturating_sub(snapshot.market.start_ms()?))
+            && owner
+                .state
+                .windows
+                .get(condition)
+                .is_none_or(|row| !row.admitted)
+        {
+            open.push(Event::Admit {
+                at_ms: at,
+                condition_id: condition.clone(),
+            });
+        }
+        commit(owner, open, cohort)?;
+        let fee = match owner.state.profile {
+            Profile::DspHydrogen | Profile::BosonaG2 => match snapshot.fee {
+                Some(rate) => rate,
+                None => continue,
+            },
+            _ if series == Series::Btc5 => settings.btc_fee_rate_ppm,
+            _ => settings.eth_fee_rate_ppm,
+        };
+        let actions = signals::plan(&owner.state, &snapshot, fee, at, settings, runtime, marks)?;
+        let events = orders(owner, &snapshot, &actions, fee, at)?;
+        commit(owner, events, cohort)?;
+    }
+    Ok(true)
+}
+
+pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
+    let mut owner = match &settings.projection_file {
+        Some(path) => super::projected_owner(dir, path)?,
+        None => Owner::load(dir)?,
+    };
+    settings.check(owner.state.profile)?;
+    require(settings.evidence_execution.is_none() && !owner.state.evidence.enabled(),
+        "evidence execution requires recorded market inputs through paper-calibrated-mm-replay or paper-calibrated-apply")?;
+    let cohort = MakerCohort::load(&settings.maker_samples)?;
+    let mut feed = ManagerFeed::new(&settings.feed_socket);
+    let mut workers = sources::Workers::new(owner.state.profile)?;
+    let mut marks = signals::Cache::default();
+    let start = Instant::now();
+    let mut revision = None;
+    let mut last_report = start;
+    let mut market_errors = 0u64;
+    let mut decision_after = start;
+    let mut idle_decision = start;
+    let same_mm_schedule = matches!(owner.state.profile, Profile::DualMm | Profile::Wvm);
+    let base_rules = settings.rules;
+    let mut next_override = start;
+    loop {
+        owner.stop.check()?;
+        if settings
+            .stop_after_seconds
+            .is_some_and(|limit| start.elapsed() >= Duration::from_secs(limit))
+        {
+            break;
+        }
+        let next_due = owner
+            .state
+            .account
+            .orders()
+            .values()
+            .filter(|order| !order.terminal())
+            .map(|order| order.simulator.due_ms())
+            .min();
+        if let Some(due) = next_due {
+            // Match the calibrated worker's short deadline polls while an order
+            // is pending. No unrelated market wake needs to delay delivery.
+            let wait = due.saturating_sub(now_ms()?).clamp(1, 250);
+            std::thread::sleep(Duration::from_millis(wait));
+        } else {
+            if let Some(left) = decision_after.checked_duration_since(Instant::now()) {
+                std::thread::sleep(left);
+            }
+            let received = loop {
+                let wait_ms = if same_mm_schedule {
+                    let remaining = idle_decision.saturating_duration_since(Instant::now());
+                    u32::try_from(remaining.as_millis().min(1_000))
+                        .map_err(|_| Error::Invalid("paper market wait"))?
+                } else {
+                    250
+                };
+                match feed.wait_for_update(revision, wait_ms) {
+                    Ok(received)
+                        if same_mm_schedule
+                            && Some(received) == revision
+                            && wait_ms != 0
+                            && Instant::now() < idle_decision =>
+                    {
+                        owner.stop.check()?;
+                    }
+                    result => break result,
+                }
+            };
+            match received {
+                Ok(received) => {
+                    revision = Some(received);
+                }
+                Err(error) => {
+                    revision = None;
+                    market_errors = add(market_errors, 1)?;
+                    eprintln!("paper feed idle: {error}");
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+        }
+        let tick = Instant::now();
+        if let Some(path) = settings
+            .mm_override_file
+            .as_ref()
+            .filter(|_| tick >= next_override)
+        {
+            next_override = tick
+                .checked_add(Duration::from_secs(1))
+                .ok_or(Error::Invalid("paper override deadline"))?;
+            settings.rules = match super::read(path)
+                .and_then(|values| base_rules.with_overrides(owner.state.profile, &values))
+            {
+                Ok(rules) => rules,
+                Err(error) => {
+                    eprintln!("paper parameter overrides temporarily unavailable: {error}");
+                    base_rules
+                }
+            };
+        }
+        match complete_frame(
+            &mut owner,
+            &mut feed,
+            &cohort,
+            &mut workers,
+            &settings,
+            &mut marks,
+            Instant::now() >= decision_after,
+        ) {
+            Ok(true) => {
+                let decided = Instant::now();
+                decision_after = decided
+                    .checked_add(MIN_DECISION_INTERVAL)
+                    .ok_or(Error::Invalid("paper decision deadline"))?;
+                idle_decision = decided
+                    .checked_add(IDLE_DECISION_INTERVAL)
+                    .ok_or(Error::Invalid("paper idle deadline"))?;
+            }
+            Ok(false) => (),
+            Err(error) if matches!(error, Error::Feeds(_)) => {
+                market_errors = add(market_errors, 1)?;
+                eprintln!("paper feed missed snapshot: {error}");
+            }
+            Err(error) => return Err(error),
+        }
+        if last_report.elapsed() >= Duration::from_secs(5) {
+            let at = now_ms()?;
+            let day = at.checked_div(UTC_DAY_MS).unwrap_or_default();
+            let has_past_settlement = owner.state.windows.values().any(|row| {
+                row.settled_at_ms.is_some_and(|settled| {
+                    settled.checked_div(UTC_DAY_MS).unwrap_or_default() < day
+                })
+            });
+            if owner.state.account.orders().len() >= 256 || has_past_settlement {
+                commit(&mut owner, vec![Event::Retire { at_ms: at }], &cohort)?;
+            }
+            println!(
+                "{}",
+                json!({"heartbeat":true,"profile":owner.state.profile,"manager_revision":revision,
+                "sequence":owner.sequence,"market_errors":market_errors,"clock_ms":now_ms()?})
+            );
+            last_report = Instant::now();
+        }
+    }
+    owner.view()
+}

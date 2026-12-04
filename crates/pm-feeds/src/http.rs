@@ -24,6 +24,12 @@ impl Endpoint {
     pub fn parse_data(origin: &str) -> Result<Self> {
         Self::parse_for(origin, "data-api.polymarket.com")
     }
+    pub fn binance() -> Result<Self> {
+        Self::parse_for("https://api.binance.com", "api.binance.com")
+    }
+    pub fn clob() -> Result<Self> {
+        Self::parse_for("https://clob.polymarket.com", "clob.polymarket.com")
+    }
     pub(crate) fn okx() -> Result<Self> {
         let mut endpoint = Self::parse_for("https://www.okx.com", "www.okx.com")?;
         endpoint.prefer_ipv4 = true;
@@ -144,6 +150,15 @@ pub(crate) fn fetch_path_proxy(
     proxy: Option<&crate::stream_proxy::Proxy>,
 ) -> Result<Reply> {
     request_path(endpoint, path, proxy, crate::BODY_LIMIT, None)
+}
+
+pub(crate) fn fetch_path_bounded(
+    endpoint: &Endpoint,
+    path: &str,
+    proxy: Option<&crate::stream_proxy::Proxy>,
+    bound: usize,
+) -> Result<Reply> {
+    request_path(endpoint, path, proxy, bound, None)
 }
 
 // Hyperliquid's public info endpoint uses POST for read-only data requests.
