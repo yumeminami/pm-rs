@@ -1,3 +1,4 @@
+//! Coverage for calibrated Paper journal replay and accounting.
 #![allow(clippy::indexing_slicing, clippy::unwrap_used)]
 use super::*;
 
