@@ -1,0 +1,23 @@
+[Unit]
+Description=Read-only OKX Paper lifecycle projection for the Dashboard
+After=polybot-outcome-paper@okx.service
+
+[Service]
+DynamicUser=yes
+Type=simple
+RuntimeDirectory=polybot-okx-replay
+RuntimeDirectoryMode=0755
+BindReadOnlyPaths=/var/lib/private/polybot-paper-okx/ledger/journal:/run/polybot-okx-replay/input
+ExecStart=/usr/local/bin/pm-paper-replay-projector paper-calibrated-project-okx /run/polybot-okx-replay/input /run/polybot-okx-replay
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0022
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

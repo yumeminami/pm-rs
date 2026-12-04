@@ -28,6 +28,8 @@ mod execution_evidence;
 mod external_market;
 #[cfg(all(unix, feature = "strategy"))]
 mod external_service;
+#[cfg(unix)]
+pub(crate) mod okx_replay;
 mod rebate;
 #[cfg(all(unix, feature = "strategy"))]
 mod service;
@@ -930,25 +932,10 @@ impl Owner {
                     }
                     BATCH => {
                         let record: Record = decode(frame.payload)?;
-                        require(
-                            record.sequence == add(sequence, 1)?
-                                && (1..=MAX_BATCH).contains(&record.events.len()),
-                            "paper committed sequence or batch size",
-                        )?;
                         let state = state
                             .as_mut()
                             .ok_or(Error::Invalid("paper journal missing opening"))?;
-                        latest = record
-                            .events
-                            .iter()
-                            .cloned()
-                            .map(|event| state.apply(event))
-                            .collect::<Result<_>>()?;
-                        require(
-                            hash(&latest)? == record.result_sha256
-                                && hash(&state.view()?)? == record.after,
-                            "paper journal result or state mismatch",
-                        )?;
+                        latest = replay_batch(state, sequence, &record)?;
                         sequence = record.sequence;
                         last_request = Some(record.request_sha256);
                         if let Some(write) = emit.as_deref_mut() {
@@ -1048,6 +1035,24 @@ impl Owner {
             &json!({"sequence":self.sequence, "state":self.state.view()?, "results":self.latest}),
         )?)
     }
+}
+
+fn replay_batch(state: &mut State, sequence: u64, record: &Record) -> Result<Vec<Value>> {
+    require(
+        record.sequence == add(sequence, 1)? && (1..=MAX_BATCH).contains(&record.events.len()),
+        "paper committed sequence or batch size",
+    )?;
+    let results = record
+        .events
+        .iter()
+        .cloned()
+        .map(|event| state.apply(event))
+        .collect::<Result<Vec<_>>>()?;
+    require(
+        hash(&results)? == record.result_sha256 && hash(&state.view()?)? == record.after,
+        "paper journal result or state mismatch",
+    )?;
+    Ok(results)
 }
 
 fn write_transcript(
