@@ -222,3 +222,215 @@ fn batch_rejection_preserves_prior_commit_and_imported_cost_basis() {
     assert_eq!(owner.state.account.free_cash().unwrap(), 12_754_500);
     assert_eq!(owner.state.realized_micros, 1_866_260);
 }
+
+fn evidence_opening(profile: Profile) -> Opening {
+    Opening {
+        profile,
+        last_order_id: 0,
+        ..opening()
+    }
+}
+
+fn evidence(at_ms: u64, input: Value) -> Event {
+    serde_json::from_value(json!({"kind":"market_evidence","at_ms":at_ms,"input":input})).unwrap()
+}
+
+fn evidence_order(at_ms: u64, id: u64, maker: bool, quantity: i64, full: bool) -> Event {
+    serde_json::from_value(json!({
+        "kind":"evidence_order","at_ms":at_ms,"order":{
+            "id":id,"token":"12345","side":"BUY","role":if maker { "maker" } else { "taker" },
+            "price_pips":if maker { 4500 } else { 5000 },"size_micros":quantity,"fee_rate_ppm":50000,
+            "full_taker":full,"timing":{"arrival_ms":250,"maker_lifetime_ms":1000,"cancel_ms":100}
+        }
+    })).unwrap()
+}
+
+fn observe(owner: &mut Owner, events: Vec<Event>) -> Vec<Value> {
+    owner
+        .apply(
+            Request {
+                sequence: owner.sequence.saturating_add(1),
+                events,
+            },
+            None,
+        )
+        .unwrap();
+    owner.latest.clone()
+}
+
+fn print(at_ms: u64, matched_ms: u64, id: &str, size: i64) -> Event {
+    evidence(
+        at_ms,
+        json!({"kind":"trade","token":"12345","print_id":id,"matched_ms":matched_ms,
+        "aggressor":"SELL","price_pips":4500,"size_micros":size}),
+    )
+}
+
+#[test]
+fn visible_queue_shared_prints_partial_cancel_and_restart() {
+    let dir = Directory::new();
+    let mut owner = Owner::init(&dir.0, evidence_opening(Profile::DualMm)).unwrap();
+    observe(
+        &mut owner,
+        vec![
+            Event::Market {
+                at_ms: 300_000,
+                market: window(),
+            },
+            evidence(
+                300_000,
+                json!({"kind":"depth","token":"12345","bids":[[4500,100_000_000]],"asks":[[4700,8_000_000]]}),
+            ),
+            evidence_order(300_000, 21, true, 5_000_000, false),
+            evidence_order(300_000, 22, true, 5_000_000, false),
+        ],
+    );
+    // A quote at the limit and a late report for a pre-arrival trade don't give fills
+    // or reduce the visible queue present when our quotes joined.
+    let late = observe(
+        &mut owner,
+        vec![print(300_300, 300_200, "late", 100_000_000)],
+    );
+    assert_eq!(late[0]["reports"].as_array().unwrap().len(), 2);
+    let fills = observe(
+        &mut owner,
+        vec![
+            print(300_400, 300_399, "a", 60_000_000),
+            print(300_450, 300_449, "b", 45_000_000),
+            print(300_451, 300_449, "b", 45_000_000),
+        ],
+    );
+    assert_eq!(fills[0]["reports"], json!([]));
+    assert_eq!(fills[1]["reports"][0]["id"], 21);
+    assert_eq!(fills[1]["reports"][0]["filled_micros"], 5_000_000);
+    assert_eq!(fills[2]["status"], "duplicate_trade");
+    assert_eq!(owner.state.account.orders().get(&22).unwrap().matched(), 0);
+    observe(
+        &mut owner,
+        vec![evidence(300_500, json!({"kind":"cancel","id":22}))],
+    );
+    let before = owner.state.view().unwrap();
+    drop(owner);
+    let mut owner = Owner::load(&dir.0).unwrap();
+    assert_eq!(owner.state.view().unwrap(), before);
+    let fills = observe(
+        &mut owner,
+        vec![
+            print(300_550, 300_550, "c", 2_000_000),
+            print(300_610, 300_610, "d", 2_000_000),
+        ],
+    );
+    assert_eq!(fills[0]["reports"][0]["filled_micros"], 2_000_000);
+    assert_eq!(fills[1]["reports"][0]["reason"], "canceled");
+    assert_eq!(owner.state.account.free_cash().unwrap(), 6_850_000);
+    assert_eq!(
+        owner.state.account.orders().get(&22).unwrap().matched(),
+        2_000_000
+    );
+    owner
+        .apply(
+            settle(owner.sequence.saturating_add(1), 600_000, Outcome::Up),
+            None,
+        )
+        .unwrap();
+    assert_eq!(owner.latest[0]["net_pnl_micros"], 3_850_000);
+}
+
+#[test]
+fn taker_arrival_walks_price_levels_and_spends_each_share_once() {
+    let dir = Directory::new();
+    let mut owner = Owner::init(&dir.0, evidence_opening(Profile::Wvm)).unwrap();
+    observe(
+        &mut owner,
+        vec![
+            Event::Market {
+                at_ms: 300_000,
+                market: window(),
+            },
+            evidence(
+                300_000,
+                json!({"kind":"depth","token":"12345","bids":[[3900,10_000_000]],"asks":[[4400,8_000_000]]}),
+            ),
+            evidence_order(300_000, 1, false, 7_000_000, true),
+            evidence_order(300_000, 2, false, 5_000_000, false),
+            evidence_order(300_000, 3, false, 3_000_000, false),
+        ],
+    );
+    let rows = observe(
+        &mut owner,
+        vec![
+            evidence(
+                300_249,
+                json!({"kind":"depth","token":"12345","bids":[[3900,10_000_000]],"asks":[[4000,2_000_000],[5000,4_000_000],[5100,20_000_000]]}),
+            ),
+            evidence(300_250, json!({"kind":"clock"})),
+        ],
+    );
+    let fills = rows[1]["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["status"] == "fill")
+        .map(|r| {
+            (
+                &r["id"],
+                &r["price_pips"],
+                &r["filled_micros"],
+                &r["fee_micros"],
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        fills,
+        vec![
+            (&json!(2), &json!(4000), &json!(2_000_000), &json!(24_000)),
+            (&json!(2), &json!(5000), &json!(3_000_000), &json!(37_500)),
+            (&json!(3), &json!(5000), &json!(1_000_000), &json!(12_500)),
+        ]
+    );
+    assert_eq!(owner.state.account.free_cash().unwrap(), 7_126_000);
+    observe(
+        &mut owner,
+        vec![
+            evidence(
+                300_300,
+                json!({"kind":"depth","token":"12345","bids":[[3900,10_000_000]],"asks":[[4000,2_000_000],[5000,4_000_000],[5100,20_000_000]]}),
+            ),
+            evidence_order(300_300, 4, false, 5_000_000, false),
+            evidence(300_550, json!({"kind":"clock"})),
+        ],
+    );
+    assert_eq!(owner.state.account.free_cash().unwrap(), 7_126_000);
+}
+
+#[test]
+fn depth_only_and_feed_gap_cannot_book_maker_fills() {
+    let dir = Directory::new();
+    let mut owner = Owner::init(&dir.0, evidence_opening(Profile::DualMm)).unwrap();
+    let rows = observe(
+        &mut owner,
+        vec![
+            Event::Market {
+                at_ms: 300_000,
+                market: window(),
+            },
+            evidence_order(300_000, 1, true, 5_000_000, false),
+            evidence(
+                300_251,
+                json!({"kind":"depth","token":"12345","bids":[[4500,10_000_000]],"asks":[[4700,8_000_000]]}),
+            ),
+            evidence_order(300_252, 2, true, 5_000_000, false),
+            evidence(
+                300_600,
+                json!({"kind":"depth","token":"12345","bids":[[4500,1_000_000]],"asks":[[4700,8_000_000]]}),
+            ),
+            evidence(300_601, json!({"kind":"gap","token":"12345"})),
+            print(300_602, 300_600, "after-gap", 50_000_000),
+        ],
+    );
+    assert_eq!(rows[2]["reports"][0]["reason"], "arrival_depth_unavailable");
+    assert_eq!(rows[4]["reports"][0]["status"], "accepted");
+    assert_eq!(rows[5]["reports"][0]["reason"], "market_data_gap");
+    assert_eq!(rows[6]["reports"], json!([]));
+    assert_eq!(owner.state.account.free_cash().unwrap(), 10_000_000);
+}
