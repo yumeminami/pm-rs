@@ -1,7 +1,11 @@
 //! Deterministic venue binding for the public-data-only Paper ledger.
-use super::{add, Market, Series};
+#[cfg(all(unix, feature = "strategy"))]
+use super::add;
+use super::{Market, Series};
 use crate::{require, Error, Result};
-use pm_feeds::outcome_venues::{self, Venue};
+#[cfg(any(test, all(unix, feature = "strategy")))]
+use pm_feeds::outcome_venues;
+use pm_feeds::outcome_venues::Venue;
 use pm_types::InstrumentId;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +24,7 @@ fn identity(venue: Venue, id: &str, namespace: &str) -> [u8; 32] {
 }
 
 impl ExternalMarket {
+    #[cfg(any(test, all(unix, feature = "strategy")))]
     pub fn bind(market: &outcome_venues::Market, settlement_fee_ppm: u32) -> Result<Market> {
         let external = Self {
             venue: market.venue,
@@ -97,6 +102,7 @@ impl ExternalMarket {
         Ok(())
     }
 
+    #[cfg(all(unix, feature = "strategy"))]
     pub fn public_market(&self, start_ms: u64) -> Result<outcome_venues::Market> {
         let (label, market_type, settlement_reference, starts_at_ms) = match self.venue {
             Venue::Okx => (

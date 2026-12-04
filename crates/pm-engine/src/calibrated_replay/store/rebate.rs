@@ -119,6 +119,7 @@ impl Rebates {
         self.taker.check(self.day)
     }
 
+    #[cfg(all(unix, feature = "strategy"))]
     pub(super) fn credits_total(&self) -> Result<i64> {
         money(
             self.maker
