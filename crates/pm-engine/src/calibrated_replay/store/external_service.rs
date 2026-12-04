@@ -23,6 +23,8 @@ use std::{
     time::Duration,
 };
 
+mod okx;
+
 const STALE_MS: u64 = 2_000;
 const LOOKBACK_LIMIT: usize = 100;
 
@@ -30,6 +32,8 @@ const LOOKBACK_LIMIT: usize = 100;
 #[serde(deny_unknown_fields)]
 pub(super) struct Settings {
     venue: Venue,
+    #[serde(default)]
+    okx_websocket: bool,
     status_file: PathBuf,
     cash_micros: i64,
     window_cost_micros: i64,
@@ -48,6 +52,7 @@ impl Settings {
                 && self.window_net_micros >= self.lot_micros
                 && self.lot_micros >= 1_000_000
                 && (1..=100_000_000_000).contains(&self.delta_ppt)
+                && (!self.okx_websocket || self.venue == Venue::Okx)
                 && self.settlement_fee_ppm <= 20_000
                 && (self.venue != Venue::Okx || self.settlement_fee_ppm == 0),
             "external Paper settings",
@@ -254,8 +259,7 @@ fn quote(
     Ok(events)
 }
 
-fn settle_one(owner: &mut Owner, cursor: &mut Option<u64>) -> Result<()> {
-    let now = feeds::now_ms()?;
+fn next_settlement(owner: &Owner, cursor: &mut Option<u64>, now: u64) -> Option<Market> {
     let due = owner.state.windows.values().filter(|row| {
         row.payout.is_none()
             && row
@@ -263,44 +267,60 @@ fn settle_one(owner: &mut Owner, cursor: &mut Option<u64>) -> Result<()> {
                 .end_ms()
                 .is_ok_and(|end| now >= end.saturating_add(2_000))
     });
-    let candidate = due
+    let market = due
         .clone()
         .filter(|row| cursor.is_none_or(|last| row.market.start_s > last))
         .min_by_key(|row| row.market.start_s)
-        .or_else(|| due.min_by_key(|row| row.market.start_s))
-        .map(|row| row.market.clone());
-    let Some(market) = candidate else {
-        return Ok(());
-    };
+        .or_else(|| due.min_by_key(|row| row.market.start_s))?
+        .market
+        .clone();
+    *cursor = Some(market.start_s);
+    Some(market)
+}
+
+fn resolution_market(market: &Market) -> Result<feeds::Market> {
     let ext = market
         .external
         .as_ref()
         .ok_or(Error::Invalid("external Paper account market"))?;
-    *cursor = Some(market.start_s);
-    let venue_market = ext.public_market(market.start_ms()?)?;
-    if let Ok(Some(result)) = feeds::resolution(&venue_market) {
-        let at = result.observed_at_ms;
-        apply(
-            owner,
-            vec![
-                market_input(at, EvidenceInput::Clock),
-                Event::Settlement {
-                    at_ms: at,
-                    condition_id: market.condition_id,
-                    payout: Payout {
-                        winner: if result.yes_micros >= 500_000 {
-                            Outcome::Up
-                        } else {
-                            Outcome::Down
-                        },
-                        resolved_at_ms: at,
-                        evidence_sha256: hex::encode(result.evidence_hash),
-                        yes_fraction_micros: Some(result.yes_micros),
+    ext.public_market(market.start_ms()?)
+}
+
+fn record_settlement(
+    owner: &mut Owner,
+    market: Market,
+    result: feeds::Resolution,
+    at: u64,
+) -> Result<()> {
+    apply(
+        owner,
+        vec![
+            market_input(at, EvidenceInput::Clock),
+            Event::Settlement {
+                at_ms: at,
+                condition_id: market.condition_id,
+                payout: Payout {
+                    winner: if result.yes_micros >= 500_000 {
+                        Outcome::Up
+                    } else {
+                        Outcome::Down
                     },
+                    resolved_at_ms: result.observed_at_ms,
+                    evidence_sha256: hex::encode(result.evidence_hash),
+                    yes_fraction_micros: Some(result.yes_micros),
                 },
-                Event::Retire { at_ms: at },
-            ],
-        )?;
+            },
+            Event::Retire { at_ms: at },
+        ],
+    )
+}
+
+fn settle_one(owner: &mut Owner, cursor: &mut Option<u64>) -> Result<()> {
+    if let Some(market) = next_settlement(owner, cursor, feeds::now_ms()?) {
+        if let Ok(Some(result)) = feeds::resolution(&resolution_market(&market)?) {
+            let at = result.observed_at_ms;
+            record_settlement(owner, market, result, at)?;
+        }
     }
     Ok(())
 }
@@ -330,6 +350,7 @@ fn publish(
     let summary = json!({
         "version":1,"venue":settings.venue,"status":status,"detail":detail,"strategy":"dual_mm",
         "estimate":"venue_book_mid","as_of_ms":feeds::now_ms()?,
+        "market_data":if settings.okx_websocket {"okx_books5_trades_all"} else {"rest"},
         "cash_micros":owner.state.account.free_cash()?,"initial_cash_micros":settings.cash_micros,
         "settled_pnl_micros":owner.state.windows.values().filter_map(|row|row.settlement_micros)
             .try_fold(0i64, |total, pnl| super::money(total.checked_add(pnl)))?,
@@ -431,32 +452,9 @@ impl Cursor {
                 .into_iter()
                 .filter(|trade| self.last.is_none_or(|last| key(trade) > last))
             {
-                if row.at_ms < market.start_ms()? {
-                    continue;
+                if let Some(event) = trade_input(&market, row, at)? {
+                    events.push(event);
                 }
-                let aggressor = match row.aggressor {
-                    Aggressor::Buy => Direction::Buy,
-                    Aggressor::Sell => Direction::Sell,
-                };
-                // Less aggressive rounding cannot increase executable volume.
-                let pips = price(
-                    row.level.price_micros,
-                    matches!(row.aggressor, Aggressor::Sell),
-                )?;
-                if !(1..10_000).contains(&pips) {
-                    continue;
-                }
-                events.push(market_input(
-                    at,
-                    EvidenceInput::Trade {
-                        token: market.up_token.clone(),
-                        print_id: row.id.to_string(),
-                        matched_ms: row.at_ms,
-                        aggressor,
-                        price_pips: pips,
-                        size_micros: row.level.size_micros,
-                    },
-                ));
             }
         }
         for batch in events.chunks(128) {
@@ -466,6 +464,35 @@ impl Cursor {
         self.last = newest.or(self.last);
         Ok(true)
     }
+}
+
+fn trade_input(market: &Market, row: Trade, at: u64) -> Result<Option<Event>> {
+    if row.at_ms < market.start_ms()? || row.at_ms > at {
+        return Ok(None);
+    }
+    let aggressor = match row.aggressor {
+        Aggressor::Buy => Direction::Buy,
+        Aggressor::Sell => Direction::Sell,
+    };
+    // Less aggressive rounding cannot increase executable volume.
+    let pips = price(
+        row.level.price_micros,
+        matches!(row.aggressor, Aggressor::Sell),
+    )?;
+    if !(1..10_000).contains(&pips) {
+        return Ok(None);
+    }
+    Ok(Some(market_input(
+        at,
+        EvidenceInput::Trade {
+            token: market.up_token.clone(),
+            print_id: row.id.to_string(),
+            matched_ms: row.at_ms,
+            aggressor,
+            price_pips: pips,
+            size_micros: row.level.size_micros,
+        },
+    )))
 }
 
 pub(super) fn serve(dir: &Path, settings: Settings) -> Result<String> {
@@ -516,6 +543,9 @@ pub(super) fn serve(dir: &Path, settings: Settings) -> Result<String> {
         .collect();
     for batch in interrupted.chunks(128) {
         apply(&mut owner, batch.to_vec())?;
+    }
+    if settings.okx_websocket {
+        return okx::serve(&mut owner, &settings);
     }
     let mut cursor = Cursor::default();
     let mut settlement_cursor = None;

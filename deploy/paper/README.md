@@ -49,7 +49,10 @@ The Dashboard reads the public snapshot and each Paper status separately.
 It keeps market and Paper freshness independent and serves them through
 `/api/outcome-venues`. The journal belongs to the Rust Paper process.
 The OKX monitor and OKX Paper owner each accept an optional loopback HTTP
-CONNECT route via `OKX_PUBLIC_PROXY` in their own systemd drop-in.
+CONNECT route via `OKX_PUBLIC_PROXY` in their own systemd drop-in. The OKX
+Paper profile uses public WebSockets for `books5` and `trades-all` when
+`okx_websocket` is true. The status field `market_data` identifies the source.
+Use `okx_websocket: false` to run the REST profile.
 
 Consolidate the Dashboard source after the repository and deployed Dashboard
 agree on production routes and controls. Compare their source and configuration

@@ -7,6 +7,11 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::json;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "market-stream")]
+mod okx_stream;
+#[cfg(feature = "market-stream")]
+pub use okx_stream::{OkxEvent, OkxPaperStream};
+
 const FIVE_MINUTES_MS: u64 = 300_000;
 const BTC5_OKX: &str = "BTC-UPDOWN-5MIN";
 const INFO_BOUND: usize = 1_048_576;
@@ -126,13 +131,16 @@ fn parse<T: DeserializeOwned>(reply: Reply) -> Result<T> {
     serde_json::from_slice(&reply.body).map_err(|_| Error::Field("outcomes JSON response"))
 }
 
+fn okx_proxy() -> Result<Option<crate::stream_proxy::Proxy>> {
+    match std::env::var("OKX_PUBLIC_PROXY") {
+        Ok(raw) => crate::stream_proxy::Proxy::parse(&raw).map(Some),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(_) => Err(Error::Field("OKX public proxy encoding")),
+    }
+}
+
 fn okx_read(endpoint: &Endpoint, path: &str) -> Result<Reply> {
-    let proxy = match std::env::var("OKX_PUBLIC_PROXY") {
-        Ok(raw) => Some(crate::stream_proxy::Proxy::parse(&raw)?),
-        Err(std::env::VarError::NotPresent) => None,
-        Err(_) => return Err(Error::Field("OKX public proxy encoding")),
-    };
-    fetch_path_proxy(endpoint, path, proxy.as_ref())
+    fetch_path_proxy(endpoint, path, okx_proxy()?.as_ref())
 }
 
 fn read_okx<T: DeserializeOwned>(endpoint: &Endpoint, path: &str) -> Result<Vec<T>> {
@@ -267,23 +275,30 @@ fn okx_market(instruments: Vec<OkxInstrument>, now: u64) -> Result<Option<Market
     Ok(current)
 }
 
-pub fn okx() -> Result<Option<Snapshot>> {
-    let endpoint = Endpoint::okx()?;
+pub fn discover_okx() -> Result<Option<Market>> {
     let rows = read_okx(
-        &endpoint,
+        &Endpoint::okx()?,
         "/api/v5/public/instruments?instType=EVENTS&seriesId=BTC-UPDOWN-5MIN",
     )?;
-    let Some(market) = okx_market(rows, now_ms()?)? else {
+    okx_market(rows, now_ms()?)
+}
+
+pub fn okx() -> Result<Option<Snapshot>> {
+    let Some(market) = discover_okx()? else {
         return Ok(None);
     };
     let started = Instant::now();
     let book = read_okx::<OkxBook>(
-        &endpoint,
+        &Endpoint::okx()?,
         &format!("/api/v5/market/books?instId={}&sz=20", market.id),
     )?
     .into_iter()
     .next()
     .ok_or(Error::Field("OKX outcomes book empty"))?;
+    okx_snapshot(market, book, started).map(Some)
+}
+
+fn okx_snapshot(market: Market, book: OkxBook, started: Instant) -> Result<Snapshot> {
     let levels = |rows: Vec<Vec<String>>| -> Result<Vec<_>> {
         rows.into_iter()
             .map(|raw| {
@@ -302,7 +317,6 @@ pub fn okx() -> Result<Option<Snapshot>> {
         levels(book.asks)?,
         ["Up", "Down"],
     )
-    .map(Some)
 }
 
 fn expiry(value: &str) -> Result<u64> {
@@ -463,6 +477,21 @@ struct HyperTrade {
     sz: String,
 }
 
+fn okx_trade(market: &Market, row: OkxTrade) -> Result<Trade> {
+    require(row.inst_id == market.id, "OKX trade instrument")?;
+    let aggressor = match row.side.as_str() {
+        "buy" => Aggressor::Buy,
+        "sell" => Aggressor::Sell,
+        _ => return Err(Error::Field("OKX trade aggressor")),
+    };
+    Ok(Trade {
+        id: epoch(&row.trade_id)?,
+        at_ms: epoch(&row.ts)?,
+        aggressor,
+        level: level(&row.px, &row.sz)?,
+    })
+}
+
 pub fn recent_trades(market: &Market) -> Result<Vec<Trade>> {
     let mut rows = match market.venue {
         Venue::Okx => read_okx::<OkxTrade>(
@@ -470,20 +499,7 @@ pub fn recent_trades(market: &Market) -> Result<Vec<Trade>> {
             &format!("/api/v5/market/trades?instId={}&limit=100", market.id),
         )?
         .into_iter()
-        .map(|row| {
-            require(row.inst_id == market.id, "OKX trade instrument")?;
-            let aggressor = match row.side.as_str() {
-                "buy" => Aggressor::Buy,
-                "sell" => Aggressor::Sell,
-                _ => return Err(Error::Field("OKX trade aggressor")),
-            };
-            Ok(Trade {
-                id: epoch(&row.trade_id)?,
-                at_ms: epoch(&row.ts)?,
-                aggressor,
-                level: level(&row.px, &row.sz)?,
-            })
-        })
+        .map(|row| okx_trade(market, row))
         .collect::<Result<Vec<_>>>()?,
         Venue::Hyperliquid => hyper_info::<Option<Vec<HyperTrade>>>(
             &Endpoint::hyperliquid()?,

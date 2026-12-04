@@ -460,9 +460,13 @@ Paper assumption and does not represent a verified private account fee tier.
 
 Each venue uses one canonical Up/Yes book and visible queue. A simulated No
 buy uses the opposite side of that same book. A public execution is therefore
-counted once. Public REST snapshots and trade histories are used at their
-observed arrival time. A missing depth or a truncated trade history fences the
-current simulated quotes. The first quote after a reconnect cannot consume
-the backlog. The strategy preserves an isolated PMJ journal and unconfirmed
-official settlement stays payable. This baseline does not model the actual
-queue or claim subsecond feed coverage.
+counted once. The OKX profile with `okx_websocket` enabled uses public
+`books5` snapshots and `trades-all` events on port 443. Public REST discovers
+instruments and fetches official settlements. Settlement requests run outside
+the execution loop. The Hyperliquid profile uses public REST snapshots and
+trade histories. Paper uses observed receipt time and venue trade time to
+check the quote's eligibility. Missing or stale depth, a stream disconnect,
+or truncated REST history fences current simulated quotes. A new quote can
+only consume trades at or after its own effective arrival. The strategy
+preserves an isolated PMJ journal. The model estimates queue position from
+public data.
