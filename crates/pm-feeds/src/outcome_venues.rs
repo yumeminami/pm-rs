@@ -1,6 +1,6 @@
 //! Public OKX and Hyperliquid outcome markets. No account or signing access.
 use crate::{
-    http::{fetch_path, public_info, Endpoint, Reply},
+    http::{fetch_path_proxy, public_info, Endpoint, Reply},
     require, Error, Result,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -126,8 +126,17 @@ fn parse<T: DeserializeOwned>(reply: Reply) -> Result<T> {
     serde_json::from_slice(&reply.body).map_err(|_| Error::Field("outcomes JSON response"))
 }
 
+fn okx_read(endpoint: &Endpoint, path: &str) -> Result<Reply> {
+    let proxy = match std::env::var("OKX_PUBLIC_PROXY") {
+        Ok(raw) => Some(crate::stream_proxy::Proxy::parse(&raw)?),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(_) => return Err(Error::Field("OKX public proxy encoding")),
+    };
+    fetch_path_proxy(endpoint, path, proxy.as_ref())
+}
+
 fn read_okx<T: DeserializeOwned>(endpoint: &Endpoint, path: &str) -> Result<Vec<T>> {
-    let response: OkxReply<T> = parse(fetch_path(endpoint, path)?)?;
+    let response: OkxReply<T> = parse(okx_read(endpoint, path)?)?;
     require(response.code == "0", "OKX outcomes API status")?;
     Ok(response.data)
 }
@@ -534,7 +543,7 @@ pub fn resolution(market: &Market) -> Result<Option<Resolution>> {
     }
     let (reply, yes_micros) = match market.venue {
         Venue::Okx => {
-            let reply = fetch_path(
+            let reply = okx_read(
                 &Endpoint::okx()?,
                 &format!(
                     "/api/v5/public/event-contract/markets?seriesId={BTC5_OKX}&instId={}",
