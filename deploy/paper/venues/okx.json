@@ -1,5 +1,6 @@
 {
   "venue": "okx",
+  "okx_websocket": true,
   "status_file": "/run/polybot-paper-okx/status.json",
   "cash_micros": 50000000,
   "window_cost_micros": 15000000,

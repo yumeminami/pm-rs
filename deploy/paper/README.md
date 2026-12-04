@@ -49,10 +49,29 @@ The Dashboard reads the public snapshot and each Paper status separately.
 It keeps market and Paper freshness independent and serves them through
 `/api/outcome-venues`. The journal belongs to the Rust Paper process.
 The OKX monitor and OKX Paper owner each accept an optional loopback HTTP
-CONNECT route via `OKX_PUBLIC_PROXY` in their own systemd drop-in.
+CONNECT route via `OKX_PUBLIC_PROXY` in their own systemd drop-in. The OKX
+Paper profile uses public WebSockets for `books5` and `trades-all` when
+`okx_websocket` is true. The status field `market_data` identifies the source.
+Use `okx_websocket: false` to run the REST profile.
 
 Consolidate the Dashboard source after the repository and deployed Dashboard
 agree on production routes and controls. Compare their source and configuration
 without copying runtime data, then verify each exchange view and its data
 contract before moving the app. The same file paths and endpoint can be used
 through the migration.
+
+## OKX Paper order lifecycle
+
+Build `pm-engine` with the `paper` feature and install the binary as
+`/usr/local/bin/pm-paper-replay-projector`. Enable `polybot-okx-replay.service`
+on the host that owns the OKX Paper ledger. The service reads the journal over a
+read-only bind mount, validates replayed results against the journal hashes,
+and publishes `index.json` and per-window files under `/run/polybot-okx-replay`.
+The Dashboard reads those files through `/api/okx-paper-replay`. The projection
+does not acquire the journal writer lock. Starting it leaves the Paper owner
+running.
+
+The process replays the ledger on startup, then reads appended frames. It
+publishes up to 96 five-minute windows. All order and execution times come from
+simulated ledger records. Use `--once` after the output directory to project an
+offline journal snapshot.
