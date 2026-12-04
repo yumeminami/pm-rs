@@ -55,17 +55,66 @@ struct Summary {
 }
 
 #[derive(Serialize)]
+struct Scenario {
+    at_ms: u64,
+    up_pnl_micros: i64,
+    down_pnl_micros: i64,
+}
+
+#[derive(Serialize)]
 struct Window {
     #[serde(flatten)]
     summary: Summary,
+    #[serde(skip)]
+    condition_id: String,
     // One canonical Yes book. Down mid is its complement.
     quotes: Vec<(u64, Option<u32>)>,
     orders: BTreeMap<u64, Order>,
     fills: Vec<Fill>,
+    scenarios: Vec<Scenario>,
+    scenarios_truncated: bool,
     truncated: bool,
 }
 
 impl Window {
+    fn scenario(&mut self, at_ms: u64, state: &State) -> Result<()> {
+        let ledger = state
+            .windows
+            .get(&self.condition_id)
+            .ok_or(Error::Invalid("OKX Paper replay scenario window"))?;
+        // OKX pays 1 USDT per winning share and charges zero settlement fee.
+        // Use the ledger's exact cost basis and booked realized cash (including rebates).
+        let net_cash = super::money(
+            ledger
+                .realized_micros
+                .checked_sub(ledger.up.cost_micros)
+                .and_then(|cash| cash.checked_sub(ledger.down.cost_micros)),
+        )?;
+        let point = Scenario {
+            at_ms: at_ms.min(super::add(
+                self.summary.start_s.saturating_mul(1000),
+                WINDOW_MS,
+            )?),
+            up_pnl_micros: super::money(net_cash.checked_add(ledger.up.shares_micros))?,
+            down_pnl_micros: super::money(net_cash.checked_add(ledger.down.shares_micros))?,
+        };
+        if self.scenarios_truncated {
+            return Ok(());
+        }
+        if let Some(last) = self
+            .scenarios
+            .last_mut()
+            .filter(|last| last.at_ms == point.at_ms)
+        {
+            *last = point;
+        } else if self.scenarios.len() < ORDER_LIMIT {
+            self.scenarios.push(point);
+        } else {
+            self.scenarios_truncated = true;
+        }
+        Ok(())
+    }
+
     fn quote(&mut self, at_ms: u64, mid: Option<u32>) {
         let start = self.summary.start_s.saturating_mul(1000);
         if !(start..=start.saturating_add(WINDOW_MS)).contains(&at_ms) {
@@ -140,9 +189,12 @@ impl Projection {
                 pnl_micros: None,
                 last_at_ms: at,
             },
+            condition_id: market.condition_id.clone(),
             quotes: Vec::new(),
             orders: BTreeMap::new(),
             fills: Vec::new(),
+            scenarios: Vec::new(),
+            scenarios_truncated: false,
             truncated: false,
         });
         self.dirty.insert(start);
@@ -167,10 +219,9 @@ impl Projection {
         let Some(window) = self.window(start, at) else {
             return Ok(());
         };
-        let order = window
-            .orders
-            .get_mut(&id)
-            .ok_or(Error::Invalid("OKX Paper replay missing order"))?;
+        let Some(order) = window.orders.get_mut(&id) else {
+            return Ok(());
+        };
         match report["status"].as_str() {
             Some("accepted") => order.accepted_ms = Some(number(report, "arrival_ms")?),
             Some("fill") => {
@@ -209,13 +260,14 @@ impl Projection {
         Ok(())
     }
 
-    fn observe(&mut self, event: &Event, result: &Value) -> Result<()> {
+    fn observe(&mut self, event: &Event, result: &Value, state: &State) -> Result<()> {
         use super::execution_evidence::EvidenceInput;
         let at = event.time();
         match event {
             Event::Market { market, .. } => self.register(market, at)?,
             Event::EvidenceOrder { order, .. } => {
                 if let Some((start, outcome)) = self.instruments.get(&order.token).copied() {
+                    self.order_windows.insert(order.id, start);
                     if let Some(window) = self.window(start, at) {
                         if window.orders.len() >= ORDER_LIMIT {
                             window.truncated = true;
@@ -238,7 +290,6 @@ impl Projection {
                                     matched_micros: 0,
                                 },
                             );
-                            self.order_windows.insert(order.id, start);
                         }
                     }
                 }
@@ -262,8 +313,19 @@ impl Projection {
                     }
                 }
                 if let Some(reports) = result["reports"].as_array() {
+                    let mut filled_windows = BTreeSet::new();
                     for report in reports {
                         self.report(at, report)?;
+                        if report["status"] == "fill" {
+                            if let Some(start) = self.order_windows.get(&number(report, "id")?) {
+                                filled_windows.insert(*start);
+                            }
+                        }
+                    }
+                    for start in filled_windows {
+                        if let Some(window) = self.window(start, at) {
+                            window.scenario(at, state)?;
+                        }
                     }
                 }
             }
@@ -362,10 +424,9 @@ impl Cursor {
                             .state
                             .as_mut()
                             .ok_or(Error::Invalid("OKX Paper journal opening"))?;
-                        let results = replay_batch(state, self.sequence, &record)?;
-                        for (event, result) in record.events.iter().zip(&results) {
-                            self.projection.observe(event, result)?;
-                        }
+                        replay_batch(state, self.sequence, &record, |event, result, state| {
+                            self.projection.observe(event, result, state)
+                        })?;
                         self.sequence = record.sequence;
                     }
                     _ => return Err(Error::Invalid("OKX Paper journal entry kind")),

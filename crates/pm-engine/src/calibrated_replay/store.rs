@@ -935,7 +935,7 @@ impl Owner {
                         let state = state
                             .as_mut()
                             .ok_or(Error::Invalid("paper journal missing opening"))?;
-                        latest = replay_batch(state, sequence, &record)?;
+                        latest = replay_batch(state, sequence, &record, |_, _, _| Ok(()))?;
                         sequence = record.sequence;
                         last_request = Some(record.request_sha256);
                         if let Some(write) = emit.as_deref_mut() {
@@ -1037,7 +1037,12 @@ impl Owner {
     }
 }
 
-fn replay_batch(state: &mut State, sequence: u64, record: &Record) -> Result<Vec<Value>> {
+fn replay_batch(
+    state: &mut State,
+    sequence: u64,
+    record: &Record,
+    mut observe: impl FnMut(&Event, &Value, &State) -> Result<()>,
+) -> Result<Vec<Value>> {
     require(
         record.sequence == add(sequence, 1)? && (1..=MAX_BATCH).contains(&record.events.len()),
         "paper committed sequence or batch size",
@@ -1045,8 +1050,11 @@ fn replay_batch(state: &mut State, sequence: u64, record: &Record) -> Result<Vec
     let results = record
         .events
         .iter()
-        .cloned()
-        .map(|event| state.apply(event))
+        .map(|event| {
+            let result = state.apply(event.clone())?;
+            observe(event, &result, state)?;
+            Ok(result)
+        })
         .collect::<Result<Vec<_>>>()?;
     require(
         hash(&results)? == record.result_sha256 && hash(&state.view()?)? == record.after,
