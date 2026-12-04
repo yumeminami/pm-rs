@@ -93,6 +93,12 @@ pub enum ReferenceFact {
 }
 /// Decimal USD -> model micros, nearest/ties-even. Exact provider text is retained.
 pub fn reference_micros(text: &str) -> Result<i64> {
+    let micros = nonnegative_micros(text)?;
+    check(micros > 0, ReferenceFault::Precision)?;
+    Ok(micros)
+}
+
+pub(crate) fn nonnegative_micros(text: &str) -> Result<i64> {
     check(
         !text.is_empty() && text.len() <= 40,
         ReferenceFault::Precision,
@@ -125,7 +131,7 @@ pub fn reference_micros(text: &str) -> Result<i64> {
         }
     }
     check(
-        (1..=10_000_000_000_000).contains(&n),
+        (0..=10_000_000_000_000).contains(&n),
         ReferenceFault::Precision,
     )?;
     i64::try_from(n).map_err(|_| ReferenceFault::Precision)

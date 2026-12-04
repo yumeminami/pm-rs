@@ -536,6 +536,40 @@ struct HyperResolution {
     settle_fraction: String,
 }
 
+fn hyper_resolution(market: &Market, body: &[u8]) -> Result<Option<i64>> {
+    let result: Option<HyperResolution> = serde_json::from_slice(body)
+        .map_err(|_| Error::Field("Hyperliquid outcome settlement JSON"))?;
+    let Some(row) = result else {
+        return Ok(None);
+    };
+    let expected = market.expires_at_ms;
+    let spec = hyper_market(
+        HyperMarkets {
+            outcomes: vec![row.spec],
+        },
+        expected.saturating_sub(1),
+    )?
+    .ok_or(Error::Field("Hyperliquid settlement market identity"))?;
+    require(
+        spec.id == market.id
+            && spec.expires_at_ms == expected
+            && spec.threshold == market.threshold
+            && spec.collateral == market.collateral,
+        "Hyperliquid settlement market identity",
+    )?;
+    let fraction = &row.settle_fraction;
+    let yes = crate::reference::nonnegative_micros(fraction)
+        .map_err(|_| Error::Field("Hyperliquid settlement decimal"))?;
+    let exceeds_one = fraction.split_once('.').is_some_and(|(whole, decimals)| {
+        whole.trim_start_matches('0') == "1" && decimals.bytes().any(|digit| digit != b'0')
+    });
+    require(
+        (0..=SCALE).contains(&yes) && !exceeds_one,
+        "Hyperliquid settlement range",
+    )?;
+    Ok(Some(yes))
+}
+
 pub fn resolution(market: &Market) -> Result<Option<Resolution>> {
     let expected = market.expires_at_ms;
     if now_ms()? < expected {
@@ -586,27 +620,9 @@ pub fn resolution(market: &Market) -> Result<Option<Resolution>> {
                 .map_err(|_| Error::Field("Hyperliquid settlement request"))?;
             let reply = public_info(&Endpoint::hyperliquid()?, request, INFO_BOUND)?;
             require(reply.status == 200, "Hyperliquid settlement HTTP status")?;
-            let result: Option<HyperResolution> = serde_json::from_slice(&reply.body)
-                .map_err(|_| Error::Field("Hyperliquid outcome settlement JSON"))?;
-            let Some(row) = result else {
+            let Some(yes) = hyper_resolution(market, &reply.body)? else {
                 return Ok(None);
             };
-            let spec = hyper_market(
-                HyperMarkets {
-                    outcomes: vec![row.spec],
-                },
-                expected.saturating_sub(1),
-            )?
-            .ok_or(Error::Field("Hyperliquid settlement market identity"))?;
-            require(
-                spec.id == market.id
-                    && spec.expires_at_ms == expected
-                    && spec.threshold == market.threshold
-                    && spec.collateral == market.collateral,
-                "Hyperliquid settlement market identity",
-            )?;
-            let yes = number(&row.settle_fraction)?;
-            require((0..=SCALE).contains(&yes), "Hyperliquid settlement range")?;
             (reply, yes)
         }
     };
@@ -677,6 +693,46 @@ mod tests {
         assert_eq!(market.id, "#582790");
         assert_eq!(market.threshold.as_deref(), Some("51042.8"));
         assert_eq!(market.starts_at_ms, None);
+    }
+
+    #[test]
+    fn hyperliquid_public_settlement_supports_both_binary_results_and_fractional_payout() {
+        let market = Market {
+            venue: Venue::Hyperliquid,
+            id: "#583060".into(),
+            label: "BTC 5m close threshold",
+            market_type: "close_threshold",
+            settlement_reference: "Hyperliquid BTC perpetual 5m candle close",
+            starts_at_ms: None,
+            expires_at_ms: expiry("20261204-1010").unwrap(),
+            threshold: Some("50550".into()),
+            collateral: "USDC".into(),
+        };
+        let response = |fraction: &str| {
+            serde_json::to_vec(&json!({
+                "spec": {
+                    "outcome": 58306,
+                    "name": "template:binaryPrice",
+                    "description": "perp:BTC|priceDescription:the Hyperliquid BTC perp 5-minute candle close reference|seconds:1|threshold:50550|time:20261204-1010",
+                    "sideSpecs": [{"name": "template:Yes"}, {"name": "template:No"}],
+                    "quoteToken": "USDC",
+                    "venue": "fox"
+                },
+                "settleFraction": fraction,
+                "details": "template"
+            }))
+            .unwrap()
+        };
+        for (fraction, expected) in [("0.0", 0), ("1.0", SCALE), ("0.3333335", 333_334)] {
+            assert_eq!(
+                hyper_resolution(&market, &response(fraction)).unwrap(),
+                Some(expected)
+            );
+        }
+        for fraction in ["-0.01", "1.01", "1.0000001", "0.", ""] {
+            assert!(hyper_resolution(&market, &response(fraction)).is_err());
+        }
+        assert!(number("0.0").is_err());
     }
 
     #[test]
