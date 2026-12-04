@@ -10,6 +10,7 @@ mod lifecycle;
 #[cfg(unix)]
 mod manager;
 mod market;
+pub mod outcome_venues;
 mod paper_resolution;
 mod parse;
 mod reader;
