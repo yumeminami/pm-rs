@@ -711,6 +711,7 @@ mod tests {
                 condition_id: format!("0x{}", byte.repeat(32)),
                 up_token: up.into(),
                 down_token: down.into(),
+                external: None,
             },
             up: Some(book(cue, ask)),
             down: Some(book(

@@ -106,6 +106,7 @@ impl Snapshot {
                 condition_id: public.condition_id,
                 up_token: public.up_token,
                 down_token: public.down_token,
+                external: None,
             },
             up,
             down,
