@@ -1,0 +1,11 @@
+{
+  "venue": "hyperliquid",
+  "status_file": "/run/polybot-paper-hyperliquid/status.json",
+  "cash_micros": 50000000,
+  "window_cost_micros": 15000000,
+  "window_net_micros": 10000000,
+  "lot_micros": 5000000,
+  "delta_ppt": 10000000000,
+  "settlement_fee_ppm": 700,
+  "timing": {"arrival_ms": 250, "maker_lifetime_ms": 3000, "cancel_ms": 100}
+}

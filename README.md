@@ -1,6 +1,21 @@
-# pm-rs
+# Crypto Quant Trading System
 
-Private Rust rebuild of the Polymarket trading system.
+Shared Rust core for Polymarket, OKX, and Hyperliquid. The Cargo workspace
+contains the execution engine, strategy and risk logic, market feeds, and
+durable ledgers. Each venue runs in its own process with its own account state.
+
+| Path | Responsibility |
+| --- | --- |
+| `crates/pm-engine`, `crates/pm-ctl` | Execution, service ownership, and local operator commands |
+| `crates/pm-oms`, `crates/pm-risk`, `crates/pm-ledger`, `crates/pm-journal` | Shared strategy, risk, accounting, and durable records |
+| `crates/pm-feeds`, `crates/pm-venue`, `crates/pm-recorder` | Exchange feeds, Polymarket CLOB adapter, and market capture |
+| [`deploy/paper/`](deploy/paper/) | Public market monitor and separate OKX and Hyperliquid Paper services |
+
+The [Dashboard and legacy Polymarket Paper app](https://github.com/yumeminami/polymarket)
+consume public snapshots and read-only projections. See the
+[Paper deployment layout](deploy/paper/README.md) for service and data paths.
+
+## Execution engine
 
 The integration branch now contains an executable order lifecycle, read-only
 chain receipt verification and finalized balance reconciliation. The authenticated CLOB transport binds exact request

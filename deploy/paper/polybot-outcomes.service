@@ -1,0 +1,21 @@
+[Unit]
+Description=Public OKX and Hyperliquid BTC outcome market snapshots
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+RuntimeDirectory=polybot-outcomes
+RuntimeDirectoryMode=0755
+ExecStart=/usr/local/bin/pm-outcome-monitor /run/polybot-outcomes/venues.json
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target
