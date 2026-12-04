@@ -272,7 +272,7 @@ fn invalid_input_or_decision_changes_never_publish_a_partial_preview() {
     for bad in 0..6 {
         let mut damaged = record.clone();
         match bad {
-            0 => damaged.automation_version = 2,
+            0 => damaged.automation_version = 3,
             1 => damaged.before = [0; 32],
             2 => damaged.after = [0; 32],
             3 => damaged.decisions.valuations[0].reason = "x".repeat(65),
@@ -307,6 +307,83 @@ fn resimulation_checks_policy_even_when_a_different_record_has_valid_digests() {
     assert_eq!(e.account.automation_digest().unwrap(), before);
     e.account.apply_automation(&record, false).unwrap();
     assert_eq!(e.account.automation_digest().unwrap(), record.after);
+}
+
+#[test]
+fn compatible_seed_clock_and_resume_journal_recovers_and_resimulates_as_v1() {
+    let (dir, mut e) = super::super::tests::portfolio::ready();
+    let mut frozen = e.account.automation_snapshot().unwrap();
+    seed(&mut e, false);
+    for input in [Source::Clock, Source::Resume] {
+        let event = Event {
+            sequence: e.account.automation.as_ref().unwrap().sequence + 1,
+            at_ms: 1_000_000,
+            input,
+        };
+        let (_, planned) = e.account.plan_automation(event.clone()).unwrap();
+        assert_eq!(planned.automation_version, 1);
+        e.record_automation(event).unwrap();
+    }
+    let expected = e.account.automation_digest().unwrap();
+    {
+        let mut reader = pm_journal::FrameReader::new(e.writer.journal_reader().unwrap());
+        let mut count = 0;
+        while let Some(frame) = reader.next_record().unwrap() {
+            if frame.header.kind == 13 {
+                let ReconcileRecord::Automation(record) = parse(frame.payload).unwrap() else {
+                    continue;
+                };
+                // Frozen readers reject every other version before replaying the
+                // operations with legacy ingestion and checking the after digest.
+                require(
+                    record.automation_version == 1
+                        && record.before == frozen.automation_digest().unwrap(),
+                    "automation record predecessor",
+                )
+                .unwrap();
+                frozen.apply_automation(&record, false).unwrap();
+                count += 1;
+            }
+        }
+        assert_eq!(count, 7);
+    }
+    assert_eq!(frozen.automation_digest().unwrap(), expected);
+    drop(e);
+    let recovered = Engine::load_mode(&dir.0, true).unwrap();
+    assert_eq!(recovered.account.automation_digest().unwrap(), expected);
+}
+
+#[test]
+fn signed_makers_with_stale_depth_after_grace_require_v2() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    for (id, hash) in [(1, 42), (2, 43)] {
+        let input = e.account.execution.orders()[&id].input.clone();
+        e.account.prepared(input, [hash; 32]).unwrap();
+    }
+    let event = Event {
+        sequence: e.account.automation.as_ref().unwrap().sequence + 1,
+        at_ms: 1_005_001,
+        input: Source::Clock,
+    };
+    let (next, record) = e.account.plan_automation(event).unwrap();
+    assert_eq!(record.automation_version, 2);
+
+    let mut legacy = record.clone();
+    legacy.automation_version = 1;
+    let mut recovered = e.account.automation_snapshot().unwrap();
+    recovered.apply_automation(&legacy, false).unwrap();
+    assert_eq!(recovered.automation_digest().unwrap(), record.after);
+
+    assert!(matches!(
+        e.account.apply_automation(&legacy, true),
+        Err(crate::Error::Invalid(
+            "automation policy resimulation differs"
+        ))
+    ));
+    e.account.apply_automation(&record, true).unwrap();
+    assert_eq!(e.account.automation_digest().unwrap(), record.after);
+    assert_eq!(next.automation_digest().unwrap(), record.after);
 }
 
 #[test]
@@ -485,4 +562,63 @@ fn excluding_own_hold_before_clipping_cannot_restore_revoked_allowance() {
     .unwrap();
     assert!(e.account.reserve(&input).is_err());
     assert_eq!(e.account.available().unwrap().0, 9_183_616);
+}
+
+#[test]
+fn account_depth_grace_survives_recovery_but_book_gap_fences_immediately() {
+    let (dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    let held = e.account.available().unwrap();
+    let clock = Event {
+        sequence: e.account.automation.as_ref().unwrap().sequence + 1,
+        at_ms: 1_002_001,
+        input: Source::Clock,
+    };
+    let (_, record) = e.account.plan_automation(clock.clone()).unwrap();
+    assert_eq!(record.automation_version, 2);
+    e.record_automation(clock).unwrap();
+    assert_eq!(e.account.available().unwrap(), held);
+    drop(e);
+
+    let mut e = Engine::load_mode(&dir.0, true).unwrap();
+    e.automation_event(1_005_000, Source::Clock).unwrap();
+    assert_eq!(e.account.available().unwrap(), held);
+
+    let event = Event {
+        sequence: e.account.automation.as_ref().unwrap().sequence + 1,
+        at_ms: 1_005_000,
+        input: Source::BookGap { market: 1 },
+    };
+    let (next, record) = e.account.plan_automation(event).unwrap();
+    assert_eq!(next.available().unwrap().0, 10_000_000);
+    assert_eq!(record.automation_version, 1);
+    e.account.apply_automation(&record, false).unwrap();
+    assert_eq!(e.account.available().unwrap(), next.available().unwrap());
+}
+
+#[test]
+fn account_dispatch_can_retry_maker_on_recovered_depth_during_spot_grace() {
+    let (_dir, mut e) = super::super::tests::portfolio::ready();
+    seed(&mut e, true);
+    e.automation_event(1_002_501, Source::Clock).unwrap();
+    let input = e.account.execution.orders()[&1].input.clone();
+    assert!(e.account.automation_sendable(&input, 1_002_501).is_err());
+    for leg in [Leg::Up, Leg::Down] {
+        e.automation_event(
+            1_002_502,
+            Source::Book {
+                market: 1,
+                leg,
+                source_ms: 1_002_502,
+                bids: vec![(4000, 20_000_000)],
+                asks: vec![(6000, 20_000_000)],
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        e.account.automation.as_ref().unwrap().decisions.valuations[0].reason,
+        "SigmaStale"
+    );
+    e.account.automation_sendable(&input, 1_002_502).unwrap();
 }

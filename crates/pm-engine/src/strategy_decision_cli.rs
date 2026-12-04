@@ -1,3 +1,4 @@
+//! Offline comparisons keep the historical source maker policy and shared risk checks.
 //! Offline one-leg policy adapter. All positions and reservations are explicit input.
 use crate::{require, strategy_cli, Result};
 use pm_oms::strategy as s;
@@ -210,7 +211,7 @@ fn evaluate(c: Case) -> s::Result<Value> {
             old_maker,
             expires_ms,
         } => {
-            let d = s::maker(
+            let d = s::maker_source(
                 context,
                 portfolio,
                 book,

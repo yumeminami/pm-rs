@@ -141,6 +141,7 @@ impl Sources {
 }
 impl State {
     fn clear_reference(&mut self) {
+        self.quote_values.fence(None);
         for r in self.references.values_mut() {
             *r = Reference::default();
         }
@@ -149,6 +150,7 @@ impl State {
         }
     }
     fn clear_market(&mut self, market: u64) -> Result<()> {
+        self.quote_values.fence(Some(market));
         *self
             .books
             .get_mut(&market)

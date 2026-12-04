@@ -1212,13 +1212,19 @@ bytes and expected verdicts so a changed recovery decision is visible.
 ### Recorded authenticated strategy decisions
 
 With `auto-strategy`, a format-6 account may enroll an exact paired market set.
-Kind 13 then accepts a distinct `automation_version: 1` payload with `event`,
+Kind 13 accepts `automation_version: 1` and `automation_version: 2` payloads with `event`,
 `decisions`, `before` and `after`. It cannot be combined with execution, balance,
 authorization, clock, book or market payload fields. Recovery applies its source
 input and concrete ordered operations, verifies both digests, and never runs
 policy or constructs a client. Explicit `auto-resimulate` additionally verifies
 policy output against the same prior account data. Readers without this feature
 reject the payload; PMJ1 framing and previous account records are unchanged.
+Version 1 is written only when re-planning with version 1 ingestion produces
+the same event, decisions, and before and after digests. Otherwise, the writer
+uses version 2, whose ingestion leaves transient depth loss to the maker
+planner. A previous binary that accepts only version 1 cannot run
+`info` on the journal once a version 2 record has been appended.
+Resimulation uses the ingestion rules for the recorded policy version.
 
 A recorded Place creates an unsigned common-account hold. It is not a Prepared,
 exchange hash or send permit. The later existing private Prepared must match its

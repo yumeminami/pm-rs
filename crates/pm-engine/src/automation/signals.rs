@@ -7,7 +7,7 @@ use crate::{
     require,
     strategy_runtime::{
         config::{Config, Leg, Market, Symbol},
-        Decisions, Spec,
+        Decisions, Kind, QuoteValues, Spec,
     },
     Error, Result,
 };
@@ -136,6 +136,8 @@ pub struct State {
     pub paused: bool,
     pub next_id: u64,
     pub decisions: Decisions,
+    #[serde(skip)]
+    pub(super) quote_values: QuoteValues,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sources: Option<super::streams::Sources>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -249,11 +251,14 @@ impl State {
             .and_then(|books| books.get(index(leg)))
             .ok_or(Error::Invalid("automation book"))
     }
-    pub(super) fn fresh(&self, market: u64) -> bool {
+    fn source_ready(&self, market: u64) -> bool {
         self.cycle
             .as_ref()
             .is_none_or(|c| c.ready(market, self.now))
             && self.sources.as_ref().is_none_or(|s| s.ready(market))
+    }
+    pub(super) fn fresh(&self, market: u64) -> bool {
+        self.source_ready(market)
             && [Leg::Up, Leg::Down].iter().all(|leg| {
                 self.book(market, *leg).is_ok_and(|b| {
                     b.at.is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
@@ -271,7 +276,11 @@ pub(super) fn index(leg: Leg) -> usize {
     }
 }
 impl Account {
-    pub(super) fn ingest_automation(&mut self, event: &Event) -> Result<()> {
+    pub(super) fn ingest_automation(
+        &mut self,
+        event: &Event,
+        legacy_depth_cancel: bool,
+    ) -> Result<()> {
         if let Input::Bind { config, namespace } = &event.input {
             config.check()?;
             require(
@@ -310,6 +319,7 @@ impl Account {
                 now: 0,
                 paused: true,
                 next_id: 1,
+                quote_values: QuoteValues::default(),
                 decisions: Decisions {
                     valuations: Vec::new(),
                     steps: Vec::new(),
@@ -365,9 +375,13 @@ impl Account {
             | Input::Cycle { .. }
             | Input::Parameters { .. }
             | Input::ReleaseCost { .. } => {}
-            Input::Pause => state.paused = true,
+            Input::Pause => {
+                state.quote_values.fence(None);
+                state.paused = true;
+            }
             Input::Resume => state.paused = false,
             Input::Restart => {
+                state.quote_values.fence(None);
                 state.paused = true;
                 if let Some(cycle) = &mut state.cycle {
                     cycle.restart();
@@ -412,6 +426,7 @@ impl Account {
                     .get_mut(symbol)
                     .ok_or(Error::Invalid("automation reference"))? = Reference::default();
                 for m in state.config.markets.iter().filter(|m| m.symbol == *symbol) {
+                    state.quote_values.fence(Some(m.id));
                     *state
                         .books
                         .get_mut(&m.id)
@@ -434,6 +449,7 @@ impl Account {
                     .set(state.now, *source_ms, bids, asks)?;
             }
             Input::BookGap { market } => {
+                state.quote_values.fence(Some(*market));
                 *state
                     .books
                     .get_mut(market)
@@ -463,11 +479,18 @@ impl Account {
             .orders
             .iter()
             .filter_map(|(id, o)| {
+                let market = state.market(o.spec.market).ok();
+                let explicit_gap = match &event.input {
+                    Input::BookGap { market } => *market == o.spec.market,
+                    Input::ReferenceGap { symbol } => market.is_some_and(|m| m.symbol == *symbol),
+                    _ => false,
+                };
                 let usable = !state.paused
-                    && state.fresh(o.spec.market)
-                    && state
-                        .market(o.spec.market)
-                        .is_ok_and(|m| m.quoting(state.now));
+                    && !explicit_gap
+                    && state.source_ready(o.spec.market)
+                    && market.is_some_and(|m| m.quoting(state.now))
+                    && ((!legacy_depth_cancel && o.spec.kind == Kind::Maker)
+                        || state.fresh(o.spec.market));
                 (!usable).then_some(*id)
             })
             .collect();

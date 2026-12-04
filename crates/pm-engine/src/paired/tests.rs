@@ -526,3 +526,91 @@ fn fragmented_fill_rounding_is_reserved_inside_market_and_total_cost_caps() {
         assert!(s.positions().unwrap()[0].cost_micros + s.holds().unwrap() <= 4_000_000);
     }
 }
+
+#[test]
+fn sigma_stale_keeps_resting_quote_until_last_good_valuation_expires() {
+    let mut s = seeded(config(), 100_000_000_000, 4000, 6000);
+    apply(&mut s, 1_000_000, Input::Resume);
+    apply(&mut s, 1_000_250, Input::Clock);
+    apply(&mut s, 1_002_500, book(1, Leg::Up, 1_002_500, 4000, 6000));
+    apply(&mut s, 1_002_500, book(1, Leg::Down, 1_002_500, 4000, 6000));
+    let stale = apply(&mut s, 1_002_501, Input::Clock);
+    assert_eq!(stale.decisions.valuations[0].reason, "SigmaStale");
+    assert!(stale.decisions.valuations[0].fair_value_ppt.is_none());
+    assert!(s.execution.orders()[&1].active());
+    assert_eq!(s.execution.orders()[&1].cancel_at, None);
+    apply(&mut s, 1_007_500, Input::Clock);
+    assert_eq!(s.execution.orders()[&1].cancel_at, None);
+    apply(&mut s, 1_007_501, Input::Clock);
+    assert_eq!(s.execution.orders()[&1].cancel_at, Some(1_007_751));
+    apply(&mut s, 1_007_751, Input::Clock);
+    assert!(!s.execution.orders()[&1].active());
+}
+
+#[test]
+fn missing_depth_retries_with_original_valuation_when_book_returns() {
+    let mut c = config();
+    c.params.shrink_ppt = 0;
+    let mut s = seeded(c, 100_000_000_000, 5000, 6000);
+    let mut recovery = s.clone();
+    let resumed = apply(&mut s, 1_000_000, Input::Resume);
+    assert!(resumed.decisions.steps[0].operations.is_empty());
+    recovery.replay(&resumed, false).unwrap();
+    let missing = apply(
+        &mut s,
+        1_002_501,
+        Input::Book {
+            market: 1,
+            leg: Leg::Up,
+            source_ms: 1_002_501,
+            bids: vec![],
+            asks: vec![],
+        },
+    );
+    assert_eq!(missing.decisions.steps[0].reason, "MissingBook");
+    assert!(missing.decisions.steps[0].operations.is_empty());
+    recovery.replay(&missing, false).unwrap();
+    let up = apply(&mut s, 1_002_502, book(1, Leg::Up, 1_002_502, 4000, 6000));
+    assert!(up.decisions.steps[0].operations.is_empty());
+    recovery.replay(&up, false).unwrap();
+    let refreshed = apply(&mut s, 1_002_503, book(1, Leg::Down, 1_002_503, 4000, 6000));
+    assert_eq!(refreshed.decisions.valuations[0].reason, "SigmaStale");
+    assert!(matches!(
+        refreshed.decisions.steps[0].operations.as_slice(),
+        [Op::Place { spec }] if spec.price_pips == 4000 && spec.kind == Kind::Maker
+    ));
+    assert_eq!(
+        recovery.plan(refreshed.input.clone()).unwrap().1.decisions,
+        refreshed.decisions
+    );
+}
+
+#[test]
+fn crossing_intent_joins_bid_and_retries_if_book_moves_before_arrival() {
+    let mut c = config();
+    c.params.shrink_ppt = 0;
+    c.params.taker_edge_ppt = 990_000_000_000;
+    let mut s = seeded(c, 100_000_000_000, 3900, 4000);
+    let initial = apply(&mut s, 1_000_000, Input::Resume);
+    assert!(initial.decisions.valuations[0].fair_value_ppt.unwrap() > 420_000_000_000);
+    assert!(matches!(
+        initial.decisions.steps[0].operations.as_slice(),
+        [Op::Place { spec }] if spec.price_pips == 3900 && spec.kind == Kind::Maker
+    ));
+    let moved = apply(&mut s, 1_000_250, book(1, Leg::Up, 1_000_250, 3500, 3900));
+    assert_eq!(s.execution.orders()[&1].reason, "post_only_cross");
+    let operations = &moved.decisions.steps[0].operations;
+    assert_eq!(operations.len(), 1);
+    let spec = operations
+        .iter()
+        .find_map(|op| match op {
+            Op::Place { spec } => Some(spec),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(spec.price_pips, 3500);
+    assert!(s.submission(spec).unwrap().post_only());
+    apply(&mut s, 1_000_500, Input::Clock);
+    assert_eq!(s.execution.orders()[&spec.id].phase(), Phase::Live);
+    assert!(s.rows.is_empty());
+}

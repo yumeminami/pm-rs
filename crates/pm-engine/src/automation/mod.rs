@@ -1,5 +1,7 @@
 //! Policy planning on the authenticated account's actual money and reservations.
 //! No writer or send capability is copied. See docs/STRATEGY_DISPATCH.md.
+//! Replay keeps the original ingestion rules for version 1 records so their
+//! account digests remain verifiable after maker grace was introduced.
 mod costs;
 pub mod cycle;
 mod digest_cache;
@@ -35,21 +37,35 @@ pub(crate) struct VerifiedPredecessor {
 }
 impl Account {
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
-        self.plan_automation_before(event, self.automation_digest()?, None)
+        let before = self.automation_digest()?;
+        let (next, record) = self.plan_automation_before(event, before, 2, None)?;
+        let legacy = Record {
+            automation_version: 1,
+            ..record.clone()
+        };
+        // Version 1 must reproduce the decisions as well as the account digest.
+        if self
+            .plan_automation_before(legacy.event.clone(), before, 1, None)
+            .is_ok_and(|(_, expected)| expected == legacy)
+        {
+            return Ok((next, legacy));
+        }
+        Ok((next, record))
     }
     fn plan_automation_before(
         &self,
         event: Event,
         before: [u8; 32],
+        version: u8,
         cache: Option<&mut DigestCache>,
     ) -> Result<(Self, Record)> {
         let mut next = self.automation_snapshot()?;
-        next.ingest_automation(&event)?;
+        next.ingest_automation(&event, version == 1)?;
         let decisions = strategy_runtime::decide(&mut next)?;
         next.validate_automation_decisions(&decisions)?;
         next.automation_mut()?.decisions = decisions.clone();
         let record = Record {
-            automation_version: 1,
+            automation_version: version,
             event,
             decisions,
             before,
@@ -87,12 +103,16 @@ impl Account {
         cache: Option<&mut DigestCache>,
     ) -> Result<()> {
         require(
-            record.automation_version == 1 && record.before == before,
+            matches!(record.automation_version, 1 | 2) && record.before == before,
             "automation record predecessor",
         )?;
         if resimulate {
-            let (next, expected) =
-                self.plan_automation_before(record.event.clone(), before, cache)?;
+            let (next, expected) = self.plan_automation_before(
+                record.event.clone(),
+                before,
+                record.automation_version,
+                cache,
+            )?;
             require(
                 expected == *record,
                 "automation policy resimulation differs",
@@ -102,21 +122,33 @@ impl Account {
             *self = next;
             return Ok(());
         }
+        *self = self.recover_automation(record, record.automation_version == 1, cache)?;
+        Ok(())
+    }
+    fn recover_automation(
+        &self,
+        record: &Record,
+        legacy_depth_cancel: bool,
+        cache: Option<&mut DigestCache>,
+    ) -> Result<Self> {
         let mut next = self.automation_snapshot()?;
-        next.ingest_automation(&record.event)?;
+        next.ingest_automation(&record.event, legacy_depth_cancel)?;
         next.validate_automation_decisions(&record.decisions)?;
         for step in &record.decisions.steps {
             for op in &step.operations {
                 next.apply(step.market, step.leg, op)?;
             }
         }
-        next.automation_mut()?.decisions = record.decisions.clone();
+        let state = next.automation_mut()?;
+        state
+            .quote_values
+            .record(state.now, &record.decisions.valuations);
+        state.decisions = record.decisions.clone();
         require(
             digest_cache::digest(&next, cache)? == record.after,
             "automation record result",
         )?;
-        *self = next;
-        Ok(())
+        Ok(next)
     }
     fn validate_automation_decisions(&self, decisions: &Decisions) -> Result<()> {
         let state = self.automation_state()?;

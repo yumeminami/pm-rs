@@ -65,11 +65,13 @@ impl Account {
                 && now >= state.now
                 && now.saturating_sub(state.now) <= 2000
                 && state.market(plan.spec.market)?.quoting(now)
-                && state
-                    .decisions
-                    .valuations
-                    .iter()
-                    .any(|v| v.market == plan.spec.market && v.fair_value_ppt.is_some()),
+                && state.decisions.valuations.iter().any(|v| {
+                    v.market == plan.spec.market
+                        && (v.fair_value_ppt.is_some()
+                            || (plan.spec.kind == Kind::Maker
+                                && v.retry_spot()
+                                && state.quote_values.get(v.market, now).is_some()))
+                }),
             "automation dispatch held",
         )?;
         for leg in [Leg::Up, Leg::Down] {
@@ -422,7 +424,7 @@ impl Account {
 impl Runtime for Account {
     fn valuations(&mut self) -> Result<Vec<Valuation>> {
         let state = self.automation_state()?;
-        state
+        let values = state
             .config
             .markets
             .iter()
@@ -455,7 +457,10 @@ impl Runtime for Account {
                     held,
                 )
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+        let state = self.automation_mut()?;
+        state.quote_values.record(state.now, &values);
+        Ok(values)
     }
     fn lane(&self, market: u64, leg: Leg) -> Result<Option<Lane>> {
         let state = self.automation_state()?;
@@ -522,6 +527,7 @@ impl Runtime for Account {
             positions: self.strategy_positions()?,
             reservations: self.strategy_reservations()?,
             book: state.book(market, leg)?.policy(),
+            quote_value: state.quote_values.get(market, state.now),
             old_maker: active(Kind::Maker),
             pending,
             taken,

@@ -100,6 +100,7 @@ impl Sources {
 }
 impl State {
     fn cancel_quotes(&mut self, market: Option<u64>) -> Result<()> {
+        self.quote_values.fence(market);
         let ids: Vec<_> = self
             .execution
             .orders()
