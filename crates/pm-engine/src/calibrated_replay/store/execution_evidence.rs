@@ -316,6 +316,8 @@ impl State {
             OrderRisk::cash_ceiling(intent, Micros::new(cap))?,
             Pending {
                 simulator,
+                #[cfg(all(unix, feature = "strategy"))]
+                submitted_ms: at,
                 fee_rate_ppm: rate,
                 nominal_fee_rate_ppm: order.fee_rate_ppm,
                 full_taker: order.full_taker,
