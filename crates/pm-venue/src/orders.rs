@@ -469,7 +469,13 @@ impl ClobClient {
             request_binding,
             timestamp,
             reply.as_ref(),
-            |reply| order_wire::project(operation, &reply.body),
+            |reply| {
+                if operation == Operation::Delete {
+                    order_wire::project_cancel(&reply.body, hash)
+                } else {
+                    order_wire::project(operation, &reply.body)
+                }
+            },
         ))
     }
     fn send_http(

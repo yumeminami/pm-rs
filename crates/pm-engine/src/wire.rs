@@ -191,7 +191,11 @@ fn matched(text: &str) -> Result<i64> {
         Err(e) => Err(e.into()),
     }
 }
-fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
+fn event(
+    reply: &Reply,
+    order: &Order,
+    admit_partial_gtc_matches: bool,
+) -> Result<Option<(OrderEvent, i64)>> {
     if order.terminal() && (order.version == 1 || !order.core().risk().needs_reconcile()) {
         return Ok(None);
     }
@@ -279,7 +283,18 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
     } else if observed.status == "CANCELED" {
         OrderEvent::Canceled(Qty::new(amount).ok())
     } else {
-        require(observed.status == "LIVE", "incomplete MATCHED order")?;
+        // The live CLOB has reported MATCHED with a share count below the
+        // signed GTC quantity. Book the verified progress without granting a
+        // terminal state or releasing the remainder on this report alone.
+        let partial_match = admit_partial_gtc_matches
+            && order.version >= 2
+            && order.intent.order_type() == pm_types::OrderType::Gtc
+            && observed.status == "MATCHED"
+            && amount > 0;
+        require(
+            observed.status == "LIVE" || partial_match,
+            "incomplete MATCHED order",
+        )?;
         if amount > 0 {
             OrderEvent::Partial(Qty::new(amount)?)
         } else {
@@ -299,7 +314,12 @@ fn event(reply: &Reply, order: &Order) -> Result<Option<(OrderEvent, i64)>> {
     }
     Ok(Some((event, amount)))
 }
-pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
+pub fn classify_with_policy(
+    seq: u64,
+    reply: &Reply,
+    order: &Order,
+    admit_partial_gtc_matches: bool,
+) -> Observation {
     let mut observation = Observation {
         response_seq: seq,
         id: reply.id,
@@ -308,7 +328,7 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
         alarm: false,
         definitive: false,
     };
-    match event(reply, order).and_then(|e| {
+    match event(reply, order, admit_partial_gtc_matches).and_then(|e| {
         e.map(|(event, amount)| {
             Ok((
                 if order.version >= 2 && order.terminal() {
@@ -331,4 +351,8 @@ pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
         Err(_) => observation.alarm = true,
     }
     observation
+}
+#[cfg(test)]
+pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
+    classify_with_policy(seq, reply, order, false)
 }

@@ -120,7 +120,7 @@ pub(super) fn prepare(dir: &Path) -> Result<String> {
     let sources = json!({"version":1,"markets":[],"cycle":{"gamma_origin":GAMMA,"data_origin":DATA,"market_endpoint":BOOKS,
         "quote_delay_s":0,"quote_cutoff_s":10,"settlement_delay_ms":1000,"btc5_trial_start_s":start,
         "dual_mm_btc5":{"window_loss_micros":WINDOW_LOSS_MICROS,"cumulative_loss_micros":BUDGET_MICROS,
-            "take_profit_micros":TAKE_PROFIT_MICROS,"fee_rate_ppm":50_000}}});
+            "take_profit_micros":TAKE_PROFIT_MICROS,"fee_rate_ppm":50_000,"admit_partial_gtc_matches":true}}});
     let service = json!({"version":1,"socket":"control.sock","poll_ms":100,"transport":{"kind":"clob","config":"clob.json"},
         "maintenance":{"version":1,"providers":providers,"balances_ms":1200,"authorizations_ms":1200,"discovery_ms":200,"receipt_ms":200},
         "strategy_sources":sources});

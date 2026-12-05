@@ -90,6 +90,54 @@ impl Portfolio<'_> {
             .ok_or(Error::PortfolioIdentity)
     }
 }
+
+/// Limit a buy by the worse binary payout, allowing opposing resting orders to
+/// fill independently. A confirmed profit may not be put back at risk.
+pub fn payout_room(
+    portfolio: Portfolio<'_>,
+    market: u64,
+    outcome: Outcome,
+    now_ms: u64,
+    unit_cost_ppt: i64,
+    max_loss_micros: i64,
+    take_profit_micros: i64,
+) -> Result<i64> {
+    let unit = i128::from(unit_cost_ppt);
+    if !(1..=SCALE).contains(&unit) || max_loss_micros <= 0 || take_profit_micros <= 0 {
+        return Err(Error::Range);
+    }
+    let pos = portfolio.position(market)?;
+    let up = sub(i128::from(pos.up_micros), pos.cost_micros.into())?;
+    let down = sub(i128::from(pos.down_micros), pos.cost_micros.into())?;
+    let confirmed = up.min(down);
+    if confirmed >= i128::from(take_profit_micros) {
+        return Ok(0);
+    }
+    let mut up = mul(up, SCALE)?;
+    let mut down = mul(down, SCALE)?;
+    for r in portfolio
+        .reservations
+        .iter()
+        .filter(|r| r.market == market && r.cancel_ready_ms.is_none_or(|at| now_ms < at))
+    {
+        let cost = mul(r.remaining_micros.into(), r.unit_cost_ppt.into())?;
+        match r.outcome {
+            Outcome::Up => down = sub(down, cost)?,
+            Outcome::Down => up = sub(up, cost)?,
+        }
+    }
+    let limit = if confirmed > 0 {
+        0
+    } else {
+        i128::from(max_loss_micros).saturating_neg()
+    };
+    // A pre-existing breach may still reduce risk. The candidate fill cannot
+    // worsen the current worst case, even if it is the only order that fills.
+    let minimum = mul(limit, SCALE)?.min(up).min(down);
+    let other = if outcome == Outcome::Up { down } else { up };
+    Ok(i64::try_from(div(sub(other, minimum)?, unit)?).unwrap_or(i64::MAX))
+}
+
 /// Floor the source's five simultaneous constraints to executable share micros.
 /// `exclude` is for a consumed pending taker or a maker being considered for keep.
 /// It does not authorize releasing an exchange/ledger reservation.
@@ -171,4 +219,78 @@ pub fn room(
         .min(net_room)
         .max(0);
     i64::try_from(available).map_err(|_| Error::Overflow)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+#[allow(clippy::disallowed_macros, reason = "Unit test assertions")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_partial_or_full_pending_fills_against_the_worse_payout() {
+        let position = Position {
+            market: 1,
+            up_micros: 34_000_000,
+            down_micros: 34_000_000,
+            cost_micros: 32_810_000,
+        };
+        let pending = [Reservation {
+            id: 1,
+            market: 1,
+            outcome: Outcome::Up,
+            remaining_micros: 1_000_000,
+            unit_cost_ppt: 500_000_000_000,
+            cancel_ready_ms: None,
+        }];
+        let portfolio = Portfolio {
+            positions: &[position],
+            reservations: &pending,
+            realized_micros: 0,
+        };
+        let qty = |side, take_profit| {
+            payout_room(
+                portfolio,
+                1,
+                side,
+                0,
+                670_000_000_000,
+                17_400_000,
+                take_profit,
+            )
+            .unwrap()
+        };
+        assert_eq!(qty(Outcome::Down, 15_000_000), 1_776_119);
+        assert_eq!(qty(Outcome::Up, 15_000_000), 1_029_850);
+        assert_eq!(qty(Outcome::Down, 1_000_000), 0);
+    }
+
+    #[test]
+    fn allows_risk_reducing_orders_when_confirmed_loss_is_already_above_limit() {
+        let positions = [Position {
+            market: 1,
+            up_micros: 30_000_000,
+            down_micros: 0,
+            cost_micros: 24_000_000,
+        }];
+        let portfolio = Portfolio {
+            positions: &positions,
+            reservations: &[],
+            realized_micros: 0,
+        };
+        let qty = |side| {
+            payout_room(
+                portfolio,
+                1,
+                side,
+                0,
+                500_000_000_000,
+                17_400_000,
+                15_000_000,
+            )
+            .unwrap()
+        };
+        assert_eq!(qty(Outcome::Up), 0);
+        assert_eq!(qty(Outcome::Down), 60_000_000);
+    }
 }

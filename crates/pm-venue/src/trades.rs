@@ -49,6 +49,7 @@ struct Page {
 #[derive(Deserialize)]
 struct Row {
     id: String,
+    market: Option<String>,
     taker_order_id: String,
     asset_id: String,
     side: String,
@@ -108,6 +109,41 @@ fn numeric(text: &str) -> bool {
     !text.is_empty() && text.len() <= 32 && text.bytes().all(|b| b.is_ascii_digit())
 }
 
+fn allocation_price(text: &str, quantity: Qty) -> Result<Price> {
+    if let Ok(price) = Price::from_decimal_str(text) {
+        return Ok(price);
+    }
+    // REST can report the ratio of integer collateral to shares rather than
+    // the signed tick. A pip projection is only for discovery and identity.
+    // Permit the projection if it changes the fill value by at most one micro.
+    let fraction = text.strip_prefix("0.").ok_or(Error::Field("price"))?;
+    require(
+        (5..=18).contains(&fraction.len()) && numeric(fraction),
+        "price",
+    )?;
+    let invalid = || Error::Field("price arithmetic");
+    let digits = u32::try_from(fraction.len()).map_err(|_| invalid())?;
+    let scale = 10u128.pow(digits);
+    let numerator = fraction
+        .parse::<u128>()
+        .map_err(|_| Error::Field("price"))?;
+    let scaled = numerator.checked_mul(10_000).ok_or_else(invalid)?;
+    let pips = scaled
+        .checked_add(scale / 2)
+        .and_then(|v| v.checked_div(scale))
+        .ok_or_else(invalid)?;
+    let difference = scaled.abs_diff(pips.checked_mul(scale).ok_or_else(invalid)?);
+    let cash_error = difference
+        .checked_mul(u128::from(quantity.micros().unsigned_abs()))
+        .ok_or_else(invalid)?;
+    require(
+        (1..10_000).contains(&pips)
+            && cash_error <= scale.checked_mul(10_000).ok_or_else(invalid)?,
+        "price precision exceeds one micro of collateral",
+    )?;
+    Ok(Price::new(u32::try_from(pips).map_err(|_| invalid())?))
+}
+
 struct Allocation<'a> {
     owner: &'a str,
     wallet: &'a str,
@@ -135,23 +171,25 @@ fn normalize(row: &Row, a: Allocation<'_>, expected: &ExpectedOrder<'_>) -> Resu
     )?;
     require(ascii_id(&row.id), "trade id")?;
     require(numeric(&row.match_time), "match time")?;
-    if let Some(fee) = a.fee_rate {
+    let fee_rate = a.fee_rate.filter(|fee| !fee.is_empty());
+    if let Some(fee) = fee_rate {
         require(numeric(fee), "fee rate hint")?;
     }
+    let quantity = Qty::from_decimal_str(a.quantity).map_err(|_| Error::Field("quantity"))?;
     Ok(GrossFill {
         trade_id: row.id.clone(),
         order_hash: expected.hash,
         instrument,
         side,
-        price: Price::from_decimal_str(a.price).map_err(|_| Error::Field("price"))?,
-        quantity: Qty::from_decimal_str(a.quantity).map_err(|_| Error::Field("quantity"))?,
+        price: allocation_price(a.price, quantity)?,
+        quantity,
         settlement: stage(&row.status)?,
         match_time: UnixSeconds::new(
             row.match_time
                 .parse()
                 .map_err(|_| Error::Field("match time"))?,
         ),
-        fee_rate_hint: a.fee_rate.map(str::to_owned),
+        fee_rate_hint: fee_rate.map(str::to_owned),
         transaction: match row.transaction_hash.as_deref() {
             None | Some("") => None,
             Some(text) => {
@@ -299,10 +337,15 @@ fn allocation(row: &Row, hash: &str, a: Allocation<'_>) -> Result<crate::TradeAl
 }
 pub(crate) fn asset_allocations(
     body: &[u8],
+    condition: Option<[u8; 32]>,
 ) -> Result<(Vec<crate::TradeAllocation>, Option<String>)> {
     let page = decode(body)?;
     let mut all = Vec::new();
     for row in &page.data {
+        if let Some(condition) = condition {
+            let market = row.market.as_deref().ok_or(Error::Field("trade market"))?;
+            require(bytes::<32>(market)? == condition, "trade market")?;
+        }
         require(row.maker_orders.len() <= MAX_ROWS, "maker allocation bound")?;
         match row.trader_side.as_str() {
             "TAKER" => all.push(allocation(

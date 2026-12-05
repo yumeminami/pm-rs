@@ -51,8 +51,15 @@ pub(super) struct Feed {
     recovery: BTreeSet<u64>,
     last_dispatch: Instant,
     last_pair_timing: Option<pair_post::PairTiming>,
+    last_book_batch: Option<BookBatch>,
     dispatch_reason: &'static str,
     cycle: Option<CycleFeed>,
+}
+#[derive(Serialize)]
+struct BookBatch {
+    frames: usize,
+    oldest_ms: u64,
+    processing_ms: u64,
 }
 struct CycleFeed {
     config: crate::strategy_runtime::cycle_source::CycleConfig,
@@ -245,9 +252,17 @@ impl Feed {
             (None, None) => ReferenceFeed::Binance(binance::Reader::start()?),
             _ => return Err(Error::Invalid("automation reference configuration")),
         };
+        let btc5 = cycle
+            .as_ref()
+            .is_some_and(|c| c.config.dual_mm_btc5.is_some());
+        let start_book = if btc5 {
+            MarketStream::start_btc5
+        } else {
+            MarketStream::start
+        };
         let books = readers
             .into_iter()
-            .map(|(c, t)| MarketStream::start(&c, t))
+            .map(|(c, t)| start_book(&c, t))
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut recovery: BTreeSet<_> = engine
             .account
@@ -268,6 +283,7 @@ impl Feed {
             recovery,
             last_dispatch: Instant::now(),
             last_pair_timing: None,
+            last_book_batch: None,
             dispatch_reason: "startup-paused",
             cycle,
         })
@@ -342,6 +358,11 @@ impl Feed {
                 .as_ref()
                 .ok_or(Error::Invalid("automation cycle source"))?
                 .config;
+            let start_book = if config.dual_mm_btc5.is_some() {
+                MarketStream::start_btc5
+            } else {
+                MarketStream::start
+            };
             for binding in wanted {
                 if let Some(i) = old.iter().position(|b| *b == binding) {
                     self.books.push(
@@ -352,7 +373,7 @@ impl Feed {
                     );
                     resets.push(self.resets.get(i.saturating_add(1)).copied().flatten());
                 } else {
-                    self.books.push(MarketStream::start(
+                    self.books.push(start_book(
                         &config.source(binding.book.condition),
                         pm_types::InstrumentId::new(binding.book.instrument)?,
                     )?);
@@ -420,20 +441,31 @@ impl Feed {
         let cycle_changed = self.advance_cycle(engine)?;
         let mut changed = self.links(engine)? || cycle_changed;
         if self.btc5_low_latency() {
+            let started = Instant::now();
             let mut frames: Vec<_> = self.reference.take()?.into_iter().collect();
             let mut book_bytes: usize = 0;
+            let mut drained = 0usize;
+            let mut oldest_ms = 0;
             // Drain already-queued frames fairly across outcomes. This does not
             // wait for another event or skip intermediate book updates.
-            for _ in 0..2 {
+            'drain: for _ in 0..8 {
+                let mut progressed = false;
                 for (index, reader) in self.books.iter().enumerate() {
+                    if drained == 32 {
+                        break 'drain;
+                    }
                     if let Some(delivery) = reader.take()? {
+                        progressed = true;
+                        drained = drained.saturating_add(1);
+                        let age_ms = millis(delivery.received.elapsed())?;
+                        oldest_ms = oldest_ms.max(age_ms);
                         let size = match &delivery.event {
                             pm_feeds::StreamEvent::Frame { text, .. } => text.len(),
                             _ => 0,
                         };
                         let input = StreamInput::Market {
                             source: index.saturating_add(1),
-                            age_ms: millis(delivery.received.elapsed())?,
+                            age_ms,
                             event: delivery.event,
                         };
                         // Bound the journal record even if all text bytes need
@@ -461,11 +493,21 @@ impl Feed {
                         }
                     }
                 }
+                if !progressed {
+                    break;
+                }
             }
             if !frames.is_empty() {
                 self.links(engine)?;
                 engine.automation_event(self.clock.now()?, Source::Btc5Frames { frames })?;
                 changed = true;
+            }
+            if drained > 0 {
+                self.last_book_batch = Some(BookBatch {
+                    frames: drained,
+                    oldest_ms,
+                    processing_ms: millis(started.elapsed())?,
+                });
             }
         } else {
             if let Some(input) = self.reference.take()? {
@@ -530,7 +572,10 @@ impl Feed {
         }
         self.last_dispatch = Instant::now();
         self.links(engine)?;
-        if self.cycle.is_some() {
+        // The BTC5 order paths record a qualified point before preparing an
+        // order and check the same lease at the write. Avoid syncing a clock
+        // record for every market-data wake when there is no order to send.
+        if self.cycle.is_some() && !self.btc5_low_latency() {
             engine.check_runtime_clock()?;
         }
         engine.tick_balances()?;
@@ -628,6 +673,7 @@ impl Feed {
                 | "BTC5 hedge changed before dispatch"
                 | "BTC5 Maker crosses current book"
                 | "BTC5 pilot placement held"
+                | "BTC5 venue clock held"
                 | "automation cycle metadata held"
                 | "automation cycle clock held"
                 | "automation cycle order held",
@@ -643,6 +689,7 @@ impl Feed {
             serde_json::json!({"enabled":true,"strategy_driven":true,"current_links":self.observed()?,
             "recorded_sources":sources(account)?.view()?,"startup_queries_remaining":self.recovery.len(),
             "dispatch_reason":self.dispatch_reason,"local_clock":self.clock.view(),"last_pair_timing":self.last_pair_timing,
+            "last_book_batch":self.last_book_batch,
             "cycle":account.automation.as_ref().and_then(|s| s.cycle.as_ref()),
             "production_qualified":false}),
         )

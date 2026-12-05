@@ -3,7 +3,10 @@
 #[path = "../../pm-engine/tests/common/clob.rs"]
 mod clob;
 use pm_types::{InstrumentId, Side};
-use pm_venue::{fetch_trade_pages, parse_trades, ApiCredentials, ExpectedOrder, TradeStage};
+use pm_venue::{
+    fetch_market_asset_trades, fetch_trade_pages, parse_trades, ApiCredentials, ExpectedOrder,
+    TradeStage,
+};
 use serde_json::json;
 
 fn credentials() -> ApiCredentials {
@@ -18,6 +21,69 @@ fn order(credentials: &ApiCredentials, id: u64) -> ExpectedOrder<'_> {
         instrument: InstrumentId::from_decimal_str("1234").unwrap(),
         side: Side::Buy,
     }
+}
+
+#[test]
+fn condition_scope_discovers_both_maker_fills_with_exact_share_counts() {
+    let credentials = credentials();
+    let order = order(&credentials, 18);
+    let condition = [3; 32];
+    let market = format!("0x{}", hex::encode(condition));
+    let wallet = format!("0x{}", hex::encode(order.wallet));
+    let order_hash = format!("0x{}", hex::encode(order.hash));
+    let row = |id, taker_asset, quantity, price| {
+        let mut row = clob::row(&format!("0x{}", "ab".repeat(32)), &wallet, id, "6.172407");
+        row["market"] = json!(market);
+        row["asset_id"] = json!(taker_asset);
+        row["trader_side"] = json!("MAKER");
+        row["status"] = json!("CONFIRMED");
+        row["maker_orders"] = json!([{
+            "order_id":order_hash, "maker_address":wallet, "owner":credentials.owner(),
+            "asset_id":"1234", "side":"BUY", "matched_amount":quantity, "price":price,
+            "fee_rate_bps":""
+        }]);
+        row
+    };
+    let same_side = row("same-side", "1234", "4.81", "0.13");
+    let cross_side = row("cross-side", "5678", "4.002407", "0.1300000224864688");
+    let server = clob::Clob::new(vec![
+        clob::page(vec![same_side, cross_side], "LTE="),
+        clob::page(
+            vec![row("bad-price", "5678", "4.002407", "0.13003")],
+            "LTE=",
+        ),
+    ]);
+    let read = |market| {
+        fetch_market_asset_trades(
+            &server.endpoint,
+            &credentials,
+            order.wallet,
+            order.instrument,
+            market,
+            "MA==",
+            1700000000,
+        )
+    };
+    let page = read(condition).unwrap();
+    assert!(read(condition).is_err());
+    assert_eq!(page.next_cursor, None);
+    assert_eq!(page.allocations.len(), 2);
+    assert_eq!(
+        page.allocations
+            .iter()
+            .map(|a| a.trade.quantity_micros)
+            .sum::<i64>(),
+        8_812_407
+    );
+    for a in page.allocations {
+        assert_eq!(a.instrument, order.instrument.bytes());
+        assert_eq!(a.order_hash, order.hash);
+        assert_eq!(a.trade.stage, TradeStage::Confirmed);
+        assert_eq!(a.trade.price_pips, 1300);
+    }
+    assert!(server.calls()[0].starts_with(&format!(
+        "GET /data/trades?maker_address={wallet}&market={market}&next_cursor=MA%3D%3D HTTP/1.1\r\n"
+    )));
 }
 
 #[test]

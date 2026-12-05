@@ -31,6 +31,7 @@ pub enum Job {
     AssetPage {
         wallet: [u8; 20],
         token: InstrumentId,
+        condition: Option<[u8; 32]>,
         cursor: String,
         timestamp: u64,
         generation: u64,
@@ -86,6 +87,32 @@ pub struct Sources {
     pub balances: BalanceRpc,
     pub authorizations: AuthorizationRpc,
 }
+
+#[cfg(feature = "auto-strategy")]
+pub(crate) fn read_asset_page(
+    client: &ClobClient,
+    wallet: [u8; 20],
+    token: InstrumentId,
+    condition: Option<[u8; 32]>,
+    cursor: &str,
+    timestamp: u64,
+) -> pm_venue::Result<pm_venue::AssetPage> {
+    let origin = &client.binding().origin;
+    let credentials = client.credentials();
+    match condition {
+        Some(condition) => pm_venue::fetch_market_asset_trades(
+            origin,
+            credentials,
+            wallet,
+            token,
+            condition,
+            cursor,
+            timestamp,
+        ),
+        None => pm_venue::fetch_asset_trades(origin, credentials, wallet, token, cursor, timestamp),
+    }
+}
+
 impl Sources {
     fn read(&self, job: &Job) -> Outcome {
         match job {
@@ -93,15 +120,16 @@ impl Sources {
             Job::AssetPage {
                 wallet,
                 token,
+                condition,
                 cursor,
                 timestamp,
                 ..
             } => Outcome::AssetPage(
-                pm_venue::fetch_asset_trades(
-                    &self.client.binding().origin,
-                    self.client.credentials(),
+                read_asset_page(
+                    &self.client,
                     *wallet,
                     *token,
+                    *condition,
                     cursor,
                     *timestamp,
                 )

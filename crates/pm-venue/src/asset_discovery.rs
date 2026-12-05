@@ -81,11 +81,58 @@ pub fn fetch_asset_trades(
     cursor: &str,
     timestamp: u64,
 ) -> Result<AssetPage> {
+    fetch_scoped_trades(
+        origin,
+        credentials,
+        wallet,
+        instrument,
+        None,
+        cursor,
+        timestamp,
+    )
+}
+
+/// CLOB indexes an aggregate maker trade by its top-level (taker) token.
+/// Query by condition to discover allocations on the complementary outcome.
+/// The returned page still projects the requested instrument in the ledger.
+pub fn fetch_market_asset_trades(
+    origin: &str,
+    credentials: &ApiCredentials,
+    wallet: [u8; 20],
+    instrument: pm_types::InstrumentId,
+    condition: [u8; 32],
+    cursor: &str,
+    timestamp: u64,
+) -> Result<AssetPage> {
+    fetch_scoped_trades(
+        origin,
+        credentials,
+        wallet,
+        instrument,
+        Some(condition),
+        cursor,
+        timestamp,
+    )
+}
+
+fn fetch_scoped_trades(
+    origin: &str,
+    credentials: &ApiCredentials,
+    wallet: [u8; 20],
+    instrument: pm_types::InstrumentId,
+    condition: Option<[u8; 32]>,
+    cursor: &str,
+    timestamp: u64,
+) -> Result<AssetPage> {
+    let scope = condition.map_or(
+        discovery::TradeScope::Asset(instrument),
+        discovery::TradeScope::Market,
+    );
     let (endpoint, reply) =
-        discovery::read_scope(origin, credentials, wallet, instrument, cursor, timestamp)?;
+        discovery::read_scope(origin, credentials, wallet, scope, cursor, timestamp)?;
     let fault = || discovery::reply_fault(&reply);
     let (allocations, next_cursor) =
-        crate::trades::asset_allocations(&reply.body).map_err(|_| fault())?;
+        crate::trades::asset_allocations(&reply.body, condition).map_err(|_| fault())?;
     let result = AssetPage {
         provider: endpoint.identity,
         owner_sha256: pm_codec::sha256(credentials.owner().as_bytes()),

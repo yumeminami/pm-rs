@@ -129,9 +129,17 @@ impl Engine {
             serde_json::json!(self.service_active),
         );
         object.insert("order_limit".into(), serde_json::json!(ORDER_LIMIT));
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self
+            .btc5_pilot
+            .as_ref()
+            .is_some_and(|pilot| pilot.event_log.is_some())
+        {
+            object.insert("btc5_native_order_events".into(), serde_json::json!(true));
+        }
         Ok(info)
     }
-    fn cancel_known(&mut self, route: Transport<'_>, id: u64) -> Result<()> {
+    pub(super) fn cancel_known(&mut self, route: Transport<'_>, id: u64) -> Result<()> {
         self.lookup(route, id)?;
         let cancelable = self.read_order(id, |order| {
             Ok(!order.terminal()
@@ -142,10 +150,20 @@ impl Engine {
         }
         Ok(())
     }
-    fn poll_one(&mut self, route: Transport<'_>, last: &mut u64, uid: u32) -> Result<()> {
+    fn poll_one(
+        &mut self,
+        route: Transport<'_>,
+        last: &mut u64,
+        uid: u32,
+        deferred: &mut BTreeMap<u64, Instant>,
+    ) -> Result<()> {
         let cancel_all = self.account.runtime.as_ref().is_some_and(|r| r.cancel_all);
+        let now = Instant::now();
+        deferred.retain(|_, due| now < *due);
         let eligible = |o: &&crate::model::Order| {
-            !o.unsigned && (!o.terminal() || (!cancel_all && o.core().risk().needs_reconcile()))
+            !o.unsigned
+                && (!o.terminal() || (!cancel_all && o.core().risk().needs_reconcile()))
+                && !deferred.contains_key(&o.input.id)
         };
         let next = self
             .account
@@ -163,7 +181,7 @@ impl Engine {
                 .history
                 .iter()
                 .flat_map(|h| h.reconcile.iter().copied())
-                .filter(|_| !cancel_all);
+                .filter(|id| !cancel_all && !deferred.contains_key(id));
             let ids: Vec<_> = next.into_iter().chain(cold).collect();
             ids.iter()
                 .copied()
@@ -177,6 +195,18 @@ impl Engine {
                 self.cancel_known(route, id)?;
             } else {
                 self.lookup(route, id)?;
+            }
+            // Repeating a read of an unresolved cancellation must not monopolize
+            // the BTC5 feed owner. Never release the hold or delay other orders.
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            if self.btc5_pilot.is_some()
+                && self.read_order(id, |order| Ok(defer_btc5_lookup(order.state())))?
+            {
+                if let Some(due) = Instant::now().checked_add(Duration::from_secs(1)) {
+                    deferred.insert(id, due);
+                }
+            } else {
+                deferred.remove(&id);
             }
         }
         if cancel_all
@@ -456,6 +486,35 @@ impl Engine {
     }
 }
 
+#[cfg(all(unix, feature = "auto-strategy"))]
+fn defer_btc5_lookup(state: pm_oms::OrderState) -> bool {
+    use pm_oms::OrderState::{CancelInFlight, CancelUnknown, Unknown, UnknownHeld};
+    matches!(
+        state,
+        CancelInFlight | CancelUnknown | Unknown | UnknownHeld
+    )
+}
+
+#[cfg(all(test, unix, feature = "auto-strategy"))]
+#[test]
+fn btc5_lookup_backoff_is_limited_to_unknown_outcomes() {
+    use pm_oms::OrderState::*;
+    assert!([CancelInFlight, CancelUnknown, Unknown, UnknownHeld]
+        .into_iter()
+        .all(defer_btc5_lookup));
+    assert!([
+        Ack,
+        Live,
+        PartiallyFilled,
+        Matched,
+        Canceled,
+        Released,
+        Rejected
+    ]
+    .into_iter()
+    .all(|s| !defer_btc5_lookup(s)));
+}
+
 #[cfg(feature = "auto-strategy")]
 fn handle_feed_result<T: Default>(
     result: Result<T>,
@@ -541,7 +600,11 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         let authenticated = client
             .as_ref()
             .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?;
-        engine.btc5_pilot = Some(btc5_pilot::Pilot::arm(&engine.account, authenticated)?);
+        let mut pilot = btc5_pilot::Pilot::arm(&engine.account, authenticated)?;
+        if matches!(mode, Mode::Pilot) {
+            pilot.event_log = Some(btc5_event_log::Log::start()?);
+        }
+        engine.btc5_pilot = Some(pilot);
     }
     #[cfg(not(all(unix, feature = "auto-strategy")))]
     let _ = mode;
@@ -607,6 +670,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
     let interval = Duration::from_millis(config.poll_ms);
     let mut due = Instant::now();
     let mut last = 0;
+    let mut deferred = BTreeMap::new();
     loop {
         engine.stop.check()?;
         #[cfg(feature = "auto-strategy")]
@@ -722,7 +786,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             #[cfg(not(feature = "auto-strategy"))]
             let recovering = false;
             if !recovering {
-                engine.poll_one(route, &mut last, uid)?;
+                engine.poll_one(route, &mut last, uid, &mut deferred)?;
             }
             due = Instant::now()
                 .checked_add(interval)

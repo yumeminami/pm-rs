@@ -239,7 +239,7 @@ pub fn fetch_trade_pages(
         origin,
         credentials,
         expected.wallet,
-        expected.instrument,
+        TradeScope::Asset(expected.instrument),
         cursor,
         timestamp,
     )?;
@@ -300,11 +300,16 @@ pub(crate) fn reply_fault(reply: &http::Reply) -> Error {
     }
 }
 
+pub(crate) enum TradeScope {
+    Asset(pm_types::InstrumentId),
+    Market([u8; 32]),
+}
+
 pub(crate) fn read_scope(
     origin: &str,
     credentials: &ApiCredentials,
     wallet: [u8; 20],
-    instrument: pm_types::InstrumentId,
+    scope: TradeScope,
     cursor: &str,
     timestamp: u64,
 ) -> Result<(http::Endpoint, http::Reply)> {
@@ -326,14 +331,23 @@ pub(crate) fn read_scope(
         &[timestamp_text.as_bytes(), b"GET", b"/data/trades"],
     )
     .map_err(|_| Error::Field("HMAC"))?;
-    let mut token = [0; 78];
-    let token = instrument
-        .write_decimal(&mut token)
-        .map_err(|_| Error::Field("discovery instrument"))?;
+    let filter = match scope {
+        TradeScope::Asset(instrument) => {
+            let mut token = [0; 78];
+            let token = instrument
+                .write_decimal(&mut token)
+                .map_err(|_| Error::Field("discovery instrument"))?;
+            format!("asset_id={token}")
+        }
+        TradeScope::Market(condition) => {
+            require(condition != [0; 32], "discovery market")?;
+            format!("market=0x{}", hex::encode(condition))
+        }
+    };
     let path = format!(
-        "/data/trades?maker_address=0x{}&asset_id={}&next_cursor={}",
+        "/data/trades?maker_address=0x{}&{}&next_cursor={}",
         hex::encode(wallet),
-        token,
+        filter,
         encoded_cursor(cursor)
     );
     let request = Request::builder()

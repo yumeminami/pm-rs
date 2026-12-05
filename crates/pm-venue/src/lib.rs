@@ -7,7 +7,10 @@ mod trades;
 pub use trades::{parse_trades, ExpectedOrder, GrossFill, TradePage};
 mod asset_discovery;
 mod discovery;
-pub use asset_discovery::{fetch_asset_trades, AssetPage, TradeAllocation, ASSET_ALLOCATION_LIMIT};
+pub use asset_discovery::{
+    fetch_asset_trades, fetch_market_asset_trades, AssetPage, TradeAllocation,
+    ASSET_ALLOCATION_LIMIT,
+};
 mod market_order;
 mod nex;
 mod open_orders;

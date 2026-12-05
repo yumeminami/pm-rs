@@ -1,6 +1,7 @@
 //! Explicit operator commands. A STOP latch does not cancel existing orders.
 use pm_ctl::{Action, Request};
 use std::{io::Read, path::Path, process::ExitCode};
+mod btc5_watch;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn now() -> Result<u64> {
     Ok(std::time::SystemTime::now()
@@ -27,6 +28,10 @@ fn latch_operation(
 fn run(args: &[String]) -> Result<bool> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
+        ["watch-btc5", socket] => {
+            btc5_watch::run(Path::new(socket))?;
+            return Ok(true);
+        }
         ["stop", root, id, reason] => {
             let directory = pm_journal::StopDirectory::new(Path::new(root))?;
             let record = pm_journal::StopRecord::new(id, now()?, reason)?;
@@ -98,7 +103,7 @@ fn run(args: &[String]) -> Result<bool> {
             };
             (*path, session.parse()?, (*id).into(), action)
         }
-        _ => return Err("info SOCKET | auto-parameters SOCKET | auto-configure SOCKET SESSION REQUEST_ID EXPECTED_SHA256 FILE | paired-parameters SOCKET | paired-configure SOCKET SESSION REQUEST_ID EXPECTED_SHA256 FILE | COMMAND SOCKET SESSION REQUEST_ID [ARG] | stop ROOT ID REASON | clear-stop ROOT ID APPROVAL | stop-status ROOT".into()),
+        _ => return Err("info SOCKET | watch-btc5 SOCKET | auto-parameters SOCKET | auto-configure SOCKET SESSION REQUEST_ID EXPECTED_SHA256 FILE | paired-parameters SOCKET | paired-configure SOCKET SESSION REQUEST_ID EXPECTED_SHA256 FILE | COMMAND SOCKET SESSION REQUEST_ID [ARG] | stop ROOT ID REASON | clear-stop ROOT ID APPROVAL | stop-status ROOT".into()),
     };
     let response = pm_ctl::call(
         Path::new(path),

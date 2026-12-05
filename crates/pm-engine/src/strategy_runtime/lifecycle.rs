@@ -22,6 +22,8 @@ pub struct DualMmBtc5 {
     pub defensive_loss_micros: Option<i64>,
     pub take_profit_micros: i64,
     pub fee_rate_ppm: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admit_partial_gtc_matches: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

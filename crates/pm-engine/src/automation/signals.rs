@@ -156,6 +156,9 @@ pub struct State {
     pub(super) orders: BTreeMap<u64, Planned>,
 }
 impl State {
+    pub(crate) fn planned_leg(&self, order: u64) -> Option<Leg> {
+        self.orders.get(&order).map(|row| row.spec.leg)
+    }
     pub(crate) fn remember_budget_take(
         &mut self,
         order: &crate::model::Order,

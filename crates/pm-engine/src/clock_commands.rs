@@ -63,6 +63,26 @@ impl Engine {
         }
         Ok(())
     }
+    pub(super) fn prepare_order_clock(&mut self, _automatic: bool) -> Result<()> {
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if _automatic && self.btc5_pilot.is_some() {
+            // The pilot already refreshes the venue sample every ten seconds.
+            // Persist a fresh point from that sample before order preparation.
+            self.check_runtime_clock()?;
+            return self.check_pilot_order_clock(_automatic);
+        }
+        self.refresh_clock(false)
+    }
+    pub(super) fn check_pilot_order_clock(&self, _automatic: bool) -> Result<()> {
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if _automatic && self.btc5_pilot.is_some() {
+            require(
+                self.time_lease.is_some() && self.account.clock_ready(),
+                "BTC5 venue clock held",
+            )?;
+        }
+        Ok(())
+    }
     pub(super) fn authentication_timestamp(&self) -> Result<u64> {
         if let Some(lease) = &self.time_lease {
             if let Ok(timestamp) = lease.timestamp() {

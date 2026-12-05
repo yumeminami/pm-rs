@@ -123,6 +123,7 @@ fn dual_mm_policy() -> Policy {
         defensive_loss_micros: Some(2_000_000),
         take_profit_micros: 15_000_000,
         fee_rate_ppm: 50_000,
+        admit_partial_gtc_matches: false,
     });
     p
 }
@@ -130,6 +131,10 @@ fn dual_mm_policy() -> Policy {
 #[test]
 fn dual_mm_commits_both_maker_reservations_and_requires_pair_dispatch() {
     let (dir, mut e) = bound_with(dual_mm_policy());
+    for instrument in ["1234", "5678"] {
+        let token = pm_types::InstrumentId::from_decimal_str(instrument).unwrap();
+        assert_eq!(e.account.btc5_trade_condition(token), Some([3; 32]));
+    }
     e.automation_event(1_000_030, Source::Resume).unwrap();
     e.automation_event(1_000_500, Source::Clock).unwrap();
     let [a, b] = e.account.btc5_pair_inputs(1).unwrap().unwrap();
@@ -147,6 +152,88 @@ fn dual_mm_commits_both_maker_reservations_and_requires_pair_dispatch() {
         let replay = Engine::load_mode(&dir.0, recalculate).unwrap();
         assert_eq!(replay.account.automation_digest().unwrap(), digest);
     }
+}
+
+#[test]
+fn dual_mm_does_not_reopen_after_a_profitable_pair_below_take_profit() {
+    use pm_types::{InstrumentId, Micros, Side};
+
+    let (_dir, mut e) = bound_with(dual_mm_policy());
+    e.automation_event(1_000_030, Source::Resume).unwrap();
+    assert!(e.account.btc5_pair_inputs(1).unwrap().is_some());
+    for id in [1, 2] {
+        let order = &e.account.execution.orders()[&id];
+        let input = order.input.clone();
+        let intent = order.intent;
+        let quantity = intent.signed_shares();
+        let cash = pm_types::notional(intent.price(), quantity).unwrap();
+        e.account
+            .prepared(input, [u8::try_from(id).unwrap(); 32])
+            .unwrap();
+        e.account
+            .observe(&Observation {
+                response_seq: 1,
+                id,
+                state: "Matched".into(),
+                matched: quantity.micros(),
+                alarm: false,
+                definitive: true,
+            })
+            .unwrap();
+        let key = pm_ledger::ExecutionKey::new(intent.id(), b"confirmed-maker").unwrap();
+        e.account
+            .execution
+            .observe(crate::account::ExecutionFact {
+                instrument: intent.instrument(),
+                key,
+                execution: pm_ledger::Execution::new(
+                    Side::Buy,
+                    cash,
+                    quantity,
+                    Micros::new(0),
+                    Micros::new(0),
+                )
+                .unwrap(),
+                state: pm_ledger::Settlement::Final,
+                evidence: pm_ledger::Evidence::Direct,
+            })
+            .unwrap();
+        e.account.receipt_anchors.insert(
+            key,
+            crate::balances::Anchor {
+                height: 102,
+                hash: [3; 32],
+            },
+        );
+    }
+    let [up, down] = ["1234", "5678"].map(|token| InstrumentId::from_decimal_str(token).unwrap());
+    let book = e.account.execution.book();
+    let cash = book.settled_cash().micros();
+    let mut minimum_shares = i64::MAX;
+    for token in [up, down] {
+        let shares = book.ledger(token).unwrap().settled_shares().micros();
+        minimum_shares = minimum_shares.min(shares);
+    }
+    let floor = minimum_shares + cash - e.account.opening.cash;
+    assert!(floor > 0 && floor < 15_000_000);
+    assert!(cash > 0);
+    for token in [up, down] {
+        let shares = e
+            .account
+            .execution
+            .book()
+            .ledger(token)
+            .unwrap()
+            .settled_shares()
+            .micros();
+        let balance =
+            super::super::super::tests::portfolio::balance(&e, token, 1002, 102, cash, shares);
+        e.record_balances_for(token, balance).unwrap();
+        super::super::super::tests::portfolio::authorize(&mut e, token, 1002);
+    }
+    assert!(!e.account.financial_pending());
+    e.automation_event(1_000_150, Source::Clock).unwrap();
+    assert_eq!(e.account.execution.orders().len(), 2);
 }
 
 #[test]

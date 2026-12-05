@@ -1,4 +1,5 @@
 //! Read-only Manager and public feeds driving an isolated calibrated account.
+mod journal_log;
 mod mm_tape;
 mod signals;
 mod sources;
@@ -20,6 +21,8 @@ pub(super) use mm_tape::replay_mm;
 
 const MIN_DECISION_INTERVAL: Duration = Duration::from_millis(250);
 const IDLE_DECISION_INTERVAL: Duration = Duration::from_secs(2);
+const BTC5_WINDOW_SECS: u64 = 300;
+const WVM_TRIAL_SECS: u64 = 12 * BTC5_WINDOW_SECS;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,35 +35,83 @@ pub(super) struct Settings {
     #[serde(default)]
     start_at_window: u64,
     stop_at_window: Option<u64>,
+    wvm_btc5_trial_start: Option<u64>,
     btc_fee_rate_ppm: u32,
     eth_fee_rate_ppm: u32,
+    wvm_guard: Option<WvmGuard>,
+    #[serde(default)]
+    readable_journal: bool,
     risk: signals::Risk,
     rules: signals::Rules,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WvmGuard {
+    window_loss_micros: i64,
+    take_profit_micros: i64,
+}
+
 impl Settings {
-    fn check(&self, profile: Profile) -> Result<()> {
+    fn configure(&mut self, profile: Profile) -> Result<()> {
+        if let Some(start) = self.wvm_btc5_trial_start {
+            require(
+                matches!(profile, Profile::Wvm)
+                    && start > 0
+                    && self.start_at_window == 0
+                    && self.stop_at_window.is_none()
+                    && self.stop_after_seconds.is_none()
+                    && self.mm_override_file.is_none(),
+                "WVM BTC5 trial requires its own window schedule",
+            )?;
+            let end = add(start, WVM_TRIAL_SECS)?;
+            require(end.checked_mul(1_000).is_some(), "WVM BTC5 trial clock")?;
+            self.start_at_window = start;
+            self.stop_at_window = Some(end);
+        }
         require(
-            self.start_at_window.is_multiple_of(300)
+            self.start_at_window.is_multiple_of(BTC5_WINDOW_SECS)
                 && self.stop_after_seconds != Some(0)
                 && self.stop_at_window.is_none_or(|window| {
-                    window.is_multiple_of(300) && window > self.start_at_window
+                    window.is_multiple_of(BTC5_WINDOW_SECS) && window > self.start_at_window
                 })
                 && self.btc_fee_rate_ppm <= 1_000_000
-                && self.eth_fee_rate_ppm <= 1_000_000,
+                && self.eth_fee_rate_ppm <= 1_000_000
+                && self.wvm_guard.is_none_or(|guard| {
+                    matches!(profile, Profile::Wvm)
+                        && guard.window_loss_micros > 0
+                        && guard.take_profit_micros > 0
+                }),
             "paper service settings",
         )?;
         self.risk.check()?;
         self.rules.check(profile)
     }
 
+    fn admits_window(&self, start: u64) -> bool {
+        start >= self.start_at_window && self.stop_at_window.is_none_or(|end| start < end)
+    }
+
     fn series(&self, profile: Profile) -> &'static [Series] {
-        if matches!(profile, Profile::DualMm | Profile::Wvm) {
+        if self.wvm_btc5_trial_start.is_none() && matches!(profile, Profile::DualMm | Profile::Wvm)
+        {
             &[Series::Btc5, Series::Eth5]
         } else {
             &[Series::Btc5]
         }
     }
+}
+
+fn trial_drained(owner: &Owner, settings: &Settings, now: u64) -> bool {
+    settings.wvm_btc5_trial_start.is_some()
+        && settings.stop_at_window.is_some_and(|end| now >= end)
+        && owner
+            .state
+            .account
+            .orders()
+            .values()
+            .all(|order| order.terminal())
+        && owner.state.windows.values().all(|row| row.payout.is_some())
 }
 
 struct Snapshot {
@@ -77,6 +128,11 @@ fn now_ms() -> Result<u64> {
     Ok(pm_venue::wall_time_ns()?
         .checked_div(1_000_000)
         .unwrap_or_default())
+}
+
+fn fresh_depth(book: &ManagerBook, at: u64) -> bool {
+    book.depth_at_ms
+        .is_some_and(|stamp| stamp <= at && at.saturating_sub(stamp) <= 2_000)
 }
 
 impl Snapshot {
@@ -138,10 +194,16 @@ impl From<Option<&ManagerBook>> for Quote {
     }
 }
 
-fn commit(owner: &mut Owner, events: Vec<Event>, cohort: &MakerCohort) -> Result<()> {
+fn commit(
+    owner: &mut Owner,
+    events: Vec<Event>,
+    cohort: &MakerCohort,
+    log: &mut journal_log::Log,
+) -> Result<()> {
     if events.is_empty() {
         return Ok(());
     }
+    let logged_events = log.enabled().then(|| events.clone());
     owner.apply(
         Request {
             sequence: add(owner.sequence, 1)?,
@@ -149,6 +211,12 @@ fn commit(owner: &mut Owner, events: Vec<Event>, cohort: &MakerCohort) -> Result
         },
         Some(cohort),
     )?;
+    if let Some(events) = logged_events {
+        for (event, result) in events.iter().zip(&owner.latest) {
+            log.event(owner, event, result);
+        }
+        return Ok(());
+    }
     for row in &owner.latest {
         let status = row
             .get("status")
@@ -201,7 +269,10 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
         };
         let observed = now_ms()?;
         let before_due = observed < order.simulator.due_ms();
-        let book: Quote = quote.as_ref().into();
+        let book: Quote = quote
+            .as_ref()
+            .filter(|book| settings.wvm_guard.is_none() || book.fresh(observed))
+            .into();
         let signal_paper = matches!(owner.state.profile, Profile::DualMm | Profile::Wvm);
         if before_due
             && !(order.simulator.can_join_bid(observed, book.into())
@@ -282,13 +353,15 @@ fn orders(
     actions: &[PaperAction],
     fee: u32,
     at: u64,
+    guarded: bool,
 ) -> Result<Vec<Event>> {
     let mut id = owner.state.last_order_id;
     let mut events = Vec::new();
     for action in actions {
         id = add(id, 1)?;
-        let immediate =
-            matches!(owner.state.profile, Profile::Wvm) && action.role == PaperRole::Taker;
+        let immediate = matches!(owner.state.profile, Profile::Wvm)
+            && !guarded
+            && action.role == PaperRole::Taker;
         let quote: Quote = snapshot.quote(action.outcome).into();
         events.push(Event::Execution {
             point: Point {
@@ -336,6 +409,10 @@ fn orders(
     Ok(events)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Explicit paper frame dependencies"
+)]
 fn complete_frame(
     owner: &mut Owner,
     feed: &mut ManagerFeed,
@@ -343,21 +420,23 @@ fn complete_frame(
     runtime: &mut sources::Workers,
     settings: &Settings,
     marks: &mut signals::Cache,
+    log: &mut journal_log::Log,
     decision_ready: bool,
 ) -> Result<bool> {
     let completed = completions(owner, feed, settings)?;
-    commit(owner, completed, cohort)?;
+    commit(owner, completed, cohort, log)?;
     if let Some(settlement) = runtime.settlement(&owner.state, now_ms()?)? {
-        commit(owner, vec![settlement], cohort)?;
+        commit(owner, vec![settlement], cohort, log)?;
     }
     // The calibrated Python workers wait for their current simulated deliveries.
     if !decision_ready
-        || owner
-            .state
-            .account
-            .orders()
-            .values()
-            .any(|order| !order.terminal())
+        || (settings.wvm_guard.is_none()
+            && owner
+                .state
+                .account
+                .orders()
+                .values()
+                .any(|order| !order.terminal()))
     {
         return Ok(false);
     }
@@ -366,8 +445,7 @@ fn complete_frame(
         .checked_div(300_000)
         .unwrap_or_default()
         .saturating_mul(300);
-    if window < settings.start_at_window || settings.stop_at_window.is_some_and(|end| window >= end)
-    {
+    if !settings.admits_window(window) {
         return Ok(true);
     }
     for &series in settings.series(owner.state.profile) {
@@ -406,7 +484,7 @@ fn complete_frame(
                 condition_id: condition.clone(),
             });
         }
-        commit(owner, open, cohort)?;
+        commit(owner, open, cohort, log)?;
         let fee = match owner.state.profile {
             Profile::DspHydrogen | Profile::BosonaG2 => match snapshot.fee {
                 Some(rate) => rate,
@@ -416,10 +494,43 @@ fn complete_frame(
             _ => settings.eth_fee_rate_ppm,
         };
         let actions = signals::plan(&owner.state, &snapshot, fee, at, settings, runtime, marks)?;
-        let events = orders(owner, &snapshot, &actions, fee, at)?;
-        commit(owner, events, cohort)?;
+        let events = orders(
+            owner,
+            &snapshot,
+            &actions,
+            fee,
+            at,
+            settings.wvm_guard.is_some(),
+        )?;
+        commit(owner, events, cohort, log)?;
     }
     Ok(true)
+}
+
+fn configure_owner(owner: &Owner, settings: &mut Settings) -> Result<()> {
+    settings.configure(owner.state.profile)?;
+    if settings.wvm_btc5_trial_start.is_some() {
+        require(
+            owner.state.windows.values().all(|row| {
+                row.market.series == Series::Btc5 && settings.admits_window(row.market.start_s)
+            }),
+            "WVM BTC5 trial requires an isolated journal for its scheduled windows",
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn check(dir: &Path, mut settings: Settings) -> Result<String> {
+    let owner = Owner::load(dir)?;
+    configure_owner(&owner, &mut settings)?;
+    MakerCohort::load(&settings.maker_samples)?;
+    let revision = ManagerFeed::new(&settings.feed_socket).wait_for_update(None, 0)?;
+    Ok(json!({
+        "status": "ready", "mode": "paper", "profile": owner.state.profile.name(),
+        "series": settings.series(owner.state.profile), "start_at_window": settings.start_at_window,
+        "stop_at_window": settings.stop_at_window, "manager_revision": revision,
+    })
+    .to_string())
 }
 
 pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
@@ -427,11 +538,13 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
         Some(path) => super::projected_owner(dir, path)?,
         None => Owner::load(dir)?,
     };
-    settings.check(owner.state.profile)?;
+    configure_owner(&owner, &mut settings)?;
     let cohort = MakerCohort::load(&settings.maker_samples)?;
     let mut feed = ManagerFeed::new(&settings.feed_socket);
-    let mut workers = sources::Workers::new(owner.state.profile)?;
+    let mut workers =
+        sources::Workers::new(owner.state.profile, settings.series(owner.state.profile))?;
     let mut marks = signals::Cache::default();
+    let mut log = journal_log::Log::new(settings.readable_journal)?;
     let start = Instant::now();
     let mut revision = None;
     let mut last_report = start;
@@ -443,6 +556,15 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
     let mut next_override = start;
     loop {
         owner.stop.check()?;
+        if settings.wvm_btc5_trial_start.is_some()
+            && trial_drained(
+                &owner,
+                &settings,
+                now_ms()?.checked_div(1_000).unwrap_or_default(),
+            )
+        {
+            break;
+        }
         if settings
             .stop_after_seconds
             .is_some_and(|limit| start.elapsed() >= Duration::from_secs(limit))
@@ -524,6 +646,7 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
             &mut workers,
             &settings,
             &mut marks,
+            &mut log,
             Instant::now() >= decision_after,
         ) {
             Ok(true) => {
@@ -551,13 +674,22 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
                 })
             });
             if owner.state.account.orders().len() >= 256 || has_past_settlement {
-                commit(&mut owner, vec![Event::Retire { at_ms: at }], &cohort)?;
+                commit(
+                    &mut owner,
+                    vec![Event::Retire { at_ms: at }],
+                    &cohort,
+                    &mut log,
+                )?;
             }
-            println!(
-                "{}",
-                json!({"heartbeat":true,"profile":owner.state.profile,"manager_revision":revision,
-                "sequence":owner.sequence,"market_errors":market_errors,"clock_ms":now_ms()?})
-            );
+            if log.enabled() {
+                log.heartbeat(&owner, at, revision, market_errors);
+            } else {
+                println!(
+                    "{}",
+                    json!({"heartbeat":true,"profile":owner.state.profile,"manager_revision":revision,
+                    "sequence":owner.sequence,"market_errors":market_errors,"clock_ms":now_ms()?})
+                );
+            }
             last_report = Instant::now();
         }
     }

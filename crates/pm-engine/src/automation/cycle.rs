@@ -144,6 +144,18 @@ impl State {
     }
 }
 impl Account {
+    pub(crate) fn btc5_trade_condition(&self, token: InstrumentId) -> Option<[u8; 32]> {
+        let cycle = self.automation.as_ref()?.cycle.as_ref()?;
+        cycle.policy.dual_mm_btc5.as_ref()?;
+        cycle.markets.values().find_map(|market| {
+            market
+                .metadata
+                .instruments
+                .contains(&token.bytes())
+                .then_some(market.metadata.condition)
+        })
+    }
+
     pub(super) fn ingest_cycle(&mut self, input: &Input) -> Result<()> {
         if let Input::Start { policy } = input {
             policy.check()?;

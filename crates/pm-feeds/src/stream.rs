@@ -18,6 +18,8 @@ use std::{
 use tokio_tungstenite::tungstenite::Message;
 
 const QUEUE: usize = 64;
+const BTC5_QUEUE: usize = 256;
+const BTC5_PUBLICATION_WAIT: Duration = Duration::from_millis(50);
 const WAIT: Duration = Duration::from_millis(100);
 const NETWORK: Duration = Duration::from_secs(3);
 #[derive(Clone, Debug, Default, Serialize)]
@@ -277,16 +279,22 @@ async fn run(
 }
 impl MarketStream {
     pub fn start(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
-        Self::start_with_wait(config, instrument, Duration::ZERO)
+        Self::start_with_queue(config, instrument, QUEUE, Duration::ZERO)
+    }
+    /// Absorb a bounded BTC5 burst while the single account owner is syncing.
+    /// Preserve receipt time and ordering. A sustained stall still fences the book.
+    pub fn start_btc5(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
+        Self::start_with_queue(config, instrument, BTC5_QUEUE, BTC5_PUBLICATION_WAIT)
     }
     /// Recorder-only admission: the same 64-slot queue may wait up to 500 ms for
     /// consumption before disconnecting. Receipt clocks precede this wait.
     pub fn start_recording(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
-        Self::start_with_wait(config, instrument, Duration::from_millis(500))
+        Self::start_with_queue(config, instrument, QUEUE, Duration::from_millis(500))
     }
-    fn start_with_wait(
+    fn start_with_queue(
         config: &StreamConfig,
         instrument: InstrumentId,
+        capacity: usize,
         publication_wait: Duration,
     ) -> Result<Self> {
         config.binding(instrument)?;
@@ -297,7 +305,7 @@ impl MarketStream {
             .write_decimal(&mut buffer)
             .map_err(|_| Error::Field("stream instrument"))?;
         let subscription = serde_json::json!({"type":"market","assets_ids":[asset]}).to_string();
-        let (events, receiver) = mpsc::sync_channel(QUEUE);
+        let (events, receiver) = mpsc::sync_channel(capacity);
         let (requests, control) = mpsc::sync_channel(1);
         let status = Arc::new(Mutex::new(ConnectionStatus::default()));
         let worker_status = Arc::clone(&status);
@@ -391,6 +399,41 @@ impl MarketStream {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    #[test]
+    fn btc5_queue_keeps_all_updates_in_a_burst_larger_than_the_legacy_queue() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (events, received) = mpsc::sync_channel(BTC5_QUEUE);
+            let (_control, requests) = mpsc::sync_channel(1);
+            let sent = 192;
+            for sequence in 1..=sent {
+                publish(
+                    &events,
+                    StreamEvent::Frame {
+                        generation: 1,
+                        sequence,
+                        received_ns: sequence,
+                        text: "{}".into(),
+                    },
+                    &requests,
+                    BTC5_PUBLICATION_WAIT,
+                )
+                .await
+                .unwrap();
+            }
+            for sequence in 1..=sent {
+                let event = received.try_recv().unwrap().event;
+                assert!(
+                    matches!(event, StreamEvent::Frame { sequence: value, received_ns, .. }
+                    if value == sequence && received_ns == sequence)
+                );
+            }
+            assert!(received.try_recv().is_err());
+        });
+    }
     #[test]
     fn recorder_publication_wait_is_bounded_cancellable_and_keeps_receipt_time() {
         let runtime = tokio::runtime::Builder::new_current_thread()

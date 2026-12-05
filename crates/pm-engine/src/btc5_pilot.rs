@@ -24,6 +24,8 @@ pub(super) struct Pilot {
     finish_logged: bool,
     failure: Option<&'static str>,
     next_drain_query: Instant,
+    pub(super) event_log: Option<btc5_event_log::Log>,
+    last_window: Option<u64>,
 }
 
 impl Pilot {
@@ -61,6 +63,8 @@ impl Pilot {
             finish_logged: false,
             failure: None,
             next_drain_query: Instant::now(),
+            event_log: None,
+            last_window: None,
         })
     }
 
@@ -178,6 +182,18 @@ impl Pilot {
             self.resumed || now < self.start,
             "BTC5 pilot missed first window awaiting CLOB heartbeat",
         )?;
+        if self.resumed && (self.start..self.end).contains(&now) {
+            let window = now.saturating_sub(now % 300);
+            if self.last_window != Some(window) {
+                self.last_window = Some(window);
+                if let Some(log) = &self.event_log {
+                    log.window(
+                        window,
+                        (window.saturating_sub(self.start) / 300).saturating_add(1),
+                    );
+                }
+            }
+        }
         Ok(false)
     }
 

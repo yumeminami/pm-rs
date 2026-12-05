@@ -1109,6 +1109,8 @@ pub(crate) fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
         ("paper-calibrated-info", []) => Owner::load(dir)?.view(),
         ("paper-calibrated-export", [file]) => export(dir, Path::new(file)),
         #[cfg(all(unix, feature = "strategy"))]
+        ("paper-calibrated-check", [settings]) => service::check(dir, read(Path::new(settings))?),
+        #[cfg(all(unix, feature = "strategy"))]
         ("paper-calibrated-serve", [settings]) => service::serve(dir, read(Path::new(settings))?),
         #[cfg(all(unix, feature = "strategy"))]
         ("paper-calibrated-mm-replay", [settings, tape]) => {

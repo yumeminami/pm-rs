@@ -85,10 +85,11 @@ impl Engine {
                     .all(|o| o.state() != pm_oms::OrderState::UnknownHeld),
             "placements held",
         )?;
-        self.refresh_clock(false)?;
+        self.prepare_order_clock(true)?;
         self.tick_balances()?;
         self.tick_authorizations()?;
         self.check_runtime_clock()?;
+        self.check_pilot_order_clock(true)?;
         self.check_market_order(&up)?;
         self.check_market_order(&down)?;
         let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
@@ -106,6 +107,7 @@ impl Engine {
         self.tick_balances()?;
         self.tick_authorizations()?;
         self.check_runtime_clock()?;
+        self.check_pilot_order_clock(true)?;
         for leg in [&up, &down] {
             self.automation_send_gate(&leg.input)?;
             self.account.reserve(&leg.input)?;
