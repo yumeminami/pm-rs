@@ -1361,6 +1361,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     if command == "paper-signals" {
         return crate::paper_signals_cli::run(dir, &rest);
     }
+    #[cfg(all(unix, feature = "paper"))]
+    if command == "paper-calibrated-project-okx" {
+        return crate::calibrated_replay::store::okx_replay::run(dir, &rest);
+    }
     // Check before reading an identity/credential file or opening the writer.
     pm_journal::StopDirectory::for_journal(dir)?
         .fence()?

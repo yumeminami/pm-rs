@@ -29,6 +29,7 @@ const WVM_TRIAL_SECS: u64 = 12 * BTC5_WINDOW_SECS;
 pub(super) struct Settings {
     feed_socket: PathBuf,
     maker_samples: PathBuf,
+    evidence_execution: Option<super::execution_evidence::Timing>,
     stop_after_seconds: Option<u64>,
     projection_file: Option<PathBuf>,
     mm_override_file: Option<PathBuf>,
@@ -84,6 +85,13 @@ impl Settings {
                 }),
             "paper service settings",
         )?;
+        if let Some(timing) = self.evidence_execution {
+            require(
+                matches!(profile, Profile::DualMm | Profile::Wvm),
+                "paper evidence execution profile",
+            )?;
+            timing.check()?;
+        }
         self.risk.check()?;
         self.rules.check(profile)
     }
@@ -154,6 +162,7 @@ impl Snapshot {
                 condition_id: public.condition_id,
                 up_token: public.up_token,
                 down_token: public.down_token,
+                external: None,
             },
             up,
             down,
@@ -539,6 +548,8 @@ pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {
         None => Owner::load(dir)?,
     };
     configure_owner(&owner, &mut settings)?;
+    require(settings.evidence_execution.is_none() && !owner.state.evidence.enabled(),
+        "evidence execution requires recorded market inputs through paper-calibrated-mm-replay or paper-calibrated-apply")?;
     let cohort = MakerCohort::load(&settings.maker_samples)?;
     let mut feed = ManagerFeed::new(&settings.feed_socket);
     let mut workers =

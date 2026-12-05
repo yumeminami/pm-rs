@@ -24,6 +24,12 @@ const MAX_INPUT: u64 = 512 * 1024;
 const UTC_DAY_MS: u64 = 86_400_000;
 type TranscriptSink<'a> = &'a mut dyn FnMut(&str) -> Result<()>;
 
+mod execution_evidence;
+mod external_market;
+#[cfg(all(unix, feature = "strategy"))]
+mod external_service;
+#[cfg(unix)]
+pub(crate) mod okx_replay;
 mod rebate;
 #[cfg(all(unix, feature = "strategy"))]
 mod service;
@@ -78,6 +84,8 @@ struct Market {
     condition_id: String,
     up_token: String,
     down_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    external: Option<external_market::ExternalMarket>,
 }
 
 fn token(text: &str) -> Result<InstrumentId> {
@@ -87,6 +95,13 @@ fn token(text: &str) -> Result<InstrumentId> {
 
 impl Market {
     fn validate(&self, profile: Profile) -> Result<()> {
+        if let Some(external) = &self.external {
+            require(
+                matches!(profile, Profile::DualMm | Profile::Wvm),
+                "external Paper profile",
+            )?;
+            return external.validate(self);
+        }
         let condition = self.condition_id.strip_prefix("0x");
         require(
             condition.is_some_and(|hex| {
@@ -188,6 +203,8 @@ struct Payout {
     winner: Outcome,
     resolved_at_ms: u64,
     evidence_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    yes_fraction_micros: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -212,6 +229,16 @@ enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         book_prices: Option<[u32; 4]>,
     },
+    MarketEvidence {
+        at_ms: u64,
+        input: execution_evidence::EvidenceInput,
+    },
+    EvidenceOrder {
+        at_ms: u64,
+        order: execution_evidence::OrderInput,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        book_prices: Option<[u32; 4]>,
+    },
     Settlement {
         at_ms: u64,
         condition_id: String,
@@ -227,6 +254,8 @@ impl Event {
         match self {
             Self::Market { at_ms, .. }
             | Self::Admit { at_ms, .. }
+            | Self::MarketEvidence { at_ms, .. }
+            | Self::EvidenceOrder { at_ms, .. }
             | Self::Retire { at_ms }
             | Self::Settlement { at_ms, .. } => *at_ms,
             Self::Execution { point, .. } => point.at_ms,
@@ -292,6 +321,7 @@ struct State {
     rebates: Option<rebate::Rebates>,
     daily_realized: Option<DailyRealized>,
     calibration_sequence: Option<u64>,
+    evidence: execution_evidence::Matching,
 }
 
 fn add(a: u64, b: u64) -> Result<u64> {
@@ -352,6 +382,7 @@ impl State {
             rebates: open.rebates,
             daily_realized: open.daily_realized,
             calibration_sequence: open.calibration_sequence,
+            evidence: execution_evidence::Matching::default(),
         };
         for row in open.positions {
             state.index(row)?;
@@ -427,11 +458,12 @@ impl State {
         id: IntentId,
         instrument: InstrumentId,
         price_pips: u32,
+        key: pm_ledger::ExecutionKey,
     ) -> Result<Option<i64>> {
         let row = self
             .account
             .book()
-            .trade(&fill_key(id)?)
+            .trade(&key)
             .ok_or(Error::Invalid("paper fill not booked"))?;
         let execution = row.trade().execution();
         require(
@@ -510,6 +542,10 @@ impl State {
     }
 
     fn execution(&mut self, point: Point, prices: Option<[u32; 4]>) -> Result<Value> {
+        require(
+            !self.evidence.enabled(),
+            "legacy fill events cannot drive evidence matching",
+        )?;
         let id = IntentId::new(point.id)?;
         let key = fill_key(id)?;
         let instrument = match &point.input {
@@ -583,7 +619,7 @@ impl State {
                 .and_then(Value::as_u64)
                 .and_then(|price| u32::try_from(price).ok())
                 .ok_or(Error::Invalid("paper fill price"))?;
-            if let Some(earned) = self.fill(id, instrument, pips)? {
+            if let Some(earned) = self.fill(id, instrument, pips, key)? {
                 result
                     .as_object_mut()
                     .ok_or(Error::Invalid("paper fill projection"))?
@@ -629,22 +665,17 @@ impl State {
             }),
             "paper payout has pending orders",
         )?;
-        let upper = self.account.redeem(
-            up,
-            Micros::new(if payout.winner == Outcome::Up {
-                1_000_000
-            } else {
-                0
-            }),
-        )?;
-        let lower = self.account.redeem(
-            down,
-            Micros::new(if payout.winner == Outcome::Down {
-                1_000_000
-            } else {
-                0
-            }),
-        )?;
+        let (yes, no) = match (&window.market.external, payout.yes_fraction_micros) {
+            (Some(market), Some(yes)) => (
+                market.net_payout(yes)?,
+                market.net_payout(1_000_000i64.saturating_sub(yes))?,
+            ),
+            (None, None) if payout.winner == Outcome::Up => (1_000_000, 0),
+            (None, None) => (0, 1_000_000),
+            _ => return Err(Error::Invalid("paper payout venue identity")),
+        };
+        let upper = self.account.redeem(up, Micros::new(yes))?;
+        let lower = self.account.redeem(down, Micros::new(no))?;
         let cash = money(upper.cash_micros.checked_add(lower.cash_micros))?;
         let net = money(
             cash.checked_sub(window.up.cost_micros)
@@ -654,6 +685,7 @@ impl State {
         window.settlement_micros = Some(money(net.checked_add(window.realized_micros))?);
         window.payout = Some(payout);
         window.settled_at_ms = Some(self.now_ms);
+        self.evidence.settle(condition, up, down);
         Ok(
             json!({"status":"settled","payout_micros":cash,"net_pnl_micros":window.settlement_micros}),
         )
@@ -724,6 +756,10 @@ impl State {
                 .credit_cash(Micros::new(credit.amount_micros))?;
         }
         let mut result = match event {
+            Event::MarketEvidence { input, .. } => self.apply_evidence(input),
+            Event::EvidenceOrder {
+                order, book_prices, ..
+            } => self.reserve_evidence(order, book_prices),
             Event::Market { market, .. } => self.market(market),
             Event::Admit { condition_id, .. } => {
                 let row = self
@@ -765,6 +801,12 @@ impl State {
         let mut result = json!({"profile":self.profile, "clock_ms":self.now_ms, "last_order_id":self.last_order_id,
             "cash_micros":self.account.book().settled_cash().micros(), "free_cash_micros":self.account.free_cash()?,
             "realized_micros":self.realized_micros, "windows":self.windows, "pending":pending, "pending_prices":self.pending_prices});
+        if let Some(evidence) = self.evidence.view()? {
+            result
+                .as_object_mut()
+                .ok_or(Error::Invalid("paper evidence state projection"))?
+                .insert("evidence_matching".into(), evidence);
+        }
         if let Some(rebates) = &self.rebates {
             result
                 .as_object_mut()
@@ -890,25 +932,10 @@ impl Owner {
                     }
                     BATCH => {
                         let record: Record = decode(frame.payload)?;
-                        require(
-                            record.sequence == add(sequence, 1)?
-                                && (1..=MAX_BATCH).contains(&record.events.len()),
-                            "paper committed sequence or batch size",
-                        )?;
                         let state = state
                             .as_mut()
                             .ok_or(Error::Invalid("paper journal missing opening"))?;
-                        latest = record
-                            .events
-                            .iter()
-                            .cloned()
-                            .map(|event| state.apply(event))
-                            .collect::<Result<_>>()?;
-                        require(
-                            hash(&latest)? == record.result_sha256
-                                && hash(&state.view()?)? == record.after,
-                            "paper journal result or state mismatch",
-                        )?;
+                        latest = replay_batch(state, sequence, &record, |_, _, _| Ok(()))?;
                         sequence = record.sequence;
                         last_request = Some(record.request_sha256);
                         if let Some(write) = emit.as_deref_mut() {
@@ -1008,6 +1035,32 @@ impl Owner {
             &json!({"sequence":self.sequence, "state":self.state.view()?, "results":self.latest}),
         )?)
     }
+}
+
+fn replay_batch(
+    state: &mut State,
+    sequence: u64,
+    record: &Record,
+    mut observe: impl FnMut(&Event, &Value, &State) -> Result<()>,
+) -> Result<Vec<Value>> {
+    require(
+        record.sequence == add(sequence, 1)? && (1..=MAX_BATCH).contains(&record.events.len()),
+        "paper committed sequence or batch size",
+    )?;
+    let results = record
+        .events
+        .iter()
+        .map(|event| {
+            let result = state.apply(event.clone())?;
+            observe(event, &result, state)?;
+            Ok(result)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    require(
+        hash(&results)? == record.result_sha256 && hash(&state.view()?)? == record.after,
+        "paper journal result or state mismatch",
+    )?;
+    Ok(results)
 }
 
 fn write_transcript(
@@ -1116,6 +1169,9 @@ pub(crate) fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
         ("paper-calibrated-mm-replay", [settings, tape]) => {
             service::replay_mm(Owner::load(dir)?, read(Path::new(settings))?, Path::new(tape))
         }
+        #[cfg(all(unix, feature = "strategy"))]
+        ("paper-calibrated-external-serve", [settings]) =>
+            external_service::serve(dir, read(Path::new(settings))?),
         ("paper-calibrated-apply", [batch] | [batch, _]) => {
             let request = read(Path::new(batch))?;
             let cohort = args.get(1).map(|file| MakerCohort::load(Path::new(file))).transpose()?;

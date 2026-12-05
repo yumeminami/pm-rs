@@ -32,6 +32,8 @@ step scripts/check_layers.sh
 step scripts/check_layers_selftest.sh
 step python3 scripts/check_production.py
 step python3 scripts/check_production.py --release
+# Offline metadata resolves the full lockfile, including feature-only dependencies.
+step cargo fetch --locked
 step scripts/check_layer_probes.sh
 step cargo test --workspace --locked
 step cargo build -p pm-mock-exchange -p pm-ctl --locked

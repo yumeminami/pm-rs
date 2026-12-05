@@ -230,5 +230,6 @@ fn resolve(market: Market) -> Result<Option<Payout>> {
         },
         resolved_at_ms: observed,
         evidence_sha256: hex::encode(pm_codec::sha256(&fact.evidence)),
+        yes_fraction_micros: None,
     }))
 }
