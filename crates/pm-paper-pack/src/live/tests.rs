@@ -286,7 +286,7 @@ fn run_sequence(sequence: Vec<Observation>, mode: &str) {
     }
     let events = std::iter::from_fn(|| deterministic.poll_at(2000).map(Ok));
     let mut config = Config::parse(include_bytes!("../../tests/fixtures/config.json")).unwrap();
-    let state = std::env::temp_dir().join(format!("pm-live-{mode}-{}", std::process::id()));
+    let state = Path::new("/tmp").join(format!("pm-live-{mode}-{}", std::process::id()));
     fs::create_dir(&state).unwrap();
     let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/paper/cards");
     config.cards_dir = state.join("registered");

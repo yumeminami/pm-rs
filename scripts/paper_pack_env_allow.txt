@@ -1,5 +1,5 @@
-# file:VAR:reason
-crates/pm-feeds/src/outcome_venues.rs:OKX_PUBLIC_PROXY:Optional public OKX egress route
+# file:compile-time-VAR:reason or file:full-line-pattern:reason (Python regex)
+crates/pm-paper-pack/src/main.rs:    match command\(std::env::args_os\(\)\.skip\(1\)\.collect\(\)\) \{:Read CLI arguments only
 crates/pm-paper-pack/src/registry.rs:PM_PAPER_PACK_SHA:Build-time runtime identity for registration
 crates/pm-paper-pack/src/runner.rs:CARGO_PKG_VERSION:Cargo-provided version in journal session records
 crates/pm-paper-pack/src/live/tests.rs:CARGO_MANIFEST_DIR:Cargo-provided test fixture root

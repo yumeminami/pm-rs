@@ -29,18 +29,26 @@ import re
 from pathlib import Path
 
 forbidden = re.compile(r"private_key|\bsecret\b|passphrase|POLY_API|\.env\b|wallets\.db|\bsign\(")
-env_read = re.compile(
-    r'\b(?:env\s*::\s*(?:var|vars|var_os|vars_os)|var|vars|var_os|vars_os)'
-    r'\s*(?:::\s*<[^>]*>\s*)?\(|\b(?:option_env|env)\s*!\s*[(\[{]'
+gap = r'(?:\s|/\*.*?\*/|//[^\n]*(?=\n))*'
+runtime_env = re.compile(
+    rf'\bstd{gap}::{gap}(?:(?:r#)?\benv\b|\{{[^;]*?\benv\b)'
+    rf'|\benv{gap}::|\b(?:environ|printenv)\b',
+    re.DOTALL,
 )
+compile_env = re.compile(rf'\b(?:option_env|env){gap}!{gap}[(\[{{]', re.DOTALL)
 literal = re.compile(r'\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*[,)}\]]')
-allowed = set()
+allowed_macros = set()
+allowed_patterns = {}
 for line in Path("scripts/paper_pack_env_allow.txt").read_text().splitlines():
     if line.strip() and not line.startswith("#"):
-        path, name, reason = line.split(":", 2)
-        if not path or not name or not reason.strip():
+        path, _, rule = line.partition(":")
+        entry, _, reason = rule.rpartition(":")
+        if not path or not entry or not reason.strip():
             raise ValueError("invalid paper-pack environment allowlist entry")
-        allowed.add((path, name))
+        if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', entry):
+            allowed_macros.add((path, entry))
+        else:
+            allowed_patterns.setdefault(path, []).append(re.compile(entry))
 
 files = list(Path("crates/pm-paper-pack").rglob("*.rs"))
 files.extend(Path("crates/pm-strategy").rglob("*.rs"))
@@ -60,13 +68,24 @@ for path in sorted(files):
         line = source.count("\n", 0, match.start()) + 1
         print(f"{path}:{line}: Forbidden token in paper pack sources: {match[0]}")
         failed = True
-    for match in env_read.finditer(source):
+    path_name = path.as_posix()
+    for match in runtime_env.finditer(source):
+        start = source.rfind("\n", 0, match.start()) + 1
+        end = source.find("\n", start)
+        line_text = source[start:] if end == -1 else source[start:end]
+        if any(pattern.fullmatch(line_text) for pattern in allowed_patterns.get(path_name, ())):
+            continue
+        line = source.count("\n", 0, match.start()) + 1
+        print(f"{path}:{line}: Unauthorized environment read: {match[0]}")
+        failed = True
+    for match in compile_env.finditer(source):
         arg = literal.match(source, match.end())
-        name = arg[1] if arg else "<non-literal or enumerated>"
-        if (path.as_posix(), name) not in allowed:
-            line = source.count("\n", 0, match.start()) + 1
-            print(f"{path}:{line}: Unauthorized environment read: {name}")
-            failed = True
+        name = arg[1] if arg else "<non-literal>"
+        if (path_name, name) in allowed_macros:
+            continue
+        line = source.count("\n", 0, match.start()) + 1
+        print(f"{path}:{line}: Unauthorized compile-time environment macro: {name}")
+        failed = True
 raise SystemExit(int(failed))
 PY
 }
@@ -95,7 +114,34 @@ if [[ ${1-} == --self-test ]]; then
     cp original.toml "$pack/Cargo.toml"
     cp "$pack/src/lib.rs" original.rs
     printf '\nfn env_canary() { let _ = std::env::var("PK"); }\n' >>"$pack/src/lib.rs"
-    expect_failure 'Unauthorized environment read: PK' check_sources
+    expect_failure 'Unauthorized environment read:' check_sources
+    for canary in \
+        'use std::env as e; fn env_canary() { let _ = e::var("X"); }' \
+        'use std::{env, fs};' \
+        'use std::{env::var};' \
+        'use std /* import */ ::r#env as e;' \
+        'pub use std::env::var as getenv;' \
+        '::std::env::vars_os()' \
+        'core::env::args()' \
+        'std::env::vars()' \
+        'std::env::args()' \
+        '    match command(std::env::args_os().skip(1).collect()) {' \
+        'use std::env::var as getenv;' \
+        'use std::env;' \
+        'let f = std::env::var::<&str>;' \
+        'use std::env::{self, var_os};' \
+        'std::fs::read("/proc/self/environ")' \
+        'std::process::Command::new("printenv")' \
+        'Command::new("printenv")' \
+        'extern "C" { static environ: *const *const u8; }' \
+        'extern { static environ: *mut *mut i8; }'; do
+        cp original.rs "$pack/src/lib.rs"
+        printf '\n%s\n' "$canary" >>"$pack/src/lib.rs"
+        expect_failure 'Unauthorized environment read:' check_sources
+    done
+    cp original.rs "$pack/src/lib.rs"
+    printf '\nconst ENV_CANARY: &str = env!("X");\n' >>"$pack/src/lib.rs"
+    expect_failure 'Unauthorized compile-time environment macro: X' check_sources
     cp original.rs "$pack/src/lib.rs"
     printf '\nconst CANARY: &str = "secret";\n' >>crates/pm-feeds/src/book.rs
     expect_failure 'Forbidden token in paper pack sources: secret' check_sources

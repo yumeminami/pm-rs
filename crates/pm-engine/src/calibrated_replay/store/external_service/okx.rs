@@ -39,10 +39,13 @@ impl SettlementFetch {
                     thread::Builder::new()
                         .name("okx-paper-settlement".into())
                         .spawn(move || {
-                            feeds::resolution(&instrument)
-                                .ok()
-                                .flatten()
-                                .map(|result| (market, result))
+                            feeds::resolution(
+                                &instrument,
+                                std::env::var_os("OKX_PUBLIC_PROXY").as_deref(),
+                            )
+                            .ok()
+                            .flatten()
+                            .map(|result| (market, result))
                         })?,
                 );
             }
@@ -182,9 +185,11 @@ pub(super) fn serve(owner: &mut Owner, settings: &Settings) -> Result<String> {
             "market_unavailable",
             cursor.market.as_ref(),
         )?;
-        match feeds::discover_okx() {
-            Ok(Some(market)) if market.threshold.is_some() => match OkxPaperStream::connect(market)
-            {
+        match feeds::discover_okx(std::env::var_os("OKX_PUBLIC_PROXY").as_deref()) {
+            Ok(Some(market)) if market.threshold.is_some() => match OkxPaperStream::connect(
+                market,
+                std::env::var_os("OKX_PUBLIC_PROXY").as_deref(),
+            ) {
                 Ok(stream) => session(owner, settings, &mut cursor, &mut settlements, stream)?,
                 Err(error) => eprintln!("OKX Paper public stream unavailable: {error:?}"),
             },

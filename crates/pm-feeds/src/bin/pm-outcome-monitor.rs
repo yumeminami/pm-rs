@@ -82,7 +82,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     loop {
         let (okx_read, hyper_read) = std::thread::scope(|scope| {
-            let left = scope.spawn(okx);
+            let left = scope.spawn(|| okx(std::env::var_os("OKX_PUBLIC_PROXY").as_deref()));
             let right = hyperliquid();
             let left = left.join().map_err(|_| "OKX snapshot worker stopped")?;
             Ok::<_, &'static str>((left, right))

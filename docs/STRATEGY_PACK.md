@@ -44,9 +44,9 @@ seconds or a REST verification within 15 seconds.
 
 ## Execution and risk
 
-The R33 taker gate shrinks the model probability halfway toward the
-decision-time market midpoint. Solve for the greatest tick where the shrunk
-probability minus the paid price and fee per share is at least 50,000 ppm.
+The R33 taker gate uses `E_mid = 0.5*p_model + 0.5*pm - a - fee(a)`.
+Here `pm` is the decision-time market midpoint and `a` is the candidate
+ask. Solve for the greatest tick where `E_mid` is at least 50,000 ppm.
 Reject if that price is below the best ask. The IOC limit is the smaller of
 that tick and the best ask plus 200 pips. At order readiness, walk fresh book
 snapshots received no later than
@@ -58,11 +58,12 @@ records `no_snapshot`. Spend
 up to the target using all displayed size on primary accounts. Partial fills
 are valid at five shares or the larger venue minimum. Realised edge uses
 the volume-weighted average execution price and the decision-time midpoint.
-The decision record includes `e_mid_ppm` and the informational
-`e_paid_ppm`, both evaluated at the decision ask. A gate or limit violation halts the account
-with InvalidBug. S002 checks paired quotes at decision and books an atomic
-complete set. S034 caps paid price at 300 pips. S035 audits the required
-rejection at the trigger price.
+The decision record evaluates both edges at the decision ask. Only
+`e_mid_ppm` controls admission. The paid-price comparison `e_paid_ppm` is
+informational. A gate or limit violation halts the account with InvalidBug.
+S002 checks paired quotes at decision and books an atomic complete set.
+S034 caps the execution price at 300 pips. S035 audits the required rejection
+at the trigger price.
 
 Size takers at 1% of closed-trade equity, floored to whole shares using the
 limit including fees, then apply the card's throttle multiplier. Allow at
@@ -163,6 +164,11 @@ Card hashes use sorted keys, compact separators and unescaped Unicode in
 UTF-8. Run `scripts/card_hashes.sh` to print the template hashes. Registration
 replaces each enabled template's `PENDING` runtime SHA before hashing the
 bound card.
+
+The card schema allows `expected_edge_pp = "unknown"` for wave-1 PAPER
+registration. Before any live ask, pre-register a numeric `expected_edge_pp`
+under a new card ID.
+
 Journal segments rotate at every UTC hour and at the configured byte limit.
 Each segment header carries the previous file hash. Recovery folds durable
 fills, merges, settlements, and statuses. Restart drops transient orders and
@@ -173,8 +179,9 @@ quarantines the strategy and all its shadows. The other strategies continue.
 The pack lists quarantines in both summaries and logs each once per run with
 its file path and journal line when available. Quarantined strategies are
 excluded from results. A quarantined enabled control invalidates the harness.
-An unreadable or corrupt registry, an invalid segment header, or corruption
-in the shared journal stops the pack. The atomic summary includes
+An unreadable or corrupt registry or corruption in the shared journal stops
+the pack. A corrupt segment header on line 1 of any journal still stops
+the entire pack during recovery. The atomic summary includes
 closed-segment hashes. The 14 GiB disk floor and existing resource guards
 apply to the whole pack. The pack runs below wsrec in CPU priority. Its unit sets
 a 25% CPU quota, CPU weight 20, and nice level 15. Live discovery covers both
@@ -189,8 +196,13 @@ strategy and all its shadows with reason `journal_cap`. The pack retains
 account evidence and records the pause across restarts. Other strategies
 continue. Heartbeats are diagnostics. The separate 128 MiB
 `budgets.heartbeat_cap_bytes` budget evicts the oldest closed heartbeat
-segments first. The active heartbeat segment stays available, so a single oversized row can
-briefly exceed the heartbeat budget.
+segments first. The active heartbeat segment stays available, so a single
+oversized row can briefly exceed the heartbeat budget.
+
+The deploy defaults budget about 6.6 GiB of journal storage at capacity.
+There are 13 enabled strategies with one primary and three shadows each.
+The arithmetic is 13 × 4 × 128 MiB for account journals plus 128 MiB for
+the shared heartbeat, totaling 6,784 MiB (6.625 GiB).
 
 The replay fixture with the deploy roster measured 3,152 bytes for one
 closed S002 trade, including headers and the session record. A second run
@@ -241,5 +253,5 @@ For deployment and registration, see [the strategy pack service
 instructions](../deploy/paper/README.md#strategy-paper-pack). The feature-gated serve source supplies discovery, public market
 observations, clock ticks and feed diagnostics.
 
-`OKX_PUBLIC_PROXY` is an optional egress knob for public OKX requests in
-`pm-feeds`. The strategy pack unit leaves it unset.
+`OKX_PUBLIC_PROXY` configures the optional egress route for the outcome
+monitor and engine callers. Those callers pass the setting to `pm-feeds`.

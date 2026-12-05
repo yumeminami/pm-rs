@@ -82,7 +82,7 @@ fn fill(price_pips: u32, lock: bool, maker: bool) -> RecordKind {
 }
 
 fn report(test: &str, evidence: &Evidence) -> (Value, String) {
-    let path = std::env::temp_dir().join(format!("paper-summary-{}-{test}", std::process::id()));
+    let path = Path::new("/tmp").join(format!("paper-summary-{}-{test}", std::process::id()));
     fs::create_dir(&path).unwrap();
     let state = Process {
         at_ms: 301_000,

@@ -84,7 +84,9 @@ the enabled roster from the required `--config` file and logs disabled IDs.
 S018 is replay-only and disabled in deployment. S068 is disabled while
 its BTC and ETH q90 values await fitting on TRAIN D1. Each ID binds once.
 Use a new ID for changes. A duplicate ID in the registry fails verification.
-Each enabled strategy needs a complete card with typed parameters.
+Each enabled strategy needs a complete card with typed parameters. Wave-1
+PAPER registration allows `expected_edge_pp = "unknown"`. Before any live
+ask, pre-register a numeric `expected_edge_pp` under a new card ID.
 
 Cards bind acceptance §4.4 at trade counts 50, 100, 200, 400, 800 and 1600.
 Estimated clock skew above 250 ms pauses new entries. The live Gamma HTTP
@@ -158,8 +160,9 @@ links, the pack quarantines that strategy and its shadows for the run.
 Healthy accounts continue. Check the `quarantined` field in `summary.json`
 or the quarantine section in `summary.md` for the reason and file location.
 The service logs each quarantine once per run. A quarantined enabled control
-sets `harness_valid` to false. An unreadable or corrupt registry, an invalid
-segment header, or shared heartbeat corruption prevents restart.
+sets `harness_valid` to false. An unreadable or corrupt registry or shared
+heartbeat corruption prevents restart. A corrupt segment header on line 1 of any
+journal still stops the entire pack during recovery.
 
 State lives under `/var/lib/polybot-strategy-pack`. Accounts and their shadow
 variants write to `accounts/<id>/seg-*.jsonl`. Shared one-second rows write
@@ -182,8 +185,13 @@ strategy and all its shadows with reason `journal_cap`. The pack retains
 account evidence and records the pause across restarts. Other strategies
 continue. Heartbeats are diagnostics. The separate 128 MiB
 `budgets.heartbeat_cap_bytes` budget evicts the oldest closed heartbeat
-segments first. The active heartbeat segment stays available, so a single oversized row can
-briefly exceed the heartbeat budget.
+segments first. The active heartbeat segment stays available, so a single
+oversized row can briefly exceed the heartbeat budget.
+
+The deploy defaults budget about 6.6 GiB of journal storage at capacity.
+There are 13 enabled strategies with one primary and three shadows each.
+The arithmetic is 13 × 4 × 128 MiB for account journals plus 128 MiB for
+the shared heartbeat, totaling 6,784 MiB (6.625 GiB).
 
 The replay fixture with the deploy roster measured 3,152 bytes for one
 closed S002 trade, including headers and the session record. A second run

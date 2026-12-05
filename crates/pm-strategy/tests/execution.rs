@@ -10,7 +10,7 @@ use pm_strategy::{
 };
 use support::*;
 
-struct Signal(GateMode);
+struct Signal(GateMode, u32);
 impl Strategy for Signal {
     fn id(&self) -> StrategyId {
         StrategyId("test")
@@ -32,13 +32,13 @@ impl Strategy for Signal {
     fn on_trade(&mut self, _: &Ctx, p: &Print) -> Option<Intent> {
         Some(Intent::Take {
             token: p.token,
-            p_model_ppm: Some(700_000),
+            p_model_ppm: Some(self.1),
         })
     }
 }
 
 fn signal() -> Box<dyn Strategy> {
-    Box::new(Signal(GateMode::Enforce))
+    Box::new(Signal(GateMode::Enforce, 700_000))
 }
 fn setup(p: &mut Pack) {
     open(p, 0, W, UP, DOWN);
@@ -71,9 +71,9 @@ fn solves_tick_grid_mid_gate_and_rejects_impossible_ask() {
 
 #[test]
 fn rejects_when_only_the_paid_anchor_would_admit() {
-    let mut p = strategy(signal());
+    let mut p = strategy(Box::new(Signal(GateMode::Enforce, 720_000)));
     setup(&mut p);
-    both(&mut p, 100, 5700, 5900, 100);
+    both(&mut p, 100, 5900, 6100, 100);
     let batch = trigger(&mut p, 125);
     let order = records(&batch)
         .find_map(|r| match r {
@@ -81,11 +81,15 @@ fn rejects_when_only_the_paid_anchor_would_admit() {
             _ => None,
         })
         .unwrap();
-    assert_eq!(order.pm_ppm, Some(580_000));
-    assert_eq!(order.e_mid_ppm, Some(47_581));
-    assert_eq!(order.e_paid_ppm, Some(52_581));
+    assert_eq!(order.pm_ppm, Some(600_000));
+    assert_eq!(order.e_mid_ppm, Some(47_621));
+    assert_eq!(order.e_paid_ppm, Some(52_621));
     assert_eq!(order.order_limit_pips, None);
-    assert!(records(&batch).any(|r| matches!(r, RecordKind::GateReject(_))));
+    assert!(records(&batch).any(|r| matches!(
+        r,
+        RecordKind::GateReject(failure)
+            if failure.price_pips == 6100 && failure.edge_ppm == Some(47_621)
+    )));
 }
 
 #[test]
