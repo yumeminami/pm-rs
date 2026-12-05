@@ -121,16 +121,30 @@ jobs:
         run: command -v cargo-deny >/dev/null || cargo +stable install --locked cargo-deny --version 0.22.1
       - name: Install strace for mock durability tests
         run: sudo apt-get update && sudo apt-get install -y strace
-      - run: scripts/ci.sh
+      - name: Run scripts/ci.sh
+        run: |
+          trap 'df -h; free -m; du -sh target 2>/dev/null || true' EXIT
+          df -h; free -m; du -sh target 2>/dev/null || true
+          scripts/ci.sh
       - name: Experimental market stream (no live network)
-        run: bash scripts/ci_market_stream.sh
+        run: |
+          trap 'df -h; free -m; du -sh target 2>/dev/null || true' EXIT
+          df -h; free -m; du -sh target 2>/dev/null || true
+          bash scripts/ci_market_stream.sh
       - name: Experimental paper execution (no credentials)
-        run: bash scripts/ci_paper.sh
+        run: |
+          trap 'df -h; free -m; du -sh target 2>/dev/null || true' EXIT
+          df -h; free -m; du -sh target 2>/dev/null || true
+          bash scripts/ci_paper.sh
       - name: Strategy paper pack (no credentials)
         env:
           CARGO_PROFILE_RELEASE_DEBUG: 0
           CARGO_BUILD_JOBS: 2
-        run: bash scripts/ci_paper_pack.sh
+          CARGO_TARGET_DIR: ${{ runner.temp }}/pack-target
+        run: |
+          trap 'rm -rf -- "$CARGO_TARGET_DIR"; df -h; free -m; du -sh target 2>/dev/null || true' EXIT
+          df -h; free -m; du -sh target 2>/dev/null || true
+          bash scripts/ci_paper_pack.sh
       - name: Pinned strategy component comparisons (offline)
         run: bash scripts/ci_strategy.sh
       - name: Shared-account paired strategy (recorded inputs)

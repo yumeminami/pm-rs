@@ -26,6 +26,7 @@ pub fn symbol(s: ReferenceSymbol) -> Symbol {
         ReferenceSymbol::Eth => Symbol::Eth,
     }
 }
+#[cfg(feature = "auto-strategy")]
 pub(crate) fn binance_btc_provider() -> [u8; 32] {
     pm_codec::sha256(b"binance-btcusdt-spot-closed-1s-v1")
 }
