@@ -72,6 +72,8 @@ struct Control {
 struct Engine {
     #[cfg(feature = "auto-strategy")]
     history: crate::history::Cache,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    btc5_pilot: Option<btc5_pilot::Pilot>,
     service_active: bool,
     stop: pm_journal::StopFence,
     directory: PathBuf,
@@ -132,6 +134,28 @@ fn append<T: Serialize>(writer: &mut Writer, kind: u16, value: &T) -> Result<u64
 fn commit(writer: &mut Writer) -> Result<pm_journal::Committed> {
     writer.commit()?.ok_or(Error::Invalid("empty money commit"))
 }
+fn admit_partial_gtc_matches(_account: &Account) -> bool {
+    #[cfg(feature = "auto-strategy")]
+    {
+        _account
+            .automation
+            .as_ref()
+            .and_then(|state| state.cycle.as_ref())
+            .and_then(|cycle| cycle.policy.dual_mm_btc5.as_ref())
+            .is_some_and(|policy| policy.admit_partial_gtc_matches)
+    }
+    #[cfg(not(feature = "auto-strategy"))]
+    false
+}
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "btc5_event_log.rs"]
+mod btc5_event_log;
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "btc5_pilot.rs"]
+mod btc5_pilot;
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "btc5_pilot_start.rs"]
+mod btc5_pilot_start;
 fn apply_control(account: &mut Account, command: &Control) -> Result<()> {
     require(!command.reason.trim().is_empty(), "missing control reason")?;
     let order = account
@@ -221,6 +245,8 @@ impl Engine {
         Ok(Self {
             #[cfg(feature = "auto-strategy")]
             history: crate::history::Cache::new(dir),
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            btc5_pilot: None,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -405,7 +431,13 @@ impl Engine {
                             .get(&reply.id)
                             .ok_or(Error::Invalid("unknown intent"))?;
                         require(
-                            observed == wire::classify(observed.response_seq, &reply, order),
+                            observed
+                                == wire::classify_with_policy(
+                                    observed.response_seq,
+                                    &reply,
+                                    order,
+                                    admit_partial_gtc_matches(a),
+                                ),
                             "observation differs from evidence",
                         )?;
                         require(
@@ -466,6 +498,8 @@ impl Engine {
         let mut engine = Self {
             #[cfg(feature = "auto-strategy")]
             history,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            btc5_pilot: None,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -522,7 +556,8 @@ impl Engine {
             .orders()
             .get(&reply.id)
             .ok_or(Error::Invalid("unknown intent"))?;
-        let observed = wire::classify(seq, reply, order);
+        let observed =
+            wire::classify_with_policy(seq, reply, order, admit_partial_gtc_matches(&self.account));
         let kind = if self.account.opening.version == 1 && observed.matched > order.matched() {
             7
         } else {
@@ -540,12 +575,17 @@ impl Engine {
         self.with_order(reply.id, |engine| engine.record_reply_resident(reply))
     }
     fn record_reply_resident(&mut self, reply: Reply) -> Result<()> {
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let prior = self.btc5_log_order(reply.id);
         transport::validate_reply(&self.account, &reply)?;
         checkpoint("after-http")?;
         let seq = append(&mut self.writer, 4, &reply)?;
         commit(&mut self.writer)?;
         checkpoint("after-response-commit")?;
-        self.record_observation(seq, &reply)
+        self.record_observation(seq, &reply)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        self.btc5_log_reply(prior, &reply);
+        Ok(())
     }
     fn record_execution(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
         self.with_order(raw.input()?.id, |engine| {
@@ -554,11 +594,16 @@ impl Engine {
     }
     fn record_execution_resident(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
         let decision = self.account.plan_execution(seq, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let prior = self.btc5_log_order(decision.input.id);
         append(&mut self.writer, 7, &decision)?;
         commit(&mut self.writer)?;
         checkpoint("after-trade-commit")?;
         checkpoint("after-execution-commit")?;
-        self.account.apply_execution_evidence(&decision, raw)
+        self.account.apply_execution_evidence(&decision, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        self.btc5_log_fill(prior, &decision);
+        Ok(())
     }
     fn import_execution(&mut self, path: &Path) -> Result<()> {
         let raw = RawExecution::new(read_input(path)?)?;
@@ -583,6 +628,19 @@ impl Engine {
     }
     fn settle(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
         self.with_order(id, |engine| engine.settle_resident(id, tx, config))
+    }
+    fn settle_batch(
+        &mut self,
+        id: u64,
+        first: &str,
+        additional: &[&str],
+        config: &Path,
+    ) -> Result<()> {
+        require(additional.len() < 16, "receipt round bound")?;
+        for tx in std::iter::once(first).chain(additional.iter().copied()) {
+            self.settle(id, tx, config)?;
+        }
+        Ok(())
     }
     fn settle_resident(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
         require(
@@ -825,6 +883,10 @@ impl Engine {
                 "managed strategy owns new placements",
             )?;
             if _automatic {
+                require(
+                    !self.account.is_btc5_pair_leg(input.id),
+                    "BTC5 opening requires paired dispatch",
+                )?;
                 self.automation_send_gate(&input)?;
             }
         }
@@ -844,9 +906,16 @@ impl Engine {
         self.tick_balances()?;
         self.tick_authorizations()?;
         if test.is_none() {
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            if _automatic {
+                self.automatic_placement_route(transport)?;
+            } else {
+                transport.placement_gate()?;
+            }
+            #[cfg(not(all(unix, feature = "auto-strategy")))]
             transport.placement_gate()?;
         }
-        self.refresh_clock(false)?;
+        self.prepare_order_clock(_automatic)?;
         require(
             self.account.clock.is_none() || self.time_lease.is_some(),
             "clock sample unavailable",
@@ -888,6 +957,7 @@ impl Engine {
         self.tick_balances()?;
         self.tick_authorizations()?;
         self.check_runtime_clock()?;
+        self.check_pilot_order_clock(_automatic)?;
         self.check_market_order(&input)?;
         let current_reservation = self.account.reserve(&input)?;
         if let Some(test) = test {
@@ -896,6 +966,8 @@ impl Engine {
         #[cfg(feature = "auto-strategy")]
         if _automatic {
             self.automation_send_gate(&input)?;
+            #[cfg(unix)]
+            self.automatic_placement_route(transport)?;
         }
         live_gate()?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
@@ -1123,6 +1195,8 @@ impl Engine {
         order.cancel_request = Some(request.clone());
         order.transition(pm_oms::OrderEvent::CancelCommitted)?;
         checkpoint("after-cancel-commit")?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        self.btc5_log_cancel(id);
         let mut permits = outbox
             .release(&committed)
             .map_err(|_| Error::Invalid("cancel proof"))?;
@@ -1236,7 +1310,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | check-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | place-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | check-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | place-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH [TX_HASH ...] PROVIDERS.json | settle-and-cancel-clob DIR ID CLOB.json TX_HASH [TX_HASH ...] PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     if matches!(
@@ -1251,9 +1325,17 @@ pub fn run(args: Vec<String>) -> Result<String> {
     }
     let dir = Path::new(args.next().ok_or(Error::Invalid(usage))?);
     let rest: Vec<_> = args.collect();
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if let ("btc5-pilot-prepare", []) = (command, rest.as_slice()) {
+        return btc5_pilot_start::prepare(dir);
+    }
     #[cfg(all(unix, feature = "paper"))]
     if command == "paper-manager-input" {
         return crate::manager_cli::run(dir, &rest);
+    }
+    #[cfg(all(unix, feature = "paper"))]
+    if command == "btc5-pair-audit" {
+        return crate::btc5_pair_audit::run(dir, &rest);
     }
     #[cfg(feature = "paper")]
     if command == "paper-maker-draw" {
@@ -1391,7 +1473,17 @@ pub fn run(args: Vec<String>) -> Result<String> {
         return automation_commands::run(&mut engine, command, &rest);
     }
     match (command, rest.as_slice()) {
-        ("serve", [config]) => return service::serve(engine, Path::new(config)),
+        ("serve", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::Standard)
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("serve-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::Pilot)
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("check-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::PilotCheck)
+        }
         ("info", []) => {}
         ("journal-info" | "journal-rotate", []) => {
             if command == "journal-rotate" {
@@ -1494,11 +1586,27 @@ pub fn run(args: Vec<String>) -> Result<String> {
             Path::new(config),
             Path::new(providers),
         )?,
-        ("settle", [id, tx, config]) => engine.settle(
-            id.parse().map_err(|_| Error::Invalid("id"))?,
-            tx,
-            Path::new(config),
-        )?,
+        ("settle", [id, first, additional @ .., config]) => {
+            let id = id.parse().map_err(|_| Error::Invalid("id"))?;
+            engine.settle_batch(id, first, additional, Path::new(config))?;
+        }
+        ("settle-and-cancel-clob", [id, clob, first, additional @ .., config]) => {
+            require(
+                engine
+                    .account
+                    .runtime
+                    .as_ref()
+                    .is_some_and(|s| s.paused && s.cancel_all),
+                "receipt-and-cancel requires an existing paused cancel-all",
+            )?;
+            let id = id.parse().map_err(|_| Error::Invalid("id"))?;
+            let client = transport::client(Path::new(clob))?;
+            let route = Transport::Authenticated(&client);
+            route.validate(&engine.account.opening)?;
+            engine.settle_batch(id, first, additional, Path::new(config))?;
+            engine.refresh_clock(false)?;
+            engine.cancel_known(route, id)?;
+        }
         ("redeem-receipt", [tx, providers]) => {
             engine.import_redemption(tx, Path::new(providers))?
         }

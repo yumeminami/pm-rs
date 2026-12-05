@@ -300,20 +300,37 @@ impl ManagerFeed {
     }
 
     pub fn depth(&mut self, asset: &str, now_ms: u64) -> Result<Option<ManagerDepth>> {
-        let id = token(asset)?;
         let seconds = now_ms.checked_div(1000).unwrap_or_default();
         let milliseconds = now_ms.checked_rem(1000).unwrap_or_default();
         let now: Number = format!("{seconds}.{milliseconds:03}")
             .parse()
             .map_err(|_| Error::Field("Manager depth clock"))?;
-        let response: Option<RawDepth> =
-            self.request(json!({"method":"depth","token":asset,"now":now,"max_age":2}))?;
+        self.read_depth(asset, Some((now, now_ms)))
+    }
+
+    /// Evaluate snapshot age at the Manager under its book lock. The caller
+    /// checks age and inter-market skew again after collecting its snapshots.
+    pub fn latest_depth(&mut self, asset: &str) -> Result<Option<ManagerDepth>> {
+        self.read_depth(asset, None)
+    }
+
+    fn read_depth(
+        &mut self,
+        asset: &str,
+        clock: Option<(Number, u64)>,
+    ) -> Result<Option<ManagerDepth>> {
+        let id = token(asset)?;
+        let response: Option<RawDepth> = self.request(json!({
+            "method":"depth","token":asset,"now":clock.as_ref().map(|(stamp, _)| stamp),"max_age":2
+        }))?;
         let Some(raw) = response else {
             return Ok(None);
         };
         require(token(&raw.token)? == id, "Manager depth token mismatch")?;
         let received_at_ms = decimal(&raw.received_at, 3)?;
-        if received_at_ms > now_ms || now_ms.saturating_sub(received_at_ms) > 2_000 {
+        if clock.is_some_and(|(_, now_ms)| {
+            received_at_ms > now_ms || now_ms.saturating_sub(received_at_ms) > 2_000
+        }) {
             return Ok(None);
         }
         let levels = |levels: Vec<(Number, Number)>| -> Result<Vec<BookLevel>> {

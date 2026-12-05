@@ -11,6 +11,7 @@ pub(super) fn signed(order_type: OrderType, expiration: u64) -> Vec<u8> {
         OrderType::Fok => "FOK",
         OrderType::Fak => "FAK",
         OrderType::Gtd => "GTD",
+        OrderType::Gtc => "GTC",
     };
     concat!(
         r#"{"order":{"salt":123456789012345,"maker":"0x53401B8A61e03C52c0122a50bcDeBa8092af8Fb1","#,

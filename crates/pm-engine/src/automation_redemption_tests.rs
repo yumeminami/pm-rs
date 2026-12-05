@@ -26,6 +26,8 @@ fn policy() -> crate::strategy_runtime::lifecycle::Policy {
         quote_delay_s: 0,
         quote_cutoff_s: 20,
         settlement_delay_ms: 1000,
+        btc5_trial_start_s: None,
+        dual_mm_btc5: None,
     }
 }
 fn metadata(next: bool) -> serde_json::Value {

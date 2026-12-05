@@ -85,6 +85,7 @@ pub(crate) fn digest(s: &str) -> Result<[u8; 32]> {
 pub(crate) fn order_type_name(order_type: OrderType) -> &'static str {
     match order_type {
         OrderType::Gtd => "Gtd",
+        OrderType::Gtc => "Gtc",
         OrderType::Fak => "Fak",
         OrderType::Fok => "Fok",
     }
@@ -307,6 +308,7 @@ pub fn decode_prepared(payload: &[u8]) -> Result<Prepared> {
         UnixSeconds::new(decimal(get("expiration")?)?),
         match get("order_type")? {
             "Gtd" => OrderType::Gtd,
+            "Gtc" => OrderType::Gtc,
             "Fak" => OrderType::Fak,
             "Fok" => OrderType::Fok,
             _ => return Err(MalformedRequest),

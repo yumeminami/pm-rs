@@ -15,6 +15,8 @@ mod binance_cli;
 mod book_feed;
 #[cfg(feature = "strategy")]
 mod btc5_opening_cli;
+#[cfg(all(unix, feature = "paper"))]
+mod btc5_pair_audit;
 #[cfg(feature = "paper")]
 mod calibrated_paper;
 #[cfg(feature = "paper")]

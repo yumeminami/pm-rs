@@ -65,6 +65,7 @@ impl Input {
         let price = Price::from_decimal_str(&self.price)?;
         let kind = match self.order_type.as_str() {
             "GTD" => OrderType::Gtd,
+            "GTC" => OrderType::Gtc,
             "FAK" => OrderType::Fak,
             "FOK" => OrderType::Fok,
             _ => return Err(Error::Invalid("order type")),
@@ -98,7 +99,7 @@ impl Input {
             )?,
         };
         pm_oms::Submission::new(intent, self.post_only)
-            .map_err(|_| Error::Invalid("post-only requires GTD"))
+            .map_err(|_| Error::Invalid("post-only requires GTC or GTD"))
     }
 }
 

@@ -491,6 +491,22 @@ complete live qualification. The manual test verifies the execution path for
 the one supplied order. A 5–10 window strategy assessment uses separate runtime
 and reconciliation evidence.
 
+#### Share-sized GTC limits
+
+The order model now carries GTC through signing, durable preparation, and order
+lookup with zero expiration. This lets the Dual MM port use a share-sized buy
+limit for a BTC5 hedge. A price improvement leaves unspent cash and cannot
+increase the signed share quantity. A partial GTC fill can leave the remainder
+working. The strategy must still request a cancel, retain the remaining reserve,
+and verify terminal status and fills. The production placement gate and the
+single-order GTD test scope continue to apply.
+
+For a loopback check with fixture credentials, use `python3 scripts/smoke_v3.py
+--binary target/debug/pm-engine --mode owner --buy-kind GTC`. This checks the
+authenticated Rust request, reconciles the fixture trade and fees, then reopens
+the journal with the mock venue and credentials removed.
+ [Polymarket limit orders](https://docs.polymarket.com/trading/place-orders#place-a-limit-order)
+
 A private prepared request contains validated outbound bytes only in memory.
 Its durable receipt contains intent ID, order hash, signature hash, request hash
 and length, order type and expiration. Kind 1/2 records and the committed account

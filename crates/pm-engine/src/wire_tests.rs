@@ -5,6 +5,10 @@ use crate::model::{Account, Opening};
 use serde_json::{json, Value};
 
 fn fixture(version: u8) -> (Account, Value) {
+    fixture_for(version, "GTD", 2_000_000_000)
+}
+
+fn fixture_for(version: u8, kind: &str, expiration: u64) -> (Account, Value) {
     let input = Input {
         post_only: false,
         buy_budget: None,
@@ -13,8 +17,8 @@ fn fixture(version: u8) -> (Account, Value) {
         side: "BUY".into(),
         price: "0.44".into(),
         size: "5".into(),
-        order_type: "GTD".into(),
-        expiration: 2000000000,
+        order_type: kind.into(),
+        expiration,
         salt: 1,
         timestamp_ms: 1700000000000,
         cash_fee_cap: 0,
@@ -32,8 +36,44 @@ fn fixture(version: u8) -> (Account, Value) {
     })
     .unwrap();
     account.prepared(input, hash).unwrap();
-    let base = json!({"id":format!("0x{}",hex::encode(hash)),"status":"LIVE","asset_id":"1234","side":"BUY","price":"0.44","original_size":"5","size_matched":"0","expiration":"2000000000","owner":OWNER,"maker_address":format!("0x{}",hex::encode(signer().unwrap().address().unwrap())),"order_type":"GTD"});
+    let base = json!({"id":format!("0x{}",hex::encode(hash)),"status":"LIVE","asset_id":"1234","side":"BUY","price":"0.44","original_size":"5","size_matched":"0","expiration":expiration.to_string(),"owner":OWNER,"maker_address":format!("0x{}",hex::encode(signer().unwrap().address().unwrap())),"order_type":kind});
     (account, base)
+}
+
+#[test]
+fn share_limit_gtc_snapshot_cannot_increase_the_working_quantity() {
+    let (account, mut body) = fixture_for(2, "GTC", 0);
+    body["size_matched"] = json!("3.5");
+    assert_eq!(classify_body(&account, &body).matched, 3_500_000);
+    body["size_matched"] = json!("5.000001");
+    assert!(classify_body(&account, &body).alarm);
+    assert_eq!(account.available().unwrap(), (7_800_000, 0));
+}
+#[test]
+fn pilot_accepts_reported_partial_gtc_match_without_releasing_reserve() {
+    let (mut account, mut body) = fixture_for(2, "GTC", 0);
+    body["status"] = json!("MATCHED");
+    body["size_matched"] = json!("4.992407");
+    assert!(classify_body(&account, &body).alarm);
+    let reply = Reply {
+        auth: None,
+        id: 1,
+        method: "GET".into(),
+        status: 200,
+        body: serde_json::to_vec(&body).unwrap(),
+        error: None,
+    };
+    let order = account.execution.orders().get(&1).unwrap();
+    let observed = classify_with_policy(9, &reply, order, true);
+    assert_eq!(observed.state, "PartiallyFilled");
+    assert_eq!(observed.matched, 4_992_407);
+    assert!(!observed.alarm);
+    let before = account.available().unwrap();
+    account.observe(&observed).unwrap();
+    let order = account.execution.orders().get(&1).unwrap();
+    assert!(!order.terminal());
+    assert_eq!(order.executed().gross, 0);
+    assert_eq!(account.available().unwrap(), before);
 }
 fn classify_body(account: &Account, body: &Value) -> Observation {
     classify(
@@ -154,6 +194,47 @@ fn missing_fractional_fill_rounds_risk_up_without_inventing_collateral() {
     );
     assert_eq!(account.available().unwrap(), (9_999_999, 0));
     assert!(account.financial_pending());
+}
+
+#[test]
+fn partial_cancellation_keeps_money_reserved_until_receipt_arrives() {
+    let (mut account, mut body) = fixture_for(2, "GTC", 0);
+    let order = account.execution.order_mut(&1).unwrap();
+    order.transition(OrderEvent::PlaceAccepted).unwrap();
+    order.transition(OrderEvent::CancelCommitted).unwrap();
+    let intent = order.intent;
+    let before = account.available().unwrap();
+
+    let missing = classify_body(&account, &Value::Null);
+    account.observe(&missing).unwrap();
+    assert_eq!(missing.state, "CancelInFlight");
+    assert_eq!(account.available().unwrap(), before);
+
+    body["status"] = json!("CANCELED");
+    body["size_matched"] = json!("4.992407");
+    let canceled = classify_body(&account, &body);
+    assert!(canceled.definitive && !canceled.alarm);
+    account.observe(&canceled).unwrap();
+    assert_eq!(account.available().unwrap(), (7_803_340, 0));
+    assert!(account.financial_pending());
+
+    let fact = crate::account::ExecutionFact {
+        instrument: intent.instrument(),
+        key: pm_ledger::ExecutionKey::new(intent.id(), b"confirmed-receipt").unwrap(),
+        execution: pm_ledger::Execution::new(
+            Side::Buy,
+            pm_types::Micros::new(2_196_659),
+            Qty::new(4_992_407).unwrap(),
+            pm_types::Micros::new(0),
+            pm_types::Micros::new(0),
+        )
+        .unwrap(),
+        state: pm_ledger::Settlement::Final,
+        evidence: pm_ledger::Evidence::Direct,
+    };
+    account.execution.observe(fact).unwrap();
+    assert_eq!(account.available().unwrap(), (7_803_341, 4_992_407));
+    assert!(!account.financial_pending());
 }
 
 #[test]

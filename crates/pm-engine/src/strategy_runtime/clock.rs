@@ -6,8 +6,11 @@ use pm_clock::PAIR_UNCERTAINTY;
 use pm_clock::{Fault, Point, Sample, MAX_AGE, SECOND};
 use std::{
     cell::Cell,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+const MAX_CAPTURE_SPAN: Duration = Duration::from_millis(2);
+const CAPTURE_ATTEMPTS: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Timeline {
@@ -84,14 +87,50 @@ fn code(fault: Fault) -> &'static str {
         _ => "paired-local-clock-uncertain",
     }
 }
+fn capture_pair(
+    mut elapsed: impl FnMut() -> Duration,
+    mut wall: impl FnMut() -> pm_clock::Result<Duration>,
+) -> pm_clock::Result<(u64, u64)> {
+    for _ in 0..CAPTURE_ATTEMPTS {
+        let before = elapsed();
+        let utc = wall()?;
+        let span = elapsed().checked_sub(before).ok_or(Fault::ClockStep)?;
+        // A scheduler delay between the reads is not evidence of a UTC step.
+        // Only use samples with a bounded skew, centered on the UTC read.
+        if span <= MAX_CAPTURE_SPAN {
+            let midpoint = span
+                .checked_div(2)
+                .and_then(|half| before.checked_add(half))
+                .ok_or(Fault::Overflow)?;
+            return Ok((
+                u64::try_from(utc.as_nanos()).map_err(|_| Fault::Overflow)?,
+                u64::try_from(midpoint.as_nanos()).map_err(|_| Fault::Overflow)?,
+            ));
+        }
+    }
+    Err(Fault::Uncertain)
+}
 fn capture(start: Instant) -> pm_clock::Result<(u64, u64)> {
-    let wall = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| Fault::ClockStep)?;
-    Ok((
-        u64::try_from(wall.as_nanos()).map_err(|_| Fault::Overflow)?,
-        u64::try_from(start.elapsed().as_nanos()).map_err(|_| Fault::Overflow)?,
-    ))
+    capture_pair(
+        || start.elapsed(),
+        || {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| Fault::ClockStep)
+        },
+    )
+}
+#[cfg(feature = "auto-strategy")]
+pub(crate) fn is_local_clock_fault(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Invalid(
+            "paired-local-clock-step"
+                | "paired-local-clock-stale"
+                | "paired-local-clock-uncertain"
+                | "paired-local-clock-overflow"
+        )
+    )
 }
 pub(crate) struct Clock {
     started: Instant,
@@ -113,8 +152,16 @@ impl Clock {
         if let Some(fault) = timeline.fault {
             return Err(Error::Invalid(code(fault)));
         }
-        let result =
-            capture(self.started).and_then(|(wall, elapsed)| timeline.observe(wall, elapsed));
+        let result = capture(self.started).and_then(|(wall, elapsed)| {
+            let result = timeline.observe(wall, elapsed);
+            if let Err(fault) = result {
+                eprintln!(
+                    "Local UTC sample rejected | {} | anchor_wall_ns={} sampled_wall_ns={} anchor_mono_ns={} sampled_mono_ns={}",
+                    code(fault), timeline.sample.received_ns, wall, timeline.anchor_elapsed_ns, elapsed
+                );
+            }
+            result
+        });
         if let Err(fault) = result {
             timeline.fault = Some(fault);
         }
@@ -136,6 +183,32 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
     use super::*;
     const BASE: u64 = 1_795_887_760_000_000_000;
+
+    #[test]
+    fn preemption_between_time_reads_is_retried_before_qualifying_the_sample() {
+        let mut elapsed = [10, 83_000_000, 83_000_100, 83_000_300].into_iter();
+        let mut wall = [BASE + 11, BASE + 83_000_200].into_iter();
+        let pair = capture_pair(
+            || Duration::from_nanos(elapsed.next().unwrap()),
+            || Ok(Duration::from_nanos(wall.next().unwrap())),
+        )
+        .unwrap();
+        assert_eq!(pair, (BASE + 83_000_200, 83_000_200));
+        let mut clock = Timeline::new(BASE, 0, 0).unwrap();
+        assert!(clock.observe(pair.0, pair.1).is_ok());
+    }
+
+    #[test]
+    fn repeated_preemption_produces_no_clock_sample() {
+        let mut elapsed = (0..).map(|i| Duration::from_millis(i * 60));
+        assert_eq!(
+            capture_pair(
+                || elapsed.next().unwrap(),
+                || Ok(Duration::from_nanos(BASE))
+            ),
+            Err(Fault::Uncertain)
+        );
+    }
 
     #[test]
     fn valid_receipt_can_outpace_the_old_fixed_projection() {

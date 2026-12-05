@@ -28,6 +28,7 @@ pub(crate) fn hash(value: &str) -> Result<String> {
 fn order_type(value: &str) -> Result<OrderType> {
     match value {
         "GTD" => Ok(OrderType::Gtd),
+        "GTC" => Ok(OrderType::Gtc),
         "FOK" => Ok(OrderType::Fok),
         "FAK" => Ok(OrderType::Fak),
         _ => Err(Error::Field("order type")),
@@ -76,7 +77,7 @@ pub(crate) fn verify(
         "outbound routing",
     )?;
     pm_oms::check_order_options(receipt.order_type(), e.post_only)
-        .map_err(|_| Error::Field("outbound post-only requires GTD"))?;
+        .map_err(|_| Error::Field("outbound post-only requires GTC or GTD"))?;
     let s = e.order;
     let o = pm_sign::Order {
         salt: pm_sign::word(&s.salt.to_be_bytes()).map_err(|_| Error::Field("salt"))?,
@@ -145,6 +146,21 @@ struct Post {
     order_id: Option<String>,
     status: String,
 }
+pub(crate) fn batch_hash(bytes: &[u8]) -> Result<Option<String>> {
+    #[derive(Deserialize)]
+    struct Identity {
+        #[serde(rename = "orderID")]
+        order_id: Option<String>,
+    }
+    let result: Identity =
+        serde_json::from_slice(bytes).map_err(|_| Error::Field("POST batch identity"))?;
+    result
+        .order_id
+        .as_deref()
+        .filter(|v| !v.is_empty())
+        .map(hash)
+        .transpose()
+}
 #[derive(Deserialize, Serialize)]
 struct Open {
     id: String,
@@ -159,11 +175,44 @@ struct Open {
     maker_address: String,
     order_type: String,
 }
-pub(crate) fn project(operation: Operation, bytes: &[u8]) -> Result<Vec<u8>> {
-    // DELETE acknowledgements never release risk; subsequent GET supplies facts.
-    if operation == Operation::Delete {
-        return Ok(b"{}".to_vec());
+
+pub(crate) fn project_cancel(bytes: &[u8], target: [u8; 32]) -> Result<Vec<u8>> {
+    #[derive(Deserialize)]
+    struct Cancel {
+        canceled: Vec<String>,
+        not_canceled: std::collections::BTreeMap<String, String>,
     }
+    let Ok(cancel) = serde_json::from_slice::<Cancel>(bytes) else {
+        return Ok(b"{}".to_vec());
+    };
+    let target = format!("0x{}", hex::encode(target));
+    let result = match (cancel.canceled.as_slice(), cancel.not_canceled.len()) {
+        ([id], 0) if hash(id)? == target => "acknowledged",
+        ([], 1) => {
+            let Some((id, reason)) = cancel.not_canceled.first_key_value() else {
+                return Err(Error::Field("DELETE result count"));
+            };
+            require(hash(id)? == target, "DELETE result target")?;
+            if reason.eq_ignore_ascii_case("Order not found or already canceled") {
+                "not_found_or_already_canceled"
+            } else {
+                "not_canceled"
+            }
+        }
+        ([], 0) => "unconfirmed",
+        _ => return Err(Error::Field("DELETE result target")),
+    };
+    // An acknowledgement records the result of the request. Only a qualified
+    // order read supplies a cumulative fill quantity and can release risk.
+    serde_json::to_vec(&serde_json::json!({"cancel_result":result}))
+        .map_err(|_| Error::Field("DELETE projection"))
+}
+
+pub(crate) fn project(operation: Operation, bytes: &[u8]) -> Result<Vec<u8>> {
+    require(
+        operation != Operation::Delete,
+        "DELETE projection requires target",
+    )?;
     if operation == Operation::Post {
         let mut p: Post = serde_json::from_slice(bytes).map_err(|_| Error::Field("POST schema"))?;
         p.order_id = p.order_id.as_deref().map(hash).transpose()?;
@@ -183,6 +232,11 @@ pub(crate) fn project(operation: Operation, bytes: &[u8]) -> Result<Vec<u8>> {
         return Ok(b"null".to_vec());
     };
     p.id = hash(&p.id)?;
+    // The CLOB cancels the unfilled remainder at resolution. Persist the
+    // established cancellation status so old journal observations still replay.
+    if p.status == "CANCELED_MARKET_RESOLVED" {
+        p.status = "CANCELED".into();
+    }
     require(
         matches!(p.status.as_str(), "LIVE" | "MATCHED" | "CANCELED")
             && matches!(p.side.as_str(), "BUY" | "SELL"),
@@ -212,6 +266,53 @@ pub(crate) fn project(operation: Operation, bytes: &[u8]) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn exact_cancel_acknowledgement_redacts_errors_and_checks_hash() {
+        let target = [1; 32];
+        let id = format!("0x{}", hex::encode(target));
+        let project =
+            |body: serde_json::Value| project_cancel(&serde_json::to_vec(&body).unwrap(), target);
+        assert_eq!(
+            project(json!({"canceled":[id],"not_canceled":{}})).unwrap(),
+            br#"{"cancel_result":"acknowledged"}"#
+        );
+        assert_eq!(
+            project(json!({"canceled":[],"not_canceled":{id.clone():"Order not found or already canceled"}})).unwrap(),
+            br#"{"cancel_result":"not_found_or_already_canceled"}"#
+        );
+        assert_eq!(
+            project(json!({"canceled":[],"not_canceled":{id.clone():"secret-canary"}})).unwrap(),
+            br#"{"cancel_result":"not_canceled"}"#
+        );
+        assert!(project(json!({"canceled":[id],"not_canceled":{id:"contradiction"}})).is_err());
+        assert!(project(json!({"canceled":["0x1234"],"not_canceled":{}})).is_err());
+    }
+    #[test]
+    fn resolution_cancellation_preserves_order_identity_and_partial_match() {
+        let open = json!({"id":format!("0x{}","01".repeat(32)),"status":"CANCELED_MARKET_RESOLVED",
+            "asset_id":"1234","side":"BUY","price":"0.13","original_size":"8.82",
+            "size_matched":"8.812407","expiration":"0","owner":"secret-owner-canary",
+            "maker_address":format!("0x{}","02".repeat(20)),"order_type":"GTC"});
+        let projected = project(Operation::Get, &serde_json::to_vec(&open).unwrap()).unwrap();
+        let projected: serde_json::Value = serde_json::from_slice(&projected).unwrap();
+        assert_eq!(projected["status"], "CANCELED");
+        for key in [
+            "id",
+            "asset_id",
+            "side",
+            "price",
+            "original_size",
+            "size_matched",
+            "expiration",
+            "maker_address",
+            "order_type",
+        ] {
+            assert_eq!(projected[key], open[key], "{key}");
+        }
+        assert_ne!(projected["owner"], open["owner"]);
+        assert_eq!(project(Operation::Get, b"null").unwrap(), b"null");
+    }
+
     #[test]
     fn projection_validates_known_fields_discards_unknowns_and_hashes_owner() {
         let base = json!({"id":format!("0x{}","01".repeat(32)),"status":"LIVE","asset_id":"1234","side":"BUY","price":"0.44","original_size":"5","size_matched":"0","expiration":"2000000000","owner":"secret-owner-canary","maker_address":format!("0x{}","02".repeat(20)),"order_type":"GTD","unknown":"secret-error-canary"});

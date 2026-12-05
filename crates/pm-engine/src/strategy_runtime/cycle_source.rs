@@ -16,6 +16,10 @@ pub struct CycleConfig {
     pub quote_delay_s: u64,
     pub quote_cutoff_s: u64,
     pub settlement_delay_ms: u64,
+    #[serde(default)]
+    pub btc5_trial_start_s: Option<u64>,
+    #[serde(default)]
+    pub dual_mm_btc5: Option<super::lifecycle::DualMmBtc5>,
 }
 impl CycleConfig {
     pub fn source(&self, condition: [u8; 32]) -> StreamConfig {
@@ -27,6 +31,12 @@ impl CycleConfig {
         }
     }
     pub fn policy(&self, reference: &ReferenceConfig) -> Result<super::lifecycle::Policy> {
+        self.policy_for_symbols(&reference.symbols)
+    }
+    pub(crate) fn policy_for_symbols(
+        &self,
+        symbols: &[pm_feeds::ReferenceSymbol],
+    ) -> Result<super::lifecycle::Policy> {
         pm_feeds::LifecycleClient::with_proxy(
             &self.gamma_origin,
             &self.data_origin,
@@ -34,8 +44,7 @@ impl CycleConfig {
         )?;
         let p = super::lifecycle::Policy {
             version: 2,
-            symbols: reference
-                .symbols
+            symbols: symbols
                 .iter()
                 .map(|s| match s {
                     pm_feeds::ReferenceSymbol::Btc => super::config::Symbol::Btc,
@@ -51,6 +60,8 @@ impl CycleConfig {
             quote_delay_s: self.quote_delay_s,
             quote_cutoff_s: self.quote_cutoff_s,
             settlement_delay_ms: self.settlement_delay_ms,
+            btc5_trial_start_s: self.btc5_trial_start_s,
+            dual_mm_btc5: self.dual_mm_btc5.clone(),
         };
         p.check()?;
         Ok(p)

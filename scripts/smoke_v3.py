@@ -22,8 +22,8 @@ from socketserver import TCPServer
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--mode", choices=("eoa", "owner", "session"), default="session")
-parser.add_argument("--buy-kind", choices=("GTD", "FAK", "FOK"), default="GTD")
-parser.add_argument("--post-only", action="store_true", help="Verify maker-only GTD BUY and SELL on the authenticated wire")
+parser.add_argument("--buy-kind", choices=("GTD", "GTC", "FAK", "FOK"), default="GTD")
+parser.add_argument("--post-only", action="store_true", help="Verify maker-only limit BUY and SELL on the authenticated wire")
 parser.add_argument("--binary", type=Path)
 parser.add_argument("--legacy-binary", type=Path, help="Write BUY with this retained binary; continue SELL with --binary and verify both readers")
 parser.add_argument("--crash-at", choices=("after-response-commit",))
@@ -36,9 +36,9 @@ legacy = args.legacy_binary.resolve() if args.legacy_binary else None
 writer = legacy or engine
 rows = json.loads((root / "docs/evidence/signing/v3_vectors.json").read_text())["rows"]
 orders = [next(r for r in rows if r["mode"] == mode and r["kind"] == "smoke" and r["fields"]["side"] == side) for side in (0, 1)]
-budget = buy_kind != "GTD"
-assert not (budget and args.post_only), "post-only requires GTD"
-assert not args.single_order_test or (not budget and not legacy and not args.crash_at)
+budget = buy_kind in ("FAK", "FOK")
+assert not (budget and args.post_only), "post-only requires GTC or GTD"
+assert not args.single_order_test or (buy_kind == "GTD" and not legacy and not args.crash_at)
 if budget:
     budgets = json.loads((root / "docs/evidence/signing/budget_vectors.json").read_text())["orders"]
     orders[0] = next(r for r in budgets if r["mode"] == mode and r["kind"] == buy_kind)
@@ -59,6 +59,11 @@ topic = json.loads((root / "fixtures/ctf_v2_receipts.json").read_text())["topic"
 
 def word(value):
     return format(value, "064x")
+
+
+def order_terms(side):
+    kind = buy_kind if side == "BUY" else "GTD"
+    return kind, 2_000_000_000 if kind == "GTD" else 0
 
 
 with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
@@ -223,7 +228,10 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
                     order_id = actual["order"]["salt"]
                     assert type(order_id) is int and order_id in (1, 2) and order_id not in received
                     row = orders[order_id - 1]
-                    assert actual == dict(row["envelope"], postOnly=args.post_only)
+                    signed = row["envelope"]
+                    kind, expiration = order_terms(signed["order"]["side"])
+                    expected_order = dict(signed["order"], expiration=str(expiration))
+                    assert actual == dict(signed, order=expected_order, orderType=kind, postOnly=args.post_only)
                     received.add(order_id)
                     signatures.extend([row["signature"], row["inner_signature"]])
                     self.send(dict(success=True, orderID=row["order_digest"], status="DELAYED" if order_id == 1 else "LIVE"))
@@ -231,11 +239,13 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
                     row = next(r for r in orders if self.path == "/data/order/" + r["order_digest"])
                     assert int(row["fields"]["salt"]) in received
                     is_budget = budget and row["fields"]["side"] == 0
+                    side = row["envelope"]["order"]["side"]
+                    kind, expiration = order_terms(side)
                     self.send(dict(id=row["order_digest"], status="MATCHED", asset_id=token,
-                        side=row["envelope"]["order"]["side"], price="0.43" if is_budget else "0.44",
+                        side=side, price="0.43" if is_budget else "0.44",
                         original_size="5.1162" if is_budget else "5", size_matched="5.5" if is_budget else "5",
-                        expiration="0" if is_budget else "2000000000", owner=credentials["api_key"], maker_address=maker,
-                        order_type=buy_kind if is_budget else "GTD"))
+                        expiration=str(expiration), owner=credentials["api_key"], maker_address=maker,
+                        order_type=kind))
                 else:
                     raise AssertionError("terminal cancel must not send DELETE")
                 return
@@ -375,12 +385,13 @@ with tempfile.TemporaryDirectory(prefix="pm-rs-v3-smoke-") as directory:
             if order_id == 2:
                 writer = engine
             key()
-            intent = dict(base, id=order_id, salt=order_id, side=side, order_type="GTD", expiration=2000000000)
+            kind, expiration = order_terms(side)
+            intent = dict(base, id=order_id, salt=order_id, side=side, order_type=kind, expiration=expiration)
             if args.post_only:
                 intent["post_only"] = True
             if budget and order_id == 1:
                 del intent["size"]
-                intent.update(price="0.43", order_type=buy_kind, expiration=0, buy_budget=dict(version=1, cash="2.20", tick="0.01"))
+                intent.update(price="0.43", buy_budget=dict(version=1, cash="2.20", tick="0.01"))
             (work / "input.json").write_text(json.dumps(intent))
             placed = run("place-clob", str(work / "input.json"), crash=bool(args.crash_at and order_id == 1))
             if placed is not None:

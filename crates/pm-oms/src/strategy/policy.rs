@@ -13,7 +13,9 @@ pub use paired_opening::{btc5_opening_prices, OpeningPrices};
 pub use paired_opening_risk::{
     size_btc5_opening, OpeningLimits, OpeningMarket, OpeningReservation, OpeningSize,
 };
-pub use paper_mm::{paper_mm_signal, PaperMmLane, PaperMmProfile, PaperMmStrategy};
+pub use paper_mm::{
+    paper_mm_signal, paper_mm_unit_cost, PaperMmLane, PaperMmProfile, PaperMmStrategy,
+};
 pub use taker::{taker, PendingTake, TakeProposal, TakerDecision, TakerParams};
 pub const LATENCY_MS: u64 = 250;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

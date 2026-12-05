@@ -11,6 +11,13 @@ use std::{
 };
 
 const ORDER_LIMIT: usize = 512;
+pub(super) enum Mode {
+    Standard,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    Pilot,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    PilotCheck,
+}
 #[cfg(test)]
 #[path = "runtime_replay_tests.rs"]
 mod tests;
@@ -88,8 +95,10 @@ impl Engine {
             self.account.redemption_balances.clear();
         }
         #[cfg(feature = "auto-strategy")]
-        if self.account.automation.is_some() {
+        if let Some(strategy) = self.account.automation.as_ref() {
             use crate::automation::Input as Source;
+            use crate::strategy_runtime::clock::Clock;
+            let floor = strategy.now;
             let input = match action {
                 Action::Start => Some(Source::Restart),
                 Action::Pause | Action::Shutdown | Action::CancelAll => Some(Source::Pause),
@@ -97,7 +106,13 @@ impl Engine {
                 _ => None,
             };
             if let Some(input) = input {
-                let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
+                let now = if matches!(input, Source::Pause) {
+                    // An administrative pause can fence the last committed
+                    // strategy instant even if UTC is temporarily unqualified.
+                    floor
+                } else {
+                    Clock::new(0)?.now()?
+                };
                 self.automation_event(now, input)?;
             }
         }
@@ -114,9 +129,17 @@ impl Engine {
             serde_json::json!(self.service_active),
         );
         object.insert("order_limit".into(), serde_json::json!(ORDER_LIMIT));
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self
+            .btc5_pilot
+            .as_ref()
+            .is_some_and(|pilot| pilot.event_log.is_some())
+        {
+            object.insert("btc5_native_order_events".into(), serde_json::json!(true));
+        }
         Ok(info)
     }
-    fn cancel_known(&mut self, route: Transport<'_>, id: u64) -> Result<()> {
+    pub(super) fn cancel_known(&mut self, route: Transport<'_>, id: u64) -> Result<()> {
         self.lookup(route, id)?;
         let cancelable = self.read_order(id, |order| {
             Ok(!order.terminal()
@@ -127,10 +150,20 @@ impl Engine {
         }
         Ok(())
     }
-    fn poll_one(&mut self, route: Transport<'_>, last: &mut u64, uid: u32) -> Result<()> {
+    fn poll_one(
+        &mut self,
+        route: Transport<'_>,
+        last: &mut u64,
+        uid: u32,
+        deferred: &mut BTreeMap<u64, Instant>,
+    ) -> Result<()> {
         let cancel_all = self.account.runtime.as_ref().is_some_and(|r| r.cancel_all);
+        let now = Instant::now();
+        deferred.retain(|_, due| now < *due);
         let eligible = |o: &&crate::model::Order| {
-            !o.unsigned && (!o.terminal() || (!cancel_all && o.core().risk().needs_reconcile()))
+            !o.unsigned
+                && (!o.terminal() || (!cancel_all && o.core().risk().needs_reconcile()))
+                && !deferred.contains_key(&o.input.id)
         };
         let next = self
             .account
@@ -148,7 +181,7 @@ impl Engine {
                 .history
                 .iter()
                 .flat_map(|h| h.reconcile.iter().copied())
-                .filter(|_| !cancel_all);
+                .filter(|id| !cancel_all && !deferred.contains_key(id));
             let ids: Vec<_> = next.into_iter().chain(cold).collect();
             ids.iter()
                 .copied()
@@ -162,6 +195,18 @@ impl Engine {
                 self.cancel_known(route, id)?;
             } else {
                 self.lookup(route, id)?;
+            }
+            // Repeating a read of an unresolved cancellation must not monopolize
+            // the BTC5 feed owner. Never release the hold or delay other orders.
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            if self.btc5_pilot.is_some()
+                && self.read_order(id, |order| Ok(defer_btc5_lookup(order.state())))?
+            {
+                if let Some(due) = Instant::now().checked_add(Duration::from_secs(1)) {
+                    deferred.insert(id, due);
+                }
+            } else {
+                deferred.remove(&id);
             }
         }
         if cancel_all
@@ -190,6 +235,12 @@ impl Engine {
     ) -> Result<(Response, bool)> {
         let request = &work.request;
         let error = |code| Ok((Response::error(&request.request_id, code), false));
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self.btc5_pilot.is_some()
+            && !matches!(request.action, Command::Info | Command::CancelAll)
+        {
+            return error("fixed-pilot-only-info-or-cancel-all");
+        }
         if Instant::now() >= work.deadline {
             return error("request-expired");
         }
@@ -435,7 +486,70 @@ impl Engine {
     }
 }
 
-pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
+#[cfg(all(unix, feature = "auto-strategy"))]
+fn defer_btc5_lookup(state: pm_oms::OrderState) -> bool {
+    use pm_oms::OrderState::{CancelInFlight, CancelUnknown, Unknown, UnknownHeld};
+    matches!(
+        state,
+        CancelInFlight | CancelUnknown | Unknown | UnknownHeld
+    )
+}
+
+#[cfg(all(test, unix, feature = "auto-strategy"))]
+#[test]
+fn btc5_lookup_backoff_is_limited_to_unknown_outcomes() {
+    use pm_oms::OrderState::*;
+    assert!([CancelInFlight, CancelUnknown, Unknown, UnknownHeld]
+        .into_iter()
+        .all(defer_btc5_lookup));
+    assert!([
+        Ack,
+        Live,
+        PartiallyFilled,
+        Matched,
+        Canceled,
+        Released,
+        Rejected
+    ]
+    .into_iter()
+    .all(|s| !defer_btc5_lookup(s)));
+}
+
+#[cfg(feature = "auto-strategy")]
+fn handle_feed_result<T: Default>(
+    result: Result<T>,
+    engine: &mut Engine,
+    feed: &mut Option<automation_service::Feed>,
+    uid: u32,
+    mode: &Mode,
+) -> Result<T> {
+    #[cfg(not(unix))]
+    let _ = (engine, feed, uid, mode);
+    #[cfg(unix)]
+    if matches!(mode, Mode::Pilot)
+        && result
+            .as_ref()
+            .err()
+            .is_some_and(crate::strategy_runtime::clock::is_local_clock_fault)
+    {
+        let mut pilot = engine
+            .btc5_pilot
+            .take()
+            .ok_or(Error::Invalid("BTC5 pilot owner missing"))?;
+        *feed = None;
+        pilot.start_drain(
+            engine,
+            uid,
+            "btc5-pilot-local-clock-fault",
+            Some("BTC5 pilot stopped after local clock failure"),
+        )?;
+        engine.btc5_pilot = Some(pilot);
+        return Ok(T::default());
+    }
+    result
+}
+
+pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<String> {
     require(
         engine.account.opening.version >= 2
             && engine.account.execution.orders().len() <= ORDER_LIMIT,
@@ -481,6 +595,19 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         }
     };
     route.validate(&engine.account.opening)?;
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if !matches!(mode, Mode::Standard) {
+        let authenticated = client
+            .as_ref()
+            .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?;
+        let mut pilot = btc5_pilot::Pilot::arm(&engine.account, authenticated)?;
+        if matches!(mode, Mode::Pilot) {
+            pilot.event_log = Some(btc5_event_log::Log::start()?);
+        }
+        engine.btc5_pilot = Some(pilot);
+    }
+    #[cfg(not(all(unix, feature = "auto-strategy")))]
+    let _ = mode;
     engine.stop.check()?;
     let socket = base.join(config.socket);
     let socket_parent = socket
@@ -543,6 +670,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
     let interval = Duration::from_millis(config.poll_ms);
     let mut due = Instant::now();
     let mut last = 0;
+    let mut deferred = BTreeMap::new();
     loop {
         engine.stop.check()?;
         #[cfg(feature = "auto-strategy")]
@@ -551,9 +679,11 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
             work.advance(&mut engine)?;
         }
         #[cfg(feature = "auto-strategy")]
-        let strategy_input = match strategy_feed.as_mut() {
-            Some(feed) => feed.advance(&mut engine)?,
-            None => false,
+        let strategy_input = {
+            let result = strategy_feed
+                .as_mut()
+                .map_or(Ok(false), |feed| feed.advance(&mut engine));
+            handle_feed_result(result, &mut engine, &mut strategy_feed, uid, &mode)?
         };
         #[cfg(not(feature = "auto-strategy"))]
         let strategy_input = false;
@@ -564,12 +694,23 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
         };
         #[cfg(not(feature = "market-stream"))]
         let had_feed = false;
+        #[cfg(feature = "auto-strategy")]
+        let idle_ms = if strategy_feed
+            .as_ref()
+            .is_some_and(automation_service::Feed::btc5_low_latency)
+        {
+            20
+        } else {
+            100
+        };
+        #[cfg(not(feature = "auto-strategy"))]
+        let idle_ms = 100;
         let wait = due
             .saturating_duration_since(Instant::now())
             .min(Duration::from_millis(if had_feed || strategy_input {
                 0
             } else {
-                100
+                idle_ms
             }));
         match requests.recv_timeout(wait) {
             Ok(work) => {
@@ -645,18 +786,46 @@ pub(super) fn serve(mut engine: Engine, path: &Path) -> Result<String> {
             #[cfg(not(feature = "auto-strategy"))]
             let recovering = false;
             if !recovering {
-                engine.poll_one(route, &mut last, uid)?;
+                engine.poll_one(route, &mut last, uid, &mut deferred)?;
             }
             due = Instant::now()
                 .checked_add(interval)
                 .ok_or(Error::Invalid("poll deadline"))?;
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if let Some(mut pilot) = engine.btc5_pilot.take() {
+            let ready = strategy_feed
+                .as_ref()
+                .is_some_and(automation_service::Feed::recovered)
+                && maintenance
+                    .as_ref()
+                    .is_some_and(|m| m.fresh(&engine.account));
+            if matches!(mode, Mode::PilotCheck) {
+                if pilot.check_readiness(&engine, ready)? {
+                    return Ok(
+                        serde_json::json!({"event":"btc5-pilot-readiness","passed":true})
+                            .to_string(),
+                    );
+                }
+            } else if pilot.advance(
+                &mut engine,
+                client
+                    .as_ref()
+                    .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?,
+                uid,
+                ready,
+            )? {
+                break;
+            }
+            engine.btc5_pilot = Some(pilot);
         }
         #[cfg(feature = "auto-strategy")]
         if let Some(feed) = &mut strategy_feed {
             let fresh = maintenance
                 .as_ref()
                 .is_some_and(|m| m.fresh(&engine.account));
-            feed.dispatch(&mut engine, route, fresh)?;
+            let result = feed.dispatch(&mut engine, route, fresh, strategy_input);
+            handle_feed_result(result, &mut engine, &mut strategy_feed, uid, &mode)?;
         }
     }
     engine.account.summary(engine.placement_hold)

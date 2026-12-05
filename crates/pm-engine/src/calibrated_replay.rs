@@ -22,6 +22,8 @@ pub(super) mod store;
 #[derive(Clone)]
 struct Pending {
     simulator: CalibratedOrder,
+    #[cfg(all(unix, feature = "strategy"))]
+    submitted_ms: u64,
     fee_rate_ppm: u32,
     nominal_fee_rate_ppm: u32,
     full_taker: bool,
@@ -224,6 +226,8 @@ fn candidate(
                 risk,
                 Pending {
                     simulator,
+                    #[cfg(all(unix, feature = "strategy"))]
+                    submitted_ms: at_ms,
                     fee_rate_ppm,
                     nominal_fee_rate_ppm,
                     full_taker,

@@ -28,6 +28,8 @@ fn policy() -> Policy {
         quote_delay_s: 0,
         quote_cutoff_s: 0,
         settlement_delay_ms: 1000,
+        btc5_trial_start_s: None,
+        dual_mm_btc5: None,
     }
 }
 fn metadata(id: u64) -> Value {

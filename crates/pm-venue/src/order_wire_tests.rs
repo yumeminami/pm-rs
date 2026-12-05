@@ -73,6 +73,11 @@ fn signed_v3_buy_cannot_change_to_collateral_target_or_mismatched_domain() {
             Err(Error::Field("outbound exchange domain"))
         ));
         expected.domain.version = 3;
+        value["orderType"] = json!("GTC");
+        value["order"]["expiration"] = json!("0");
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let committed = receipt(&bytes, row, "Gtc", 0);
+        verify(&bytes, &committed, &expected, &credentials).unwrap();
         for (kind, tag) in [("FAK", "Fak"), ("FOK", "Fok")] {
             value["orderType"] = json!(kind);
             value["order"]["expiration"] = json!("0");

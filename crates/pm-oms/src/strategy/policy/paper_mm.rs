@@ -11,6 +11,28 @@ const PIP: i128 = 100_000_000;
 const CENT_SHARE: i64 = 10_000;
 const EXTRA_TAKER_FEE_PPT: i128 = 1_000_000;
 
+fn taker_cost_ppt(price: i128, fee_rate_ppm: u32) -> Result<i128> {
+    let fee = div(
+        mul(mul(fee_rate_ppm.into(), price)?, sub(10_000, price)?)?,
+        100,
+    )?;
+    add(mul(price, PIP)?, fee)
+}
+
+pub fn paper_mm_unit_cost(price: u32, role: PaperRole, fee_rate_ppm: u32) -> Result<i64> {
+    if !(1..10_000).contains(&price) || fee_rate_ppm > 1_000_000 {
+        return Err(Error::Range);
+    }
+    let unit = match role {
+        PaperRole::Maker => mul(price.into(), PIP)?,
+        PaperRole::Taker => add(
+            taker_cost_ppt(price.into(), fee_rate_ppm)?,
+            EXTRA_TAKER_FEE_PPT,
+        )?,
+    };
+    i64::try_from(unit).map_err(|_| Error::Overflow)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PaperMmStrategy {
     DualMm,
@@ -109,11 +131,7 @@ pub fn paper_mm_signal(
         (price, unit, "maker_signal")
     } else {
         let price = i128::from(ask);
-        let fee = div(
-            mul(mul(lane.fee_rate_ppm.into(), price)?, sub(10_000, price)?)?,
-            100,
-        )?;
-        let unit = add(mul(price, PIP)?, fee)?;
+        let unit = taker_cost_ppt(price, lane.fee_rate_ppm)?;
         if !ask.is_multiple_of(lane.tick_pips)
             || sub(fair, unit)? < i128::from(profile.min_taker_edge_ppt)
         {

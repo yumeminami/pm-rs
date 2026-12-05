@@ -34,6 +34,12 @@ pub enum Input {
         age_ms: u64,
         fact: ReferenceFact,
     },
+    BinanceBtc {
+        generation: u64,
+        received_ms: u64,
+        spot: Vec<(u64, i64)>,
+        twap: Vec<(u64, i64)>,
+    },
     Market {
         source: usize,
         age_ms: u64,
@@ -65,6 +71,18 @@ impl Serialize for Sources {
     }
 }
 impl Sources {
+    fn binance_btc(&self) -> bool {
+        self.bindings.reference_provider
+            == crate::strategy_runtime::source_binding::binance_btc_provider()
+    }
+
+    fn reference_ready(&self) -> bool {
+        if self.binance_btc() {
+            self.reference_sequence > 0
+        } else {
+            self.reference.ready()
+        }
+    }
     fn new(session: u64, bindings: Bindings) -> Result<Self> {
         let reference = ReferenceTracker::new(&bindings.symbols)
             .map_err(|_| Error::Invalid("automation reference symbols"))?;
@@ -93,7 +111,7 @@ impl Sources {
     pub fn ready(&self, market: u64) -> bool {
         self.reference_link.online
             && !self.reference_fenced
-            && self.reference.ready()
+            && self.reference_ready()
             && [Leg::Up, Leg::Down].iter().all(|leg| {
                 self.books.iter().any(|b| {
                     b.binding.market == market
@@ -123,7 +141,7 @@ impl Sources {
         }))).collect::<Result<Vec<_>>>()?;
         let mut view = serde_json::json!({"session":self.session,"bindings":self.bindings,
             "reference_link":self.reference_link,"reference_sequence":self.reference_sequence,
-            "reference_fenced":self.reference_fenced,"reference_ready":self.reference.ready(),
+            "reference_fenced":self.reference_fenced,"reference_ready":self.reference_ready(),
             "reference_state":hex::encode(self.reference.state_bytes().map_err(|_|Error::Invalid("automation reference state"))?)});
         view.as_object_mut()
             .ok_or(Error::Invalid("automation source summary object"))?
@@ -160,6 +178,12 @@ impl State {
         if let Input::Start { session, bindings } = input {
             bindings.check_mode(&self.config, self.cycle.is_some())?;
             if let Some(cycle) = &self.cycle {
+                require(
+                    (cycle.policy.dual_mm_btc5.is_some())
+                        == (bindings.reference_provider
+                            == crate::strategy_runtime::source_binding::binance_btc_provider()),
+                    "BTC5 reference provider binding",
+                )?;
                 require(
                     bindings.books == self.cycle_books()?
                         && bindings
@@ -245,6 +269,7 @@ impl State {
                 age_ms,
                 fact,
             } => {
+                require(!sources.binance_btc(), "wrong reference protocol for BTC5")?;
                 if sources.reference_link.online
                     && *generation == sources.reference_link.generation
                     && !sources.reference_fenced
@@ -276,6 +301,50 @@ impl State {
                                 series.drain(..series.len().saturating_sub(3600));
                             }
                         }
+                    }
+                }
+            }
+            Input::BinanceBtc {
+                generation,
+                received_ms,
+                spot,
+                twap,
+            } => {
+                require(sources.binance_btc(), "Binance reference is not enrolled")?;
+                let valid = |points: &[(u64, i64)]| {
+                    (1..=420).contains(&points.len())
+                        && points.iter().all(|(ts, price)| {
+                            *ts > 0
+                                && *ts <= *received_ms
+                                && (1..=10_000_000_000_000).contains(price)
+                        })
+                        && points
+                            .windows(2)
+                            .all(|pair| matches!(pair, [a, b] if a.0 < b.0))
+                };
+                require(
+                    *received_ms > sources.reference_sequence
+                        && *received_ms <= self.now
+                        && valid(spot)
+                        && valid(twap),
+                    "BTC5 Binance snapshot bounds",
+                )?;
+                if sources.reference_link.online && sources.reference_link.generation == *generation
+                {
+                    sources.reference_sequence = *received_ms;
+                    sources.reference_fenced = self.now.saturating_sub(*received_ms) > 2000
+                        || spot
+                            .last()
+                            .is_none_or(|p| self.now.saturating_sub(p.0) > 2500);
+                    let series = self
+                        .references
+                        .get_mut(&super::super::strategy_runtime::config::Symbol::Btc)
+                        .ok_or(Error::Invalid("BTC5 reference series"))?;
+                    if sources.reference_fenced {
+                        *series = Reference::default();
+                    } else {
+                        series.spot = spot.clone();
+                        series.twap = twap.clone();
                     }
                 }
             }
@@ -405,6 +474,13 @@ impl State {
                         .map(|(p, q)| (p.pips(), q.micros()))
                         .collect::<Vec<_>>(),
                 )?;
+                if sources.bindings.reference_provider
+                    == crate::strategy_runtime::source_binding::binance_btc_provider()
+                {
+                    if let StreamEvent::Frame { received_ns, .. } = event {
+                        book.received_ms = Some(received_ns / 1_000_000);
+                    }
+                }
             }
         }
         Ok(())

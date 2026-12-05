@@ -12,6 +12,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const METADATA_AGE_MS: u64 = 30_000;
+const BTC5_TRIAL_SECS: u64 = 3_600;
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DualMmBtc5 {
+    pub window_loss_micros: i64,
+    pub cumulative_loss_micros: i64,
+    #[serde(default)]
+    pub defensive_loss_micros: Option<i64>,
+    pub take_profit_micros: i64,
+    pub fee_rate_ppm: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admit_partial_gtc_matches: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
@@ -23,6 +37,10 @@ pub struct Policy {
     pub quote_delay_s: u64,
     pub quote_cutoff_s: u64,
     pub settlement_delay_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub btc5_trial_start_s: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dual_mm_btc5: Option<DualMmBtc5>,
 }
 impl Policy {
     pub fn check(&self) -> Result<()> {
@@ -35,7 +53,26 @@ impl Policy {
                 && self.quote_delay_s < 300
                 && self.quote_cutoff_s < 300
                 && add(self.quote_delay_s, self.quote_cutoff_s)? < 300
-                && (1000..=600_000).contains(&self.settlement_delay_ms),
+                && (1000..=600_000).contains(&self.settlement_delay_ms)
+                && self.dual_mm_btc5.as_ref().is_none_or(|p| {
+                    self.version == 2
+                        && self.btc5_trial_start_s.is_some()
+                        && p.window_loss_micros > 0
+                        && p.defensive_loss_micros
+                            .is_none_or(|n| n > 0 && n <= p.window_loss_micros)
+                        && p.window_loss_micros <= p.cumulative_loss_micros
+                        && p.take_profit_micros > 0
+                        && (1..=1_000_000).contains(&p.fee_rate_ppm)
+                })
+                && self.btc5_trial_start_s.is_none_or(|start| {
+                    self.symbols.as_slice() == [Symbol::Btc]
+                        && start > 0
+                        && start.is_multiple_of(300)
+                        && start
+                            .checked_add(BTC5_TRIAL_SECS)
+                            .and_then(|end| end.checked_mul(1_000_000_000))
+                            .is_some()
+                }),
             "paired cycle policy",
         )?;
         let client = LifecycleClient::new(&self.gamma_origin, &self.data_origin)?;
@@ -43,6 +80,10 @@ impl Policy {
             client.origins() == (self.gamma_origin.as_str(), self.data_origin.as_str()),
             "paired cycle canonical origins",
         )
+    }
+    pub fn allows_market_start(&self, at: u64) -> bool {
+        self.btc5_trial_start_s
+            .is_none_or(|start| (start..start.saturating_add(BTC5_TRIAL_SECS)).contains(&at))
     }
     #[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
     pub fn resolution(&self, body: &[u8], market: &MarketData) -> Result<Option<Resolution>> {
@@ -58,7 +99,10 @@ impl Policy {
             .ok_or(Error::Invalid("paired cycle time"))?;
         let mut requests = Vec::new();
         for s in &self.symbols {
-            for at in [start, add(start, 300)?] {
+            for at in [start, add(start, 300)?]
+                .into_iter()
+                .filter(|at| self.allows_market_start(*at))
+            {
                 requests.push(LifecycleRequest::Discover {
                     slug: format!(
                         "{}-updown-5m-{at}",
@@ -78,6 +122,10 @@ impl Policy {
             .parse()
             .map_err(|_| Error::Invalid("paired market id"))?;
         let start_s = data.start_ns.ok_or(Error::Invalid("paired market start"))? / 1_000_000_000;
+        require(
+            self.allows_market_start(start_s),
+            "market outside BTC5 trial schedule",
+        )?;
         let token = |label: &str| -> Result<String> {
             let index = data
                 .labels

@@ -82,7 +82,12 @@ fn apply(owner: &mut Owner, events: Vec<Event>, cohort: Option<&MakerCohort>) ->
     )
 }
 
-fn deliveries(owner: &Owner, snapshots: &[(Snapshot, Option<i64>)], at: u64) -> Vec<Event> {
+fn deliveries(
+    owner: &Owner,
+    snapshots: &[(Snapshot, Option<i64>)],
+    at: u64,
+    guarded: bool,
+) -> Vec<Event> {
     owner
         .state
         .account
@@ -96,11 +101,18 @@ fn deliveries(owner: &Owner, snapshots: &[(Snapshot, Option<i64>)], at: u64) -> 
                 super::super::Outcome::Up => super::SignalOutcome::Up,
                 super::super::Outcome::Down => super::SignalOutcome::Down,
             };
-            let quote: Quote = snapshots
+            let book = snapshots
                 .iter()
                 .find(|(snap, _)| &snap.market.condition_id == condition)
                 .and_then(|(snap, _)| snap.quote(lane))
-                .into();
+                .filter(|book| !guarded || book.fresh(at));
+            let quote: Quote = book.into();
+            let executable_top = if guarded && order.simulator.uses_depth() {
+                book.filter(|book| super::fresh_depth(book, at))
+                    .and_then(|book| book.ask_pips.zip(book.ask_size_micros))
+            } else {
+                None
+            };
             (at >= order.simulator.due_ms() || order.simulator.can_join_bid(at, quote.into()))
                 .then_some(Event::Execution {
                     point: Point {
@@ -108,7 +120,7 @@ fn deliveries(owner: &Owner, snapshots: &[(Snapshot, Option<i64>)], at: u64) -> 
                         at_ms: at,
                         input: Input::Poll {
                             quote,
-                            executable_top: None,
+                            executable_top,
                             delivery_rejected: false,
                         },
                     },
@@ -120,10 +132,10 @@ fn deliveries(owner: &Owner, snapshots: &[(Snapshot, Option<i64>)], at: u64) -> 
 
 pub(in super::super) fn replay_mm(
     mut owner: Owner,
-    settings: Settings,
+    mut settings: Settings,
     tape: &Path,
 ) -> Result<String> {
-    settings.check(owner.state.profile)?;
+    settings.configure(owner.state.profile)?;
     require(
         owner.sequence == 0 && matches!(owner.state.profile, Profile::DualMm | Profile::Wvm),
         "paper MM replay requires a fresh Dual MM or WVM journal",
@@ -224,16 +236,18 @@ pub(in super::super) fn replay_mm(
                 frame.evidence.is_empty() && frame.settlements.is_empty(),
                 "paper replay evidence requires evidence_execution settings",
             )?;
-            let pending = deliveries(&owner, &snapshots, clock);
+            let pending = deliveries(&owner, &snapshots, clock, settings.wvm_guard.is_some());
             apply(&mut owner, pending, cohort)?;
         }
         if frame.poll_only
-            || owner
-                .state
-                .account
-                .orders()
-                .values()
-                .any(|order| !order.terminal())
+            || !settings.admits_window(start)
+            || (settings.wvm_guard.is_none()
+                && owner
+                    .state
+                    .account
+                    .orders()
+                    .values()
+                    .any(|order| !order.terminal()))
         {
             continue;
         }
@@ -307,7 +321,14 @@ pub(in super::super) fn replay_mm(
                     })
                     .collect::<Result<Vec<_>>>()?
             } else {
-                orders(&owner, snap, &plan, fee, clock)?
+                orders(
+                    &owner,
+                    snap,
+                    &plan,
+                    fee,
+                    clock,
+                    settings.wvm_guard.is_some(),
+                )?
             };
             apply(&mut owner, events, cohort)?;
         }

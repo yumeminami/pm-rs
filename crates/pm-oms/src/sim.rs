@@ -319,7 +319,7 @@ impl Matcher {
             return Ok(Vec::new());
         }
         if order.remaining > 0 {
-            if intent.order_type() == OrderType::Gtd {
+            if intent.order_type().can_rest() {
                 let k = key(intent.side(), intent.price());
                 if !next.lanes.contains_key(&k) {
                     let mut lane = Lane::new();
@@ -460,6 +460,7 @@ impl Matcher {
                 OrderType::Gtd => 1,
                 OrderType::Fak => 2,
                 OrderType::Fok => 3,
+                OrderType::Gtc => 4,
             });
             out.extend(o.remaining.to_le_bytes());
             out.extend(o.matched_shares.to_le_bytes());

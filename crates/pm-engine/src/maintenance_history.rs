@@ -9,6 +9,7 @@ pub(super) struct AssetScan {
     due: Instant,
     visited: BTreeSet<String>,
     completed: Option<(u64, Instant)>,
+    condition: Option<[u8; 32]>,
 }
 impl Maintenance {
     pub(super) fn assets_fresh(&self, account: &Account) -> bool {
@@ -40,6 +41,7 @@ impl Maintenance {
                 due: now,
                 visited: BTreeSet::new(),
                 completed: None,
+                condition: None,
             });
         }
         let due = self
@@ -75,6 +77,9 @@ impl Maintenance {
             .asset_scans
             .get_mut(&token)
             .ok_or(Error::Invalid("historical scheduler scope"))?;
+        if scan.visited.is_empty() {
+            scan.condition = engine.account.btc5_trade_condition(token);
+        }
         if scan.visited.len() >= 16 || !scan.visited.insert(cursor.clone()) {
             self.asset_fault(
                 engine,
@@ -88,6 +93,7 @@ impl Maintenance {
         Ok(Some(Job::AssetPage {
             wallet: engine.account.identity.maker,
             token,
+            condition: scan.condition,
             cursor,
             timestamp: engine.authentication_timestamp()?,
             generation,
@@ -129,6 +135,7 @@ impl Maintenance {
             cursor,
             timestamp,
             generation,
+            ..
         } = job
         else {
             return Err(Error::Invalid("historical job kind"));

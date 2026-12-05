@@ -37,6 +37,7 @@ fn order(kind: OrderType) -> Intent {
 fn send_deadlines_use_upper_bound_and_full_width_for_every_order_kind() {
     for (kind, limit) in [
         (OrderType::Gtd, 1074),
+        (OrderType::Gtc, 1194),
         (OrderType::Fak, 1194),
         (OrderType::Fok, 1194),
     ] {

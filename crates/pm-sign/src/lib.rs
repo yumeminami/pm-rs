@@ -110,6 +110,34 @@ pub fn order_digest(domain: &Domain, order: &Order) -> Result<Word, SignError> {
     ))
 }
 
+pub fn clob_auth_digest(address: &[u8; 20], seconds: &str, nonce: u64) -> Result<Word, SignError> {
+    if *address == [0; 20] || seconds.is_empty() || !seconds.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(SignError::Field);
+    }
+    let domain = Keccak256::new()
+        .chain_update(Keccak256::digest(
+            b"EIP712Domain(string name,string version,uint256 chainId)",
+        ))
+        .chain_update(Keccak256::digest(b"ClobAuthDomain"))
+        .chain_update(Keccak256::digest(b"1"))
+        .chain_update(word(&137_u64.to_be_bytes())?)
+        .finalize()
+        .into();
+    let structure = Keccak256::new()
+        .chain_update(Keccak256::digest(
+            b"ClobAuth(address address,string timestamp,uint256 nonce,string message)",
+        ))
+        .chain_update(word(address)?)
+        .chain_update(Keccak256::digest(seconds.as_bytes()))
+        .chain_update(word(&nonce.to_be_bytes())?)
+        .chain_update(Keccak256::digest(
+            b"This message attests that I control the given wallet",
+        ))
+        .finalize()
+        .into();
+    Ok(typed_digest(domain, structure))
+}
+
 /// DepositWallet's nested EIP-712 digest differs from the exchange order hash.
 /// The wallet is both maker and order signer; its authorizing EOA is separate.
 /// See ENGINE_SLICE, Persisted account identity and signing.

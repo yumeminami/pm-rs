@@ -24,18 +24,15 @@ pub(crate) fn initialize(
     )?;
     let source: Config = serde_json::from_slice(&read_input(sources)?)?;
     require(
-        source.version == 1
-            && source.markets.is_empty()
-            && !source.credentials_file.is_empty()
-            && source.credentials_file.len() <= 4096,
+        source.version == 1 && source.markets.is_empty(),
         "cycle bootstrap source configuration",
     )?;
     let c = source
         .cycle
         .as_ref()
         .ok_or(Error::Invalid("cycle bootstrap sources required"))?;
-    source.reference.binding()?;
-    let policy = c.policy(&source.reference)?;
+    let (_, symbols) = source.reference_identity()?;
+    let policy = c.policy_for_symbols(&symbols)?;
     let identity = crate::identity::Identity::from_json(&read_input(identity)?)?;
     let client = transport::client(clob)?;
     require(

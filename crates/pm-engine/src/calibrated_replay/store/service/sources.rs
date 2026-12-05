@@ -22,7 +22,7 @@ struct Reference {
     thread: Option<JoinHandle<()>>,
 }
 impl Reference {
-    fn start() -> Result<Self> {
+    fn start(include_eth: bool) -> Result<Self> {
         let empty = || {
             [
                 BinanceHistory::new(BinanceSymbol::BtcUsdt),
@@ -37,9 +37,10 @@ impl Reference {
             .name("paper-binance".into())
             .spawn(move || {
                 let mut history = empty();
+                let active = if include_eth { 2 } else { 1 };
                 while !service_stop.load(Ordering::Relaxed) {
                     let start = Instant::now();
-                    for reader in &mut history {
+                    for reader in history.iter_mut().take(active) {
                         if service_stop.load(Ordering::Relaxed) {
                             return;
                         }
@@ -112,9 +113,9 @@ pub(super) struct Workers {
 }
 
 impl Workers {
-    pub(super) fn new(profile: Profile) -> Result<Self> {
+    pub(super) fn new(profile: Profile, series: &[Series]) -> Result<Self> {
         let reference = if matches!(profile, Profile::DualMm | Profile::Wvm) {
-            Some(Reference::start()?)
+            Some(Reference::start(series.contains(&Series::Eth5))?)
         } else {
             None
         };

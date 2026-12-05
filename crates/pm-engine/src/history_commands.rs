@@ -20,16 +20,17 @@ impl Engine {
             .scan_generation;
         let mut cursor = "MA==".to_owned();
         let mut visited = std::collections::BTreeSet::new();
+        let condition = self.account.btc5_trade_condition(token);
         for _ in 0..16 {
             if !visited.insert(cursor.clone()) {
                 break;
             }
             let started = std::time::Instant::now();
-            let result = pm_venue::fetch_asset_trades(
-                &client.binding().origin,
-                client.credentials(),
+            let result = crate::read_worker::read_asset_page(
+                client,
                 self.account.identity.maker,
                 token,
+                condition,
                 &cursor,
                 self.authentication_timestamp()?,
             );
