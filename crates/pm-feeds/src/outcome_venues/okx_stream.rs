@@ -1,6 +1,6 @@
 //! OKX outcome snapshots and unaggregated prints on fixed public streams.
 use super::{
-    okx_proxy, okx_snapshot, okx_trade, Market, OkxBook, OkxTrade, Snapshot, Trade, Venue,
+    okx_snapshot, okx_trade, parse_okx_proxy, Market, OkxBook, OkxTrade, Snapshot, Trade, Venue,
 };
 use crate::{require, stream_proxy::Proxy, ws, Error, Result};
 use futures_util::{
@@ -9,7 +9,10 @@ use futures_util::{
 };
 use serde::Deserialize;
 use serde_json::{json, value::RawValue};
-use std::time::{Duration, Instant};
+use std::{
+    ffi::OsStr,
+    time::{Duration, Instant},
+};
 use tokio_tungstenite::tungstenite::{Error as WireError, Message};
 
 const HOST: &str = "ws.okx.com";
@@ -190,7 +193,7 @@ pub struct OkxPaperStream {
 }
 
 impl OkxPaperStream {
-    pub fn connect(market: Market) -> Result<Self> {
+    pub fn connect(market: Market, proxy: Option<&OsStr>) -> Result<Self> {
         require(
             market.venue == Venue::Okx && market.id.starts_with("BTC-UPDOWN-5MIN-"),
             "OKX stream market scope",
@@ -199,7 +202,7 @@ impl OkxPaperStream {
             .enable_all()
             .build()
             .map_err(|_| Error::Transport("OKX stream runtime"))?;
-        let proxy = okx_proxy()?;
+        let proxy = parse_okx_proxy(proxy)?;
         let (book, trades) = runtime.block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(5),

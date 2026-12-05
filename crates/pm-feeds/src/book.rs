@@ -108,6 +108,7 @@ pub struct BookSummary {
 }
 #[derive(Clone)]
 pub struct BookTracker {
+    pub(crate) trade_fees: Vec<Option<u32>>,
     pub binding: BookBinding,
     pub(crate) book: DepthBook,
     pub(crate) source_hash: Option<String>,
@@ -124,6 +125,7 @@ impl BookTracker {
     pub fn new(binding: BookBinding) -> Result<Self> {
         binding.validate()?;
         Ok(Self {
+            trade_fees: Vec::new(),
             binding,
             book: DepthBook::default(),
             source_hash: None,
@@ -136,6 +138,10 @@ impl BookTracker {
             connected: false,
             fault: Some("snapshot-required".into()),
         })
+    }
+    /// Fee fields corresponding to Trade facts from the last delivery.
+    pub fn trade_fees(&self) -> &[Option<u32>] {
+        &self.trade_fees
     }
     pub fn ready(&self) -> bool {
         self.connected && self.fault.is_none() && self.book.timestamp_ms().is_some()
@@ -208,6 +214,7 @@ impl BookTracker {
         &mut self,
         event: &StreamEvent,
     ) -> Result<(Vec<MarketFact>, Option<&'static str>)> {
+        self.trade_fees.clear();
         let mut facts = Vec::new();
         let mut fault = None;
         match event {

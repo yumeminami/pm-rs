@@ -27,6 +27,14 @@ impl Endpoint {
     pub fn binance() -> Result<Self> {
         Self::parse_for("https://api.binance.com", "api.binance.com")
     }
+    pub(crate) fn binance_origin(origin: &str) -> Result<Self> {
+        let allowed = if origin == "https://data-api.binance.vision" {
+            "data-api.binance.vision"
+        } else {
+            "api.binance.com"
+        };
+        Self::parse_for(origin, allowed)
+    }
     pub fn clob() -> Result<Self> {
         Self::parse_for("https://clob.polymarket.com", "clob.polymarket.com")
     }
@@ -38,7 +46,7 @@ impl Endpoint {
     pub(crate) fn hyperliquid() -> Result<Self> {
         Self::parse_for("https://api.hyperliquid.xyz", "api.hyperliquid.xyz")
     }
-    fn parse_for(origin: &str, allowed: &str) -> Result<Self> {
+    pub(crate) fn parse_for(origin: &str, allowed: &str) -> Result<Self> {
         require(
             origin.len() <= 512 && !origin.contains('#'),
             "metadata origin",
@@ -90,6 +98,7 @@ impl Endpoint {
 pub(crate) struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
+    pub date_ms: Option<u64>,
 }
 struct Driver(tokio::task::JoinHandle<()>);
 impl Drop for Driver {
@@ -112,14 +121,40 @@ where
         .await
         .map_err(|_| Error::Transport("HTTP exchange"))?;
     let status = reply.status().as_u16();
+    let date_ms = reply.headers().get("Date").and_then(http_date_ms);
     let body = Limited::new(reply.into_body(), bound)
         .collect()
         .await
         .map_err(|_| Error::Transport("body bound/read"))?
         .to_bytes()
         .to_vec();
-    Ok(Reply { status, body })
+    Ok(Reply {
+        status,
+        body,
+        date_ms,
+    })
 }
+fn http_date_ms(value: &hyper::header::HeaderValue) -> Option<u64> {
+    let value = value.to_str().ok()?.strip_suffix(" GMT")?;
+    let time = time::OffsetDateTime::parse(
+        &format!("{value} +0000"),
+        &time::format_description::well_known::Rfc2822,
+    )
+    .ok()?;
+    u64::try_from(time.unix_timestamp()).ok()?.checked_mul(1000)
+}
+
+#[cfg(test)]
+#[test]
+fn parses_the_http_date_utc_second() {
+    use hyper::header::HeaderValue;
+    assert_eq!(
+        http_date_ms(&HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT")),
+        Some(1_445_412_480_000)
+    );
+    assert_eq!(http_date_ms(&HeaderValue::from_static("invalid")), None);
+}
+
 pub(crate) fn fetch(endpoint: &Endpoint, id: &str) -> Result<Reply> {
     fetch_path(endpoint, &format!("/markets/{id}"))
 }

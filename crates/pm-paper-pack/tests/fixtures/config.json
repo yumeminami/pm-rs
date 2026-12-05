@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "b0_micros": 10000000000,
+  "latency_ms": 1000,
+  "assets": [
+    "btc",
+    "eth"
+  ],
+  "fee_rate_ppm": {
+    "btc": 50000,
+    "eth": 10000
+  },
+  "ws_endpoint": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+  "gamma_origin": "https://gamma-api.polymarket.com",
+  "data_origin": "https://data-api.polymarket.com",
+  "cards_dir": "registered",
+  "registry_path": "registry.jsonl",
+  "strategies": [
+    {
+      "id": "S002",
+      "enabled": true
+    },
+    {
+      "id": "S019",
+      "enabled": true
+    },
+    {
+      "id": "S035",
+      "enabled": true
+    }
+  ],
+  "replay_only": false,
+  "budgets": {
+    "min_free_bytes": 15032385536,
+    "account_journal_cap_bytes": 134217728,
+    "heartbeat_cap_bytes": 134217728,
+    "segment_bytes": 8388608,
+    "max_rss_bytes": 268435456,
+    "disk_check_ms": 30000,
+    "summary_ms": 30000,
+    "journal_fsync_ms": 1000
+  }
+}

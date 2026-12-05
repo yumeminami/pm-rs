@@ -1,0 +1,28 @@
+[Unit]
+Description=Polybot strategy paper pack
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=polybot-strategy-pack
+Nice=15
+CPUQuota=25%
+CPUWeight=20
+MemoryHigh=320M
+MemoryMax=384M
+IOSchedulingClass=idle
+IOWeight=10
+TasksMax=64
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=yes
+Restart=on-failure
+RestartPreventExitStatus=2 3
+TimeoutStopSec=10
+ExecStart=/usr/local/bin/pm-paper-pack serve /etc/polybot-paper/strategy-pack.json /var/lib/polybot-strategy-pack
+
+[Install]
+WantedBy=multi-user.target

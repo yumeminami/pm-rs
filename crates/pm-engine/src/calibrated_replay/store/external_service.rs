@@ -317,7 +317,10 @@ fn record_settlement(
 
 fn settle_one(owner: &mut Owner, cursor: &mut Option<u64>) -> Result<()> {
     if let Some(market) = next_settlement(owner, cursor, feeds::now_ms()?) {
-        if let Ok(Some(result)) = feeds::resolution(&resolution_market(&market)?) {
+        if let Ok(Some(result)) = feeds::resolution(
+            &resolution_market(&market)?,
+            std::env::var_os("OKX_PUBLIC_PROXY").as_deref(),
+        ) {
             let at = result.observed_at_ms;
             record_settlement(owner, market, result, at)?;
         }
@@ -553,13 +556,16 @@ pub(super) fn serve(dir: &Path, settings: Settings) -> Result<String> {
         owner.stop.check()?;
         settle_one(&mut owner, &mut settlement_cursor)?;
         let snapshot = match settings.venue {
-            Venue::Okx => feeds::okx(),
+            Venue::Okx => feeds::okx(std::env::var_os("OKX_PUBLIC_PROXY").as_deref()),
             Venue::Hyperliquid => feeds::hyperliquid(),
         };
         let mut status = "observing";
         let mut detail = "market_unavailable";
         if let Ok(Some(snap)) = snapshot {
-            let trades = feeds::recent_trades(&snap.market);
+            let trades = feeds::recent_trades(
+                &snap.market,
+                std::env::var_os("OKX_PUBLIC_PROXY").as_deref(),
+            );
             let at = feeds::now_ms()?;
             if let (Ok(trades), Ok(market)) = (
                 trades,

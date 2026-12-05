@@ -5,6 +5,8 @@
 mod binance;
 mod book;
 mod book_parse;
+pub mod book_snapshot;
+pub mod gamma;
 mod http;
 mod lifecycle;
 #[cfg(unix)]
@@ -13,9 +15,13 @@ mod market;
 pub mod outcome_venues;
 mod paper_resolution;
 mod parse;
+#[cfg(feature = "market-stream")]
+pub mod public_probe;
 mod reader;
 mod reference;
 mod reference_source;
+#[cfg(feature = "market-stream")]
+pub mod spot_stream;
 mod stream_config;
 pub use reference_source::ReferenceConfig;
 pub use stream_config::StreamConfig;

@@ -145,7 +145,9 @@ impl MarketData {
             .start_ns
             .ok_or(Error::Field("unsupported market family"))?;
         require(
-            start_ns.checked_add(300_000_000_000) == Some(self.end_ns)
+            window_duration(&self.slug)
+                .and_then(|duration| start_ns.checked_add(duration.checked_mul(1_000_000_000)?))
+                == Some(self.end_ns)
                 && self.labels.iter().any(|s| s == "Up")
                 && self.labels.iter().any(|s| s == "Down"),
             "unsupported market window",
@@ -170,17 +172,27 @@ impl MarketData {
     }
 }
 pub(crate) fn window_start(slug: &str) -> Option<u64> {
-    let value = slug
-        .strip_prefix("btc-updown-5m-")
-        .or_else(|| slug.strip_prefix("eth-updown-5m-"))?;
+    let (duration, value) = window_parts(slug)?;
     if value.is_empty() || value.starts_with('0') || !value.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let seconds = value.parse::<u64>().ok()?;
-    if !seconds.is_multiple_of(300) {
+    if !seconds.is_multiple_of(duration) {
         return None;
     }
     seconds.checked_mul(1_000_000_000)
+}
+fn window_parts(slug: &str) -> Option<(u64, &str)> {
+    let suffix = slug
+        .strip_prefix("btc-updown-")
+        .or_else(|| slug.strip_prefix("eth-updown-"))?;
+    suffix
+        .strip_prefix("5m-")
+        .map(|s| (300, s))
+        .or_else(|| suffix.strip_prefix("15m-").map(|s| (900, s)))
+}
+fn window_duration(slug: &str) -> Option<u64> {
+    window_parts(slug).map(|(duration, _)| duration)
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

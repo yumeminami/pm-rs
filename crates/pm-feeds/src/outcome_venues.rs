@@ -5,7 +5,10 @@ use crate::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::json;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::{
+    ffi::OsStr,
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
 
 #[cfg(feature = "market-stream")]
 mod okx_stream;
@@ -131,20 +134,27 @@ fn parse<T: DeserializeOwned>(reply: Reply) -> Result<T> {
     serde_json::from_slice(&reply.body).map_err(|_| Error::Field("outcomes JSON response"))
 }
 
-fn okx_proxy() -> Result<Option<crate::stream_proxy::Proxy>> {
-    match std::env::var("OKX_PUBLIC_PROXY") {
-        Ok(raw) => crate::stream_proxy::Proxy::parse(&raw).map(Some),
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(_) => Err(Error::Field("OKX public proxy encoding")),
-    }
+fn parse_okx_proxy(proxy: Option<&OsStr>) -> Result<Option<crate::stream_proxy::Proxy>> {
+    proxy
+        .map(|raw| {
+            let raw = raw
+                .to_str()
+                .ok_or(Error::Field("OKX public proxy encoding"))?;
+            crate::stream_proxy::Proxy::parse(raw)
+        })
+        .transpose()
 }
 
-fn okx_read(endpoint: &Endpoint, path: &str) -> Result<Reply> {
-    fetch_path_proxy(endpoint, path, okx_proxy()?.as_ref())
+fn okx_read(endpoint: &Endpoint, path: &str, proxy: Option<&OsStr>) -> Result<Reply> {
+    fetch_path_proxy(endpoint, path, parse_okx_proxy(proxy)?.as_ref())
 }
 
-fn read_okx<T: DeserializeOwned>(endpoint: &Endpoint, path: &str) -> Result<Vec<T>> {
-    let response: OkxReply<T> = parse(okx_read(endpoint, path)?)?;
+fn read_okx<T: DeserializeOwned>(
+    endpoint: &Endpoint,
+    path: &str,
+    proxy: Option<&OsStr>,
+) -> Result<Vec<T>> {
+    let response: OkxReply<T> = parse(okx_read(endpoint, path, proxy)?)?;
     require(response.code == "0", "OKX outcomes API status")?;
     Ok(response.data)
 }
@@ -275,22 +285,24 @@ fn okx_market(instruments: Vec<OkxInstrument>, now: u64) -> Result<Option<Market
     Ok(current)
 }
 
-pub fn discover_okx() -> Result<Option<Market>> {
+pub fn discover_okx(proxy: Option<&OsStr>) -> Result<Option<Market>> {
     let rows = read_okx(
         &Endpoint::okx()?,
         "/api/v5/public/instruments?instType=EVENTS&seriesId=BTC-UPDOWN-5MIN",
+        proxy,
     )?;
     okx_market(rows, now_ms()?)
 }
 
-pub fn okx() -> Result<Option<Snapshot>> {
-    let Some(market) = discover_okx()? else {
+pub fn okx(proxy: Option<&OsStr>) -> Result<Option<Snapshot>> {
+    let Some(market) = discover_okx(proxy)? else {
         return Ok(None);
     };
     let started = Instant::now();
     let book = read_okx::<OkxBook>(
         &Endpoint::okx()?,
         &format!("/api/v5/market/books?instId={}&sz=20", market.id),
+        proxy,
     )?
     .into_iter()
     .next()
@@ -492,11 +504,12 @@ fn okx_trade(market: &Market, row: OkxTrade) -> Result<Trade> {
     })
 }
 
-pub fn recent_trades(market: &Market) -> Result<Vec<Trade>> {
+pub fn recent_trades(market: &Market, okx_proxy: Option<&OsStr>) -> Result<Vec<Trade>> {
     let mut rows = match market.venue {
         Venue::Okx => read_okx::<OkxTrade>(
             &Endpoint::okx()?,
             &format!("/api/v5/market/trades?instId={}&limit=100", market.id),
+            okx_proxy,
         )?
         .into_iter()
         .map(|row| okx_trade(market, row))
@@ -586,7 +599,7 @@ fn hyper_resolution(market: &Market, body: &[u8]) -> Result<Option<i64>> {
     Ok(Some(yes))
 }
 
-pub fn resolution(market: &Market) -> Result<Option<Resolution>> {
+pub fn resolution(market: &Market, okx_proxy: Option<&OsStr>) -> Result<Option<Resolution>> {
     let expected = market.expires_at_ms;
     if now_ms()? < expected {
         return Ok(None);
@@ -599,6 +612,7 @@ pub fn resolution(market: &Market) -> Result<Option<Resolution>> {
                     "/api/v5/public/event-contract/markets?seriesId={BTC5_OKX}&instId={}",
                     market.id
                 ),
+                okx_proxy,
             )?;
             require(reply.status == 200, "OKX settlement HTTP status")?;
             let payload: OkxReply<OkxResolution> = serde_json::from_slice(&reply.body)

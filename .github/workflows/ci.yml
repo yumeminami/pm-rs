@@ -98,14 +98,23 @@ jobs:
         run: bash scripts/ci_auto.sh
   ci:
     runs-on: ubuntu-latest
-    # The serial debug/release/crash matrix includes full-history archive replay.
-    # Paired acceptance alone takes about 15 minutes on the local M4; leave room
-    # for the base, stream and other feature gates. Larger stress runs stay opt-in.
+    # Run 47499376658 measured about 4 min for setup and cargo-deny, 15 min
+    # for scripts/ci.sh, 6 min for market stream, and 5 min for paper execution.
+    # The pack took 2 min and now runs in paper-pack. Comparisons took 3 min
+    # before paired acceptance hit the 40-minute job timeout. Paired acceptance
+    # takes about 15 min on a local M4. The strategy-paired, paired-reference,
+    # and recorder-replay jobs give the later checks separate 40-minute budgets.
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+      - name: Free runner disk (preinstalled toolchains not used by this workflow)
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -121,18 +130,144 @@ jobs:
         run: command -v cargo-deny >/dev/null || cargo +stable install --locked cargo-deny --version 0.22.1
       - name: Install strace for mock durability tests
         run: sudo apt-get update && sudo apt-get install -y strace
-      - run: scripts/ci.sh
+      - name: Run scripts/ci.sh
+        run: |
+          trap 'df -h; free -m; du -sh target 2>/dev/null || true' EXIT
+          df -h; free -m; du -sh target 2>/dev/null || true
+          scripts/ci.sh
       - name: Experimental market stream (no live network)
-        run: bash scripts/ci_market_stream.sh
+        run: |
+          trap 'df -h; free -m; du -sh target 2>/dev/null || true' EXIT
+          df -h; free -m; du -sh target 2>/dev/null || true
+          bash scripts/ci_market_stream.sh
       - name: Experimental paper execution (no credentials)
-        run: bash scripts/ci_paper.sh
+        run: |
+          trap 'df -h; free -m; du -sh target 2>/dev/null || true' EXIT
+          df -h; free -m; du -sh target 2>/dev/null || true
+          bash scripts/ci_paper.sh
+
+  strategy-paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Free runner disk (preinstalled toolchains not used by this workflow)
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+          key: cargo-${{ runner.os }}-deny-0.22.1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-deny-0.22.1-
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Install strace for mock durability tests
+        run: sudo apt-get update && sudo apt-get install -y strace
       - name: Pinned strategy component comparisons (offline)
         run: bash scripts/ci_strategy.sh
       - name: Shared-account paired strategy (recorded inputs)
         run: bash scripts/ci_paired.sh
+
+  paired-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Free runner disk (preinstalled toolchains not used by this workflow)
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+          key: cargo-${{ runner.os }}-deny-0.22.1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-deny-0.22.1-
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Install strace for mock durability tests
+        run: sudo apt-get update && sudo apt-get install -y strace
       - name: Paired strategy with authenticated reference input (synthetic local peers)
         run: bash scripts/ci_paired_stream.sh
+
+  recorder-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Free runner disk (preinstalled toolchains not used by this workflow)
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+          key: cargo-${{ runner.os }}-deny-0.22.1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-deny-0.22.1-
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup show active-toolchain
       - name: Independent recorder (bounded loopback feeds and process failures)
         run: bash scripts/ci_recorder.sh
       - name: Capture to shared-account replay (synthetic local peers)
         run: bash scripts/ci_capture_replay.sh
+
+  paper-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Free runner disk (preinstalled toolchains not used by this workflow)
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/cargo-deny
+          key: cargo-${{ runner.os }}-deny-0.22.1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-deny-0.22.1-
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Prepare offline Cargo dependencies
+        run: cargo fetch --locked
+      - name: Strategy paper pack (no credentials)
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: 0
+          CARGO_PROFILE_DEV_DEBUG: 0
+          CARGO_BUILD_JOBS: 2
+          CARGO_INCREMENTAL: 0
+        run: |
+          trap 'df -h; free -m; du -sh target 2>/dev/null || true' EXIT
+          df -h; free -m; du -sh target 2>/dev/null || true
+          bash scripts/ci_paper_pack.sh

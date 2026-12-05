@@ -9,7 +9,7 @@ struct Header {
     event_type: String,
 }
 #[derive(Deserialize)]
-struct Level {
+pub(crate) struct Level {
     price: String,
     size: String,
 }
@@ -55,6 +55,7 @@ struct Trade {
     price: String,
     side: String,
     size: Option<String>,
+    fee_rate_bps: Option<Box<RawValue>>,
 }
 fn parse<T: DeserializeOwned>(raw: &RawValue) -> Result<T> {
     serde_json::from_str(raw.get()).map_err(|_| Error::Field("market stream JSON"))
@@ -69,7 +70,7 @@ fn size(value: &str) -> Result<i64> {
         .map(|v| v.micros())
         .map_err(|_| Error::Field("stream size"))
 }
-fn timestamp(value: &str) -> Result<u64> {
+pub(crate) fn timestamp(value: &str) -> Result<u64> {
     require(
         !value.is_empty() && value.len() <= 20 && value.bytes().all(|b| b.is_ascii_digit()),
         "stream timestamp",
@@ -103,7 +104,7 @@ fn selected(state: &BookTracker, market: &str, asset: &str) -> Result<bool> {
     require(id == state.binding.condition, "stream condition mismatch")?;
     Ok(true)
 }
-fn levels(values: Vec<Level>) -> Result<Vec<BookLevel>> {
+pub(crate) fn levels(values: Vec<Level>) -> Result<Vec<BookLevel>> {
     require(values.len() <= BOOK_SIDE_LIMIT, "stream depth bound")?;
     values
         .into_iter()
@@ -249,6 +250,12 @@ fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>)
                 let p = price(&v.price)?.pips();
                 if state.last_trade.is_none_or(|(old, _)| at >= old) {
                     state.last_trade = Some((at, p));
+                    state.trade_fees.push(
+                        v.fee_rate_bps
+                            .as_deref()
+                            .and_then(|raw| crate::parse::decimal(raw).ok())
+                            .and_then(|value| value.parse::<u32>().ok()),
+                    );
                     facts.push(MarketFact::Trade {
                         at,
                         side,

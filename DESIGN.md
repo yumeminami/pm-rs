@@ -28,7 +28,7 @@ enter the workspace in M0. Later packages appear with their implementation.
 | Pure core | pm-types | Fixed-point price, size, order keys and time | M0 |
 | Pure core | pm-config | Parse and validate directive/value text, reject unknown directives | Later |
 | Pure core | pm-clock | Compute clock-offset intervals from whole-second readings and round trips | Later |
-| Pure core | pm-strategy | Compute strategy output from explicit inputs | Later |
+| Pure core | pm-strategy | Compute strategy output from explicit inputs | Strategy pack |
 | Pure core | pm-oms | Apply order state transitions | Slice D (design) |
 | Pure core | pm-risk | Decide risk from explicit state | Slice D (design) |
 | Pure core | pm-ledger | Account for provisional and confirmed fills | Slice D (design) |
@@ -45,6 +45,7 @@ enter the workspace in M0. Later packages appear with their implementation.
 | Program | pm-ctl | Operator commands | Later |
 | Program | pm-kill | Independent emergency stop | Later |
 | Program | pm-recorder | Record market input | Later |
+| Program | pm-paper-pack | Run and journal isolated strategy paper accounts | Strategy pack |
 | Test | pm-mock-exchange | Localhost CLOB-shaped mock exchange; independent EIP-712 V2 hash; durable state file | M0 |
 | Test | pm-fakevenue | Reviewer's independent exchange model | Later |
 | Test | pm-sigcheck | Signature oracle using Python 1.0.2 vectors and the official SDK | Later |
@@ -1266,3 +1267,17 @@ text change. F86 comes from the final review, which supplements plan 8.5.
 - F81 hash-gate evidence is open, decided in M1b and M2 by Forge with reviewer
   tests. Provider selection and cost are open, decided at gate E by Operations
   and the user because the release depends on independent finalized reads.
+
+## 13. Strategy paper pack
+
+Sage wave 1 shares public venue trades and Polymarket observations across
+isolated paper accounts for the 5-minute and 15-minute horizons. Core
+calculates the composite, strike models, signals, midpoint-gated IOC
+execution, and book-confirmed M1 maker queues. Registration, fee checks and
+drawdown guards apply per account. Sensitivity accounts run independently
+against the same observations. Paired makers can realize a complete set
+through an accounting merge and keep unmatched inventory for resolution.
+
+The program owns card verification, feed ingestion, replay, persistence,
+and resource guards. An independent offline leaderboard determines
+statistical verdicts. [Strategy paper pack](docs/STRATEGY_PACK.md)

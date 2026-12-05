@@ -1,0 +1,6 @@
+# file:compile-time-VAR:reason or file:full-line-pattern:reason (Python regex)
+crates/pm-paper-pack/src/main.rs:    match command\(std::env::args_os\(\)\.skip\(1\)\.collect\(\)\) \{:Read CLI arguments only
+crates/pm-paper-pack/src/registry.rs:PM_PAPER_PACK_SHA:Build-time runtime identity for registration
+crates/pm-paper-pack/src/runner.rs:CARGO_PKG_VERSION:Cargo-provided version in journal session records
+crates/pm-paper-pack/src/live/tests.rs:CARGO_MANIFEST_DIR:Cargo-provided test fixture root
+crates/pm-paper-pack/tests/program.rs:CARGO_MANIFEST_DIR:Cargo-provided test fixture and script root

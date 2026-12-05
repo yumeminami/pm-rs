@@ -41,7 +41,7 @@ struct RawMarket {
     enable_order_book: bool,
     closed: bool,
 }
-fn decimal(value: &RawValue) -> Result<String> {
+pub(crate) fn decimal(value: &RawValue) -> Result<String> {
     let text = value.get();
     let text = if text.starts_with('"') {
         serde_json::from_str(text).map_err(|_| Error::Field("market decimal"))?
@@ -63,7 +63,7 @@ fn instrument(value: &str) -> Result<[u8; 32]> {
         .map(InstrumentId::bytes)
         .map_err(|_| Error::Field("market instrument"))
 }
-fn probability(value: &str) -> Result<u64> {
+pub(crate) fn probability(value: &str) -> Result<u64> {
     require(
         !value.is_empty() && value.len() <= 80,
         "market probability length",
