@@ -288,8 +288,20 @@ fn run_sequence(sequence: Vec<Observation>, mode: &str) {
     let mut config = Config::parse(include_bytes!("../../tests/fixtures/config.json")).unwrap();
     let state = std::env::temp_dir().join(format!("pm-live-{mode}-{}", std::process::id()));
     fs::create_dir(&state).unwrap();
-    config.cards_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/paper/cards");
+    let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/paper/cards");
+    config.cards_dir = state.join("registered");
     config.registry_path = state.join("registry");
+    let runtime = "0123456789abcdef0123456789abcdef01234567";
+    assert!(crate::registry::register(
+        &config,
+        &templates,
+        &config.registry_path,
+        runtime,
+        &config.cards_dir,
+        0,
+    )
+    .unwrap()
+    .is_empty());
     let result = runner::run(
         &config,
         "loopback",
@@ -300,7 +312,7 @@ fn run_sequence(sequence: Vec<Observation>, mode: &str) {
                 disk: |_| Ok(u64::MAX),
                 rss: || Ok(1),
             },
-            runtime: RUNTIME_SHA,
+            runtime,
             mode: "live",
         },
     );

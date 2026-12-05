@@ -264,19 +264,23 @@ fn torn_tail_is_ignored_and_next_segment_links_original_bytes() {
 }
 
 #[test]
-fn complete_invalid_line_refuses_recovery() {
+fn complete_invalid_heartbeat_line_refuses_recovery() {
     let temp = Temp::new();
     let c = registered(&temp);
     let root = temp.0.join("state");
-    assert_eq!(run(&c, &root, "", disk_ok).unwrap(), Exit::Clean);
-    let paths = segments(&root, "accounts/S002");
+    let input = "{\"kind\":\"Tick\",\"at_ms\":1000}\n";
+    assert_eq!(run(&c, &root, input, disk_ok).unwrap(), Exit::Clean);
+    let paths = segments(&root, "heartbeat");
     OpenOptions::new()
         .append(true)
         .open(&paths[0])
         .unwrap()
         .write_all(b"{}\n")
         .unwrap();
-    assert!(run(&c, &root, "", disk_ok).is_err());
+    let error = run(&c, &root, "", disk_ok).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains(&format!("{}:3:", paths[0].display())));
 }
 
 #[test]
@@ -413,10 +417,14 @@ fn registry_refuses_mutated_card_unknown_build_and_pre_registration_orders() {
             .replacen("\"seq\":1", "\"seq\":0", 1);
     fs::write(&c.registry_path, content).unwrap();
     assert!(Registry::read(&c.registry_path).is_err());
+    let error = run(&c, &temp.0.join("corrupt-registry"), EVENTS, disk_ok).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains(c.registry_path.to_str().unwrap()));
 }
 
 #[test]
-fn hourly_card_reverification_refuses_orders_for_only_the_changed_strategy() {
+fn hourly_card_reverification_quarantines_only_the_changed_strategy() {
     use pm_paper_pack::runner::{self, Options};
     let temp = Temp::new();
     let mut c = registered(&temp);
@@ -455,11 +463,12 @@ fn hourly_card_reverification_refuses_orders_for_only_the_changed_strategy() {
         Exit::Clean
     );
     let report = summary(&root);
-    let changed = strategy(&report, "S002");
-    assert_eq!(changed["label"], "REGISTRY_REFUSED");
-    assert_eq!(changed["trades"], 0);
-    assert_eq!(changed["shadows"][0]["label"], "REGISTRY_REFUSED");
-    assert!(changed["shadows"][0].get("verdict_ceiling").is_none());
+    assert_quarantine(&root, "S002", "registry_mismatch", &changed, None);
+    assert!(report["strategies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["id"] != "S002"));
     assert_eq!(strategy(&report, "S035")["gate_rejects"], 1);
     assert_eq!(strategy(&report, "S035")["label"], "CONTROL");
 }
@@ -532,8 +541,212 @@ fn replay_refuses_missing_card_params() {
         registry::canonical(&card),
     )
     .unwrap();
-    let error = run(&c, &temp.0.join("state"), EVENTS, disk_ok).unwrap_err();
+    let root = temp.0.join("state");
+    assert_eq!(run(&c, &root, EVENTS, disk_ok).unwrap().code(), 0);
+    assert_quarantine(
+        &root,
+        "S019",
+        "card_invalid",
+        &c.cards_dir.join("S019.card.json"),
+        None,
+    );
+}
+
+fn assert_quarantine(root: &Path, id: &str, reason: &str, path: &Path, line: Option<usize>) {
+    let report = summary(root);
+    let quarantined = report["quarantined"].as_array().unwrap();
+    assert_eq!(quarantined.len(), 1);
+    let row = &quarantined[0];
+    assert_eq!(row["id"], id);
+    assert_eq!(row["reason"], reason);
+    assert_eq!(row["path"], json!(path));
+    assert_eq!(row.get("line"), line.map(|line| json!(line)).as_ref());
+    assert!(!row["detail"].as_str().unwrap().is_empty());
+    assert!(report["strategies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["id"] != id));
+    let md = fs::read_to_string(root.join("summary.md")).unwrap();
+    assert!(md.contains("## Quarantined strategies"));
+    assert!(md.contains(&format!("**{id}**")));
+    let location = line.map_or_else(
+        || path.display().to_string(),
+        |line| format!("{}:{line}", path.display()),
+    );
+    assert!(md.contains(&location));
+    if id == "S035" {
+        assert_eq!(report["harness_valid"], false);
+        assert_eq!(report["harness_reasons"][id], json!(["quarantined"]));
+    }
+}
+
+type AccountFiles = Vec<(String, Vec<u8>)>;
+
+fn unaffected_accounts(root: &Path) -> Vec<(PathBuf, AccountFiles)> {
+    segments(root, "accounts")
+        .into_iter()
+        .filter(|dir| {
+            !dir.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("S035")
+        })
+        .map(|dir| {
+            let relative = dir.strip_prefix(root).unwrap().to_owned();
+            let files = segments(root, relative.to_str().unwrap())
+                .into_iter()
+                .map(|file| {
+                    (
+                        file.file_name().unwrap().to_str().unwrap().into(),
+                        fs::read(&file).unwrap(),
+                    )
+                })
+                .collect();
+            (relative, files)
+        })
+        .collect()
+}
+
+fn compare_unaffected(clean: &Path, affected: &Path) {
+    assert_eq!(unaffected_accounts(clean), unaffected_accounts(affected));
+    assert_eq!(unaffected_summary(clean), unaffected_summary(affected));
+    let normalized_heartbeats = |root: &Path| {
+        segments(root, "heartbeat")
+            .iter()
+            .map(|path| {
+                rows(path)
+                    .into_iter()
+                    .map(|mut row| {
+                        row.as_object_mut().unwrap().remove("prev_file_sha256");
+                        if let Some(coverage) = row["evidence"]["coverage"].as_object_mut() {
+                            coverage.remove("S035");
+                        }
+                        row
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        normalized_heartbeats(clean),
+        normalized_heartbeats(affected)
+    );
+}
+
+fn unaffected_summary(root: &Path) -> Value {
+    let mut report = summary(root);
+    let fields = report.as_object_mut().unwrap();
+    for key in ["quarantined", "harness_valid", "harness_reasons"] {
+        fields.remove(key);
+    }
+    report["strategies"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["id"] != "S035");
+    let segments = report["closed_segments"].as_array_mut().unwrap();
+    segments.retain(|row| !row["file"].as_str().unwrap().starts_with("accounts/S035"));
+    for row in segments {
+        if row["file"].as_str().unwrap().starts_with("heartbeat/") {
+            // The hash includes the quarantined control's coverage.
+            row.as_object_mut().unwrap().remove("sha256");
+        }
+    }
+    report
+}
+
+#[test]
+fn missing_control_card_quarantines_only_s035() {
+    let temp = Temp::new();
+    let c = registered(&temp);
+    let clean = temp.0.join("clean");
+    let affected = temp.0.join("affected");
+    assert_eq!(run(&c, &clean, EVENTS, disk_ok).unwrap().code(), 0);
+    let path = c.cards_dir.join("S035.card.json");
+    fs::remove_file(&path).unwrap();
+    assert_eq!(run(&c, &affected, EVENTS, disk_ok).unwrap().code(), 0);
+    assert_quarantine(&affected, "S035", "card_missing", &path, None);
+    assert!(!affected.join("accounts/S035").exists());
+    compare_unaffected(&clean, &affected);
+}
+
+#[test]
+fn unsupported_control_risk_quarantines_only_s035() {
+    let temp = Temp::new();
+    let c = registered(&temp);
+    let clean = temp.0.join("clean");
+    let affected = temp.0.join("affected");
+    assert_eq!(run(&c, &clean, EVENTS, disk_ok).unwrap().code(), 0);
+    let path = c.cards_dir.join("S035.card.json");
+    let mut card = registry::read_card(&c.cards_dir, "S035").unwrap();
+    card["dd_stop_pct"] = json!("99");
+    fs::write(&path, registry::canonical(&card)).unwrap();
+    assert_eq!(run(&c, &affected, EVENTS, disk_ok).unwrap().code(), 0);
+    assert_quarantine(&affected, "S035", "risk_invalid", &path, None);
+    assert!(!affected.join("accounts/S035").exists());
+    compare_unaffected(&clean, &affected);
+}
+
+#[test]
+fn mid_segment_corruption_quarantines_only_s035_on_resume() {
+    assert_corrupt_s035_resume("accounts/S035");
+}
+
+#[test]
+fn shadow_corruption_quarantines_all_s035_variants() {
+    assert_corrupt_s035_resume("accounts/S035@L500");
+}
+
+fn assert_corrupt_s035_resume(stream: &str) {
+    let temp = Temp::new();
+    let mut c = registered(&temp);
+    c.shadows.l500 = true;
+    let clean = temp.0.join("clean");
+    let affected = temp.0.join("affected");
+    for root in [&clean, &affected] {
+        assert_eq!(run(&c, root, EVENTS, disk_ok).unwrap().code(), 0);
+    }
+    let paths = segments(&affected, stream);
+    let path = paths.last().unwrap();
+    let mut bytes = fs::read(path).unwrap();
+    let header_len = bytes
+        .iter()
+        .position(|b| *b == b'\n')
+        .unwrap()
+        .saturating_add(1);
+    let offset = header_len.midpoint(bytes.len());
+    assert_ne!(bytes[offset], b'\n');
+    let line = bytes[..offset]
+        .iter()
+        .filter(|b| **b == b'\n')
+        .count()
+        .saturating_add(1);
+    bytes[offset] = 0xff;
+    fs::write(path, &bytes).unwrap();
+    let primary = segments(&affected, "accounts/S035");
+    let shadow = segments(&affected, "accounts/S035@L500");
+    let next_tick = "{\"kind\":\"Tick\",\"at_ms\":4102450000000}\n";
+    for root in [&clean, &affected] {
+        assert_eq!(run(&c, root, next_tick, disk_ok).unwrap().code(), 0);
+    }
+    assert_quarantine(&affected, "S035", "journal_corrupt", path, Some(line));
+    assert_eq!(segments(&affected, "accounts/S035"), primary);
+    assert_eq!(segments(&affected, "accounts/S035@L500"), shadow);
+    assert_eq!(fs::read(path).unwrap(), bytes);
+    compare_unaffected(&clean, &affected);
+}
+
+#[test]
+fn invalid_account_header_refuses_recovery() {
+    let temp = Temp::new();
+    let c = registered(&temp);
+    let root = temp.0.join("state");
+    assert_eq!(run(&c, &root, "", disk_ok).unwrap(), Exit::Clean);
+    let path = &segments(&root, "accounts/S035")[0];
+    fs::write(path, b"{}\n").unwrap();
+    let error = run(&c, &root, "", disk_ok).unwrap_err();
     assert!(error
         .to_string()
-        .contains("invalid or incomplete card S019"));
+        .contains(&format!("{}:1:", path.display())));
 }

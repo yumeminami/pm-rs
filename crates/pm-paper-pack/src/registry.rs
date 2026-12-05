@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Write},
-    path::Path,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -250,8 +250,9 @@ pub struct Registry {
 
 impl Registry {
     pub fn read(path: &Path) -> io::Result<Self> {
-        let file = File::open(path)?;
-        Self::fold(BufReader::new(file))
+        File::open(path)
+            .and_then(|file| Self::fold(BufReader::new(file)))
+            .map_err(|error| at_path(path, error))
     }
 
     fn fold(mut reader: impl BufRead) -> io::Result<Self> {
@@ -284,6 +285,15 @@ impl Registry {
 
     pub fn verify(&self, id: &str, card: &Value, runtime: &str) -> Option<Registration> {
         validate_card(id, card).ok()?;
+        self.verify_validated(id, card, runtime)
+    }
+
+    pub(crate) fn verify_validated(
+        &self,
+        id: &str,
+        card: &Value,
+        runtime: &str,
+    ) -> Option<Registration> {
         let line = self.entries.get(id)?;
         let card_hash = hash(&canonical(card));
         if runtime == "unknown"
@@ -305,14 +315,36 @@ fn digest(value: &str, lengths: &[usize]) -> bool {
     lengths.contains(&value.len()) && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-pub fn read_card(dir: &Path, id: &str) -> io::Result<Value> {
-    let file = File::open(dir.join(format!("{id}.card.json")))?;
+pub(crate) fn at_path(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
+pub(crate) fn card_path(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}.card.json"))
+}
+
+pub(crate) fn load_card(path: &Path) -> io::Result<Value> {
+    let file = File::open(path)?;
     if file.metadata()?.len() > 1_048_576 {
         return Err(invalid("card exceeds size limit"));
     }
-    let card = serde_json::from_reader(BufReader::new(file))?;
-    validate_card(id, &card)?;
-    Ok(card)
+    Ok(serde_json::from_reader(BufReader::new(file))?)
+}
+
+pub(crate) fn validate_shape(id: &str, card: &Value) -> io::Result<bool> {
+    let control = validate_identity(id, card)?;
+    validate_fees(card)?;
+    Ok(control)
+}
+
+pub fn read_card(dir: &Path, id: &str) -> io::Result<Value> {
+    let path = card_path(dir, id);
+    load_card(&path)
+        .and_then(|card| {
+            validate_card(id, &card)?;
+            Ok(card)
+        })
+        .map_err(|error| at_path(&path, error))
 }
 
 pub(crate) fn build(id: &str, card: &Value) -> io::Result<Box<dyn Strategy>> {
@@ -347,7 +379,8 @@ pub fn register(
         .append(true)
         .open(registry_path)?;
     file.try_lock().map_err(io::Error::other)?;
-    let mut registry = Registry::fold(BufReader::new(&file))?;
+    let mut registry =
+        Registry::fold(BufReader::new(&file)).map_err(|error| at_path(registry_path, error))?;
     let mut entries: Vec<_> = config.strategies.iter().collect();
     entries.sort_by_key(|entry| &entry.id);
     for entry in entries {
@@ -362,11 +395,16 @@ pub fn register(
             ));
             continue;
         }
-        let mut card = read_card(dir, id)?;
-        if let Err(error) = build(id, &card) {
-            refused.push(format!("{id}: {error}"));
-            continue;
-        }
+        let mut card = match read_card(dir, id).and_then(|card| {
+            build(id, &card).map_err(|error| at_path(&card_path(dir, id), error))?;
+            Ok(card)
+        }) {
+            Ok(card) => card,
+            Err(error) => {
+                refused.push(format!("{id}: {error}"));
+                continue;
+            }
+        };
         card.as_object_mut()
             .ok_or_else(|| invalid("expected card object"))?
             .insert("runtime_sha".into(), json!(runtime));

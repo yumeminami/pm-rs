@@ -1,12 +1,12 @@
 //! Own the single apply/journal/publish loop. Use receipt time for cadence and
-//! stop the whole pack on unsafe resources or journal failures. Rejected:
+//! quarantine strategy-local failures and stop on shared failures. Rejected:
 //! separate replay and serve accounting paths.
 use crate::{
     cards,
     config::Config,
     guard::{Guard, Probes},
     invalid,
-    journal::{Body, Error as JournalError, Fact, HeartbeatKind, Journal, SessionKind},
+    journal::{Body, Corruption, Error as JournalError, Fact, HeartbeatKind, Journal, SessionKind},
     registry::{self, Registry},
     summary::{self, stream, Evidence, Process},
 };
@@ -17,7 +17,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, File},
     io,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,45 +73,113 @@ impl Observation {
     }
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct Quarantine {
+    pub id: &'static str,
+    pub reason: &'static str,
+    pub path: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
+    pub detail: String,
+}
+
+impl Quarantine {
+    pub(crate) fn location(&self) -> String {
+        self.line.map_or_else(
+            || self.path.display().to_string(),
+            |line| format!("{}:{line}", self.path.display()),
+        )
+    }
+}
+
 struct Cards<'a> {
     config: &'a Config,
-    installed: BTreeMap<StrategyId, String>,
-    active: BTreeMap<StrategyId, Option<Registration>>,
+    active: BTreeMap<StrategyId, Registration>,
+    quarantined: BTreeMap<StrategyId, Quarantine>,
     runtime: &'static str,
 }
 
 impl<'a> Cards<'a> {
-    fn pack(config: &'a Config, runtime: &'static str) -> io::Result<(Self, Pack)> {
-        let mut installed = BTreeMap::new();
-        let mut entries = Vec::new();
-        for entry in config.strategies.iter().filter(|entry| entry.enabled) {
-            let card = registry::read_card(&config.cards_dir, &entry.id)?;
-            let strategy = registry::build(&entry.id, &card)?;
-            let id = strategy.id();
-            installed.insert(id, registry::card_hash(&card));
-            let risk = Some(cards::risk(&card)?);
-            let mut account = Account::new(id, config.b0_micros, config.latency_ms, risk)
-                .ok_or_else(|| invalid("invalid account configuration"))?;
-            account.runtime_sha = Some(runtime);
-            for (asset, rate_ppm) in [
-                (Asset::Btc, config.fee_rate_ppm.btc),
-                (Asset::Eth, config.fee_rate_ppm.eth),
-            ] {
-                for horizon in [300, 900] {
-                    account.expect_fee(
-                        asset,
-                        horizon,
-                        FeeSchedule {
-                            rate_ppm,
-                            exponent: 1,
-                            taker_only: true,
-                        },
-                    );
-                }
-            }
-            entries.push((move || registry::build(id.0, &card).ok(), account));
+    fn new(config: &'a Config, runtime: &'static str) -> Self {
+        Self {
+            config,
+            active: BTreeMap::new(),
+            quarantined: BTreeMap::new(),
+            runtime,
         }
-        let s = &config.shadows;
+    }
+
+    fn quarantine(&mut self, id: StrategyId, reason: &'static str, failure: Corruption) {
+        self.active.remove(&id);
+        self.quarantined.entry(id).or_insert_with(|| {
+            let row = Quarantine {
+                id: id.0,
+                reason,
+                path: failure.path,
+                line: failure.line,
+                detail: failure.error.to_string(),
+            };
+            eprintln!(
+                "quarantined {} {} at {}: {}",
+                id.0,
+                reason,
+                row.location(),
+                row.detail
+            );
+            row
+        });
+    }
+
+    fn verified_card(
+        &self,
+        id: StrategyId,
+        registry: &Registry,
+    ) -> Result<(serde_json::Value, Registration), (&'static str, io::Error)> {
+        let path = registry::card_path(&self.config.cards_dir, id.0);
+        let card = registry::load_card(&path).map_err(|error| {
+            let reason = if error.kind() == io::ErrorKind::NotFound {
+                "card_missing"
+            } else {
+                "card_invalid"
+            };
+            (reason, error)
+        })?;
+        let control = registry::validate_shape(id.0, &card).map_err(|e| ("card_invalid", e))?;
+        cards::validate_risk(id.0, &card, control).map_err(|e| ("risk_invalid", e))?;
+        let registration = registry
+            .verify_validated(id.0, &card, self.runtime)
+            .ok_or_else(|| {
+                (
+                    "registry_mismatch",
+                    invalid("card hash or runtime does not match its registry entry"),
+                )
+            })?;
+        Ok((card, registration))
+    }
+
+    fn pack(&mut self) -> io::Result<Pack> {
+        let registry = Registry::read(&self.config.registry_path)?;
+        let mut entries = Vec::new();
+        for &name in strategies::IDS {
+            let id = StrategyId(name);
+            if self.quarantined.contains_key(&id)
+                || !self
+                    .config
+                    .strategies
+                    .iter()
+                    .any(|entry| entry.enabled && entry.id == name)
+            {
+                continue;
+            }
+            match self.entry(id, &registry) {
+                Ok((card, account, registration)) => {
+                    self.active.insert(id, registration);
+                    entries.push((move || registry::build(id.0, &card).ok(), account));
+                }
+                Err((reason, error)) => self.quarantine_card(id, reason, error),
+            }
+        }
+        let s = &self.config.shadows;
         let flags = ShadowFlags {
             l500: s.l500,
             l2000: s.l2000,
@@ -120,55 +188,84 @@ impl<'a> Cards<'a> {
             maker_queue150: s.maker_queue150,
             maker_l2000: s.maker_l2000,
         };
-        let pack = Pack::try_with_shadows(entries, flags, 128)
-            .ok_or_else(|| invalid("invalid account roster"))?;
-        Ok((
-            Self {
-                config,
-                installed,
-                active: BTreeMap::new(),
-                runtime,
-            },
-            pack,
-        ))
+        Pack::try_with_shadows(entries, flags, 128).ok_or_else(|| invalid("invalid account roster"))
     }
 
-    fn refresh(
-        &mut self,
-        pack: &mut Pack,
-        at: u64,
-        journal: &mut Journal,
-    ) -> Result<(), JournalError> {
-        let registry = Registry::read(&self.config.registry_path).ok();
-        for &id in self.installed.keys() {
-            let registration = registry.as_ref().and_then(|registry| {
-                let card = registry::read_card(&self.config.cards_dir, id.0).ok()?;
-                let registration = registry.verify(id.0, &card, self.runtime)?;
-                (self.installed.get(&id)? == &registry::hex(&registration.card_hash))
-                    .then_some(registration)
-            });
-            self.active.insert(id, registration);
-        }
-        for (_, account) in pack.accounts() {
-            let id = account.id();
-            if self
-                .active
-                .get(&id)
-                .copied()
-                .flatten()
-                .is_none_or(|r| r.registered_at_ms > at)
-            {
-                journal.write(
-                    &stream(id.0, account.variant),
-                    at,
-                    Body::Record {
-                        id: id.0.into(),
-                        variant: account.variant.into(),
-                        window: None,
-                        kind: pm_strategy::account::RecordKind::RegistryRefuse.into(),
-                        decision_hash: None,
+    fn entry(
+        &self,
+        id: StrategyId,
+        registry: &Registry,
+    ) -> Result<(serde_json::Value, Account, Registration), (&'static str, io::Error)> {
+        let (card, registration) = self.verified_card(id, registry)?;
+        registry::build(id.0, &card).map_err(|e| ("card_invalid", e))?;
+        let risk = cards::risk(&card).map_err(|e| ("risk_invalid", e))?;
+        let mut account = Account::new(
+            id,
+            self.config.b0_micros,
+            self.config.latency_ms,
+            Some(risk),
+        )
+        .ok_or_else(|| ("risk_invalid", invalid("invalid account configuration")))?;
+        account.runtime_sha = Some(self.runtime);
+        for (asset, rate_ppm) in [
+            (Asset::Btc, self.config.fee_rate_ppm.btc),
+            (Asset::Eth, self.config.fee_rate_ppm.eth),
+        ] {
+            for horizon in [300, 900] {
+                account.expect_fee(
+                    asset,
+                    horizon,
+                    FeeSchedule {
+                        rate_ppm,
+                        exponent: 1,
+                        taker_only: true,
                     },
-                )?;
+                );
+            }
+        }
+        Ok((card, account, registration))
+    }
+
+    fn quarantine_card(&mut self, id: StrategyId, reason: &'static str, error: io::Error) {
+        self.quarantine(
+            id,
+            reason,
+            Corruption::new(
+                &registry::card_path(&self.config.cards_dir, id.0),
+                None,
+                error,
+            ),
+        );
+    }
+
+    fn refresh(&mut self, pack: &mut Pack, at: u64) -> io::Result<()> {
+        let registry = Registry::read(&self.config.registry_path)?;
+        let active: Vec<_> = self
+            .active
+            .iter()
+            .map(|(&id, &registration)| (id, registration))
+            .collect();
+        for (id, prior) in active {
+            let result = self
+                .verified_card(id, &registry)
+                .and_then(|(_, registration)| {
+                    if prior.card_hash == registration.card_hash {
+                        Ok(registration)
+                    } else {
+                        Err((
+                            "registry_mismatch",
+                            invalid("registered card changed during this run"),
+                        ))
+                    }
+                });
+            match result {
+                Ok(registration) => {
+                    self.active.insert(id, registration);
+                }
+                Err((reason, error)) => {
+                    self.quarantine_card(id, reason, error);
+                    pack.remove_strategy(id);
+                }
             }
         }
         self.activate(pack, at);
@@ -177,7 +274,7 @@ impl<'a> Cards<'a> {
 
     fn activate(&self, pack: &mut Pack, at: u64) {
         for (&id, &registration) in &self.active {
-            pack.set_registration(id, registration.filter(|r| r.registered_at_ms <= at));
+            pack.set_registration(id, Some(registration).filter(|r| r.registered_at_ms <= at));
         }
     }
 }
@@ -229,7 +326,8 @@ pub(crate) fn run_with_start<T: Into<Observation>>(
     fs::create_dir_all(state)?;
     let lock = File::open(state)?;
     lock.try_lock().map_err(io::Error::other)?;
-    let (cards, pack) = Cards::pack(config, options.runtime)?;
+    let mut cards = Cards::new(config, options.runtime);
+    let pack = cards.pack()?;
     let b = &config.budgets;
     let mut run = Run {
         cards,
@@ -301,31 +399,58 @@ impl Run<'_> {
             .map(|a| (stream(a.id().0, a.variant), a))
             .collect();
         let mut accounts = accounts;
-        self.journal.recover(|key, fact| {
-            if let Body::Record { id, variant, .. } = &fact.body {
-                if !strategies::IDS.contains(&id.as_str()) || stream(id, (*variant).into()) != key {
-                    return Err(invalid("record in wrong journal stream"));
-                }
-                if let Some(account) = accounts.get_mut(key) {
-                    let record = fact
-                        .record(account.id())?
-                        .ok_or_else(|| invalid("record missing"))?;
-                    account
-                        .recover(&record)
-                        .map_err(|_| invalid("cannot fold journal record"))?;
-                }
-                self.evidence.fact(key, &fact);
-            } else {
-                match fact.body {
-                    Body::Heartbeat { evidence, .. } if key == "heartbeat" => {
-                        self.evidence.recover_heartbeat(evidence)?;
+        let mut failures = Vec::new();
+        self.journal.recover(
+            |key, fact| {
+                if let Body::Record { id, variant, .. } = &fact.body {
+                    let id = strategies::IDS
+                        .iter()
+                        .copied()
+                        .find(|known| known == id)
+                        .ok_or_else(|| invalid("unknown journal strategy"))?;
+                    if stream(id, (*variant).into()) != key {
+                        return Err(invalid("record in wrong journal stream"));
                     }
-                    Body::Session { .. } if key != "heartbeat" => {}
-                    _ => return Err(invalid("record in wrong journal stream")),
+                    let record = fact
+                        .record(StrategyId(id))?
+                        .ok_or_else(|| invalid("record missing"))?;
+                    if let Some(account) = accounts.get_mut(key) {
+                        account
+                            .recover(&record)
+                            .map_err(|_| invalid("cannot fold journal record"))?;
+                        self.evidence.fact(key, &fact);
+                    }
+                } else {
+                    match fact.body {
+                        Body::Heartbeat { evidence, .. } if key == "heartbeat" => {
+                            self.evidence.recover_heartbeat(evidence)?;
+                        }
+                        Body::Session { .. } if key != "heartbeat" => {}
+                        _ => return Err(invalid("record in wrong journal stream")),
+                    }
                 }
+                Ok(())
+            },
+            |id, error| failures.push((id, error)),
+        )?;
+        for (id, error) in failures {
+            if self.configured(id) {
+                self.cards.quarantine(id, "journal_corrupt", error);
+                self.pack.remove_strategy(id);
             }
-            Ok(())
-        })
+        }
+        for &id in self.cards.quarantined.keys() {
+            self.evidence.discard_strategy(id);
+        }
+        Ok(())
+    }
+
+    fn configured(&self, id: StrategyId) -> bool {
+        self.cards
+            .config
+            .strategies
+            .iter()
+            .any(|entry| entry.enabled && entry.id == id.0)
     }
 
     fn start(&mut self, digest: &str) -> Result<(), JournalError> {
@@ -362,7 +487,28 @@ impl Run<'_> {
                 self.write_record(record)?;
             }
         }
-        self.cards.refresh(&mut self.pack, at, &mut self.journal)?;
+        self.cards.activate(&mut self.pack, at);
+        for (_, account) in self.pack.accounts() {
+            let id = account.id();
+            if self
+                .cards
+                .active
+                .get(&id)
+                .is_some_and(|registration| registration.registered_at_ms > at)
+            {
+                self.journal.write(
+                    &stream(id.0, account.variant),
+                    at,
+                    Body::Record {
+                        id: id.0.into(),
+                        variant: account.variant.into(),
+                        window: None,
+                        kind: pm_strategy::account::RecordKind::RegistryRefuse.into(),
+                        decision_hash: None,
+                    },
+                )?;
+            }
+        }
         self.journal.sync()?;
         Ok(())
     }
@@ -402,7 +548,10 @@ impl Run<'_> {
         let at = event.at_ms();
         let hour = at / 3_600_000;
         if hour != self.verify_hour {
-            self.cards.refresh(&mut self.pack, at, &mut self.journal)?;
+            self.cards.refresh(&mut self.pack, at)?;
+            for &id in self.cards.quarantined.keys() {
+                self.evidence.discard_strategy(id);
+            }
             self.verify_hour = hour;
         }
         self.cards.activate(&mut self.pack, at);
@@ -451,6 +600,7 @@ impl Run<'_> {
             &self.process,
             &self.guard,
             self.journal.closed().collect(),
+            &self.cards.quarantined,
         )
     }
 
@@ -458,8 +608,7 @@ impl Run<'_> {
         match error {
             JournalError::Cap => {
                 self.journal.close()?;
-                let (_, fresh) = Cards::pack(self.cards.config, self.options.runtime)?;
-                self.pack = fresh;
+                self.pack = self.cards.pack()?;
                 self.evidence.clear_samples();
                 let b = &self.cards.config.budgets;
                 self.journal = Journal::new(self.state, b.journal_cap_bytes, b.segment_bytes);

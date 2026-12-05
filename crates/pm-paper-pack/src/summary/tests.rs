@@ -98,6 +98,7 @@ fn report(test: &str, evidence: &Evidence) -> (Value, String) {
         &state,
         &Guard::default(),
         Vec::new(),
+        &BTreeMap::new(),
     )
     .unwrap();
     let json = serde_json::from_slice(&fs::read(path.join("summary.json")).unwrap()).unwrap();

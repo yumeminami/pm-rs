@@ -9,11 +9,12 @@ use crate::{
     guard::Guard,
     journal::{Body, Closed, Fact},
     registry::hex,
-    runner::GapCause,
+    runner::{GapCause, Quarantine},
     wire::record::RecordKind,
 };
 use pm_strategy::{
-    Account, AccountVariant, Asset, Event, Gap, Market, OutcomeId, Pack, Strategy, Style, WindowId,
+    Account, AccountVariant, Asset, Event, Gap, Market, OutcomeId, Pack, Strategy, StrategyId,
+    Style, WindowId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -197,6 +198,24 @@ impl Evidence {
         self.coverage.clear();
         self.seen = 0;
         self.gaps.clear();
+    }
+
+    pub(crate) fn discard_strategy(&mut self, id: StrategyId) {
+        let primary = stream(id.0, AccountVariant::Primary);
+        self.samples.retain(|key, _| {
+            key != &primary
+                && !key
+                    .strip_prefix(&primary)
+                    .is_some_and(|suffix| suffix.starts_with('@'))
+        });
+        self.control_mismatches.remove(id.0);
+        if id.0 == "S035" {
+            self.negative_control_decisions = 0;
+        }
+        self.coverage.remove(id.0);
+        for window in self.windows.values_mut() {
+            window.healthy.remove(id.0);
+        }
     }
 
     pub(crate) fn observe_live(
@@ -688,8 +707,17 @@ pub(crate) fn publish(
     state: &Process,
     guard: &Guard,
     files: Vec<&Closed>,
+    quarantined: &BTreeMap<StrategyId, Quarantine>,
 ) -> io::Result<()> {
-    let reasons = harness_reasons(pack, evidence);
+    let mut reasons = harness_reasons(pack, evidence);
+    for row in quarantined.values() {
+        if pm_strategy::strategies::by_id(row.id).is_some_and(|strategy| strategy.spec().control) {
+            reasons
+                .entry(row.id.into())
+                .or_default()
+                .insert("quarantined");
+        }
+    }
     let harness_valid = reasons.is_empty();
     let mut rows = Vec::new();
     let mut shadows: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -721,35 +749,7 @@ pub(crate) fn publish(
         }
     }
     rows.sort_by_key(|(net, id, _)| (std::cmp::Reverse(*net), *id));
-    let mut markdown = format!(
-        "# Strategy paper pack\n\nUpdated {}\n\n",
-        shanghai(state.at_ms)
-    );
-    if !harness_valid {
-        markdown.insert_str(
-            0,
-            "> **HARNESS INVALID — CONTROL MISMATCH. Candidate results are NOT_EVALUABLE.**\n\n",
-        );
-    }
-    if let Some(reason) = state.stop_reason {
-        let _ = writeln!(markdown, "Stop reason `{reason}`\n");
-    }
-    markdown.push_str("| Strategy | Label | Counted | Net P&L (USDC micros) | Ceiling |\n|---|---|---:|---:|---|\n");
-    for (net, id, row) in &mut rows {
-        let label = row.get("label").and_then(Value::as_str).unwrap_or_default();
-        let ceiling = row
-            .get("verdict_ceiling")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let count = row.get("n").and_then(Value::as_u64).unwrap_or_default();
-        let _ = writeln!(markdown, "| {id} | {label} | {count} | {net} | {ceiling} |");
-        if let Some(object) = row.as_object_mut() {
-            object.insert(
-                "shadows".into(),
-                json!(shadows.remove(id).unwrap_or_default()),
-            );
-        }
-    }
+    let markdown = render_markdown(state, harness_valid, &mut rows, &mut shadows, quarantined);
     let replay = state.mode == "replay";
     let report = json!({
         "harness_valid":harness_valid,
@@ -772,11 +772,68 @@ pub(crate) fn publish(
         }),
         "strategies":rows.into_iter().map(|(_,_,row)|row).collect::<Vec<_>>(),
         "closed_segments":files,
+        "quarantined":quarantined.values().collect::<Vec<_>>(),
     });
     let mut bytes = serde_json::to_vec_pretty(&report)?;
     bytes.push(b'\n');
     atomic_write(&dir.join("summary.json"), &bytes)?;
     atomic_write(&dir.join("summary.md"), markdown.as_bytes())
+}
+
+fn render_markdown(
+    state: &Process,
+    harness_valid: bool,
+    rows: &mut [(i64, &'static str, Value)],
+    shadows: &mut BTreeMap<&'static str, Vec<Value>>,
+    quarantined: &BTreeMap<StrategyId, Quarantine>,
+) -> String {
+    let mut markdown = format!(
+        "# Strategy paper pack\n\nUpdated {}\n\n",
+        shanghai(state.at_ms)
+    );
+    if !harness_valid {
+        markdown.insert_str(
+            0,
+            "> **HARNESS INVALID — CONTROL MISMATCH. Candidate results are NOT_EVALUABLE.**\n\n",
+        );
+    }
+    if let Some(reason) = state.stop_reason {
+        let _ = writeln!(markdown, "Stop reason `{reason}`\n");
+    }
+    markdown.push_str("| Strategy | Label | Counted | Net P&L (USDC micros) | Ceiling |\n|---|---|---:|---:|---|\n");
+    for (net, id, row) in rows {
+        let label = row.get("label").and_then(Value::as_str).unwrap_or_default();
+        let ceiling = row
+            .get("verdict_ceiling")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let count = row.get("n").and_then(Value::as_u64).unwrap_or_default();
+        let _ = writeln!(markdown, "| {id} | {label} | {count} | {net} | {ceiling} |");
+        if let Some(object) = row.as_object_mut() {
+            object.insert(
+                "shadows".into(),
+                json!(shadows.remove(id).unwrap_or_default()),
+            );
+        }
+    }
+    append_quarantines(&mut markdown, quarantined);
+    markdown
+}
+
+fn append_quarantines(markdown: &mut String, quarantined: &BTreeMap<StrategyId, Quarantine>) {
+    if !quarantined.is_empty() {
+        markdown.push_str("\n## Quarantined strategies\n\n");
+        for row in quarantined.values() {
+            let _ = writeln!(
+                markdown,
+                "- **{}** `{}` at `{}` — {}",
+                row.id,
+                row.reason,
+                row.location(),
+                row.detail
+            );
+        }
+    }
 }
 
 fn harness_reasons(pack: &Pack, evidence: &Evidence) -> BTreeMap<String, BTreeSet<&'static str>> {

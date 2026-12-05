@@ -148,6 +148,39 @@ struct Stream {
     active: Option<Active>,
 }
 
+pub(crate) struct Corruption {
+    pub path: PathBuf,
+    pub line: Option<u64>,
+    pub error: io::Error,
+    header: bool,
+}
+
+impl Corruption {
+    pub(crate) fn new(path: &Path, line: Option<u64>, error: io::Error) -> Self {
+        Self {
+            path: path.into(),
+            line,
+            error,
+            header: false,
+        }
+    }
+
+    fn header(path: &Path, error: io::Error) -> Self {
+        Self {
+            header: true,
+            ..Self::new(path, Some(1), error)
+        }
+    }
+
+    fn into_io(self) -> io::Error {
+        let location = self.line.map_or_else(
+            || self.path.display().to_string(),
+            |line| format!("{}:{line}", self.path.display()),
+        );
+        io::Error::new(self.error.kind(), format!("{location}: {}", self.error))
+    }
+}
+
 pub struct Journal {
     root: PathBuf,
     streams: BTreeMap<String, Stream>,
@@ -176,71 +209,123 @@ impl Journal {
     pub(crate) fn recover(
         &mut self,
         mut fold: impl FnMut(&str, Fact) -> io::Result<()>,
+        mut quarantine: impl FnMut(StrategyId, Corruption),
     ) -> io::Result<()> {
         let accounts = self.root.join("accounts");
-        if accounts.exists() {
-            for entry in fs::read_dir(accounts)? {
-                let entry = entry?;
-                if !entry.file_type()?.is_dir() {
-                    return Err(invalid("unexpected account journal path"));
+        let entries = match fs::read_dir(&accounts) {
+            Ok(entries) => Some(entries),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(Corruption::new(&accounts, None, error).into_io()),
+        };
+        let mut entries = entries
+            .into_iter()
+            .flatten()
+            .collect::<io::Result<Vec<_>>>()
+            .map_err(|error| Corruption::new(&accounts, None, error).into_io())?;
+        entries.sort_by_key(fs::DirEntry::file_name);
+        for entry in entries {
+            let name = entry.file_name();
+            let name = name.to_str().unwrap_or_default();
+            let (id, suffix) = name.split_once('@').unwrap_or((name, ""));
+            let id = pm_strategy::strategies::IDS
+                .iter()
+                .copied()
+                .find(|known| *known == id);
+            if let Some(id) = id.filter(|_| {
+                !name.contains('@')
+                    || matches!(suffix, "L500" | "L2000" | "D50" | "S1" | "S2" | "S3")
+            }) {
+                let key = format!("accounts/{name}");
+                let result = match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => self.recover_stream(&key, &mut fold),
+                    Ok(_) => Err(Corruption::new(
+                        &entry.path(),
+                        None,
+                        invalid("expected an account journal directory"),
+                    )),
+                    Err(error) => Err(Corruption::new(&entry.path(), None, error)),
+                };
+                if let Err(error) = result {
+                    if error.header {
+                        return Err(error.into_io());
+                    }
+                    quarantine(StrategyId(id), error);
                 }
-                let key = entry
-                    .file_name()
-                    .into_string()
-                    .map_err(|_| invalid("invalid stream name"))?;
-                self.recover_stream(&format!("accounts/{key}"), &mut fold)?;
+            } else {
+                return Err(Corruption::new(
+                    &entry.path(),
+                    None,
+                    invalid("invalid account journal stream"),
+                )
+                .into_io());
             }
         }
         self.recover_stream("heartbeat", &mut fold)
+            .map_err(Corruption::into_io)
     }
 
     fn recover_stream(
         &mut self,
         key: &str,
         fold: &mut impl FnMut(&str, Fact) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> Result<(), Corruption> {
         let dir = self.root.join(key);
-        if !dir.exists() {
-            return Ok(());
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound && key == "heartbeat" => {
+                return Ok(())
+            }
+            Err(error) => return Err(Corruption::new(&dir, None, error)),
+        };
+        let mut files = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| Corruption::new(&dir, None, error))?;
+            let path = entry.path();
+            let metadata = entry
+                .metadata()
+                .map_err(|error| Corruption::new(&path, None, error))?;
+            if !metadata.is_file() {
+                return Err(Corruption::new(
+                    &path,
+                    None,
+                    invalid("unexpected journal path"),
+                ));
+            }
+            self.bytes = self.bytes.saturating_add(metadata.len());
+            files.push(path);
         }
-        let mut files = fs::read_dir(&dir)?
-            .map(|entry| {
-                let entry = entry?;
-                if !entry.file_type()?.is_file() {
-                    return Err(invalid("unexpected journal path"));
-                }
-                Ok(entry.path())
-            })
-            .collect::<io::Result<Vec<_>>>()?;
         files.sort();
         let mut stream = Stream::default();
+        let mut last_run_id = self.last_run_id;
+        let mut last_heartbeat_s = self.last_heartbeat_s;
+        let mut latest_ms = self.latest_ms;
         for path in files {
-            stream.segment = stream
-                .segment
-                .checked_add(1)
-                .ok_or_else(|| invalid("segment overflow"))?;
-            if path != segment_path(&dir, stream.segment)? {
-                return Err(invalid("missing or unexpected journal segment"));
+            stream.segment = stream.segment.saturating_add(1);
+            if segment_path(&dir, stream.segment).as_ref().ok() != Some(&path) {
+                return Err(Corruption::new(
+                    &path,
+                    None,
+                    invalid("missing or unexpected journal segment"),
+                ));
             }
-            let (bytes, latest) = stream.read_segment(&path, key, |fact| {
+            let latest = stream.read_segment(&path, key, |fact| {
                 if let Body::Session { run_id, .. } = &fact.body {
-                    self.last_run_id = Some(self.last_run_id.map_or(*run_id, |id| id.max(*run_id)));
+                    last_run_id = Some(last_run_id.map_or(*run_id, |id| id.max(*run_id)));
                 }
                 if matches!(fact.body, Body::Heartbeat { .. }) {
                     let second = fact.at_ms / 1000;
-                    if self.last_heartbeat_s.is_some_and(|prior| prior >= second) {
+                    if last_heartbeat_s.is_some_and(|prior| prior >= second) {
                         return Err(invalid("duplicate or out-of-order heartbeat"));
                     }
-                    self.last_heartbeat_s = Some(second);
+                    last_heartbeat_s = Some(second);
                 }
                 fold(key, fact)
             })?;
-            self.latest_ms = self.latest_ms.max(latest);
-            self.bytes = self
-                .bytes
-                .checked_add(bytes)
-                .ok_or_else(|| invalid("journal size overflow"))?;
+            latest_ms = latest_ms.max(latest);
         }
+        self.last_run_id = last_run_id;
+        self.last_heartbeat_s = last_heartbeat_s;
+        self.latest_ms = latest_ms;
         self.streams.insert(key.to_owned(), stream);
         Ok(())
     }
@@ -400,56 +485,75 @@ impl Stream {
         &mut self,
         path: &Path,
         key: &str,
-        mut fold: impl FnMut(Fact) -> io::Result<()>,
-    ) -> io::Result<(u64, u64)> {
-        let mut reader = BufReader::new(File::open(path)?);
+        fold: impl FnMut(Fact) -> io::Result<()>,
+    ) -> Result<u64, Corruption> {
+        let file = File::open(path).map_err(|error| Corruption::new(path, None, error))?;
+        let mut reader = BufReader::new(file);
         let mut bytes = Vec::new();
         let mut digest = Sha256::new();
-        let mut size: u64 = 0;
+        bounded_line(&mut reader, &mut bytes).map_err(|error| Corruption::header(path, error))?;
+        digest.update(&bytes);
+        // A crash can leave a segment with only a partial header.
+        if bytes.last() != Some(&b'\n') {
+            self.remember(key, path, hex(&digest.finalize()), true)
+                .map_err(|error| Corruption::new(path, Some(1), error))?;
+            return Ok(0);
+        }
+        let header: Header = serde_json::from_slice(&bytes)
+            .map_err(|error| Corruption::header(path, error.into()))?;
+        if header.kind != "Header"
+            || header.version != 1
+            || header.stream != key
+            || header.segment != self.segment
+        {
+            return Err(Corruption::header(path, invalid("invalid journal header")));
+        }
+        // A link mismatch may be the first evidence of damage in an earlier record.
+        if header.prev_file_sha256 != self.previous || header.prev_torn_tail != self.torn {
+            return Err(Corruption::new(
+                path,
+                Some(1),
+                invalid("broken journal segment chain"),
+            ));
+        }
+        let mut line = 2;
+        let (latest, torn) = self
+            .fold_segment(&mut reader, header.utc_hour, &mut digest, fold, &mut line)
+            .map_err(|error| Corruption::new(path, Some(line), error))?;
+        self.remember(key, path, hex(&digest.finalize()), torn)
+            .map_err(|error| Corruption::new(path, Some(line), error))?;
+        Ok(latest)
+    }
+
+    fn fold_segment(
+        &mut self,
+        mut reader: impl BufRead,
+        hour: u64,
+        digest: &mut Sha256,
+        mut fold: impl FnMut(Fact) -> io::Result<()>,
+        line: &mut u64,
+    ) -> io::Result<(u64, bool)> {
+        let mut bytes = Vec::new();
         let mut latest = 0;
-        let mut torn = false;
-        let mut header = None;
         while bounded_line(&mut reader, &mut bytes)? != 0 {
             digest.update(&bytes);
-            size = size
-                .checked_add(length(&bytes)?)
-                .ok_or_else(|| invalid("segment size overflow"))?;
             if bytes.last() != Some(&b'\n') {
-                torn = true;
-                break;
+                return Ok((latest, true));
             }
-            if let Some(hour) = header {
-                let mut fact: Fact = serde_json::from_slice(&bytes)?;
-                if self.seq.checked_add(1) != Some(fact.seq) || fact.at_ms / HOUR_MS != hour {
-                    return Err(invalid("invalid journal sequence or UTC hour"));
-                }
-                if let Some(next) = chain_decision(&mut fact, self.decision_hash.as_deref(), true)?
-                {
-                    self.decision_hash = Some(next);
-                }
-                self.seq = fact.seq;
-                latest = latest.max(fact.at_ms);
-                fold(fact)?;
-            } else {
-                let line: Header = serde_json::from_slice(&bytes)?;
-                if line.kind != "Header"
-                    || line.version != 1
-                    || line.stream != key
-                    || line.segment != self.segment
-                    || line.prev_file_sha256 != self.previous
-                    || line.prev_torn_tail != self.torn
-                {
-                    return Err(invalid("broken journal segment chain"));
-                }
-                header = Some(line.utc_hour);
+            let mut fact: Fact = serde_json::from_slice(&bytes)?;
+            if self.seq.checked_add(1) != Some(fact.seq) || fact.at_ms / HOUR_MS != hour {
+                return Err(invalid("invalid journal sequence or UTC hour"));
             }
+            if let Some(next) = chain_decision(&mut fact, self.decision_hash.as_deref(), true)? {
+                self.decision_hash = Some(next);
+            }
+            self.seq = fact.seq;
+            latest = latest.max(fact.at_ms);
+            fold(fact)?;
+            *line = line.saturating_add(1);
             bytes.clear();
         }
-        if header.is_none() {
-            torn = true;
-        }
-        self.remember(key, path, hex(&digest.finalize()), torn)?;
-        Ok((size, latest))
+        Ok((latest, false))
     }
 }
 

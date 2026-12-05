@@ -108,6 +108,11 @@ impl Pack {
         Self::new(accounts)
     }
 
+    /// Remove every variant of an unavailable strategy.
+    pub fn remove_strategy(&mut self, id: StrategyId) {
+        self.accounts.retain(|(_, account)| account.id() != id);
+    }
+
     /// Access account state for durable replay and restart handling.
     pub fn accounts_mut(&mut self) -> impl Iterator<Item = &mut Account> {
         self.accounts.iter_mut().map(|(_, account)| account)

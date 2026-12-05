@@ -151,7 +151,15 @@ For a graceful flush and final summary, run
 exit. Remove `STOP` before starting again. `sudo systemctl stop
 polybot-strategy-pack.service` also stops the service, via SIGTERM. That
 path can lose the unflushed tail since the last journal sync. Restart
-recovers durable entries and records an interruption in coverage.
+recovers durable entries and records an interruption in coverage. If an
+enabled strategy has a missing or invalid card, a registry mismatch,
+unsupported risk or sizing, or corrupt account journal records or segment
+links, the pack quarantines that strategy and its shadows for the run.
+Healthy accounts continue. Check the `quarantined` field in `summary.json`
+or the quarantine section in `summary.md` for the reason and file location.
+The service logs each quarantine once per run. A quarantined enabled control
+sets `harness_valid` to false. An unreadable or corrupt registry, an invalid
+segment header, or shared heartbeat corruption prevents restart.
 
 State lives under `/var/lib/polybot-strategy-pack`. Accounts and their shadow
 variants write to `accounts/<id>/seg-*.jsonl`. Shared one-second rows write

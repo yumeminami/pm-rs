@@ -159,9 +159,16 @@ bound card.
 Journal segments rotate at every UTC hour and at the configured byte limit.
 Each segment header carries the previous file hash. Recovery folds durable
 fills, merges, settlements, and statuses. Restart drops transient orders and
-records a coverage gap. The program reports torn tails, stops on other
-corruption, enforces the journal cap, and publishes closed-segment hashes
-with its atomic summary. Keep the 14 GiB disk floor and existing resource
+records a coverage gap. Recovery reports torn tails and keeps their original
+bytes. A missing or invalid card, a registry or build mismatch, unsupported
+risk or sizing, or corruption in an account's records or segment links
+quarantines the strategy and all its shadows. The other strategies continue.
+The pack lists quarantines in both summaries and logs each once per run with
+its file path and journal line when available. Quarantined strategies are
+excluded from results. A quarantined enabled control invalidates the harness.
+An unreadable or corrupt registry, an invalid segment header, or corruption
+in the shared journal stops the pack. The journal cap includes retained
+account data, and the atomic summary includes closed-segment hashes. Keep the 14 GiB disk floor and existing resource
 guards from SPEC. The pack must run below wsrec in CPU priority. Its unit sets
 a 25% CPU quota, CPU weight 20, and nice level 15. Live discovery covers both
 horizons and discovers the next 5m market at least 60 seconds before open.
