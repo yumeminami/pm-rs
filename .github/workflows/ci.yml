@@ -106,6 +106,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+      - name: Free runner disk (preinstalled toolchains not used by this workflow)
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -139,7 +145,9 @@ jobs:
       - name: Strategy paper pack (no credentials)
         env:
           CARGO_PROFILE_RELEASE_DEBUG: 0
+          CARGO_PROFILE_DEV_DEBUG: 0
           CARGO_BUILD_JOBS: 2
+          CARGO_INCREMENTAL: 0
           CARGO_TARGET_DIR: ${{ runner.temp }}/pack-target
         run: |
           trap 'rm -rf -- "$CARGO_TARGET_DIR"; df -h; free -m; du -sh target 2>/dev/null || true' EXIT
