@@ -37,6 +37,7 @@ pub(super) struct Pending {
     rate: u32,
     target_shares: i64,
     model: Option<u32>,
+    decision_mid: Option<u32>,
     gate: GateMode,
 }
 
@@ -147,7 +148,7 @@ impl Account {
                 return Some(());
             };
             if maximum < ask {
-                let edge = evidence.gate_margin_ppm;
+                let edge = evidence.e_mid_ppm;
                 self.decision(ctx, *w, intent, evidence, out)?;
                 return self.emit(
                     ctx,
@@ -189,6 +190,7 @@ impl Account {
                 rate,
                 target_shares,
                 model,
+                decision_mid: mid,
                 gate: spec.gate,
             },
         );
@@ -264,8 +266,8 @@ impl Account {
             return self.emit(ctx, out, Some(w.id), RecordKind::MinSize);
         }
         if !lock {
-            let edge = match p.model {
-                Some(model) => Some(realised_edge(&result, model, p.rate)?),
+            let edge = match p.model.zip(p.decision_mid) {
+                Some((model, mid)) => Some(realised_edge(&result, model, mid, p.rate)?),
                 None => None,
             };
             if result.fills.iter().any(|f| f.price_pips > p.first.cap)
@@ -319,6 +321,7 @@ impl Account {
                 cap_pips: leg.cap,
                 rate_ppm: p.rate,
                 model_ppm: p.model,
+                mid_ppm: p.decision_mid,
             },
             shares,
             cash,
@@ -404,7 +407,7 @@ fn fresh_pair(ctx: &Ctx, first: OutcomeId, second: OutcomeId) -> bool {
         && ctx.at_ms().saturating_sub(*b) <= 1000
 }
 
-pub(crate) fn realised_edge(walk: &Walk, model: u32, rate: u32) -> Option<i64> {
+pub(crate) fn realised_edge(walk: &Walk, model: u32, mid: u32, rate: u32) -> Option<i64> {
     let weighted = walk.fills.iter().try_fold(0_i128, |sum, f| {
         sum.checked_add(i128::from(f.price_pips).checked_mul(i128::from(f.shares_micros))?)
     })?;
@@ -413,7 +416,7 @@ pub(crate) fn realised_edge(walk: &Walk, model: u32, rate: u32) -> Option<i64> {
     let paid = numerator
         .checked_add(shares.checked_sub(1)?)?
         .checked_div(shares)?;
-    fee::paid_edge(model, rate, u32::try_from(paid).ok()?)
+    fee::mid_edge(model, mid, rate, u32::try_from(paid).ok()?)
 }
 
 fn route(w: Window, intent: Intent) -> Option<(OutcomeId, Option<OutcomeId>, Option<u32>)> {
@@ -440,8 +443,13 @@ fn gate_evidence(
         ..Default::default()
     };
     if let Some(model) = model {
-        evidence.a_max_pips = Some(fee::max_ask(model, rate, tick)?);
-        evidence.gate_margin_ppm = Some(fee::paid_edge(model, rate, ask.checked_mul(100)?)?);
+        let paid = ask.checked_mul(100)?;
+        evidence.e_paid_ppm = Some(fee::paid_edge(model, rate, paid)?);
+        if let Some(mid) = mid {
+            evidence.a_max_pips = Some(fee::max_ask(model, mid, rate, tick)?);
+            evidence.e_mid_ppm = Some(fee::mid_edge(model, mid, rate, paid)?);
+            evidence.gate_margin_ppm = evidence.e_mid_ppm;
+        }
     }
     Some(evidence)
 }

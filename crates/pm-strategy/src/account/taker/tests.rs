@@ -58,6 +58,7 @@ fn late_snapshot_cannot_fill_at_ready() {
             rate: 10_000,
             target_shares: 5_000_000,
             model: None,
+            decision_mid: None,
             gate: GateMode::ReportOnly,
         },
     );
@@ -78,7 +79,7 @@ fn late_snapshot_cannot_fill_at_ready() {
 }
 
 #[test]
-fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
+fn realised_vwap_edge_violation_halts_execution_and_keeps_cash_intact() {
     let ctx = Ctx::default();
     let mut a = Account::new(StrategyId("test"), 100_000_000, 1000, None).unwrap();
     let window = Window {
@@ -97,10 +98,16 @@ fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
             cap: 7000,
             snapshot: Book::new(
                 Vec::new(),
-                alloc::vec![Level {
-                    price: Price::new(7000),
-                    size_micros: 5_000_000,
-                }],
+                alloc::vec![
+                    Level {
+                        price: Price::new(6900),
+                        size_micros: 5_000_000,
+                    },
+                    Level {
+                        price: Price::new(7000),
+                        size_micros: 5_000_000,
+                    },
+                ],
             ),
         },
         second: None,
@@ -108,8 +115,9 @@ fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
         check_at: 1000,
         expires: 4000,
         rate: 10_000,
-        target_shares: 5_000_000,
+        target_shares: 10_000_000,
         model: Some(750_000),
+        decision_mid: Some(735_000),
         gate: GateMode::Enforce,
     };
     let mut records = Vec::new();
@@ -120,7 +128,7 @@ fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
     assert!(records.iter().any(|r| matches!(
         r.kind,
         RecordKind::ExecutionViolation {
-            realised_edge_ppm: Some(22_900),
+            realised_edge_ppm: Some(45_380),
             ..
         }
     )));

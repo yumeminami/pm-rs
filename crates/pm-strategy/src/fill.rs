@@ -50,6 +50,7 @@ pub struct TakeRules {
     pub cap_pips: u32,
     pub rate_ppm: u32,
     pub model_ppm: Option<u32>,
+    pub mid_ppm: Option<u32>,
 }
 
 pub fn walk(
@@ -69,8 +70,13 @@ pub fn walk(
         if available <= 0 {
             continue;
         }
-        let edge_ppm = match rules.model_ppm {
-            Some(p) => Some(fee::paid_edge(p, rules.rate_ppm, price.checked_mul(100)?)?),
+        let edge_ppm = match rules.model_ppm.zip(rules.mid_ppm) {
+            Some((model, mid)) => Some(fee::mid_edge(
+                model,
+                mid,
+                rules.rate_ppm,
+                price.checked_mul(100)?,
+            )?),
             None => None,
         };
         let gate_pass = edge_ppm.is_some_and(|e| e >= fee::GATE_PPM);

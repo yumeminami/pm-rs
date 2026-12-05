@@ -341,28 +341,32 @@ fn quote_evidence(
 ) -> Option<super::OrderEvidence> {
     let &(token, price) = quotes.first()?;
     let mid = ctx.mid(token);
-    let margin = match intent {
-        Intent::MakerPair { .. } => Some(i64::from(10_000_u32.checked_sub(sum)?).checked_mul(100)?),
+    let mut evidence = super::OrderEvidence {
+        token: Some(token),
+        pm_ppm: mid,
+        order_limit_pips: Some(price),
+        shares_target_micros: Some(target),
+        ..Default::default()
+    };
+    match intent {
+        Intent::MakerPair { .. } => {
+            evidence.gate_margin_ppm =
+                Some(i64::from(10_000_u32.checked_sub(sum)?).checked_mul(100)?);
+        }
         Intent::MakerSingle { policy, .. } => {
             let fair = if token == w.up {
                 policy.fv_up_ppm
             } else {
                 1_000_000_u32.checked_sub(policy.fv_up_ppm)?
             };
-            mid.and_then(|pm| {
-                i64::from(fair.midpoint(pm)).checked_sub(i64::from(price).checked_mul(100)?)
-            })
+            let paid = price.checked_mul(100)?;
+            evidence.e_mid_ppm = mid.and_then(|pm| fee::mid_edge(fair, pm, 0, paid));
+            evidence.e_paid_ppm = fee::paid_edge(fair, 0, paid);
+            evidence.gate_margin_ppm = evidence.e_mid_ppm;
         }
-        _ => None,
-    };
-    Some(super::OrderEvidence {
-        token: Some(token),
-        pm_ppm: mid,
-        order_limit_pips: Some(price),
-        shares_target_micros: Some(target),
-        gate_margin_ppm: margin,
-        ..Default::default()
-    })
+        _ => {}
+    }
+    Some(evidence)
 }
 
 fn active(leg: &Leg) -> bool {

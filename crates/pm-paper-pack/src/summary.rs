@@ -465,7 +465,8 @@ impl Evidence {
                     json!({"slug":evidence.slug,
                     "at_ms":at,"at":shanghai(at),"entry_pips":evidence.order.order_limit_pips,
                     "p_model_ppm":evidence.p_model_ppm,"pm_ppm":evidence.order.pm_ppm,
-                    "edge_ppm":evidence.order.gate_margin_ppm}),
+                    "edge_ppm":evidence.order.gate_margin_ppm,
+                    "e_mid_ppm":evidence.order.e_mid_ppm,"e_paid_ppm":evidence.order.e_paid_ppm}),
                 );
             }
             RecordKind::Fill { avg_price_ppm, .. } => {

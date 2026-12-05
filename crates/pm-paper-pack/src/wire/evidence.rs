@@ -84,6 +84,8 @@ pub struct OrderEvidence {
     pub pm_ppm: Option<u32>,
     pub a_max_pips: Option<u32>,
     pub gate_margin_ppm: Option<i64>,
+    pub e_mid_ppm: Option<i64>,
+    pub e_paid_ppm: Option<i64>,
     pub order_limit_pips: Option<u32>,
     pub shares_target_micros: Option<i64>,
 }
@@ -94,6 +96,8 @@ impl From<pm_strategy::account::OrderEvidence> for OrderEvidence {
             pm_ppm,
             a_max_pips,
             gate_margin_ppm,
+            e_mid_ppm,
+            e_paid_ppm,
             order_limit_pips,
             shares_target_micros,
         } = value;
@@ -102,6 +106,8 @@ impl From<pm_strategy::account::OrderEvidence> for OrderEvidence {
             pm_ppm,
             a_max_pips,
             gate_margin_ppm,
+            e_mid_ppm,
+            e_paid_ppm,
             order_limit_pips,
             shares_target_micros,
         }
@@ -114,6 +120,8 @@ impl From<OrderEvidence> for pm_strategy::account::OrderEvidence {
             pm_ppm,
             a_max_pips,
             gate_margin_ppm,
+            e_mid_ppm,
+            e_paid_ppm,
             order_limit_pips,
             shares_target_micros,
         } = value;
@@ -122,6 +130,8 @@ impl From<OrderEvidence> for pm_strategy::account::OrderEvidence {
             pm_ppm,
             a_max_pips,
             gate_margin_ppm,
+            e_mid_ppm,
+            e_paid_ppm,
             order_limit_pips,
             shares_target_micros,
         }
@@ -508,5 +518,42 @@ impl From<MakerPolicy> for pm_strategy::MakerPolicy {
             requote_move_ppm,
             lock_margin_pips,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::OrderEvidence;
+
+    #[test]
+    fn order_evidence_serializes_and_recovers_both_edges() {
+        let core = pm_strategy::account::OrderEvidence {
+            e_mid_ppm: Some(52_564),
+            e_paid_ppm: Some(57_564),
+            ..Default::default()
+        };
+        let mut json = serde_json::to_value(OrderEvidence::from(core.clone())).unwrap();
+        assert_eq!(
+            json.get("e_mid_ppm").and_then(serde_json::Value::as_i64),
+            Some(52_564)
+        );
+        assert_eq!(
+            json.get("e_paid_ppm").and_then(serde_json::Value::as_i64),
+            Some(57_564)
+        );
+        let recovered = pm_strategy::account::OrderEvidence::from(
+            serde_json::from_value::<OrderEvidence>(json.clone()).unwrap(),
+        );
+        assert_eq!(recovered.e_mid_ppm, core.e_mid_ppm);
+        assert_eq!(recovered.e_paid_ppm, core.e_paid_ppm);
+
+        if let serde_json::Value::Object(fields) = &mut json {
+            fields.remove("e_mid_ppm");
+            fields.remove("e_paid_ppm");
+        }
+        let old = serde_json::from_value::<OrderEvidence>(json).unwrap();
+        assert_eq!(old.e_mid_ppm, None);
+        assert_eq!(old.e_paid_ppm, None);
     }
 }

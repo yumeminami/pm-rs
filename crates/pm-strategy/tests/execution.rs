@@ -49,10 +49,10 @@ fn trigger(p: &mut Pack, at: u64) -> Batch {
 }
 
 #[test]
-fn solves_tick_grid_paid_gate_and_rejects_impossible_ask() {
-    let x = fee::max_ask(700_000, 10_000, 100).unwrap();
-    assert!(fee::paid_edge(700_000, 10_000, x * 100).unwrap() >= fee::GATE_PPM);
-    assert!(fee::paid_edge(700_000, 10_000, (x + 100) * 100).unwrap() < fee::GATE_PPM);
+fn solves_tick_grid_mid_gate_and_rejects_impossible_ask() {
+    let x = fee::max_ask(700_000, 590_000, 10_000, 100).unwrap();
+    assert!(fee::mid_edge(700_000, 590_000, 10_000, x * 100).unwrap() >= fee::GATE_PPM);
+    assert!(fee::mid_edge(700_000, 590_000, 10_000, (x + 100) * 100).unwrap() < fee::GATE_PPM);
     let mut p = strategy(signal());
     setup(&mut p);
     both(&mut p, 100, 5800, 6000, 100);
@@ -70,13 +70,11 @@ fn solves_tick_grid_paid_gate_and_rejects_impossible_ask() {
 }
 
 #[test]
-fn paid_price_anchor_admits_an_ask_the_mid_anchor_rejected() {
+fn rejects_when_only_the_paid_anchor_would_admit() {
     let mut p = strategy(signal());
     setup(&mut p);
     both(&mut p, 100, 5700, 5900, 100);
     let batch = trigger(&mut p, 125);
-    let old_margin = (700_000 + 580_000) / 2 - 590_000 - 2_419;
-    assert!(old_margin < fee::GATE_PPM);
     let order = records(&batch)
         .find_map(|r| match r {
             RecordKind::Decision { evidence, .. } => Some(&evidence.order),
@@ -84,8 +82,28 @@ fn paid_price_anchor_admits_an_ask_the_mid_anchor_rejected() {
         })
         .unwrap();
     assert_eq!(order.pm_ppm, Some(580_000));
-    assert_eq!(order.gate_margin_ppm, Some(52_581));
-    assert_eq!(order.order_limit_pips, Some(5900));
+    assert_eq!(order.e_mid_ppm, Some(47_581));
+    assert_eq!(order.e_paid_ppm, Some(52_581));
+    assert_eq!(order.order_limit_pips, None);
+    assert!(records(&batch).any(|r| matches!(r, RecordKind::GateReject(_))));
+}
+
+#[test]
+fn admits_on_the_mid_gate_and_records_both_edges() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    both(&mut p, 100, 5600, 5800, 100);
+    let batch = trigger(&mut p, 125);
+    let order = records(&batch)
+        .find_map(|r| match r {
+            RecordKind::Decision { evidence, .. } => Some(&evidence.order),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(order.pm_ppm, Some(570_000));
+    assert_eq!(order.e_mid_ppm, Some(52_564));
+    assert_eq!(order.e_paid_ppm, Some(57_564));
+    assert_eq!(order.order_limit_pips, Some(5800));
     assert!(!records(&batch).any(|r| matches!(r, RecordKind::GateReject(_))));
 }
 
@@ -107,10 +125,11 @@ fn fills_full_depth_from_last_book_at_ready_with_limit_and_partial() {
         &mut p,
         1100,
         UP,
-        &[(4800, 10)],
+        &[(4000, 10)],
         &[(5000, 20), (5200, 13), (5300, 99)],
     );
-    let batch = book(&mut p, 1101, UP, &[(4800, 10)], &[(4900, 2)]);
+    let batch = book(&mut p, 1101, UP, &[(4700, 10)], &[(4900, 2)]);
+    assert!(fills(&batch).all(|f| f.edge_ppm == Some(84_621)));
     let levels: Vec<_> = fills(&batch)
         .map(|f| (f.price_pips, f.shares_micros, f.gate_pass))
         .collect();

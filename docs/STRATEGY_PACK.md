@@ -44,10 +44,12 @@ seconds or a REST verification within 15 seconds.
 
 ## Execution and risk
 
-The R33 taker gate shrinks the model probability halfway toward the price
-paid. Solve for the greatest tick where the shrunk probability minus the
-paid price and fee per share is at least 50,000 ppm. Reject if that price is below the best ask. The IOC limit is
-the smaller of that tick and the best ask plus 200 pips. At order readiness, walk fresh book snapshots received no later than
+The R33 taker gate shrinks the model probability halfway toward the
+decision-time market midpoint. Solve for the greatest tick where the shrunk
+probability minus the paid price and fee per share is at least 50,000 ppm.
+Reject if that price is below the best ask. The IOC limit is the smaller of
+that tick and the best ask plus 200 pips. At order readiness, walk fresh book
+snapshots received no later than
 decision time plus account latency, measured in milliseconds. The snapshot
 deadline is three seconds after readiness, capped at window close for regular
 entries.
@@ -55,7 +57,9 @@ S034 can observe the post-close book. Expiry without a qualifying snapshot
 records `no_snapshot`. Spend
 up to the target using all displayed size on primary accounts. Partial fills
 are valid at five shares or the larger venue minimum. Realised edge uses
-the average execution price. A gate or limit violation halts the account
+the volume-weighted average execution price and the decision-time midpoint.
+The decision record includes `e_mid_ppm` and the informational
+`e_paid_ppm`, both evaluated at the decision ask. A gate or limit violation halts the account
 with InvalidBug. S002 checks paired quotes at decision and books an atomic
 complete set. S034 caps paid price at 300 pips. S035 audits the required
 rejection at the trigger price.
@@ -103,6 +107,9 @@ Maker variants are S1 optimistic without book confirmation, S2 with 150%
 starting queue and S3 with two-second latency. The program journals these
 under the corresponding @L500, @L2000, @D50, @S1, @S2, and @S3 suffixes
 and excludes shadows from verdicts.
+
+TODO for the offline summary tool. Include a sensitivity column using a
+book-drop confirmation threshold of at least 100% of the print size.
 
 ## Strategy roster
 

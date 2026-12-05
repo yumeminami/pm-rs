@@ -471,6 +471,8 @@ pub struct OrderEvidence {
     pub pm_ppm: Option<u32>,
     pub a_max_pips: Option<u32>,
     pub gate_margin_ppm: Option<i64>,
+    pub e_mid_ppm: Option<i64>,
+    pub e_paid_ppm: Option<i64>,
     pub order_limit_pips: Option<u32>,
     pub shares_target_micros: Option<i64>,
 }
