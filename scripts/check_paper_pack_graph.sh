@@ -23,8 +23,8 @@ fi
 
 tree=$(cargo tree -p pm-paper-pack --all-features -e normal,build --prefix none --offline --locked)
 check_tree "$tree"
-pattern='private_key|\bsecret\b|passphrase|POLY_API|\.env\b|wallets\.db|\bsign\('
-if rg -n "$pattern" -g '*.rs' -- crates/pm-paper-pack crates/pm-strategy; then
+pattern='private_key|(^|[^[:alnum:]_])secret([^[:alnum:]_]|$)|passphrase|POLY_API|\.env([^[:alnum:]_]|$)|wallets\.db|(^|[^[:alnum:]_])sign\('
+if grep -rnE --include='*.rs' -- "$pattern" crates/pm-paper-pack crates/pm-strategy; then
     echo "Forbidden token in paper pack sources" >&2
     exit 1
 else

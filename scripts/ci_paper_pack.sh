@@ -23,8 +23,8 @@ config["budgets"]["min_free_bytes"] = 0
 (Path(sys.argv[1]) / "config.json").write_text(json.dumps(config))
 PY
 "$binary" replay "$work/config.json" crates/pm-paper-pack/tests/fixtures/events.jsonl "$work/state"
-rg -q '"kind":"Fill"' "$work/state/accounts/S002"
-rg -q '"kind":"GateReject"' "$work/state/accounts/S035"
+grep -rE '"kind":"Fill"' "$work/state/accounts/S002" >/dev/null
+grep -rE '"kind":"GateReject"' "$work/state/accounts/S035" >/dev/null
 scripts/check_paper_pack_graph.sh --self-test
 scripts/check_paper_pack_graph.sh
 scripts/card_hashes.sh
