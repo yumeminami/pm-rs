@@ -43,6 +43,10 @@ fn command(args: Vec<OsString>) -> io::Result<Exit> {
                 RUNTIME_SHA,
             )
         }
+        #[cfg(feature = "live")]
+        [command, path] if command == "probe" => Ok(probe(Path::new(path))),
+        #[cfg(not(feature = "live"))]
+        [command, _] if command == "probe" => Err(io::Error::other("built without live feeds")),
         [command, path, state] if command == "serve" => serve(Path::new(path), Path::new(state)),
         [command, cards, file, runtime_option, sha, out_option, out]
             if command == "register"
@@ -64,8 +68,26 @@ fn command(args: Vec<OsString>) -> io::Result<Exit> {
             Ok(Exit::Clean)
         }
         _ => Err(io::Error::other(
-            "expected check-config, replay, serve or register",
+            "expected check-config, replay, serve, probe or register",
         )),
+    }
+}
+
+#[cfg(feature = "live")]
+fn probe(path: &Path) -> Exit {
+    use std::io::Write as _;
+    let (report, exit) = match Config::read(path) {
+        Ok((config, _)) => (pm_paper_pack::live::probe(&config), Exit::Clean),
+        Err(error) => (
+            serde_json::json!({"error":error.to_string()}),
+            Exit::BadInput,
+        ),
+    };
+    let mut stdout = io::stdout().lock();
+    if serde_json::to_writer_pretty(&mut stdout, &report).is_ok() && writeln!(stdout).is_ok() {
+        exit
+    } else {
+        Exit::BadInput
     }
 }
 

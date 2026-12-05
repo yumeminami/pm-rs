@@ -283,11 +283,11 @@ impl Market {
         probability(delta, volatility, 1_000_000_000_000_000_000_000)
     }
 
-    pub fn book_fresh(&self, token: TokenId) -> bool {
+    pub fn book_fresh(&self, token: OutcomeId) -> bool {
         self.book_fresh_at(token, self.at_ms)
     }
 
-    fn book_fresh_at(&self, token: TokenId, at: u64) -> bool {
+    fn book_fresh_at(&self, token: OutcomeId, at: u64) -> bool {
         self.book(token).is_some_and(|(rx, _)| {
             (self.fresh.get(&token) == Some(&true)
                 && at.checked_sub(*rx).is_some_and(|age| age <= 3000))
@@ -298,12 +298,12 @@ impl Market {
         })
     }
 
-    pub fn mid(&self, token: TokenId) -> Option<u32> {
+    pub fn mid(&self, token: OutcomeId) -> Option<u32> {
         self.book_fresh(token).then_some(())?;
         midpoint(&self.book(token)?.1)
     }
 
-    pub fn mid_at(&self, token: TokenId, second: u64) -> Option<u32> {
+    pub fn mid_at(&self, token: OutcomeId, second: u64) -> Option<u32> {
         self.mid_history
             .get(&token)?
             .iter()
@@ -312,7 +312,7 @@ impl Market {
             .map(|&(_, mid)| mid)
     }
 
-    pub fn book_since(&self, token: TokenId) -> Option<u64> {
+    pub fn book_since(&self, token: OutcomeId) -> Option<u64> {
         self.first_book.get(&token).copied()
     }
 
@@ -320,7 +320,7 @@ impl Market {
         [w.up, w.down].into_iter().any(|t| !self.book_fresh(t))
     }
 
-    pub fn ws_gap(&self, token: TokenId) -> bool {
+    pub fn ws_gap(&self, token: OutcomeId) -> bool {
         self.gaps.contains_key(&token)
     }
 
@@ -329,7 +329,7 @@ impl Market {
         (self.at_ms.saturating_sub(at) <= 300_000).then_some(schedule)
     }
 
-    pub fn verified_age_ms(&self, token: TokenId) -> Option<u64> {
+    pub fn verified_age_ms(&self, token: OutcomeId) -> Option<u64> {
         self.at_ms.checked_sub(*self.verified.get(&token)?)
     }
 

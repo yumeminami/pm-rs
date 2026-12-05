@@ -65,7 +65,7 @@ pub struct Account {
     counters: Counters,
     status: Status,
     positions: BTreeMap<WindowId, Position>,
-    shadows: BTreeMap<TokenId, ShadowDepth>,
+    shadows: BTreeMap<OutcomeId, ShadowDepth>,
     pending: BTreeMap<WindowId, taker::Pending>,
     makers: BTreeMap<WindowId, maker::Maker>,
     delayed: BTreeMap<WindowId, (u64, Intent)>,

@@ -51,19 +51,19 @@ impl StrategySpec {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Intent {
     Take {
-        token: TokenId,
+        token: OutcomeId,
         p_model_ppm: Option<u32>,
     },
     Lock {
-        up: TokenId,
-        down: TokenId,
+        up: OutcomeId,
+        down: OutcomeId,
     },
     Quote {
-        token: TokenId,
+        token: OutcomeId,
         price_pips: u32,
     },
     MakerSingle {
-        token: TokenId,
+        token: OutcomeId,
         price_pips: u32,
         policy: MakerPolicy,
     },
@@ -73,7 +73,7 @@ pub enum Intent {
         policy: MakerPolicy,
     },
     CancelQuote {
-        token: TokenId,
+        token: OutcomeId,
     },
 }
 
@@ -95,7 +95,7 @@ pub struct MakerPolicy {
 pub trait Strategy {
     fn id(&self) -> StrategyId;
     fn spec(&self) -> &StrategySpec;
-    fn on_book(&mut self, _ctx: &Ctx, _token: TokenId) -> Option<Intent> {
+    fn on_book(&mut self, _ctx: &Ctx, _token: OutcomeId) -> Option<Intent> {
         None
     }
     fn on_trade(&mut self, _ctx: &Ctx, _print: &Print) -> Option<Intent> {

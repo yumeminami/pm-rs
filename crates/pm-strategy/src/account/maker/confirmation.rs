@@ -1,6 +1,6 @@
 //! Match venue prints to observed decreases on the quoted token. A decrease
 //! can confirm bounded volume once. Rejected: advancing queues on cancels.
-use crate::event::{Print, TakerSide, TokenId};
+use crate::event::{OutcomeId, Print, TakerSide};
 use alloc::collections::VecDeque;
 
 const EVIDENCE_LIMIT: usize = 8192;
@@ -42,7 +42,7 @@ impl Confirmation {
         self.own_size = size;
     }
 
-    pub(super) fn print(&mut self, p: Print, own: TokenId, complement: TokenId, price: u32) {
+    pub(super) fn print(&mut self, p: Print, own: OutcomeId, complement: OutcomeId, price: u32) {
         let sell = p.token == own && p.side == TakerSide::Sell && p.price_pips <= price;
         let buy = p.token == complement
             && p.side == TakerSide::Buy
@@ -64,7 +64,13 @@ impl Confirmation {
         !self.pending.is_empty()
     }
 
-    pub(super) fn resolve(&mut self, at: u64, end: u64, optimistic: bool) -> Option<(Print, bool)> {
+    pub(super) fn resolve(
+        &mut self,
+        at: u64,
+        end: u64,
+        optimistic: bool,
+        unconfirmed: &mut u64,
+    ) -> Option<(Print, bool)> {
         while let Some(&(p, through)) = self.pending.front() {
             let need = p.size_micros.saturating_add(1) / 2;
             let compatible = |drop: &Drop| {
@@ -105,6 +111,7 @@ impl Confirmation {
                 break;
             }
             self.pending.pop_front();
+            *unconfirmed = unconfirmed.saturating_add(1);
         }
         let earliest = self.pending.front().map_or(at, |(p, _)| p.at_ms);
         self.drops

@@ -17,7 +17,7 @@ use alloc::{collections::BTreeMap, vec::Vec};
 
 #[derive(Default)]
 pub(super) struct Maker {
-    legs: BTreeMap<TokenId, Leg>,
+    legs: BTreeMap<OutcomeId, Leg>,
     posts: u32,
     policy: Option<MakerPolicy>,
     outcome: MakerOutcome,
@@ -179,7 +179,7 @@ impl Account {
         &self,
         id: WindowId,
         maker: &Maker,
-        quotes: &[(TokenId, u32)],
+        quotes: &[(OutcomeId, u32)],
         policy: Option<MakerPolicy>,
     ) -> bool {
         if let Some(p) = policy {
@@ -221,7 +221,7 @@ impl Account {
         &mut self,
         ctx: &Ctx,
         w: Window,
-        quotes: &[(TokenId, u32)],
+        quotes: &[(OutcomeId, u32)],
         out: &mut Vec<Record>,
     ) -> Option<bool> {
         let mut accepted = true;
@@ -296,7 +296,7 @@ fn quote_evidence(
     ctx: &Ctx,
     w: Window,
     intent: Intent,
-    quotes: &[(TokenId, u32)],
+    quotes: &[(OutcomeId, u32)],
     target: i64,
     sum: u32,
 ) -> Option<super::OrderEvidence> {
@@ -339,7 +339,7 @@ fn cancel(leg: &mut Leg, effective: u64) {
     }
 }
 
-fn crossing(ctx: &Ctx, w: Window, token: TokenId, price: u32) -> bool {
+fn crossing(ctx: &Ctx, w: Window, token: OutcomeId, price: u32) -> bool {
     ctx.book(token)
         .and_then(|(_, b)| b.best_ask())
         .is_none_or(|ask| price >= ask)

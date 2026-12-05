@@ -118,8 +118,8 @@ pub enum RecordKind {
         evidence: Box<DecisionEvidence>,
     },
     Fill {
-        up: TokenId,
-        down: TokenId,
+        up: OutcomeId,
+        down: OutcomeId,
         lock: bool,
         maker: bool,
         levels: Vec<Fill>,
@@ -146,13 +146,16 @@ pub enum RecordKind {
     },
     WalletFeedMissing,
     PostOnlyReject {
-        token: TokenId,
+        token: OutcomeId,
         price_pips: u32,
     },
     QueueAdvance {
-        token: TokenId,
+        token: OutcomeId,
         ahead_micros: i64,
         print_at_ms: u64,
+    },
+    MakerPrintUnconfirmed {
+        count: u64,
     },
     StrikeBasis {
         projected_micros: i64,
@@ -176,14 +179,14 @@ pub enum RecordKind {
         accounting_only: bool,
     },
     QuoteVisible {
-        token: TokenId,
+        token: OutcomeId,
         price_pips: u32,
         shares_micros: i64,
         ahead_micros: i64,
         q_own_only: bool,
     },
     QuoteCancel {
-        token: TokenId,
+        token: OutcomeId,
         reason: String,
     },
     Settle {
@@ -268,6 +271,9 @@ impl From<pm_strategy::account::RecordKind> for RecordKind {
                 ahead_micros,
                 print_at_ms,
             },
+            pm_strategy::account::RecordKind::MakerPrintUnconfirmed { count } => {
+                RecordKind::MakerPrintUnconfirmed { count }
+            }
             pm_strategy::account::RecordKind::StrikeBasis {
                 projected_micros,
                 gamma_micros,
@@ -413,6 +419,9 @@ impl RecordKind {
                 ahead_micros,
                 print_at_ms,
             },
+            RecordKind::MakerPrintUnconfirmed { count } => {
+                pm_strategy::account::RecordKind::MakerPrintUnconfirmed { count }
+            }
             RecordKind::StrikeBasis {
                 projected_micros,
                 gamma_micros,
@@ -490,7 +499,7 @@ impl RecordKind {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fill {
-    pub token: TokenId,
+    pub token: OutcomeId,
     pub price_pips: u32,
     pub shares_micros: i64,
     pub cost_micros: i64,

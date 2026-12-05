@@ -13,13 +13,13 @@ use crate::{
 use alloc::vec::Vec;
 
 pub(super) struct Leg {
-    token: TokenId,
+    token: OutcomeId,
     cap: u32,
     snapshot: Option<Book>,
 }
 
 impl Leg {
-    fn new(token: TokenId, cap: u32) -> Self {
+    fn new(token: OutcomeId, cap: u32) -> Self {
         Self {
             token,
             cap,
@@ -180,7 +180,7 @@ impl Account {
         ctx: &Ctx,
         w: Window,
         intent: Intent,
-        token: TokenId,
+        token: OutcomeId,
         out: &mut Vec<Record>,
     ) -> Option<()> {
         let Intent::Take {
@@ -356,11 +356,11 @@ fn negative_control(model: u32, fee_rate: u32) -> Option<RecordKind> {
     }))
 }
 
-fn best_ask(ctx: &Ctx, token: TokenId) -> Option<u32> {
+fn best_ask(ctx: &Ctx, token: OutcomeId) -> Option<u32> {
     ctx.book(token)?.1.best_ask()
 }
 
-fn fresh_pair(ctx: &Ctx, first: TokenId, second: TokenId) -> bool {
+fn fresh_pair(ctx: &Ctx, first: OutcomeId, second: OutcomeId) -> bool {
     let (Some((a, _)), Some((b, _))) = (ctx.book(first), ctx.book(second)) else {
         return false;
     };
@@ -381,7 +381,7 @@ pub(crate) fn realised_edge(walk: &Walk, model: u32, mid: u32, rate: u32) -> Opt
     fee::mid_edge(model, mid, rate, u32::try_from(paid).ok()?)
 }
 
-fn route(w: Window, intent: Intent) -> Option<(TokenId, Option<TokenId>, Option<u32>)> {
+fn route(w: Window, intent: Intent) -> Option<(OutcomeId, Option<OutcomeId>, Option<u32>)> {
     match intent {
         Intent::Take { token, p_model_ppm } if w.other(token).is_some() => {
             Some((token, None, p_model_ppm))
@@ -392,7 +392,7 @@ fn route(w: Window, intent: Intent) -> Option<(TokenId, Option<TokenId>, Option<
 }
 
 fn gate_evidence(
-    token: TokenId,
+    token: OutcomeId,
     model: Option<u32>,
     mid: Option<u32>,
     rate: u32,

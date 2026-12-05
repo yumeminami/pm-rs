@@ -1,0 +1,33 @@
+{
+  "id": "7395379",
+  "slug": "btc-updown-5m-1795879800",
+  "conditionId": "0x44b0881a41fe408bcceff58cffe5695384403bd285b26b0457fb9a14f29b0d64",
+  "version": "v1",
+  "outcomes": "[\"Up\", \"Down\"]",
+  "outcomePrices": "[\"0\", \"1\"]",
+  "clobTokenIds": "[\"37870471245649688294320366887617664753059685066806624530574643310471277135789\", \"30557489176686615680775299722218609836523968226643131242342167971272326970631\"]",
+  "negRisk": false,
+  "orderPriceMinTickSize": 0.001,
+  "orderMinSize": 5,
+  "endDate": "2026-11-28T15:35:00Z",
+  "closedTime": "2026-11-28 15:35:30+00",
+  "active": true,
+  "acceptingOrders": false,
+  "enableOrderBook": true,
+  "closed": true,
+  "feeSchedule": {
+    "exponent": 1,
+    "rate": 0.05,
+    "takerOnly": true,
+    "rebateRate": 0.2
+  },
+  "events": [
+    {
+      "slug": "btc-updown-5m-1795879800",
+      "eventMetadata": {
+        "finalPrice": 59192.91811255291,
+        "priceToBeat": 59251.107582202465
+      }
+    }
+  ]
+}

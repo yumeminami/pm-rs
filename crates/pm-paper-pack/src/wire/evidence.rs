@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BookEvidence {
-    pub token: TokenId,
+    pub token: OutcomeId,
     pub age_ms: Option<u64>,
     pub verified_age_ms: Option<u64>,
     pub best_bid_pips: Option<u32>,
@@ -80,7 +80,7 @@ impl From<BookEvidence> for pm_strategy::account::BookEvidence {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrderEvidence {
-    pub token: Option<TokenId>,
+    pub token: Option<OutcomeId>,
     pub pm_ppm: Option<u32>,
     pub a_max_pips: Option<u32>,
     pub gate_margin_ppm: Option<i64>,
@@ -332,19 +332,19 @@ impl From<Strike> for pm_strategy::market::Strike {
 #[serde(deny_unknown_fields)]
 pub enum Intent {
     Take {
-        token: TokenId,
+        token: OutcomeId,
         p_model_ppm: Option<u32>,
     },
     Lock {
-        up: TokenId,
-        down: TokenId,
+        up: OutcomeId,
+        down: OutcomeId,
     },
     Quote {
-        token: TokenId,
+        token: OutcomeId,
         price_pips: u32,
     },
     MakerSingle {
-        token: TokenId,
+        token: OutcomeId,
         price_pips: u32,
         policy: MakerPolicy,
     },
@@ -354,7 +354,7 @@ pub enum Intent {
         policy: MakerPolicy,
     },
     CancelQuote {
-        token: TokenId,
+        token: OutcomeId,
     },
 }
 impl From<pm_strategy::Intent> for Intent {

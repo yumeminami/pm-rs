@@ -85,7 +85,7 @@ impl Account {
         &mut self,
         ctx: &Ctx,
         w: Window,
-        token: TokenId,
+        token: OutcomeId,
         leg: &mut Leg,
         event: &Event,
         outcome: &mut MakerOutcome,
@@ -166,7 +166,7 @@ impl Account {
         &mut self,
         ctx: &Ctx,
         w: Window,
-        token: TokenId,
+        token: OutcomeId,
         leg: &mut Leg,
         out: &mut Vec<Record>,
     ) -> Option<()> {
@@ -210,15 +210,18 @@ impl Account {
         &mut self,
         ctx: &Ctx,
         w: Window,
-        token: TokenId,
+        token: OutcomeId,
         resting: &mut Resting,
         end: u64,
         outcome: &mut MakerOutcome,
         out: &mut Vec<Record>,
     ) -> Option<()> {
         let optimistic = self.variant == AccountVariant::MakerS1Optimistic;
+        let mut unconfirmed = 0;
         while let Some((print, through)) =
-            resting.confirmation.resolve(ctx.at_ms(), end, optimistic)
+            resting
+                .confirmation
+                .resolve(ctx.at_ms(), end, optimistic, &mut unconfirmed)
         {
             let volume = if through {
                 resting.remaining
@@ -290,10 +293,24 @@ impl Account {
                 break;
             }
         }
+        if unconfirmed > 0 {
+            self.emit(
+                ctx,
+                out,
+                Some(w.id),
+                RecordKind::MakerPrintUnconfirmed { count: unconfirmed },
+            )?;
+        }
         Some(())
     }
 
-    fn affordable_maker(&self, w: Window, token: TokenId, price: u32, volume: i64) -> Option<i64> {
+    fn affordable_maker(
+        &self,
+        w: Window,
+        token: OutcomeId,
+        price: u32,
+        volume: i64,
+    ) -> Option<i64> {
         let (cost_cap, limit) = if self.id.0 == "S019" {
             let (own, other, own_qty, other_qty) =
                 self.positions.get(&w.id).map_or((0, 0, 0, 0), |p| {

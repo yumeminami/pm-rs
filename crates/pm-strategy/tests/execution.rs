@@ -267,10 +267,10 @@ fn mismatch_blocks_entire_market_class() {
     assert!(records(&mismatch).any(|r| matches!(r, RecordKind::FeeMismatch { .. })));
     assert!(trigger(&mut p, 200).is_empty());
     let next = WindowId { t0_s: 300, ..W };
-    open(&mut p, 250, next, TokenId(3), TokenId(4));
-    book(&mut p, 250, TokenId(3), &[(4800, 30)], &[(5000, 30)]);
-    book(&mut p, 250, TokenId(4), &[(4900, 30)], &[(5100, 30)]);
-    assert!(print(&mut p, 300, TokenId(3), TakerSide::Buy, 5000, 20).is_empty());
+    open(&mut p, 250, next, OutcomeId(3), OutcomeId(4));
+    book(&mut p, 250, OutcomeId(3), &[(4800, 30)], &[(5000, 30)]);
+    book(&mut p, 250, OutcomeId(4), &[(4900, 30)], &[(5100, 30)]);
+    assert!(print(&mut p, 300, OutcomeId(3), TakerSide::Buy, 5000, 20).is_empty());
 }
 
 #[test]

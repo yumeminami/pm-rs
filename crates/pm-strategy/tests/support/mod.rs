@@ -11,8 +11,8 @@ use pm_strategy::{
 use pm_types::Price;
 
 pub const CASH: i64 = 10_000_000_000;
-pub const UP: TokenId = TokenId(1);
-pub const DOWN: TokenId = TokenId(2);
+pub const UP: OutcomeId = OutcomeId(1);
+pub const DOWN: OutcomeId = OutcomeId(2);
 pub const W: WindowId = WindowId {
     asset: Asset::Btc,
     t0_s: 0,
@@ -50,7 +50,7 @@ pub fn strategy(signal: Box<dyn Strategy>) -> Pack {
     Pack::new(vec![(signal, a)]).unwrap()
 }
 
-pub fn open(p: &mut Pack, at_ms: u64, id: WindowId, up: TokenId, down: TokenId) {
+pub fn open(p: &mut Pack, at_ms: u64, id: WindowId, up: OutcomeId, down: OutcomeId) {
     p.apply(Event::WindowOpen {
         at_ms,
         window: Window {
@@ -80,7 +80,7 @@ pub fn fee(p: &mut Pack, at_ms: u64, window: WindowId, fee: FeeSchedule) -> Batc
 pub fn book(
     p: &mut Pack,
     at_ms: u64,
-    token: TokenId,
+    token: OutcomeId,
     bids: &[(u32, i64)],
     asks: &[(u32, i64)],
 ) -> Batch {
@@ -114,7 +114,7 @@ pub fn both(p: &mut Pack, at: u64, bid: u32, ask: u32, depth: i64) {
 pub fn print(
     p: &mut Pack,
     at_ms: u64,
-    token: TokenId,
+    token: OutcomeId,
     side: TakerSide,
     price_pips: u32,
     shares: i64,

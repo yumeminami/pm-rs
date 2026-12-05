@@ -9,8 +9,8 @@ use crate::{
 };
 use pm_types::Price;
 
-const UP: TokenId = TokenId(1);
-const DOWN: TokenId = TokenId(2);
+const UP: OutcomeId = OutcomeId(1);
+const DOWN: OutcomeId = OutcomeId(2);
 const W: WindowId = WindowId {
     asset: Asset::Btc,
     t0_s: 0,

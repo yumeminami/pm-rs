@@ -10,7 +10,7 @@ pub enum Asset {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct TokenId(pub u32);
+pub struct OutcomeId(pub u32);
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct WindowId {
@@ -33,7 +33,7 @@ pub enum WalletTag {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Print {
-    pub token: TokenId,
+    pub token: OutcomeId,
     pub at_ms: u64,
     pub side: TakerSide,
     pub price_pips: u32,
@@ -45,8 +45,8 @@ pub struct Print {
 pub struct Window {
     pub id: WindowId,
     pub len_s: u32,
-    pub up: TokenId,
-    pub down: TokenId,
+    pub up: OutcomeId,
+    pub down: OutcomeId,
     pub fee_rate_ppm: u32,
     pub tick_pips: u32,
     pub min_size_micros: i64,
@@ -54,7 +54,7 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn other(self, token: TokenId) -> Option<TokenId> {
+    pub fn other(self, token: OutcomeId) -> Option<OutcomeId> {
         if token == self.up {
             Some(self.down)
         } else if token == self.down {
@@ -70,7 +70,7 @@ impl Window {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Gap {
-    Token(TokenId),
+    Token(OutcomeId),
     Asset(Asset),
 }
 
@@ -108,13 +108,13 @@ pub enum Event {
     },
     Book {
         at_ms: u64,
-        token: TokenId,
+        token: OutcomeId,
         book: Book,
         fresh: bool,
     },
     Print(Print),
     BookVerified {
-        token: TokenId,
+        token: OutcomeId,
         at_ms: u64,
     },
     VenueTrade {

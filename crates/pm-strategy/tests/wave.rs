@@ -35,7 +35,7 @@ fn step(p: &mut Pack, w: WindowId, s: u64, price: i64, bid: u32, ask: u32) -> Ba
     batch.extend(tick(p, s * 1000));
     batch
 }
-fn decided_for(batch: &Batch, token: TokenId) -> bool {
+fn decided_for(batch: &Batch, token: OutcomeId) -> bool {
     records(batch).any(|r| matches!(r, RecordKind::Decision { intent: Intent::Take { token: t, .. }, .. } if *t == token))
 }
 fn opened(p: &mut Pack, w: WindowId, k: i64) {
@@ -95,7 +95,7 @@ fn s099_uses_only_15m_gamma_and_logs_top_five_dollars() {
     warm(&mut p, &[w.asset], 989, |_, s| noise(s));
     opened(&mut p, w, BASE - 100_000);
     let short = id(Asset::Eth, 300);
-    open(&mut p, 990_000, short, TokenId(3), TokenId(4));
+    open(&mut p, 990_000, short, OutcomeId(3), OutcomeId(4));
     strike(&mut p, 990_000, short, BASE + 200_000, StrikeSource::Gamma);
     for s in 990..1780 {
         step(&mut p, w, s, noise(s), 4800, 5000);
@@ -205,7 +205,7 @@ fn s101_decides_and_executes_on_next_window_before_open() {
     warm(&mut p, &[w.asset], 939, |_, s| noise(s));
     open(&mut p, 940_000, w, UP, DOWN);
     let current = WindowId { t0_s: 700, ..w };
-    open(&mut p, 940_000, current, TokenId(3), TokenId(4));
+    open(&mut p, 940_000, current, OutcomeId(3), OutcomeId(4));
     for s in 940..990 {
         step(&mut p, w, s, noise(s), 4900, 5100);
     }

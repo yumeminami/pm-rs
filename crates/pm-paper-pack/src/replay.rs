@@ -49,7 +49,11 @@ impl<R: BufRead> Events<R> {
             return Err(invalid("replay receipt time moved backwards"));
         }
         self.last_ms = Some(at);
-        Ok(Some(Observation { event, gap_cause }))
+        Ok(Some(Observation {
+            event,
+            gap_cause,
+            live: None,
+        }))
     }
 }
 

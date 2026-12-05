@@ -7,7 +7,8 @@ use alloc::{
     vec::Vec,
 };
 
-const MAX_WINDOWS: usize = 8;
+// Current and retiring windows on both horizons, plus two pre-open 5m windows.
+const MAX_WINDOWS: usize = 10;
 const PRINT_LIMIT: usize = 8192;
 mod features;
 pub use features::{Composite, Strike};
@@ -18,18 +19,18 @@ pub struct Market {
     sampled_ms: Option<u64>,
     clock_paused: bool,
     windows: BTreeMap<WindowId, Window>,
-    books: BTreeMap<TokenId, (u64, Book)>,
-    prints: BTreeMap<TokenId, VecDeque<Print>>,
-    last_buy: BTreeMap<TokenId, Print>,
+    books: BTreeMap<OutcomeId, (u64, Book)>,
+    prints: BTreeMap<OutcomeId, VecDeque<Print>>,
+    last_buy: BTreeMap<OutcomeId, Print>,
     spot: BTreeMap<Asset, features::Spot>,
     retired: BTreeMap<(Asset, u32), u64>,
     strikes: BTreeMap<WindowId, (i64, StrikeSource, u64)>,
     fees: BTreeMap<WindowId, (FeeSchedule, u64)>,
-    fresh: BTreeMap<TokenId, bool>,
-    verified: BTreeMap<TokenId, u64>,
-    first_book: BTreeMap<TokenId, u64>,
-    mid_history: BTreeMap<TokenId, VecDeque<(u64, u32)>>,
-    gaps: BTreeMap<TokenId, bool>,
+    fresh: BTreeMap<OutcomeId, bool>,
+    verified: BTreeMap<OutcomeId, u64>,
+    first_book: BTreeMap<OutcomeId, u64>,
+    mid_history: BTreeMap<OutcomeId, VecDeque<(u64, u32)>>,
+    gaps: BTreeMap<OutcomeId, bool>,
 }
 
 pub type Ctx = Market;
@@ -48,19 +49,19 @@ impl Market {
     pub fn window(&self, id: WindowId) -> Option<&Window> {
         self.windows.get(&id)
     }
-    pub fn for_token(&self, token: TokenId) -> Option<&Window> {
+    pub fn for_token(&self, token: OutcomeId) -> Option<&Window> {
         self.windows.values().find(|w| w.other(token).is_some())
     }
-    pub fn book(&self, token: TokenId) -> Option<&(u64, Book)> {
+    pub fn book(&self, token: OutcomeId) -> Option<&(u64, Book)> {
         self.books.get(&token)
     }
     pub fn elapsed(&self, window: WindowId) -> Option<u64> {
         self.at_ms.checked_div(1000)?.checked_sub(window.t0_s)
     }
-    pub fn prints(&self, token: TokenId) -> impl Iterator<Item = &Print> {
+    pub fn prints(&self, token: OutcomeId) -> impl Iterator<Item = &Print> {
         self.prints.get(&token).into_iter().flatten()
     }
-    pub fn last_buy(&self, token: TokenId) -> Option<&Print> {
+    pub fn last_buy(&self, token: OutcomeId) -> Option<&Print> {
         self.last_buy
             .get(&token)
             .filter(|p| p.at_ms > self.at_ms.saturating_sub(10_000) || self.at_ms < 10_000)
@@ -210,7 +211,7 @@ impl Market {
         true
     }
 
-    pub(crate) fn gap_tokens(&self, gap: Gap) -> Vec<TokenId> {
+    pub(crate) fn gap_tokens(&self, gap: Gap) -> Vec<OutcomeId> {
         match gap {
             Gap::Token(token) => alloc::vec![token],
             Gap::Asset(asset) => self

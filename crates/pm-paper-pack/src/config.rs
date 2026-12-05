@@ -20,12 +20,18 @@ pub struct Config {
     pub ws_endpoint: String,
     pub gamma_origin: String,
     pub data_origin: String,
+    #[serde(default = "binance_origin")]
+    pub binance_origin: String,
     pub cards_dir: PathBuf,
     pub registry_path: PathBuf,
     pub strategies: Vec<Entry>,
     pub budgets: Budgets,
     #[serde(default)]
     pub shadows: Shadows,
+}
+
+fn binance_origin() -> String {
+    "https://data-api.binance.vision".into()
 }
 
 #[derive(Deserialize)]
@@ -107,6 +113,8 @@ impl Config {
         if self.ws_endpoint != "wss://ws-subscriptions-clob.polymarket.com/ws/market"
             || self.gamma_origin != "https://gamma-api.polymarket.com"
             || self.data_origin != "https://data-api.polymarket.com"
+            || !["https://api.binance.com", "https://data-api.binance.vision"]
+                .contains(&self.binance_origin.as_str())
         {
             return Err(invalid("unsupported public endpoint"));
         }

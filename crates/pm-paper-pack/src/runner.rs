@@ -50,9 +50,11 @@ pub enum GapCause {
     BookMismatch,
 }
 
+#[derive(Clone)]
 pub struct Observation {
     pub event: Event,
     pub gap_cause: Option<GapCause>,
+    pub(crate) live: Option<crate::summary::LiveObservation>,
 }
 
 impl From<Event> for Observation {
@@ -60,6 +62,7 @@ impl From<Event> for Observation {
         Self {
             event,
             gap_cause: None,
+            live: None,
         }
     }
 }
@@ -220,6 +223,17 @@ pub fn run<T: Into<Observation>>(
     events: impl IntoIterator<Item = io::Result<T>>,
     options: Options,
 ) -> io::Result<Exit> {
+    run_with_start(config, digest, state, events, options, |_| Ok(()))
+}
+
+pub(crate) fn run_with_start<T: Into<Observation>>(
+    config: &Config,
+    digest: &str,
+    state: &Path,
+    events: impl IntoIterator<Item = io::Result<T>>,
+    options: Options,
+    start_feeds: impl FnOnce(&Pack) -> io::Result<()>,
+) -> io::Result<Exit> {
     let mut events = events
         .into_iter()
         .map(|result| result.map(Into::into))
@@ -274,6 +288,7 @@ pub fn run<T: Into<Observation>>(
     if let Err(error) = run.start(digest) {
         return run.journal_stop(error);
     }
+    start_feeds(&run.pack)?;
     for event in events {
         let event = match event {
             Ok(event) => event,
@@ -395,7 +410,15 @@ impl Run<'_> {
     }
 
     fn apply(&mut self, observation: Observation) -> Result<(), JournalError> {
-        let Observation { event, gap_cause } = observation;
+        let Observation {
+            event,
+            gap_cause,
+            live,
+        } = observation;
+        if self.options.mode == "live" {
+            self.evidence
+                .observe_live(&event, gap_cause, live, self.pack.market());
+        }
         let at = event.at_ms();
         let hour = at / 3_600_000;
         if hour != self.verify_hour {
@@ -404,6 +427,9 @@ impl Run<'_> {
         }
         self.cards.activate(&mut self.pack, at);
         for (_, record) in self.pack.apply(event.clone()) {
+            if self.options.mode == "live" {
+                self.evidence.observe_live_record(&record);
+            }
             self.write_record(record)?;
         }
         self.evidence.event(&event, gap_cause, &self.pack);

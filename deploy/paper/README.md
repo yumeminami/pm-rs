@@ -84,7 +84,7 @@ until the BTC and ETH q90 values are fitted on TRAIN D1.
 
 ```sh
 export PM_PAPER_PACK_SHA="$(git rev-parse HEAD)"
-cargo build --locked --release -p pm-paper-pack --features live
+PM_PAPER_PACK_SHA=$(git rev-parse HEAD) cargo build --locked --release -p pm-paper-pack --features live
 sudo install -m 0755 target/release/pm-paper-pack /usr/local/bin/pm-paper-pack
 sudo install -d -m 0755 /etc/polybot-paper /etc/polybot-paper/registered
 sudo install -m 0644 deploy/paper/strategy-pack.json /etc/polybot-paper/
@@ -92,12 +92,44 @@ sudo /usr/local/bin/pm-paper-pack register deploy/paper/cards /etc/polybot-paper
     --runtime-sha "$PM_PAPER_PACK_SHA" --out /etc/polybot-paper/registered
 sudo install -m 0644 deploy/paper/polybot-strategy-pack.service /etc/systemd/system/
 sudo systemctl daemon-reload
+/usr/local/bin/pm-paper-pack probe /etc/polybot-paper/strategy-pack.json
 sudo systemctl enable --now polybot-strategy-pack.service
 ```
 
-The current build runs the serve loop on a clock source and pauses accounts
-for missing market data. The live event source is Task 3. Use `replay` with
-the recorded event format below to exercise fills and settlement.
+### Helm startup and first-day checks
+
+On the deployment host, Helm Operations runs the probe with the installed
+config before starting the systemd service. Review the JSON on stdout,
+then start the service with the SHA-bound registry and registered cards
+from the installation steps above.
+
+Use the probe and first-24-hour checks from SPEC2 F and Sage
+WAVES_LIVE_PAPER section 12.
+
+- Check the Coinbase and Hyperliquid subscription results, the Polymarket
+  handshake, and Gamma HTTP status. If `api.binance.com` returns HTTP 451,
+  check that `data-api.binance.vision` returns 200. The pack defaults to
+  `https://data-api.binance.vision` and accepts `binance_origin` to select
+  either public origin.
+- Record the OKX BTC-USDT ticker subscription result. OKX participates in the
+  probe only.
+- In `summary.json`, review `live_diagnostics.workers` for channel drops,
+  spot reconnects, missed or late discovery, and unavailable REST checks.
+  Compare print-side reductions with reported taker direction. Review the
+  M1 confirmed and unconfirmed counts and confirmation rate across primary
+  accounts. Compare Gamma `priceToBeat` delay from open with `finalPrice`
+  delay from expiry. The delay sums and sample counts give the mean.
+- Check S101's next-window discovery lead time, pre-open books and prints,
+  and any pre-open fills in the S101 journal. Look for next-window books by
+  T−30 s and inspect the journal at the T−10 s decision grid. Pre-open
+  prints show matching activity before the window opens.
+- Review `trade_fee_mismatches` and `trade_fee_zero_vs_005` for CLOB
+  `last_trade_price.fee_rate_bps` of 0 against Gamma's rate of 0.05. Compare
+  `rest_book_mismatches` with completed REST checks and inspect the matching
+  feed gaps and resyncs. A best-price change or a top-five size difference
+  above 5% on either side triggers a gap and a fresh subscription snapshot.
+
+Use `replay` with the event format below to exercise fills and settlement.
 
 For a graceful flush and final summary, run
 `sudo touch /var/lib/polybot-strategy-pack/STOP` and wait for the unit to

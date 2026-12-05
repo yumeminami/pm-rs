@@ -188,7 +188,7 @@ impl Account {
     }
 }
 
-fn book_evidence(ctx: &Ctx, token: TokenId) -> BookEvidence {
+fn book_evidence(ctx: &Ctx, token: OutcomeId) -> BookEvidence {
     let book = ctx.book(token);
     let best_bid_pips = book.and_then(|(_, b)| b.best_bid());
     let best_ask_pips = book.and_then(|(_, b)| b.best_ask());

@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fill {
-    pub token: TokenId,
+    pub token: OutcomeId,
     pub price_pips: u32,
     pub shares_micros: i64,
     pub cost_micros: i64,
@@ -46,7 +46,7 @@ impl Walk {
 
 #[derive(Clone, Copy)]
 pub struct TakeRules {
-    pub token: TokenId,
+    pub token: OutcomeId,
     pub cap_pips: u32,
     pub rate_ppm: u32,
     pub model_ppm: Option<u32>,
@@ -109,7 +109,7 @@ fn debit(shares: i64, rate: u32, price: u32) -> Option<i64> {
 }
 
 pub(crate) fn make_fill(
-    token: TokenId,
+    token: OutcomeId,
     price: u32,
     shares: i64,
     rate: u32,

@@ -39,8 +39,8 @@ pub enum RecordKind {
         evidence: alloc::boxed::Box<DecisionEvidence>,
     },
     Fill {
-        up: TokenId,
-        down: TokenId,
+        up: OutcomeId,
+        down: OutcomeId,
         lock: bool,
         maker: bool,
         levels: Vec<Fill>,
@@ -67,13 +67,16 @@ pub enum RecordKind {
     },
     WalletFeedMissing,
     PostOnlyReject {
-        token: TokenId,
+        token: OutcomeId,
         price_pips: u32,
     },
     QueueAdvance {
-        token: TokenId,
+        token: OutcomeId,
         ahead_micros: i64,
         print_at_ms: u64,
+    },
+    MakerPrintUnconfirmed {
+        count: u64,
     },
     StrikeBasis {
         projected_micros: i64,
@@ -97,14 +100,14 @@ pub enum RecordKind {
         accounting_only: bool,
     },
     QuoteVisible {
-        token: TokenId,
+        token: OutcomeId,
         price_pips: u32,
         shares_micros: i64,
         ahead_micros: i64,
         q_own_only: bool,
     },
     QuoteCancel {
-        token: TokenId,
+        token: OutcomeId,
         reason: &'static str,
     },
     Settle {
@@ -143,8 +146,8 @@ pub struct Counters {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Position {
-    pub up: TokenId,
-    pub down: TokenId,
+    pub up: OutcomeId,
+    pub down: OutcomeId,
     pub up_shares: i64,
     pub down_shares: i64,
     pub cost_micros: i64,
@@ -256,7 +259,7 @@ impl Account {
     fn fold_fill(
         &mut self,
         id: WindowId,
-        (up, down): (TokenId, TokenId),
+        (up, down): (OutcomeId, OutcomeId),
         lock: bool,
         maker: bool,
         levels: &[Fill],
@@ -436,7 +439,7 @@ pub(super) fn drawdown(peak: i64, equity: i64) -> Option<u32> {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct OrderEvidence {
-    pub token: Option<TokenId>,
+    pub token: Option<OutcomeId>,
     pub pm_ppm: Option<u32>,
     pub a_max_pips: Option<u32>,
     pub gate_margin_ppm: Option<i64>,
@@ -446,7 +449,7 @@ pub struct OrderEvidence {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BookEvidence {
-    pub token: TokenId,
+    pub token: OutcomeId,
     pub age_ms: Option<u64>,
     pub verified_age_ms: Option<u64>,
     pub best_bid_pips: Option<u32>,

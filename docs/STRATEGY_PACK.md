@@ -156,6 +156,5 @@ null host telemetry in the summary so identical recordings and registrations
 produce identical bytes. Shadows retain their own decision chains.
 
 For deployment and registration, see [the strategy pack service
-instructions](../deploy/paper/README.md#strategy-paper-pack). This task's
-feature-gated serve source supplies clock ticks. Task 3 supplies discovery,
-public market observations and feed diagnostics.
+instructions](../deploy/paper/README.md#strategy-paper-pack). The feature-gated serve source supplies discovery, public market
+observations, clock ticks and feed diagnostics.

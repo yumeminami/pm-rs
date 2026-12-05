@@ -32,6 +32,7 @@ pub struct BinancePoint {
 #[derive(Clone)]
 pub struct BinanceHistory {
     symbol: BinanceSymbol,
+    origin: Option<String>,
     spot: VecDeque<BinancePoint>,
     twap: VecDeque<BinancePoint>,
 }
@@ -40,9 +41,28 @@ impl BinanceHistory {
     pub fn new(symbol: BinanceSymbol) -> Self {
         Self {
             symbol,
+            origin: None,
             spot: VecDeque::new(),
             twap: VecDeque::new(),
         }
+    }
+
+    pub fn with_origin(symbol: BinanceSymbol, origin: &str) -> Result<Self> {
+        http::Endpoint::binance_origin(origin)?;
+        Ok(Self {
+            origin: Some(origin.into()),
+            ..Self::new(symbol)
+        })
+    }
+
+    pub fn probe(origin: &str) -> Result<u16> {
+        Ok(http::fetch_path_bounded(
+            &http::Endpoint::binance_origin(origin)?,
+            "/api/v3/ping",
+            None,
+            8192,
+        )?
+        .status)
     }
 
     /// Backfill on the first poll, then request overlap for late closed candles.
@@ -59,7 +79,10 @@ impl BinanceHistory {
             .saturating_add(1)
             .clamp(3, 1000);
         let reply = http::fetch_path_bounded(
-            &http::Endpoint::binance()?,
+            &match &self.origin {
+                Some(origin) => http::Endpoint::binance_origin(origin)?,
+                None => http::Endpoint::binance()?,
+            },
             &format!(
                 "/api/v3/klines?symbol={}&interval=1s&endTime={cutoff}&limit={limit}",
                 self.symbol.name()
@@ -162,6 +185,15 @@ mod tests {
                 ])
             })
             .collect()
+    }
+
+    #[test]
+    fn history_accepts_the_public_alternate_without_changing_its_default() {
+        let symbol = BinanceSymbol::BtcUsdt;
+        assert!(BinanceHistory::new(symbol).origin.is_none());
+        assert!(BinanceHistory::with_origin(symbol, "https://data-api.binance.vision").is_ok());
+        assert!(BinanceHistory::with_origin(symbol, "http://127.0.0.1:3000").is_ok());
+        assert!(BinanceHistory::with_origin(symbol, "https://other.example").is_err());
     }
 
     #[test]

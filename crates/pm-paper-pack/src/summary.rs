@@ -11,7 +11,7 @@ use crate::{
     wire::record::RecordKind,
 };
 use pm_strategy::{
-    Account, AccountVariant, Asset, Event, Gap, Market, Pack, Strategy, Style, TokenId, WindowId,
+    Account, AccountVariant, Asset, Event, Gap, Market, OutcomeId, Pack, Strategy, Style, WindowId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -124,16 +124,61 @@ struct Coverage {
 #[derive(Default)]
 struct WindowCoverage {
     tagged_print: bool,
+    early_quotes: u8,
     healthy: BTreeMap<&'static str, bool>,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "live"), allow(dead_code))]
+pub(crate) enum LiveObservation {
+    Heartbeat(FeedCounters),
+    TradeFee { bps: u32, rate_ppm: u32 },
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+pub(crate) struct FeedCounters {
+    pub drops: u64,
+    pub spot_drops: u64,
+    pub spot_gaps: u64,
+    pub spot_connections: u64,
+    pub discovery_missed: u64,
+    pub discovery_late: u64,
+    pub final_price_count: u64,
+    pub final_price_delay_sum_ms: u64,
+    pub final_price_delay_max_ms: u64,
+    pub print_side_expected: u64,
+    pub print_side_opposite: u64,
+    pub print_side_both: u64,
+    pub print_side_neither: u64,
+    pub book_checks: u64,
+    pub book_checks_unavailable: u64,
+}
+
+#[derive(Default, Serialize)]
+struct LiveEvidence {
+    workers: FeedCounters,
+    price_to_beat_count: u64,
+    price_to_beat_delay_sum_ms: u64,
+    price_to_beat_delay_max_ms: u64,
+    pre_open_books: u64,
+    pre_open_both_tokens_by_t_minus_30: u64,
+    pre_open_prints: u64,
+    trade_fee_checked: u64,
+    trade_fee_mismatches: u64,
+    trade_fee_zero_vs_005: u64,
+    rest_book_mismatches: u64,
+    m1_confirmed: u64,
+    m1_unconfirmed: u64,
 }
 
 #[derive(Default)]
 pub(crate) struct Evidence {
     samples: BTreeMap<String, Samples>,
+    live: LiveEvidence,
     windows: BTreeMap<WindowId, WindowCoverage>,
     coverage: BTreeMap<String, Coverage>,
     seen: u64,
-    tokens: BTreeMap<TokenId, Token>,
+    tokens: BTreeMap<OutcomeId, Token>,
     gaps: VecDeque<Value>,
     pending_gaps: VecDeque<Value>,
     pub(crate) proxy: bool,
@@ -146,6 +191,87 @@ impl Evidence {
         self.coverage.clear();
         self.seen = 0;
         self.gaps.clear();
+    }
+
+    pub(crate) fn observe_live(
+        &mut self,
+        event: &Event,
+        cause: Option<GapCause>,
+        diagnostic: Option<LiveObservation>,
+        market: &Market,
+    ) {
+        let live = &mut self.live;
+        match diagnostic {
+            Some(LiveObservation::Heartbeat(counters)) => live.workers = counters,
+            Some(LiveObservation::TradeFee { bps, rate_ppm }) => {
+                live.trade_fee_checked = live.trade_fee_checked.saturating_add(1);
+                if bps.saturating_mul(100) != rate_ppm {
+                    live.trade_fee_mismatches = live.trade_fee_mismatches.saturating_add(1);
+                    live.trade_fee_zero_vs_005 = live
+                        .trade_fee_zero_vs_005
+                        .saturating_add(u64::from(bps == 0 && rate_ppm == 50_000));
+                }
+            }
+            None => {}
+        }
+        let pre_open = |token| {
+            market.for_token(token).is_some_and(|window| {
+                window.len_s == 300 && event.at_ms() < window.id.t0_s.saturating_mul(1000)
+            })
+        };
+        match event {
+            Event::StrikeKnown {
+                at_ms,
+                window,
+                source: pm_strategy::StrikeSource::Gamma,
+                ..
+            } => {
+                let delay = at_ms.saturating_sub(window.t0_s.saturating_mul(1000));
+                live.price_to_beat_count = live.price_to_beat_count.saturating_add(1);
+                live.price_to_beat_delay_sum_ms =
+                    live.price_to_beat_delay_sum_ms.saturating_add(delay);
+                live.price_to_beat_delay_max_ms = live.price_to_beat_delay_max_ms.max(delay);
+            }
+            Event::Book {
+                token, fresh: true, ..
+            } if pre_open(*token) => {
+                live.pre_open_books = live.pre_open_books.saturating_add(1);
+                if let Some(window) = market.for_token(*token).filter(|w| {
+                    w.id.t0_s.saturating_mul(1000).saturating_sub(event.at_ms()) >= 30_000
+                }) {
+                    if let Some(coverage) = self.windows.get_mut(&window.id) {
+                        let old = coverage.early_quotes;
+                        coverage.early_quotes |= if *token == window.up { 1 } else { 2 };
+                        if old != 3 && coverage.early_quotes == 3 {
+                            live.pre_open_both_tokens_by_t_minus_30 =
+                                live.pre_open_both_tokens_by_t_minus_30.saturating_add(1);
+                        }
+                    }
+                }
+            }
+            Event::Print(print) if pre_open(print.token) => {
+                live.pre_open_prints = live.pre_open_prints.saturating_add(1)
+            }
+            Event::FeedGap { .. } if matches!(cause, Some(GapCause::BookMismatch)) => {
+                live.rest_book_mismatches = live.rest_book_mismatches.saturating_add(1)
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn observe_live_record(&mut self, record: &pm_strategy::account::Record) {
+        if record.variant != AccountVariant::Primary {
+            return;
+        }
+        match record.kind {
+            pm_strategy::account::RecordKind::QueueAdvance { .. } => {
+                self.live.m1_confirmed = self.live.m1_confirmed.saturating_add(1)
+            }
+            pm_strategy::account::RecordKind::MakerPrintUnconfirmed { count } => {
+                self.live.m1_unconfirmed = self.live.m1_unconfirmed.saturating_add(count);
+            }
+            _ => {}
+        }
     }
 
     pub(crate) fn event(&mut self, event: &Event, gap_cause: Option<GapCause>, pack: &Pack) {
@@ -583,6 +709,15 @@ pub(crate) fn publish(
             "last_disk_available_bytes":if replay {None} else {guard.disk_available},
             "rss_bytes":if replay {None} else {guard.rss_bytes},
             "feed_status":evidence.heartbeat(pack.market()), "runtime_sha":state.runtime},
+        "live_diagnostics": (state.mode == "live").then(|| {
+            let live = &evidence.live;
+            let rate = ratio(i128::from(live.m1_confirmed), i128::from(live.m1_confirmed).saturating_add(i128::from(live.m1_unconfirmed)));
+            let mut row = json!(live);
+            if let Some(fields) = row.as_object_mut() {
+                fields.insert("m1_confirmation_ppm".into(), json!(rate));
+            }
+            row
+        }),
         "strategies":rows.into_iter().map(|(_,_,row)|row).collect::<Vec<_>>(),
         "closed_segments":files,
     });

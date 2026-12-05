@@ -6,7 +6,7 @@ use super::*;
 pub struct S019;
 impl Strategy for S019 {
     metadata!("S019", Control, Maker, ReportOnly, BOTH);
-    fn on_book(&mut self, ctx: &Ctx, token: TokenId) -> Option<Intent> {
+    fn on_book(&mut self, ctx: &Ctx, token: OutcomeId) -> Option<Intent> {
         self.on_tick(ctx, ctx.for_token(token)?.id)
     }
     fn on_tick(&mut self, ctx: &Ctx, id: WindowId) -> Option<Intent> {

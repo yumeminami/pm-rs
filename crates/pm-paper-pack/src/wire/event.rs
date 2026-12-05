@@ -32,15 +32,15 @@ impl From<Asset> for pm_strategy::Asset {
     }
 }
 #[derive(Clone, Serialize, Deserialize)]
-pub struct TokenId(pub u32);
-impl From<pm_strategy::TokenId> for TokenId {
-    fn from(value: pm_strategy::TokenId) -> Self {
-        TokenId(value.0)
+pub struct OutcomeId(pub u32);
+impl From<pm_strategy::OutcomeId> for OutcomeId {
+    fn from(value: pm_strategy::OutcomeId) -> Self {
+        OutcomeId(value.0)
     }
 }
-impl From<TokenId> for pm_strategy::TokenId {
-    fn from(value: TokenId) -> Self {
-        pm_strategy::TokenId(value.0)
+impl From<OutcomeId> for pm_strategy::OutcomeId {
+    fn from(value: OutcomeId) -> Self {
+        pm_strategy::OutcomeId(value.0)
     }
 }
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -103,7 +103,7 @@ impl From<WalletTag> for pm_strategy::WalletTag {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Print {
-    pub token: TokenId,
+    pub token: OutcomeId,
     pub at_ms: u64,
     pub side: TakerSide,
     pub price_pips: u32,
@@ -135,8 +135,8 @@ impl From<Print> for pm_strategy::Print {
 pub struct Window {
     pub id: WindowId,
     pub len_s: u32,
-    pub up: TokenId,
-    pub down: TokenId,
+    pub up: OutcomeId,
+    pub down: OutcomeId,
     pub fee_rate_ppm: u32,
     pub tick_pips: u32,
     pub min_size_micros: i64,
@@ -169,7 +169,7 @@ impl From<Window> for pm_strategy::Window {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Gap {
-    Token(TokenId),
+    Token(OutcomeId),
     Asset(Asset),
 }
 impl From<Gap> for pm_strategy::Gap {
@@ -304,13 +304,13 @@ pub enum Event {
     },
     Book {
         at_ms: u64,
-        token: TokenId,
+        token: OutcomeId,
         book: Book,
         fresh: bool,
     },
     Print(Print),
     BookVerified {
-        token: TokenId,
+        token: OutcomeId,
         at_ms: u64,
     },
     VenueTrade {
