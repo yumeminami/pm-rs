@@ -1,6 +1,6 @@
 //! Schedule taker observations and commit executable plans. Both pair legs
 //! are priced and cash-checked before either is booked. Missing books expire.
-//! Rejected: retrying against a better second execution snapshot.
+//! Rejected: filling before an eligible receipt or retrying a priced IOC.
 use super::{Account, OrderEvidence, Record, RecordKind};
 use crate::{
     book::{Book, ShadowDepth},
@@ -31,7 +31,9 @@ impl Leg {
 pub(super) struct Pending {
     first: Leg,
     second: Option<Leg>,
-    pub(super) ready: u64,
+    ready: u64,
+    pub(super) check_at: u64,
+    expires: u64,
     mid: Option<u32>,
     rate: u32,
     target_shares: i64,
@@ -40,11 +42,25 @@ pub(super) struct Pending {
 }
 
 impl Account {
+    pub(super) fn wake_takers(&mut self, token: OutcomeId, at: u64) {
+        for pending in self.pending.values_mut() {
+            if at >= pending.ready
+                && (pending.first.token == token
+                    || pending
+                        .second
+                        .as_ref()
+                        .is_some_and(|leg| leg.token == token))
+            {
+                pending.check_at = pending.check_at.min(at);
+            }
+        }
+    }
+
     pub(super) fn execute_due(&mut self, ctx: &Ctx, out: &mut Vec<Record>) -> Option<()> {
         let due: Vec<_> = self
             .pending
             .iter()
-            .filter(|(_, p)| p.ready <= ctx.at_ms())
+            .filter(|(_, p)| p.check_at <= ctx.at_ms())
             .map(|(id, _)| *id)
             .collect();
         for id in due {
@@ -55,7 +71,9 @@ impl Account {
             for leg in core::iter::once(&mut pending.first).chain(pending.second.iter_mut()) {
                 leg.snapshot = ctx
                     .book(leg.token)
-                    .filter(|(at, _)| *at <= pending.ready)
+                    .filter(|(at, _)| {
+                        (pending.ready..=pending.expires).contains(at) && ctx.book_fresh(leg.token)
+                    })
                     .map(|(_, book)| book.clone());
             }
             if pending.first.snapshot.is_none()
@@ -64,6 +82,11 @@ impl Account {
                     .as_ref()
                     .is_some_and(|leg| leg.snapshot.is_none())
             {
+                if ctx.at_ms() < pending.expires {
+                    pending.check_at = pending.expires;
+                    self.pending.insert(id, pending);
+                    continue;
+                }
                 self.emit(
                     ctx,
                     out,
@@ -145,17 +168,16 @@ impl Account {
             cap = cap.min(300);
         }
         let first = Leg::new(token, cap);
-        let second = pair.and_then(|token| {
-            Some(Leg::new(
-                token,
-                best_ask(ctx, token)?.checked_add(200)?.min(9999),
-            ))
-        });
+        let second = pair.and_then(|token| lock_leg(ctx, token));
         if pair.is_some() && second.is_none() {
             return Some(());
         }
         let target_shares = self.taker_size(&first, second.as_ref(), rate)?;
         let ready = ctx.at_ms().checked_add(self.latency_ms)?;
+        let expires = self.taker_expiry(*w, ready)?;
+        if ready > expires {
+            return Some(());
+        }
         evidence.order_limit_pips = Some(cap);
         evidence.shares_target_micros = Some(target_shares);
         self.decision(ctx, *w, intent, evidence, out)?;
@@ -165,6 +187,8 @@ impl Account {
                 first,
                 second,
                 ready,
+                check_at: ready,
+                expires,
                 mid,
                 rate,
                 target_shares,
@@ -173,6 +197,15 @@ impl Account {
             },
         );
         Some(())
+    }
+
+    fn taker_expiry(&self, window: Window, ready: u64) -> Option<u64> {
+        let deadline = ready.checked_add(3000)?;
+        if self.id.0 == "S034" {
+            // This control deliberately observes the post-close market.
+            return Some(deadline);
+        }
+        Some(deadline.min(window.time_ms(u64::from(window.len_s))?.saturating_sub(1)))
     }
 
     fn reject_negative_control(
@@ -275,7 +308,7 @@ impl Account {
                 false,
                 levels,
                 p.ready.checked_sub(self.latency_ms)?,
-                p.ready,
+                ctx.at_ms(),
             )?,
         )
     }
@@ -354,6 +387,13 @@ fn negative_control(model: u32, fee_rate: u32) -> Option<RecordKind> {
         price_pips,
         edge_ppm: Some(edge),
     }))
+}
+
+fn lock_leg(ctx: &Ctx, token: OutcomeId) -> Option<Leg> {
+    Some(Leg::new(
+        token,
+        best_ask(ctx, token)?.checked_add(200)?.min(9999),
+    ))
 }
 
 fn best_ask(ctx: &Ctx, token: OutcomeId) -> Option<u32> {

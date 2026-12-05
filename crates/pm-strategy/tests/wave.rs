@@ -215,7 +215,7 @@ fn s101_decides_and_executes_on_next_window_before_open() {
         && matches!(&r.kind,
         RecordKind::Decision { evidence, .. } if evidence.t_rel_s == -10 && evidence.seeded_quotes
             && evidence.khat_proj_micros.unwrap() > BASE)));
-    let batch = tick(&mut p, 991_000);
+    let batch = step(&mut p, w, 991, BASE + 200_000, 4900, 5100);
     assert!(batch.iter().any(|(_, r)| r.window == Some(w)
         && matches!(
             r.kind,
@@ -263,7 +263,13 @@ fn pair() -> (Pack, WindowId) {
     opened(&mut p, w, BASE - 50_000);
     for s in 990..=1006 {
         spot(&mut p, s, w.asset, BASE);
-        book(&mut p, s * 1000, UP, &[(5000, 20)], &[(5300, 20)]);
+        book(
+            &mut p,
+            s * 1000,
+            UP,
+            &[(5000, 20)],
+            &[(5300, 20), (5500, 20)],
+        );
         book(&mut p, s * 1000, DOWN, &[(4500, 20)], &[(5000, 20)]);
         let batch = tick(&mut p, s * 1000);
         if s == 1005 {
@@ -281,7 +287,13 @@ fn pair() -> (Pack, WindowId) {
         }
     }
     print(&mut p, 1_006_030, UP, TakerSide::Sell, 4900, 5);
-    book(&mut p, 1_006_040, UP, &[(4900, 20)], &[(5300, 20)]);
+    book(
+        &mut p,
+        1_006_040,
+        UP,
+        &[(4900, 20)],
+        &[(5300, 20), (5500, 20)],
+    );
     (p, w)
 }
 
@@ -307,10 +319,16 @@ fn s024_cancels_unmatched_leg_at_240_and_reports_single_leg_pnl() {
     let (mut p, w) = pair();
     for s in 1007..=1241 {
         let mut batch = spot(&mut p, s, w.asset, BASE);
-        book(&mut p, s * 1000, UP, &[(4900, 20)], &[(5300, 20)]);
+        batch.extend(book(
+            &mut p,
+            s * 1000,
+            UP,
+            &[(4900, 20)],
+            &[(5300, 20), (5500, 20)],
+        ));
         book(&mut p, s * 1000, DOWN, &[(4500, 20)], &[(5000, 20)]);
         batch.extend(tick(&mut p, s * 1000));
-        if s == 1241 {
+        if s == 1240 {
             assert!(
                 records(&batch).any(|r| matches!(r, RecordKind::QuoteCancel { token: DOWN, .. }))
             );

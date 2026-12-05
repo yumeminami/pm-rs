@@ -109,14 +109,20 @@ fn fills_full_depth_from_last_book_at_ready_with_limit_and_partial() {
 }
 
 #[test]
-fn no_new_book_uses_existing_book_and_only_one_entry() {
+fn no_post_latency_book_expires_without_filling() {
     let mut p = strategy(signal());
     setup(&mut p);
     trigger(&mut p, 100);
-    let batch = tick(&mut p, 1100);
-    assert_eq!(fills(&batch).next().unwrap().shares_micros, 100_000_000);
+    assert_eq!(fills(&tick(&mut p, 1100)).count(), 0);
     assert!(trigger(&mut p, 1200).is_empty());
-    assert!(tick(&mut p, 2500).is_empty());
+    let expired = tick(&mut p, 4100);
+    assert!(records(&expired).any(|r| matches!(
+        r,
+        RecordKind::NoFill {
+            reason: "no_snapshot"
+        }
+    )));
+    assert!(state(&p).positions().is_empty());
 }
 
 #[test]
@@ -127,6 +133,7 @@ fn three_attempts_and_minimum_size() {
         let now = second * 1200;
         both(&mut p, now, 4800, 5000, 4);
         trigger(&mut p, now + 10);
+        both(&mut p, now + 1010, 4800, 5000, 4);
         let batch = tick(&mut p, now + 1010);
         assert!(records(&batch).any(|r| matches!(r, RecordKind::MinSize)));
         assert_eq!(fills(&batch).count(), 0);
@@ -283,6 +290,8 @@ fn s002_stale_and_atomic_lock() {
     book(&mut p, 17_000, DOWN, &[(4100, 50)], &[(4400, 4)]);
     book(&mut p, 17_000, UP, &[(4100, 50)], &[(4400, 50)]);
     tick(&mut p, 17_000);
+    book(&mut p, 18_000, DOWN, &[(4100, 50)], &[(4400, 4)]);
+    book(&mut p, 18_000, UP, &[(4100, 50)], &[(4400, 50)]);
     let batch = tick(&mut p, 18_000);
     assert!(records(&batch).any(|r| matches!(r, RecordKind::MinSize)));
     book(&mut p, 19_000, DOWN, &[(4100, 50)], &[(4400, 25)]);
@@ -320,8 +329,10 @@ fn s018_wallet_absence_and_exact_replay_delay() {
         size_micros: 10_000_000,
         wallet_tag: Some(WalletTag::Fvm),
     }));
+    let decision = tick(&mut p, 1125);
+    both(&mut p, 2125, 4800, 5000, 100);
     let batch = tick(&mut p, 2125);
-    assert!(records(&batch)
+    assert!(records(&decision)
         .any(|r| matches!(r, RecordKind::Decision { evidence, .. } if evidence.ts_rx_ms == 1125)));
     assert!(records(&batch).any(|r| matches!(
         r,
@@ -361,6 +372,7 @@ fn recovery_preserves_paid_fees_and_settlement() {
     let mut p = strategy(signal());
     setup(&mut p);
     trigger(&mut p, 100);
+    both(&mut p, 1100, 4800, 5000, 100);
     let mut journal = tick(&mut p, 1100);
     journal.extend(p.apply(Event::WindowResolved {
         at_ms: 301_000,
@@ -385,6 +397,7 @@ fn recovery_keeps_ioc_attempt_cap_without_restoring_pending_orders() {
         let now = second * 1200;
         both(&mut p, now, 4800, 5000, 4);
         decisions.extend(trigger(&mut p, now + 10));
+        both(&mut p, now + 1010, 4800, 5000, 4);
         tick(&mut p, now + 1010);
     }
     let mut recovered = account(StrategyId("test"), None);
@@ -396,4 +409,27 @@ fn recovery_keeps_ioc_attempt_cap_without_restoring_pending_orders() {
     both(&mut p, 4000, 4800, 5000, 40);
     assert!(trigger(&mut p, 4010).is_empty());
     assert_eq!(fills(&tick(&mut p, 5010)).count(), 0);
+}
+
+#[test]
+fn taker_latencies_require_post_threshold_receipts_without_rounding_down() {
+    for latency in [500, 1000, 2000] {
+        let mut a = Account::new(StrategyId("test"), CASH, latency, None).unwrap();
+        a.registered = Some(REG);
+        a.expect_fee(Asset::Btc, 300, FEE);
+        let mut p = Pack::new(vec![(signal(), a)]).unwrap();
+        setup(&mut p);
+        let decision = 375;
+        trigger(&mut p, decision);
+        let ready = decision + latency;
+        both(&mut p, ready - 1, 4800, 4900, 100);
+        assert_eq!(fills(&tick(&mut p, ready)).count(), 0);
+        both(&mut p, ready + 1, 4800, 5100, 25);
+        let filled = tick(&mut p, ready + 1);
+        assert_eq!(fills(&filled).next().unwrap().price_pips, 5100);
+        assert!(records(&filled).any(|r| matches!(r,
+            RecordKind::Fill { decision_at_ms, fill_at_ms, .. }
+                if *decision_at_ms == decision && *fill_at_ms == ready + 1
+        )));
+    }
 }

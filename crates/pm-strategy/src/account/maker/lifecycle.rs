@@ -5,6 +5,36 @@ use super::*;
 use crate::fixed::ln_ratio;
 
 impl Account {
+    pub(super) fn enforce_single_leg_cutoff(
+        &self,
+        ctx: &Ctx,
+        w: Window,
+        maker: &mut Maker,
+    ) -> Option<()> {
+        let Some(policy) = maker.policy else {
+            return Some(());
+        };
+        if policy.single_leg_cutoff_s >= u64::from(w.len_s)
+            || self
+                .positions
+                .get(&w.id)
+                .is_none_or(|p| p.up_shares == p.down_shares)
+        {
+            return Some(());
+        }
+        let cutoff = w.time_ms(policy.single_leg_cutoff_s)?;
+        if ctx.at_ms() >= cutoff {
+            for leg in maker.legs.values_mut() {
+                leg.next = None;
+                leg.next_confirmation = None;
+                if let Some(live) = &mut leg.live {
+                    live.post.end_at = live.post.end_at.min(cutoff);
+                }
+            }
+        }
+        Some(())
+    }
+
     pub(super) fn maker_cancellations(
         &self,
         ctx: &Ctx,
@@ -38,11 +68,6 @@ impl Account {
         let fv = ctx
             .latest_spot(w.id.asset)
             .and_then(|s| ctx.fv(&w, sec, s, false));
-        let single_leg = maker.outcome.first_fill_at.is_some()
-            && self
-                .positions
-                .get(&w.id)
-                .is_some_and(|p| p.up_shares != p.down_shares);
         for (&token, leg) in &mut maker.legs {
             let post = leg.live.as_ref().map(|r| r.post).or(leg.next);
             let Some(post) = post else {
@@ -69,7 +94,6 @@ impl Account {
                 })
                 .unwrap_or(false);
             if elapsed >= policy.end_s
-                || (single_leg && elapsed >= policy.single_leg_cutoff_s)
                 || against
                 || faded
                 || now.saturating_sub(post.live_at) > policy.max_age_ms
@@ -92,7 +116,6 @@ impl Account {
         out: &mut Vec<Record>,
     ) -> Option<()> {
         let now = ctx.at_ms();
-        let end = leg.cancel_at.unwrap_or(u64::MAX);
         if let (
             Some(post),
             Some(pending),
@@ -105,13 +128,16 @@ impl Account {
         ) = (leg.next, &mut leg.next_confirmation, event)
         {
             if *changed == token {
-                pending.book(now, bid_size(book, post.price));
+                pending.book(now, fill::visible_bid_size(book, post.price));
             }
         }
         if leg.live.is_none() && leg.next.is_some_and(|p| now >= p.live_at) {
             self.make_visible(ctx, w, token, leg, out)?;
         }
         if let Some(r) = &mut leg.live {
+            let end = leg
+                .cancel_at
+                .map_or(r.post.end_at, |at| at.min(r.post.end_at));
             if let Event::Book {
                 token: changed,
                 book,
@@ -120,7 +146,8 @@ impl Account {
             } = event
             {
                 if *changed == token && now < end {
-                    r.confirmation.book(now, bid_size(book, r.post.price));
+                    r.confirmation
+                        .book(now, fill::visible_bid_size(book, r.post.price));
                 }
             }
             if let Event::Print(print) = *event {
@@ -170,16 +197,39 @@ impl Account {
         leg: &mut Leg,
         out: &mut Vec<Record>,
     ) -> Option<()> {
-        let post = leg.next.take()?;
+        let mut post = leg.next.take()?;
         let confirmation = leg.next_confirmation.take();
+        if ctx.at_ms() >= post.end_at {
+            return Some(());
+        }
+        let other = w.other(token)?;
+        if !complement_fresh(ctx, other) {
+            return self.emit(
+                ctx,
+                out,
+                Some(w.id),
+                RecordKind::NoFill {
+                    reason: "complement_stale",
+                },
+            );
+        }
         if !self.orders_allowed(ctx, w, out)?
             || !self.check_posts(ctx, w, &[(token, post.price)], out)?
         {
             return Some(());
         }
         let (_, own) = ctx.book(token)?;
-        let complement = ctx.book(w.other(token)?).map(|(_, book)| book);
-        let mut ahead = fill::queue_ahead(own, complement, post.price)?;
+        let (_, complement) = ctx.book(other)?;
+        let Some(mut ahead) = fill::queue_ahead(own, Some(complement), post.price) else {
+            return self.emit(
+                ctx,
+                out,
+                Some(w.id),
+                RecordKind::NoFill {
+                    reason: "queue_unknown",
+                },
+            );
+        };
         if self.variant == AccountVariant::MakerS2Queue150 {
             ahead = i64::try_from((i128::from(ahead).checked_mul(3)?.checked_add(1)?) / 2).ok()?;
         }
@@ -192,15 +242,16 @@ impl Account {
                 price_pips: post.price,
                 shares_micros: post.shares,
                 ahead_micros: ahead,
-                q_own_only: complement.is_none(),
+                q_own_only: false,
             },
         )?;
+        post.live_at = ctx.at_ms();
         leg.live = Some(Resting {
             post,
             ahead,
             remaining: post.shares,
             confirmation: confirmation
-                .unwrap_or_else(|| Confirmation::new(bid_size(own, post.price))),
+                .unwrap_or_else(|| Confirmation::new(fill::visible_bid_size(own, post.price))),
         });
         Some(())
     }

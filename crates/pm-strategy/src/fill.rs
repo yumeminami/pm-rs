@@ -195,16 +195,27 @@ pub(crate) fn paired_edge(up: &Walk, down: &Walk, rate: u32) -> Option<i64> {
     }
 }
 
-pub fn queue_ahead(own: &Book, complement: Option<&Book>, price: u32) -> Option<i64> {
-    let sum_at = |levels: &[crate::book::Level], p| {
+/// An absent level is empty only when displayed depth reaches its price.
+pub(crate) fn visible_bid_size(book: &Book, price: u32) -> Option<i64> {
+    visible_size(book.bids(), price, |last| price >= last)
+}
+
+fn visible_size(
+    levels: &[crate::book::Level],
+    price: u32,
+    covers: impl FnOnce(u32) -> bool,
+) -> Option<i64> {
+    covers(levels.last()?.price.pips()).then(|| {
         levels
             .iter()
-            .filter(|l| l.price.pips() == p)
-            .try_fold(0_i64, |sum, l| sum.checked_add(l.size_micros))
-    };
-    let own_size = sum_at(own.bids(), price)?;
-    match complement {
-        Some(book) => Some(own_size.max(sum_at(book.asks(), 10_000_u32.checked_sub(price)?)?)),
-        None => Some(own_size),
-    }
+            .find(|level| level.price.pips() == price)
+            .map_or(0, |level| level.size_micros)
+    })
+}
+
+pub fn queue_ahead(own: &Book, complement: Option<&Book>, price: u32) -> Option<i64> {
+    let other = 10_000_u32.checked_sub(price)?;
+    let own_size = visible_bid_size(own, price)?;
+    let other_size = visible_size(complement?.asks(), other, |last| other <= last)?;
+    Some(own_size.max(other_size))
 }

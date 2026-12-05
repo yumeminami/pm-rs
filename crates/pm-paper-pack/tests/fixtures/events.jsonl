@@ -66,6 +66,8 @@
 {"kind":"VenueTrade","at_ms":4102444816000,"asset":"btc","venue":"hyperliquid","price_micros":50000000000}
 {"kind":"VenueTrade","at_ms":4102444816000,"asset":"eth","venue":"coinbase","price_micros":2500000000}
 {"kind":"VenueTrade","at_ms":4102444816000,"asset":"eth","venue":"hyperliquid","price_micros":2500000000}
+{"kind":"Book","at_ms":4102444816000,"token":3,"fresh":true,"book":{"bids":[{"price":4100,"size_micros":250000000}],"asks":[{"price":4400,"size_micros":250000000}]}}
+{"kind":"Book","at_ms":4102444816000,"token":4,"fresh":true,"book":{"bids":[{"price":4100,"size_micros":250000000}],"asks":[{"price":4400,"size_micros":250000000}]}}
 {"kind":"Tick","at_ms":4102444816000}
 {"kind":"FeedGap","at_ms":4102444817000,"gap":{"Token":6},"gap_cause":"book_mismatch"}
 {"kind":"WindowResolved","at_ms":4102445105000,"window":{"asset":"btc","t0_s":4102444800,"len_s":300},"up_won":false}

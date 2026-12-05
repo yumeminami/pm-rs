@@ -13,13 +13,13 @@ struct Drop {
 }
 
 pub(super) struct Confirmation {
-    own_size: i64,
+    own_size: Option<i64>,
     drops: VecDeque<Drop>,
     pending: VecDeque<(Print, bool)>,
 }
 
 impl Confirmation {
-    pub(super) fn new(own_size: i64) -> Self {
+    pub(super) fn new(own_size: Option<i64>) -> Self {
         Self {
             own_size,
             drops: VecDeque::new(),
@@ -27,8 +27,12 @@ impl Confirmation {
         }
     }
 
-    pub(super) fn book(&mut self, at: u64, size: i64) {
-        let drop = self.own_size.saturating_sub(size);
+    pub(super) fn book(&mut self, at: u64, size: Option<i64>) {
+        let previous = core::mem::replace(&mut self.own_size, size);
+        let Some((previous, size)) = previous.zip(size) else {
+            return;
+        };
+        let drop = previous.saturating_sub(size);
         if drop > 0 {
             if self.drops.len() == EVIDENCE_LIMIT {
                 self.drops.pop_front();
@@ -39,7 +43,6 @@ impl Confirmation {
                 cleared: size == 0,
             });
         }
-        self.own_size = size;
     }
 
     pub(super) fn print(&mut self, p: Print, own: OutcomeId, complement: OutcomeId, price: u32) {

@@ -3,6 +3,8 @@
 //! offline analysis. Rejected: guessing missing observations or outcomes.
 //! Keep the complete strategy row schema together so its labels, metrics and
 //! evidence can be reviewed against the acceptance report.
+mod controls;
+
 use crate::{
     guard::Guard,
     journal::{Body, Closed, Fact},
@@ -16,7 +18,7 @@ use pm_strategy::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fmt::Write as _,
     fs::{self, File, OpenOptions},
     io::{self, Write},
@@ -174,6 +176,8 @@ struct LiveEvidence {
 #[derive(Default)]
 pub(crate) struct Evidence {
     samples: BTreeMap<String, Samples>,
+    control_mismatches: BTreeMap<String, BTreeSet<&'static str>>,
+    negative_control_decisions: u64,
     live: LiveEvidence,
     windows: BTreeMap<WindowId, WindowCoverage>,
     coverage: BTreeMap<String, Coverage>,
@@ -188,6 +192,8 @@ pub(crate) struct Evidence {
 impl Evidence {
     pub(crate) fn clear_samples(&mut self) {
         self.samples.clear();
+        self.control_mismatches.clear();
+        self.negative_control_decisions = 0;
         self.coverage.clear();
         self.seen = 0;
         self.gaps.clear();
@@ -405,6 +411,25 @@ impl Evidence {
     }
 
     pub(crate) fn fact(&mut self, key: &str, fact: &Fact) {
+        if let Body::Record {
+            id,
+            variant: crate::wire::record::AccountVariant::Primary,
+            kind,
+            ..
+        } = &fact.body
+        {
+            if id == "S035"
+                && matches!(kind, RecordKind::Decision { evidence, .. } if evidence.counted)
+            {
+                self.negative_control_decisions = self.negative_control_decisions.saturating_add(1);
+            }
+            if let Some(reason) = controls::mismatch(id, kind) {
+                self.control_mismatches
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(reason);
+            }
+        }
         let Body::Record {
             window: Some(window),
             kind,
@@ -606,7 +631,7 @@ impl Evidence {
             "flags":{"card_missing":account.card_missing() && !spec.control,
                 "wallet_feed_missing":c.wallet_feed_missing || (account.id().0 == "S018" && state.mode == "live"),
                 "q_own_only":c.q_own_only, "k_proxy":self.proxy,
-                "control_drift":account.id().0 == "S035" && counted != 0},
+                "control_drift":false},
             "kill_triggers":{"spot_gap":spot_gap,"book_gap":book_gap,"clock_skew":market.clock_paused(),
                 "fee_mismatch":c.fee_mismatch,"fee_blocked_assets":fee_blocked,
                 "invalid_bug":label == "INVALID_BUG","registry":registration.is_none()},
@@ -664,14 +689,32 @@ pub(crate) fn publish(
     guard: &Guard,
     files: Vec<&Closed>,
 ) -> io::Result<()> {
+    let reasons = harness_reasons(pack, evidence);
+    let harness_valid = reasons.is_empty();
     let mut rows = Vec::new();
     let mut shadows: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for (strategy, account) in pack.accounts() {
         let mut row = evidence.row(strategy, account, state, pack.market());
+        if let Some(fields) = row
+            .as_object_mut()
+            .filter(|_| !strategy.spec().control && !harness_valid)
+        {
+            fields.insert("verdict_ceiling".into(), json!("NOT_EVALUABLE"));
+            fields.insert("verdict_ceiling_reason".into(), json!("control_mismatch"));
+        }
         if account.variant == AccountVariant::Primary {
+            if let Some(flags) = row.get_mut("flags").and_then(Value::as_object_mut) {
+                flags.insert(
+                    "control_drift".into(),
+                    json!(reasons.contains_key(account.id().0)),
+                );
+            }
             rows.push((account.net_pnl_micros(), account.id().0, row));
         } else {
-            if let Some(object) = row.as_object_mut() {
+            if let Some(object) = row
+                .as_object_mut()
+                .filter(|_| harness_valid || strategy.spec().control)
+            {
                 object.remove("verdict_ceiling");
             }
             shadows.entry(account.id().0).or_default().push(row);
@@ -682,6 +725,12 @@ pub(crate) fn publish(
         "# Strategy paper pack\n\nUpdated {}\n\n",
         shanghai(state.at_ms)
     );
+    if !harness_valid {
+        markdown.insert_str(
+            0,
+            "> **HARNESS INVALID — CONTROL MISMATCH. Candidate results are NOT_EVALUABLE.**\n\n",
+        );
+    }
     if let Some(reason) = state.stop_reason {
         let _ = writeln!(markdown, "Stop reason `{reason}`\n");
     }
@@ -703,6 +752,8 @@ pub(crate) fn publish(
     }
     let replay = state.mode == "replay";
     let report = json!({
+        "harness_valid":harness_valid,
+        "harness_reasons":reasons,
         "process":{"mode":state.mode,"started_at_ms":state.started_at_ms,"started_at":shanghai(state.started_at_ms),
             "at_ms":state.at_ms,"at":shanghai(state.at_ms),"uptime_s":state.uptime(),"stop_reason":state.stop_reason,
             "journal_sync_confirmed":state.stop_reason != Some("journal_error"),
@@ -727,3 +778,40 @@ pub(crate) fn publish(
     atomic_write(&dir.join("summary.json"), &bytes)?;
     atomic_write(&dir.join("summary.md"), markdown.as_bytes())
 }
+
+fn harness_reasons(pack: &Pack, evidence: &Evidence) -> BTreeMap<String, BTreeSet<&'static str>> {
+    use pm_strategy::account::Status;
+    let mut reasons = BTreeMap::new();
+    for (strategy, account) in pack.accounts() {
+        if !strategy.spec().control || account.variant != AccountVariant::Primary {
+            continue;
+        }
+        let id = account.id().0;
+        let mut mismatch = evidence
+            .control_mismatches
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
+        if id == "S035" && evidence.negative_control_decisions > account.counters().gate_rejects {
+            mismatch.insert("missing_equal_price_rejection");
+        }
+        match account.status() {
+            Status::InvalidBug => {
+                mismatch.insert("invalid_bug");
+            }
+            Status::Stopped { reason }
+                if !matches!(reason, "drawdown" | "paper_stop" | "dd_exempt") =>
+            {
+                mismatch.insert(reason);
+            }
+            _ => {}
+        }
+        if !mismatch.is_empty() {
+            reasons.insert(id.to_owned(), mismatch);
+        }
+    }
+    reasons
+}
+
+#[cfg(test)]
+mod tests;

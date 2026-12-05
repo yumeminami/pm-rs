@@ -596,6 +596,8 @@ fn static_reason(value: &str) -> Option<&'static str> {
         "coverage_or_resolution",
         "drawdown",
         "no_snapshot",
+        "complement_stale",
+        "queue_unknown",
         "no_decision_book",
         "realised_gate",
         "dust",

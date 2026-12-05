@@ -249,3 +249,132 @@ fn visible_print_can_confirm_from_the_preceding_book_drop() {
     let batch = sell(&mut p, 11_010, 5000, 12);
     assert_eq!(elapsed_fill(&batch), 7_000_000);
 }
+
+#[test]
+fn missing_complement_skips_quote() {
+    let mut p = strategy(signal());
+    open(&mut p, 10_000, W, UP, DOWN);
+    uplvl(&mut p, 10_000, 5);
+    let batch = tick(&mut p, 10_000);
+    assert!(records(&batch).any(|r| matches!(
+        r,
+        RecordKind::NoFill {
+            reason: "complement_stale"
+        }
+    )));
+    assert!(!records(&tick(&mut p, 11_000)).any(|r| matches!(r, RecordKind::QuoteVisible { .. })));
+}
+
+#[test]
+fn stale_complement_at_visibility_skips_even_with_rest_verification() {
+    let mut p = strategy(signal());
+    open(&mut p, 9_900, W, UP, DOWN);
+    book(&mut p, 9_900, DOWN, &[(4700, 20)], &[(5000, 20)]);
+    uplvl(&mut p, 12_000, 5);
+    tick(&mut p, 12_000);
+    p.apply(Event::BookVerified {
+        at_ms: 12_900,
+        token: DOWN,
+    });
+    let batch = tick(&mut p, 13_000);
+    assert!(records(&batch).any(|r| matches!(
+        r,
+        RecordKind::NoFill {
+            reason: "complement_stale"
+        }
+    )));
+    assert!(!records(&batch).any(|r| matches!(r, RecordKind::QuoteVisible { .. })));
+}
+
+#[test]
+fn price_beyond_visible_depth_skips_quote() {
+    for (own, other) in [(5100, 5100), (4900, 4900)] {
+        let mut p = strategy(signal());
+        open(&mut p, 10_000, W, UP, DOWN);
+        book(&mut p, 10_000, UP, &[(own, 5)], &[(5200, 50)]);
+        book(&mut p, 10_000, DOWN, &[(4700, 20)], &[(other, 5)]);
+        tick(&mut p, 10_000);
+        let batch = tick(&mut p, 11_000);
+        assert!(records(&batch).any(|r| matches!(
+            r,
+            RecordKind::NoFill {
+                reason: "queue_unknown"
+            }
+        )));
+        assert!(!records(&batch).any(|r| matches!(r, RecordKind::QuoteVisible { .. })));
+    }
+}
+
+#[test]
+fn own_buy_cannot_fill_even_with_a_confirming_drop() {
+    let mut p = live(5, 5);
+    tick(&mut p, 11_000);
+    uplvl(&mut p, 11_010, 0);
+    let batch = print(&mut p, 11_020, UP, TakerSide::Buy, 5000, 25);
+    assert_eq!(elapsed_fill(&batch), 0);
+    assert!(!records(&batch).any(|r| matches!(r, RecordKind::QueueAdvance { .. })));
+    assert_eq!(elapsed_fill(&sell(&mut p, 11_021, 5000, 25)), 20_000_000);
+}
+
+#[test]
+fn window_close_blocks_prints_without_a_tick() {
+    for print_at in [300_000, 300_001] {
+        let mut p = strategy(signal());
+        open(&mut p, 298_000, W, UP, DOWN);
+        uplvl(&mut p, 298_000, 5);
+        book(&mut p, 298_000, DOWN, &[(4700, 20)], &[(5000, 5)]);
+        tick(&mut p, 298_000);
+        let batch = uplvl(&mut p, 299_990, 0);
+        assert!(records(&batch).any(|r| matches!(r, RecordKind::QuoteVisible { .. })));
+        assert_eq!(elapsed_fill(&sell(&mut p, print_at, 5000, 25)), 0);
+        assert!(state(&p).positions().is_empty());
+    }
+}
+
+#[test]
+fn card_end_blocks_prints_without_waiting_for_cancel_latency() {
+    let mut p = pack("S019");
+    open(&mut p, 267_500, W, UP, DOWN);
+    book(&mut p, 267_500, UP, &[(6000, 10)], &[(6200, 20)]);
+    book(&mut p, 267_500, DOWN, &[(3700, 20)], &[(3900, 5)]);
+    let visible = tick(&mut p, 268_500);
+    assert!(records(&visible).any(|r| matches!(r, RecordKind::QuoteVisible { .. })));
+    book(&mut p, 268_600, UP, &[(6100, 10)], &[(6200, 20)]);
+    book(&mut p, 269_990, UP, &[(5900, 10)], &[(6200, 20)]);
+    assert_eq!(elapsed_fill(&sell(&mut p, 270_000, 6100, 25)), 0);
+    assert!(state(&p).positions().is_empty());
+}
+
+#[test]
+fn maker_activation_uses_exact_milliseconds_for_all_latencies() {
+    for latency in [500, 1000, 2000] {
+        let signal = strategies::by_id("S019").unwrap();
+        let mut account = Account::new(signal.id(), CASH, latency, None).unwrap();
+        account.registered = Some(REG);
+        account.expect_fee(Asset::Btc, 300, FEE);
+        let mut p = Pack::new(vec![(signal, account)]).unwrap();
+        let decision = 10_375;
+        open(&mut p, decision, W, UP, DOWN);
+        book(&mut p, decision, UP, &[(6000, 10)], &[(6200, 20)]);
+        book(&mut p, decision, DOWN, &[(3700, 20)], &[(3900, 5)]);
+        let ready = decision + latency;
+        assert!(!records(&tick(&mut p, ready - 1))
+            .any(|r| matches!(r, RecordKind::QuoteVisible { .. })));
+        assert!(records(&tick(&mut p, ready)).any(|r| matches!(r, RecordKind::QuoteVisible { .. })));
+    }
+}
+
+#[test]
+fn ordinary_cancel_keeps_fractional_activation_live_for_one_second() {
+    let mut account = Account::new(StrategyId("maker-test"), CASH, 500, None).unwrap();
+    account.registered = Some(REG);
+    account.expect_fee(Asset::Btc, 300, FEE);
+    let mut p = Pack::new(vec![(signal(), account)]).unwrap();
+    market(&mut p, 5, 5);
+    tick(&mut p, 10_000);
+    tick(&mut p, 10_500);
+    cancel(&mut p, 10_600);
+    uplvl(&mut p, 11_380, 0);
+    assert_eq!(elapsed_fill(&sell(&mut p, 11_400, 5000, 15)), 10_000_000);
+    assert_eq!(elapsed_fill(&sell(&mut p, 11_500, 5000, 25)), 0);
+}

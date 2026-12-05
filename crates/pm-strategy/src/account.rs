@@ -256,7 +256,7 @@ impl Account {
         self.delayed
             .values()
             .map(|(at, _)| *at)
-            .chain(self.pending.values().map(|p| p.ready))
+            .chain(self.pending.values().map(|p| p.check_at))
             .chain(self.makers.values().filter_map(maker::Maker::next_ms))
             .min()
     }
@@ -312,6 +312,7 @@ impl Account {
                 .entry(token)
                 .or_insert_with(|| ShadowDepth::new(self.depth_fraction_ppm))
                 .refresh(book);
+            self.wake_takers(token, ctx.at_ms());
         }
         if matches!(event, Event::Tick { .. }) {
             self.execute_due(ctx, out)?;
@@ -363,9 +364,6 @@ impl Account {
             Intent::Quote { .. } | Intent::MakerSingle { .. } | Intent::MakerPair { .. }
                 if spec.style == Style::Maker =>
             {
-                if !self.orders_allowed(ctx, w, out)? {
-                    return Some(());
-                }
                 self.quote(ctx, w, intent, out)
             }
             Intent::Take { .. } if spec.style == Style::Take && self.id.0 == "S018" => {

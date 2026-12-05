@@ -7,7 +7,6 @@ mod merge;
 use self::confirmation::Confirmation;
 use super::{Account, AccountVariant, Record, RecordKind};
 use crate::{
-    book::Book,
     event::*,
     fee, fill,
     market::Ctx,
@@ -44,6 +43,7 @@ struct Post {
     shares: i64,
     live_at: u64,
     sent_at: u64,
+    end_at: u64,
 }
 
 struct Resting {
@@ -60,9 +60,7 @@ impl Maker {
             .flat_map(|leg| {
                 [
                     leg.cancel_at.filter(|_| !leg.cancel_processed),
-                    leg.next
-                        .filter(|_| !leg.cancel_processed)
-                        .map(|p| p.live_at),
+                    leg.next.filter(|_| leg.live.is_none()).map(|p| p.live_at),
                     leg.live.as_ref().and_then(|r| r.confirmation.next_ms()),
                 ]
             })
@@ -118,9 +116,48 @@ impl Account {
             ),
             _ => return None,
         };
+        for &(token, _) in &quotes {
+            if !complement_fresh(ctx, w.other(token)?) {
+                return self.emit(
+                    ctx,
+                    out,
+                    Some(w.id),
+                    RecordKind::NoFill {
+                        reason: "complement_stale",
+                    },
+                );
+            }
+        }
+        if !self.orders_allowed(ctx, w, out)? {
+            return Some(());
+        }
+        self.submit_quotes(ctx, w, intent, maker, &quotes, policy, effective, out)
+    }
+
+    #[allow(clippy::too_many_arguments)] // Keep the intent and quote policy explicit.
+    fn submit_quotes(
+        &mut self,
+        ctx: &Ctx,
+        w: Window,
+        intent: Intent,
+        maker: &mut Maker,
+        quotes: &[(OutcomeId, u32)],
+        policy: Option<MakerPolicy>,
+        effective: u64,
+        out: &mut Vec<Record>,
+    ) -> Option<()> {
+        let mut end_s = policy.map_or(u64::from(w.len_s), |p| p.end_s.min(u64::from(w.len_s)));
+        if self.id.0 == "S019" {
+            end_s = end_s.min(270);
+        }
+        let end_at = w.time_ms(end_s)?;
+        if effective >= end_at {
+            return Some(());
+        }
+        let now = ctx.at_ms();
         let first_post = policy.and_then(|p| p.first_post_s);
         if (maker.posts == 0 && first_post.is_some() && first_post != ctx.elapsed(w.id))
-            || !self.may_post(w.id, maker, &quotes, policy)
+            || !self.may_post(w.id, maker, quotes, policy)
         {
             return Some(());
         }
@@ -137,18 +174,18 @@ impl Account {
             self.throttle_size(10_000_000)?
         };
         let target = fill::whole_shares_at(budget, &prices)?;
-        let order = quote_evidence(ctx, w, intent, &quotes, target, sum)?;
+        let order = quote_evidence(ctx, w, intent, quotes, target, sum)?;
         self.decision(ctx, w, intent, order, out)?;
         if target < w.min_size_micros.max(5_000_000) {
             return self.emit(ctx, out, Some(w.id), RecordKind::MinSize);
         }
-        if !self.check_posts(ctx, w, &quotes, out)? {
+        if !self.check_posts(ctx, w, quotes, out)? {
             return Some(());
         }
         for leg in maker.legs.values_mut() {
             cancel(leg, effective);
         }
-        for (token, price) in quotes {
+        for &(token, price) in quotes {
             if self.id.0 == "S022"
                 && policy.is_some_and(|p| {
                     lifecycle::quote_jump(ctx, w.id.asset).is_some_and(|j| {
@@ -164,10 +201,11 @@ impl Account {
                 shares: target,
                 live_at: effective,
                 sent_at: now,
+                end_at,
             });
             if leg.live.as_ref().is_none_or(|old| old.post.price != price) {
                 let (_, own) = ctx.book(token)?;
-                leg.next_confirmation = Some(Confirmation::new(bid_size(own, price)));
+                leg.next_confirmation = Some(Confirmation::new(fill::visible_bid_size(own, price)));
             }
         }
         maker.posts = maker.posts.saturating_add(1);
@@ -256,6 +294,7 @@ impl Account {
         for id in ids {
             let w = *ctx.window(id)?;
             let mut maker = self.makers.remove(&id)?;
+            self.enforce_single_leg_cutoff(ctx, w, &mut maker)?;
             if input_tick {
                 self.maker_cancellations(ctx, w, &mut maker)?;
             }
@@ -331,7 +370,8 @@ fn active(leg: &Leg) -> bool {
 fn cancel(leg: &mut Leg, effective: u64) {
     leg.next = None;
     leg.next_confirmation = None;
-    if leg.live.is_some() {
+    if let Some(resting) = &leg.live {
+        let effective = effective.max(resting.post.live_at.saturating_add(1000));
         leg.cancel_at = Some(
             leg.cancel_at
                 .map_or(effective, |prior| prior.min(effective)),
@@ -349,9 +389,11 @@ fn crossing(ctx: &Ctx, w: Window, token: OutcomeId, price: u32) -> bool {
             .is_some_and(|bid| price.saturating_add(bid) >= 10_000)
 }
 
-fn bid_size(book: &Book, price: u32) -> i64 {
-    book.bids()
-        .iter()
-        .find(|l| l.price.pips() == price)
-        .map_or(0, |l| l.size_micros)
+fn complement_fresh(ctx: &Ctx, token: OutcomeId) -> bool {
+    // All registered cards bind the three-second book age. REST verification
+    // alone does not renew the receipt time used for M1 queue initialization.
+    ctx.book_fresh(token)
+        && ctx
+            .book(token)
+            .is_some_and(|(at, _)| ctx.at_ms().saturating_sub(*at) <= 3000)
 }

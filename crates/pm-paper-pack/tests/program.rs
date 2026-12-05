@@ -189,6 +189,7 @@ fn recovery_matches_account_after_replay() {
     let root = temp.0.join("state");
     assert_eq!(run(&c, &root, EVENTS, disk_ok).unwrap(), Exit::Clean);
     let before = summary(&root);
+    assert_eq!(before["harness_valid"], true);
     assert_eq!(strategy(&before, "S002")["trades"], 1);
     assert!(
         strategy(&before, "S002")["net_pnl_micros"]
@@ -199,6 +200,7 @@ fn recovery_matches_account_after_replay() {
     assert_eq!(strategy(&before, "S035")["gate_rejects"], 1);
     assert_eq!(run(&c, &root, "", disk_ok).unwrap(), Exit::Clean);
     let after = summary(&root);
+    assert_eq!(after["harness_valid"], true);
     for id in ["S002", "S019", "S035"] {
         for key in [
             "cash_micros",

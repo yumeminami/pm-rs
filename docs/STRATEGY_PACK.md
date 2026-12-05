@@ -47,9 +47,12 @@ seconds or a REST verification within 15 seconds.
 The taker gate uses the decision-time midpoint and model probability. Solve
 for the greatest admissible tick with midpoint-shrunk edge of at least
 50,000 ppm. Reject if that price is below the best ask. The IOC limit is
-the smaller of that tick and the best ask plus 200 pips. At decision time
-plus account latency, walk the last reconstructed snapshot through that
-timestamp, including the existing snapshot when there was no update. Spend
+the smaller of that tick and the best ask plus 200 pips. Walk the first
+complete execution observation with fresh book receipts at or after decision
+time plus account latency, measured in milliseconds. Wait up to three seconds
+for eligible book receipts, capped at window close for regular entries.
+S034 can observe the post-close book. Expiry without a qualifying snapshot
+records `no_snapshot`. Spend
 up to the target using all displayed size on primary accounts. Partial fills
 are valid at five shares or the larger venue minimum. Realised edge uses
 the average execution price. A gate or limit violation halts the account
@@ -78,13 +81,18 @@ contribute to closed-trade counts.
 
 M1 posts a bid after the account latency and rejects a cross at submission
 or visibility. At visibility, Q0 is the larger of own displayed bid size
-and complement ask size at the complementary price. A same-token sell or
+and complement ask size at the complementary price. A missing complement
+or one beyond the three-second receipt age skips the quote with
+`complement_stale`. A price beyond displayed depth on either side skips with
+`queue_unknown`. A same-token sell or
 complement buy at the corresponding price advances the queue after an
 own-level reduction of at least half the print size or a clear within 250 ms
 before or after the print. Same-millisecond changes cannot confirm a print.
 A confirmed through-price sell with the level cleared fills the remainder.
-Prints before visibility and from cancellation effective time onward are
-ineligible. Valid prints still fill while cancellation is in flight. Cancel
+Ordinary cancellation leaves a visible quote live for at least one second.
+Print eligibility begins at visibility and ends at the earliest of effective
+cancellation, the card cutoff, and window close. Valid prints still fill
+while cancellation is in flight and before those cutoffs. Cancel
 remaining dust below five shares. Paired makers merge equal inventory at one
 USDC per set as an accounting event with zero simulated gas. The remaining
 single leg settles separately.
@@ -120,7 +128,11 @@ Controls always have a CONTROL verdict ceiling. Candidate takers have a
 PASS_PAPER ceiling. Candidate makers have a PASS_PAPER_M ceiling and the
 queue-modeled label. Enabled strategies require a complete card with typed
 strategy parameters. Runtime startup fails for missing or invalid parameters.
-S068 q90 values use cash micros.
+S068 q90 values use cash micros. A primary control mismatch invalidates the
+run, records the control ID and reasons in `summary.json`, and puts an
+invalid-harness banner at the top of `summary.md`. Candidate verdict ceilings
+become `NOT_EVALUABLE` with reason `control_mismatch`. Disabled controls and
+expected drawdown pauses do not invalidate the run.
 
 ## Evidence and program obligations
 

@@ -45,6 +45,8 @@ fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
         },
         second: None,
         ready: 1000,
+        check_at: 1000,
+        expires: 4000,
         mid: Some(650_000),
         rate: 10_000,
         target_shares: 5_000_000,
