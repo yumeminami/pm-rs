@@ -3,7 +3,7 @@
 # Check overflow in both profiles so replay and release fail consistently.
 [workspace]
 resolver = "2"
-members = ["crates/pm-types", "crates/pm-codec", "crates/pm-clock", "crates/pm-journal", "crates/pm-oms", "crates/pm-risk", "crates/pm-ledger", "crates/pm-reconcile", "crates/pm-mock-exchange", "crates/pm-sign", "crates/pm-engine", "crates/pm-venue", "crates/pm-feeds", "crates/pm-ctl", "crates/pm-recorder", "crates/pm-strategy"]
+members = ["crates/pm-types", "crates/pm-codec", "crates/pm-clock", "crates/pm-journal", "crates/pm-oms", "crates/pm-risk", "crates/pm-ledger", "crates/pm-reconcile", "crates/pm-mock-exchange", "crates/pm-sign", "crates/pm-engine", "crates/pm-venue", "crates/pm-feeds", "crates/pm-ctl", "crates/pm-recorder", "crates/pm-strategy", "crates/pm-paper-pack"]
 
 [workspace.dependencies]
 sha2 = { version = "=0.11.2", default-features = false }

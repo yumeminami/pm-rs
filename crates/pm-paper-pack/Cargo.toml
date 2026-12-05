@@ -1,0 +1,21 @@
+[package]
+name = "pm-paper-pack"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+live = ["pm-feeds/market-stream"]
+
+[dependencies]
+pm-strategy = { path = "../pm-strategy", version = "0.1.0" }
+pm-types = { path = "../pm-types", version = "0.1.0" }
+pm-feeds = { path = "../pm-feeds", version = "0.1.0" }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.145"
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

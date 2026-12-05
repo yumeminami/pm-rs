@@ -633,6 +633,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pm-paper-pack"
+version = "0.1.0"
+dependencies = [
+ "pm-feeds",
+ "pm-strategy",
+ "pm-types",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pm-reconcile"
 version = "0.1.0"
 

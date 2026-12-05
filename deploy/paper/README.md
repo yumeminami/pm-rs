@@ -75,3 +75,57 @@ The process replays the ledger on startup, then reads appended frames. It
 publishes up to 96 five-minute windows. All order and execution times come from
 simulated ledger records. Use `--once` after the output directory to project an
 offline journal snapshot.
+
+## Strategy paper pack
+
+Build and register from a reviewed checkout. The registry binds cards to the
+exact build SHA. Sage reviews cards before registration. S068 stays refused
+until the BTC and ETH q90 values are fitted on TRAIN D1.
+
+```sh
+export PM_PAPER_PACK_SHA="$(git rev-parse HEAD)"
+cargo build --locked --release -p pm-paper-pack --features live
+sudo install -m 0755 target/release/pm-paper-pack /usr/local/bin/pm-paper-pack
+sudo install -d -m 0755 /etc/polybot-paper /etc/polybot-paper/registered
+sudo install -m 0644 deploy/paper/strategy-pack.json /etc/polybot-paper/
+sudo /usr/local/bin/pm-paper-pack register deploy/paper/cards /etc/polybot-paper/registry.jsonl \
+    --runtime-sha "$PM_PAPER_PACK_SHA" --out /etc/polybot-paper/registered
+sudo install -m 0644 deploy/paper/polybot-strategy-pack.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now polybot-strategy-pack.service
+```
+
+The current build runs the serve loop on a clock source and pauses accounts
+for missing market data. The live event source is Task 3. Use `replay` with
+the recorded event format below to exercise fills and settlement.
+
+For a graceful flush and final summary, run
+`sudo touch /var/lib/polybot-strategy-pack/STOP` and wait for the unit to
+exit. Remove `STOP` before starting again. `sudo systemctl stop
+polybot-strategy-pack.service` also stops the service, via SIGTERM. That
+path can lose the unflushed tail since the last journal sync. Restart
+recovers durable entries and records an interruption in coverage.
+
+State lives under `/var/lib/polybot-strategy-pack`. Accounts and their shadow
+variants write to `accounts/<id>/seg-*.jsonl`. Shared one-second rows write
+to `heartbeat/seg-*.jsonl`. Read `summary.json` or `summary.md` in the state
+directory. The runtime writes account evidence and verdict ceilings.
+Independent offline analysis of the raw logs produces e-BH, bootstrap-BH
+concordance, DSR and acceptance checkpoint verdicts.
+
+The journal rotates on UTC hour boundaries and at 8 MiB. Its 2 GiB cap
+includes heartbeats. The service syncs at least every second while processing
+events and publishes summaries every 30 seconds. A free disk reading below
+14 GiB, three consecutive failed disk probes, the journal cap, or RSS above
+256 MiB stops the pack with exit status 3. The unit stays stopped and retained
+journal files remain available for operator review. The unit applies a 50%
+CPU quota, idle disk scheduling, and 320 MiB high / 384 MiB hard memory limits.
+
+The replay input is receipt-ordered UTF-8 JSONL with a `kind` discriminator
+such as `WindowOpen`, `VenueTrade`, `Book`, `Print`, `Tick` or
+`WindowResolved`. Include `at_ms` on every line. Use lowercase assets and
+venues, integer prices in pips and sizes in micros, and explicit whole-second
+ticks after same-timestamp observations. The runnable fixture is in
+`crates/pm-paper-pack/tests/fixtures/`. Cards use fixed-point integer params
+with units in field names and decimal strings for risk percentages, rates
+and latency in seconds.

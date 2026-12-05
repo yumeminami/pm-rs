@@ -1,0 +1,447 @@
+//! Exercise the public runner and registry against local recordings. Tests
+//! inject resource readings and isolate state. Rejected: live test feeds.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+use pm_paper_pack::{
+    config::Config,
+    guard::Probes,
+    registry::{self, Registry},
+    replay,
+    runner::Exit,
+};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+const CONFIG: &str = include_str!("fixtures/config.json");
+const EVENTS: &str = include_str!("fixtures/events.jsonl");
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "pm-pack-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+fn cards_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/paper/cards")
+}
+fn config(temp: &Temp) -> Config {
+    let mut c = Config::parse(CONFIG.as_bytes()).unwrap();
+    c.cards_dir = temp.0.join("registered");
+    c.registry_path = temp.0.join("registry.jsonl");
+    c
+}
+fn registered(temp: &Temp) -> Config {
+    let c = config(temp);
+    let refused = registry::register(&cards_dir(), &c.registry_path, SHA, &c.cards_dir, 0).unwrap();
+    assert_eq!(refused.len(), 1);
+    assert!(refused[0].contains("S068 q90 must be fitted"));
+    c
+}
+fn disk_ok(_: &Path) -> io::Result<u64> {
+    Ok(u64::MAX)
+}
+fn disk_low(_: &Path) -> io::Result<u64> {
+    Ok(0)
+}
+fn rss_ok() -> io::Result<u64> {
+    Ok(4096)
+}
+fn run(
+    config: &Config,
+    root: &Path,
+    input: &str,
+    disk: fn(&Path) -> io::Result<u64>,
+) -> io::Result<Exit> {
+    let file = root.with_extension("jsonl");
+    fs::write(&file, input)?;
+    replay::run(
+        config,
+        "abc",
+        &file,
+        root,
+        Probes { disk, rss: rss_ok },
+        SHA,
+    )
+}
+fn segments(root: &Path, stream: &str) -> Vec<PathBuf> {
+    let mut files: Vec<_> = fs::read_dir(root.join(stream))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    files
+}
+fn rows(path: &Path) -> Vec<Value> {
+    fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+fn summary(root: &Path) -> Value {
+    serde_json::from_slice(&fs::read(root.join("summary.json")).unwrap()).unwrap()
+}
+fn strategy<'a>(report: &'a Value, id: &str) -> &'a Value {
+    report["strategies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == id)
+        .unwrap()
+}
+
+#[test]
+fn rotates_by_size() {
+    let temp = Temp::new();
+    let mut c = config(&temp);
+    c.budgets.segment_bytes = 600;
+    let root = temp.0.join("state");
+    let input: String = (1..8)
+        .map(|s| format!("{{\"kind\":\"Tick\",\"at_ms\":{s}000}}\n"))
+        .collect();
+    assert_eq!(run(&c, &root, &input, disk_ok).unwrap(), Exit::Clean);
+    let paths = segments(&root, "heartbeat");
+    assert!(paths.len() > 1);
+    for pair in paths.windows(2) {
+        assert!(fs::metadata(&pair[0]).unwrap().len() <= 600);
+        assert_eq!(
+            rows(&pair[1])[0]["prev_file_sha256"],
+            registry::hex(&registry::hash(&fs::read(&pair[0]).unwrap()))
+        );
+    }
+}
+
+#[test]
+fn rotates_by_utc_hour_and_day() {
+    let temp = Temp::new();
+    let c = config(&temp);
+    let root = temp.0.join("state");
+    let input = [82_799_000, 82_800_000, 86_399_000, 86_400_000]
+        .into_iter()
+        .map(|ms| format!("{{\"kind\":\"Tick\",\"at_ms\":{ms}}}\n"))
+        .collect::<String>();
+    assert_eq!(run(&c, &root, &input, disk_ok).unwrap(), Exit::Clean);
+    let paths = segments(&root, "heartbeat");
+    assert_eq!(paths.len(), 3);
+    assert_eq!(rows(&paths[0])[0]["utc_hour"], 22);
+    assert_eq!(rows(&paths[1])[0]["utc_hour"], 23);
+    assert_eq!(rows(&paths[2])[0]["utc_hour"], 24);
+    assert_eq!(
+        summary(&root)["process"]["at"],
+        "1970-01-02T08:00:00.000+08:00"
+    );
+}
+
+#[test]
+fn cap_stops_without_exceeding_budget() {
+    let temp = Temp::new();
+    let mut c = config(&temp);
+    c.budgets.journal_cap_bytes = 1600;
+    let root = temp.0.join("state");
+    assert_eq!(run(&c, &root, EVENTS, disk_ok).unwrap(), Exit::Stopped);
+    assert_eq!(summary(&root)["process"]["stop_reason"], "journal_cap");
+    let bytes: u64 = [
+        "accounts/S002",
+        "accounts/S019",
+        "accounts/S035",
+        "heartbeat",
+    ]
+    .into_iter()
+    .filter(|path| root.join(path).exists())
+    .flat_map(|path| segments(&root, path))
+    .map(|path| fs::metadata(path).unwrap().len())
+    .sum();
+    assert!(bytes <= c.budgets.journal_cap_bytes);
+}
+
+#[test]
+fn recovery_matches_account_after_replay() {
+    let temp = Temp::new();
+    let c = registered(&temp);
+    let root = temp.0.join("state");
+    assert_eq!(run(&c, &root, EVENTS, disk_ok).unwrap(), Exit::Clean);
+    let before = summary(&root);
+    assert_eq!(strategy(&before, "S002")["trades"], 1);
+    assert!(
+        strategy(&before, "S002")["net_pnl_micros"]
+            .as_i64()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(strategy(&before, "S035")["gate_rejects"], 1);
+    assert_eq!(run(&c, &root, "", disk_ok).unwrap(), Exit::Clean);
+    let after = summary(&root);
+    for id in ["S002", "S019", "S035"] {
+        for key in [
+            "cash_micros",
+            "net_pnl_micros",
+            "open_positions",
+            "wins",
+            "gate_rejects",
+            "fees_micros",
+            "max_drawdown_ppm",
+            "trades",
+            "risk_status",
+            "failure_samples",
+        ] {
+            assert_eq!(
+                strategy(&before, id)[key],
+                strategy(&after, id)[key],
+                "{id} {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn torn_tail_is_ignored_and_next_segment_links_original_bytes() {
+    let temp = Temp::new();
+    let c = config(&temp);
+    let root = temp.0.join("state");
+    assert_eq!(
+        run(&c, &root, "{\"kind\":\"Tick\",\"at_ms\":1000}\n", disk_ok).unwrap(),
+        Exit::Clean
+    );
+    let initial = segments(&root, "accounts/S002");
+    OpenOptions::new()
+        .append(true)
+        .open(&initial[0])
+        .unwrap()
+        .write_all(b"{\"seq\":")
+        .unwrap();
+    let torn = fs::read(&initial[0]).unwrap();
+    assert_eq!(
+        run(&c, &root, "{\"kind\":\"Tick\",\"at_ms\":2000}\n", disk_ok).unwrap(),
+        Exit::Clean
+    );
+    let paths = segments(&root, "accounts/S002");
+    assert_eq!(paths.len(), 2);
+    assert_eq!(fs::read(&paths[0]).unwrap(), torn);
+    assert_eq!(
+        rows(&paths[1])[0]["prev_file_sha256"],
+        registry::hex(&registry::hash(&torn))
+    );
+    assert_eq!(rows(&paths[1])[0]["prev_torn_tail"], true);
+    assert_eq!(
+        run(&c, &root, "{\"kind\":\"Tick\",\"at_ms\":3000}\n", disk_ok).unwrap(),
+        Exit::Clean
+    );
+    assert!(summary(&root)["closed_segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v["torn_tail"] == true));
+}
+
+#[test]
+fn complete_invalid_line_refuses_recovery() {
+    let temp = Temp::new();
+    let c = config(&temp);
+    let root = temp.0.join("state");
+    assert_eq!(run(&c, &root, "", disk_ok).unwrap(), Exit::Clean);
+    let paths = segments(&root, "accounts/S002");
+    OpenOptions::new()
+        .append(true)
+        .open(&paths[0])
+        .unwrap()
+        .write_all(b"{}\n")
+        .unwrap();
+    assert!(run(&c, &root, "", disk_ok).is_err());
+}
+
+#[test]
+fn disk_floor_is_a_prewrite_stop_with_final_summary() {
+    let temp = Temp::new();
+    let c = config(&temp);
+    let root = temp.0.join("state");
+    assert_eq!(run(&c, &root, EVENTS, disk_low).unwrap(), Exit::Stopped);
+    assert_eq!(summary(&root)["process"]["stop_reason"], "disk_floor");
+    assert!(fs::read_to_string(root.join("summary.md"))
+        .unwrap()
+        .contains("disk_floor"));
+    assert!(!root.join("accounts").exists());
+}
+
+#[test]
+fn replay_is_byte_deterministic_and_exercises_fill_and_rejection() {
+    let temp = Temp::new();
+    let c = registered(&temp);
+    let a = temp.0.join("a");
+    let b = temp.0.join("b");
+    for root in [&a, &b] {
+        assert_eq!(run(&c, root, EVENTS, disk_ok).unwrap(), Exit::Clean);
+    }
+    for key in [
+        "accounts/S002",
+        "accounts/S019",
+        "accounts/S035",
+        "heartbeat",
+    ] {
+        let left = segments(&a, key);
+        let right = segments(&b, key);
+        assert_eq!(left.len(), right.len());
+        for (left, right) in left.iter().zip(right) {
+            assert_eq!(fs::read(left).unwrap(), fs::read(right).unwrap());
+        }
+    }
+    let contains = |key: &str, kind: &str| {
+        segments(&a, key)
+            .iter()
+            .flat_map(|path| rows(path))
+            .any(|v| v["kind"] == kind)
+    };
+    assert!(contains("accounts/S002", "Fill"));
+    assert!(contains("accounts/S035", "GateReject"));
+    assert!(strategy(&summary(&a), "S035")["ws_gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|gap| gap["kind"] == "book_mismatch"));
+    assert_eq!(
+        fs::read(a.join("summary.json")).unwrap(),
+        fs::read(b.join("summary.json")).unwrap()
+    );
+}
+
+#[test]
+fn rejects_unknown_field_and_unknown_strategy() {
+    let mut config: Value = serde_json::from_str(CONFIG).unwrap();
+    let field = concat!("private_", "key");
+    config[field] = json!("fixture-field");
+    assert!(Config::parse(&serde_json::to_vec(&config).unwrap())
+        .err()
+        .unwrap()
+        .to_string()
+        .contains(field));
+    config.as_object_mut().unwrap().remove(field);
+    config["strategies"][0]["id"] = json!("not-a-strategy");
+    assert!(Config::parse(&serde_json::to_vec(&config).unwrap())
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("unknown or duplicate strategy"));
+}
+
+#[test]
+fn all_cards_validate_and_hash_canonically() {
+    let paths = fs::read_dir(cards_dir()).unwrap();
+    let mut ids = Vec::new();
+    for path in paths {
+        let bytes = fs::read(path.unwrap().path()).unwrap();
+        let card: Value = serde_json::from_slice(&bytes).unwrap();
+        let id = card["id"].as_str().unwrap();
+        registry::validate_card(id, &card).unwrap();
+        let mut incomplete = card.clone();
+        incomplete.as_object_mut().unwrap().remove("max_feed_age_s");
+        assert!(registry::validate_card(id, &incomplete).is_err());
+        let decoded = serde_json::from_slice(&registry::canonical(&card)).unwrap();
+        assert_eq!(registry::card_hash(&card), registry::card_hash(&decoded));
+        ids.push(id.to_owned());
+    }
+    ids.sort();
+    assert_eq!(ids, pm_strategy::strategies::IDS);
+}
+
+#[test]
+fn registry_refuses_mutated_card_unknown_build_and_pre_registration_orders() {
+    let temp = Temp::new();
+    let c = config(&temp);
+    let late = 4_102_445_100_000;
+    registry::register(&cards_dir(), &c.registry_path, SHA, &c.cards_dir, late).unwrap();
+    let registry = Registry::read(&c.registry_path).unwrap();
+    let mut card = registry::read_card(&c.cards_dir, "S002").unwrap();
+    assert!(registry.verify("S002", &card, SHA).is_some());
+    assert!(registry.verify("S002", &card, "unknown").is_none());
+    card["registered_by"] = json!("changed");
+    assert!(registry.verify("S002", &card, SHA).is_none());
+    let root = temp.0.join("state");
+    assert_eq!(run(&c, &root, EVENTS, disk_ok).unwrap(), Exit::Clean);
+    assert_eq!(strategy(&summary(&root), "S002")["trades"], 0);
+    assert!(segments(&root, "accounts/S002")
+        .iter()
+        .flat_map(|path| rows(path))
+        .any(|v| v["kind"] == "RegistryRefuse"));
+    let content =
+        fs::read_to_string(&c.registry_path)
+            .unwrap()
+            .replacen("\"seq\":1", "\"seq\":0", 1);
+    fs::write(&c.registry_path, content).unwrap();
+    assert!(Registry::read(&c.registry_path).is_err());
+}
+
+#[test]
+fn hourly_card_reverification_refuses_orders_for_only_the_changed_strategy() {
+    use pm_paper_pack::runner::{self, Options};
+    let temp = Temp::new();
+    let mut c = registered(&temp);
+    c.shadows.l500 = true;
+    let root = temp.0.join("state");
+    let changed = c.cards_dir.join("S002.card.json");
+    let mut modified = false;
+    let events = replay::Events::new(io::Cursor::new(EVENTS)).inspect(|event| {
+        if !modified
+            && event
+                .as_ref()
+                .is_ok_and(|event| event.at_ms() >= 4_102_444_800_000)
+        {
+            let mut card = registry::read_card(&c.cards_dir, "S002").unwrap();
+            card["registered_by"] = json!("changed");
+            fs::write(&changed, registry::canonical(&card)).unwrap();
+            modified = true;
+        }
+    });
+    assert_eq!(
+        runner::run(
+            &c,
+            "abc",
+            &root,
+            events,
+            Options {
+                probes: Probes {
+                    disk: disk_ok,
+                    rss: rss_ok
+                },
+                runtime: SHA,
+                mode: "replay",
+            }
+        )
+        .unwrap(),
+        Exit::Clean
+    );
+    let report = summary(&root);
+    let changed = strategy(&report, "S002");
+    assert_eq!(changed["label"], "REGISTRY_REFUSED");
+    assert_eq!(changed["trades"], 0);
+    assert_eq!(changed["shadows"][0]["label"], "REGISTRY_REFUSED");
+    assert!(changed["shadows"][0].get("verdict_ceiling").is_none());
+    assert_eq!(strategy(&report, "S035")["gate_rejects"], 1);
+    assert_eq!(strategy(&report, "S035")["label"], "CONTROL");
+}

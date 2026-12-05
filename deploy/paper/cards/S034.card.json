@@ -1,0 +1,103 @@
+{
+  "id": "S034",
+  "parent_id": null,
+  "family": "control",
+  "maker_taker": "take",
+  "assets": [
+    "btc",
+    "eth"
+  ],
+  "horizons": [
+    300
+  ],
+  "market_filter": "listed asset up/down windows",
+  "spec_ref": {
+    "file": "WAVES_LIVE_PAPER.md",
+    "sha256": "1d9183145d18eb35a5d8e46b5c5d7353adb469441ce7892b797b3cc18bbb6b5a",
+    "section": "9"
+  },
+  "params": {
+    "start_s": 300,
+    "max_price_pips": 300
+  },
+  "p_model_definition": "Post-window low-price control",
+  "feed_requirements": [
+    "book",
+    "fee",
+    "resolution"
+  ],
+  "max_feed_age_s": {
+    "spot": 2,
+    "book": 3,
+    "book_rest_verified": 15,
+    "fee": 300
+  },
+  "gate": {
+    "shrink": "0.5",
+    "e_min": "0.05"
+  },
+  "sizing": {
+    "b0_usd": 10000,
+    "stake_pct": "1.0",
+    "min_shares": 5,
+    "dd_throttle_pct": null,
+    "throttle_size_multiplier": null
+  },
+  "dd_stop_pct": null,
+  "stop_line_usd": null,
+  "expected_edge_pp": "unknown",
+  "expected_trades_per_day": "unknown",
+  "expected_edge_pp_derivation": "“price cap 0.03” is a paid-price limit. The supplied Sage extract gives no expected net edge.",
+  "expected_trades_per_day_derivation": "“price cap 0.03” is a paid-price limit. The supplied Sage extract gives no expected daily fill count.",
+  "consistency_floor_pp": null,
+  "fee_expectation": {
+    "btc_5m": {
+      "rate": "0.05",
+      "exponent": 1,
+      "takerOnly": true
+    },
+    "btc_15m": {
+      "rate": "0.05",
+      "exponent": 1,
+      "takerOnly": true
+    },
+    "eth_5m": {
+      "rate": "0.01",
+      "exponent": 1,
+      "takerOnly": true
+    },
+    "eth_15m": {
+      "rate": "0.01",
+      "exponent": 1,
+      "takerOnly": true
+    }
+  },
+  "latency": {
+    "primary_s": "1.0",
+    "sens": [
+      "0.5",
+      "2.0"
+    ]
+  },
+  "maker_model": null,
+  "kill_triggers": {
+    "spot_invalid_s": 5,
+    "spot_recovery_s": 60,
+    "book_idle_s": 3,
+    "book_rest_max_age_s": 15,
+    "ws_disconnect": true,
+    "fee_mismatch": true,
+    "invalid_bug": true,
+    "registry_integrity": true,
+    "clock_skew_s": 2,
+    "clock_check_s": 300
+  },
+  "checkpoints": {
+    "owner": "offline_leaderboard",
+    "spec_file": "LIVE_PAPER_ACCEPTANCE.md",
+    "section": "5"
+  },
+  "runtime_sha": "PENDING",
+  "seed": 0,
+  "registered_by": "Forge"
+}

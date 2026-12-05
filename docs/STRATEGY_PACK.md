@@ -146,3 +146,16 @@ Coverage, feed diagnostics, verdict ceilings, and failure sample summaries
 are program outputs. Statistical verdicts, e-BH, bootstrap-BH concordance,
 DSR, and acceptance checkpoints belong in the independent offline leaderboard
 over raw logs.
+
+The receipt-order fixture and config live under
+`crates/pm-paper-pack/tests/fixtures/`. Coverage counts discovered eligible
+windows and marks a window healthy when the required feeds are simultaneously
+usable. The shared heartbeat carries composite spot, venue ages, coverage
+and observed gap changes. Replay uses the same guard thresholds and emits
+null host telemetry in the summary so identical recordings and registrations
+produce identical bytes. Shadows retain their own decision chains.
+
+For deployment and registration, see [the strategy pack service
+instructions](../deploy/paper/README.md#strategy-paper-pack). This task's
+feature-gated serve source supplies clock ticks. Task 3 supplies discovery,
+public market observations and feed diagnostics.

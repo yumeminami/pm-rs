@@ -90,6 +90,11 @@ impl Pack {
         Self::new(accounts)
     }
 
+    /// Access account state for durable replay and restart handling.
+    pub fn accounts_mut(&mut self) -> impl Iterator<Item = &mut Account> {
+        self.accounts.iter_mut().map(|(_, account)| account)
+    }
+
     pub fn market(&self) -> &Market {
         &self.market
     }

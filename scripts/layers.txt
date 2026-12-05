@@ -16,3 +16,4 @@ pm-recorder program
 pm-venue edge
 pm-feeds edge
 pm-strategy core
+pm-paper-pack program

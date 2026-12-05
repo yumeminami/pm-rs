@@ -236,7 +236,12 @@ impl Account {
             RecordKind::GateReject(_) => increment(&mut self.counters.gate_rejects),
             RecordKind::StaleLeg => increment(&mut self.counters.stale_leg),
             RecordKind::MinSize => increment(&mut self.counters.min_size_skips),
-            RecordKind::FeeMismatch { .. } => increment(&mut self.counters.fee_mismatch),
+            RecordKind::FeeMismatch { .. } => {
+                let window = record.window?;
+                increment(&mut self.counters.fee_mismatch)?;
+                self.fee_blocked.insert((window.asset, window.len_s));
+                Some(())
+            }
             RecordKind::QuoteVisible {
                 q_own_only: true, ..
             } => increment(&mut self.counters.q_own_only),

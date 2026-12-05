@@ -178,6 +178,10 @@ impl Account {
         self.card.is_none()
     }
 
+    pub fn fee_blocked(&self, asset: Asset, horizon_s: u32) -> bool {
+        self.fee_blocked.contains(&(asset, horizon_s))
+    }
+
     pub fn recover(&mut self, record: &Record) -> Result<(), RecoveryError> {
         if record.strategy_id != self.id || record.variant != self.variant {
             return Err(RecoveryError);
