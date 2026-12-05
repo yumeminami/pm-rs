@@ -49,14 +49,13 @@ fn trigger(p: &mut Pack, at: u64) -> Batch {
 }
 
 #[test]
-fn solves_tick_grid_mid_gate_and_rejects_impossible_ask() {
-    assert_eq!(fee::max_ask(700_000, 490_000, 10_000, 100), Some(5400));
-    let x = fee::max_ask(700_000, 580_000, 10_000, 100).unwrap();
-    assert!(fee::mid_edge(700_000, 580_000, 10_000, x * 100).unwrap() >= fee::GATE_PPM);
-    assert!(fee::mid_edge(700_000, 580_000, 10_000, (x + 100) * 100).unwrap() < fee::GATE_PPM);
+fn solves_tick_grid_paid_gate_and_rejects_impossible_ask() {
+    let x = fee::max_ask(700_000, 10_000, 100).unwrap();
+    assert!(fee::paid_edge(700_000, 10_000, x * 100).unwrap() >= fee::GATE_PPM);
+    assert!(fee::paid_edge(700_000, 10_000, (x + 100) * 100).unwrap() < fee::GATE_PPM);
     let mut p = strategy(signal());
     setup(&mut p);
-    both(&mut p, 100, 5700, 5900, 100);
+    both(&mut p, 100, 5800, 6000, 100);
     let batch = trigger(&mut p, 125);
     assert!(records(&batch).any(|r| matches!(r, RecordKind::GateReject(_))));
     let evidence = records(&batch)
@@ -65,9 +64,29 @@ fn solves_tick_grid_mid_gate_and_rejects_impossible_ask() {
             _ => None,
         })
         .unwrap();
-    assert_eq!(evidence.order.pm_ppm, Some(580_000));
+    assert_eq!(evidence.order.pm_ppm, Some(590_000));
     assert_eq!(evidence.order.a_max_pips, Some(x));
     assert_eq!(evidence.order.order_limit_pips, None);
+}
+
+#[test]
+fn paid_price_anchor_admits_an_ask_the_mid_anchor_rejected() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    both(&mut p, 100, 5700, 5900, 100);
+    let batch = trigger(&mut p, 125);
+    let old_margin = (700_000 + 580_000) / 2 - 590_000 - 2_419;
+    assert!(old_margin < fee::GATE_PPM);
+    let order = records(&batch)
+        .find_map(|r| match r {
+            RecordKind::Decision { evidence, .. } => Some(&evidence.order),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(order.pm_ppm, Some(580_000));
+    assert_eq!(order.gate_margin_ppm, Some(52_581));
+    assert_eq!(order.order_limit_pips, Some(5900));
+    assert!(!records(&batch).any(|r| matches!(r, RecordKind::GateReject(_))));
 }
 
 #[test]
@@ -106,23 +125,6 @@ fn fills_full_depth_from_last_book_at_ready_with_limit_and_partial() {
             ..
         }
     )));
-}
-
-#[test]
-fn no_post_latency_book_expires_without_filling() {
-    let mut p = strategy(signal());
-    setup(&mut p);
-    trigger(&mut p, 100);
-    assert_eq!(fills(&tick(&mut p, 1100)).count(), 0);
-    assert!(trigger(&mut p, 1200).is_empty());
-    let expired = tick(&mut p, 4100);
-    assert!(records(&expired).any(|r| matches!(
-        r,
-        RecordKind::NoFill {
-            reason: "no_snapshot"
-        }
-    )));
-    assert!(state(&p).positions().is_empty());
 }
 
 #[test]
@@ -412,7 +414,7 @@ fn recovery_keeps_ioc_attempt_cap_without_restoring_pending_orders() {
 }
 
 #[test]
-fn taker_latencies_require_post_threshold_receipts_without_rounding_down() {
+fn taker_latencies_use_fresh_snapshot_at_ready_without_rounding_down() {
     for latency in [500, 1000, 2000] {
         let mut a = Account::new(StrategyId("test"), CASH, latency, None).unwrap();
         a.registered = Some(REG);
@@ -423,13 +425,12 @@ fn taker_latencies_require_post_threshold_receipts_without_rounding_down() {
         trigger(&mut p, decision);
         let ready = decision + latency;
         both(&mut p, ready - 1, 4800, 4900, 100);
-        assert_eq!(fills(&tick(&mut p, ready)).count(), 0);
-        both(&mut p, ready + 1, 4800, 5100, 25);
-        let filled = tick(&mut p, ready + 1);
-        assert_eq!(fills(&filled).next().unwrap().price_pips, 5100);
+        assert_eq!(fills(&tick(&mut p, ready - 1)).count(), 0);
+        let filled = tick(&mut p, ready);
+        assert_eq!(fills(&filled).next().unwrap().price_pips, 4900);
         assert!(records(&filled).any(|r| matches!(r,
             RecordKind::Fill { decision_at_ms, fill_at_ms, .. }
-                if *decision_at_ms == decision && *fill_at_ms == ready + 1
+                if *decision_at_ms == decision && *fill_at_ms == ready
         )));
     }
 }

@@ -191,15 +191,6 @@ pub(crate) struct Evidence {
 }
 
 impl Evidence {
-    pub(crate) fn clear_samples(&mut self) {
-        self.samples.clear();
-        self.control_mismatches.clear();
-        self.negative_control_decisions = 0;
-        self.coverage.clear();
-        self.seen = 0;
-        self.gaps.clear();
-    }
-
     pub(crate) fn discard_strategy(&mut self, id: StrategyId) {
         let primary = stream(id.0, AccountVariant::Primary);
         self.samples.retain(|key, _| {

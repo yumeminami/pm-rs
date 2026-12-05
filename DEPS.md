@@ -362,5 +362,9 @@ providers have caused connection-time panics or hangs (plan 3.2, PA-8).
 The pack adds zero third-party dependencies. The core uses pm-types and alloc
 for integer values and bounded state. The program design reuses pm-feeds for
 public inputs and the workspace's existing serde and serde_json for disk
-formats. Python's standard library generates the normal CDF table, which
+formats and the `sha2` workspace pin (=0.11.2) for journal and card hashes.
+Python's standard library generates the normal CDF table, which
 ships as Rust constants.
+
+`OKX_PUBLIC_PROXY` is an optional egress knob for public OKX requests in
+`pm-feeds`. The strategy pack unit leaves it unset.

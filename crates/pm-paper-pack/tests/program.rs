@@ -160,26 +160,73 @@ fn rotates_by_utc_hour_and_day() {
     );
 }
 
+fn stream_bytes(root: &Path, stream: &str) -> u64 {
+    segments(root, stream)
+        .iter()
+        .map(|path| fs::metadata(path).unwrap().len())
+        .sum()
+}
+
 #[test]
-fn cap_stops_without_exceeding_budget() {
+fn account_cap_quarantines_only_the_exhausted_strategy() {
     let temp = Temp::new();
     let mut c = registered(&temp);
-    c.budgets.journal_cap_bytes = 1600;
+    c.budgets.account_journal_cap_bytes = 3000;
     let root = temp.0.join("state");
-    assert_eq!(run(&c, &root, EVENTS, disk_ok).unwrap(), Exit::Stopped);
-    assert_eq!(summary(&root)["process"]["stop_reason"], "journal_cap");
-    let bytes: u64 = [
-        "accounts/S002",
-        "accounts/S019",
-        "accounts/S035",
-        "heartbeat",
-    ]
-    .into_iter()
-    .filter(|path| root.join(path).exists())
-    .flat_map(|path| segments(&root, path))
-    .map(|path| fs::metadata(path).unwrap().len())
-    .sum();
-    assert!(bytes <= c.budgets.journal_cap_bytes);
+    assert_eq!(run(&c, &root, EVENTS, disk_ok).unwrap(), Exit::Clean);
+    for id in ["S002", "S019", "S035"] {
+        assert!(
+            stream_bytes(&root, &format!("accounts/{id}")) <= c.budgets.account_journal_cap_bytes
+        );
+    }
+    for input in [None, Some("")] {
+        if let Some(input) = input {
+            assert_eq!(run(&c, &root, input, disk_ok).unwrap(), Exit::Clean);
+        }
+        let report = summary(&root);
+        assert_eq!(report["process"]["stop_reason"], "eof");
+        assert_eq!(report["quarantined"].as_array().unwrap().len(), 1);
+        assert_eq!(report["quarantined"][0]["id"], "S002");
+        assert_eq!(report["quarantined"][0]["reason"], "journal_cap");
+        assert_eq!(strategy(&report, "S035")["gate_rejects"], 1);
+    }
+}
+
+#[test]
+fn heartbeat_retention_leaves_account_journals_intact() {
+    let temp = Temp::new();
+    let mut c = registered(&temp);
+    c.budgets.segment_bytes = 600;
+    c.budgets.heartbeat_cap_bytes = 1000;
+    let root = temp.0.join("state");
+    let baseline = temp.0.join("baseline");
+    let input: String = (1..8)
+        .map(|s| format!("{{\"kind\":\"Tick\",\"at_ms\":{s}000}}\n"))
+        .collect();
+    assert_eq!(run(&c, &root, &input, disk_ok).unwrap(), Exit::Clean);
+    let retained = segments(&root, "heartbeat");
+    assert!(!root.join("heartbeat/seg-00000001.jsonl").exists());
+    assert_eq!(
+        rows(retained.last().unwrap()).last().unwrap()["at_ms"],
+        7000
+    );
+    assert!(stream_bytes(&root, "heartbeat") <= c.budgets.heartbeat_cap_bytes);
+    c.budgets.heartbeat_cap_bytes = u64::MAX;
+    assert_eq!(run(&c, &baseline, &input, disk_ok).unwrap(), Exit::Clean);
+    for id in ["S002", "S019", "S035"] {
+        let key = format!("accounts/{id}");
+        let contents = |dir| {
+            segments(dir, &key)
+                .iter()
+                .map(|p| fs::read(p).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(contents(&root), contents(&baseline));
+    }
+    assert_eq!(
+        run(&c, &root, "{\"kind\":\"Tick\",\"at_ms\":8000}\n", disk_ok).unwrap(),
+        Exit::Clean
+    );
 }
 
 #[test]
@@ -294,6 +341,43 @@ fn disk_floor_is_a_prewrite_stop_with_final_summary() {
         .unwrap()
         .contains("disk_floor"));
     assert!(!root.join("accounts").exists());
+}
+
+#[test]
+fn three_failed_disk_probes_stop_with_disk_unknown() {
+    fn unavailable(_: &Path) -> io::Result<u64> {
+        Err(io::Error::other("injected disk probe failure"))
+    }
+
+    let temp = Temp::new();
+    let mut c = registered(&temp);
+    c.budgets.disk_check_ms = 1000;
+    let input: String = (1..=4)
+        .map(|s| format!("{{\"kind\":\"Tick\",\"at_ms\":{s}000}}\n"))
+        .collect();
+    let root = temp.0.join("state");
+    assert_eq!(run(&c, &root, &input, unavailable).unwrap().code(), 3);
+    assert_eq!(summary(&root)["process"]["stop_reason"], "disk_unknown");
+    let last = rows(segments(&root, "heartbeat").last().unwrap());
+    assert_eq!(last.last().unwrap()["at_ms"], 2000);
+}
+
+#[test]
+fn zero_disk_floor_requires_replay_only_config() {
+    let mut config: Value = serde_json::from_str(CONFIG).unwrap();
+    config["budgets"]["min_free_bytes"] = json!(0);
+    let parse = |config: &Value| Config::parse(&serde_json::to_vec(config).unwrap());
+    assert!(parse(&config).is_err());
+    config["replay_only"] = json!(true);
+    let c = parse(&config).unwrap();
+    #[cfg(feature = "live")]
+    {
+        let temp = Temp::new();
+        let state = temp.0.join("state");
+        assert!(pm_paper_pack::live::serve(&c, "abc", &state).is_err());
+        assert!(!state.exists());
+    }
+    assert!(c.replay_only);
 }
 
 #[test]

@@ -341,7 +341,12 @@ pub(crate) fn run_with_start<T: Into<Observation>>(
             mode: options.mode,
             runtime: options.runtime,
         },
-        journal: Journal::new(state, b.journal_cap_bytes, b.segment_bytes),
+        journal: Journal::new(
+            state,
+            b.account_journal_cap_bytes,
+            b.heartbeat_cap_bytes,
+            b.segment_bytes,
+        ),
         state,
         options,
         summary_at: start,
@@ -355,9 +360,6 @@ pub(crate) fn run_with_start<T: Into<Observation>>(
     }
     if state.join("STOP").try_exists()? {
         return run.finish(Exit::Clean, "stop_file");
-    }
-    if run.journal.exhausted() {
-        return run.finish(Exit::Stopped, "journal_cap");
     }
     if start < run.journal.latest_ms && events.peek().is_some() {
         return Err(invalid("input precedes durable journal time"));
@@ -439,6 +441,14 @@ impl Run<'_> {
                 self.pack.remove_strategy(id);
             }
         }
+        let accounts = self.account_keys();
+        for (id, _, key) in accounts {
+            if !self.cards.quarantined.contains_key(&id)
+                && (self.cap_marker(id).try_exists()? || self.journal.account_exhausted(&key))
+            {
+                self.quarantine_at_cap(id, &key);
+            }
+        }
         for &id in self.cards.quarantined.keys() {
             self.evidence.discard_strategy(id);
         }
@@ -453,6 +463,57 @@ impl Run<'_> {
             .any(|entry| entry.enabled && entry.id == id.0)
     }
 
+    fn account_keys(&self) -> Vec<(StrategyId, pm_strategy::AccountVariant, String)> {
+        self.pack
+            .accounts()
+            .map(|(_, account)| {
+                (
+                    account.id(),
+                    account.variant,
+                    stream(account.id().0, account.variant),
+                )
+            })
+            .collect()
+    }
+
+    fn cap_marker(&self, id: StrategyId) -> PathBuf {
+        self.state.join(format!("journal-cap-{}", id.0))
+    }
+
+    fn quarantine_at_cap(&mut self, id: StrategyId, key: &str) {
+        let path = self.state.join(key);
+        self.cards.quarantine(
+            id,
+            "journal_cap",
+            Corruption::new(&path, None, invalid("account journal budget reached")),
+        );
+        self.pack.remove_strategy(id);
+        self.evidence.discard_strategy(id);
+    }
+
+    fn write_account(
+        &mut self,
+        id: StrategyId,
+        key: &str,
+        at: u64,
+        body: Body,
+    ) -> io::Result<bool> {
+        if self.cards.quarantined.contains_key(&id) {
+            return Ok(false);
+        }
+        match self.journal.write(key, at, body) {
+            Ok(()) if !self.journal.account_exhausted(key) => Ok(true),
+            Ok(()) | Err(JournalError::AccountCap) => {
+                self.journal.sync()?;
+                File::create(self.cap_marker(id))?.sync_all()?;
+                File::open(self.state)?.sync_all()?;
+                self.quarantine_at_cap(id, key);
+                Ok(false)
+            }
+            Err(JournalError::Io(error)) => Err(error),
+        }
+    }
+
     fn start(&mut self, digest: &str) -> Result<(), JournalError> {
         let at = self.process.at_ms;
         let recovered = self.journal.has_history();
@@ -465,9 +526,10 @@ impl Run<'_> {
         } else {
             at
         };
-        for (_, account) in self.pack.accounts() {
-            self.journal.write(
-                &stream(account.id().0, account.variant),
+        for (id, _, key) in self.account_keys() {
+            self.write_account(
+                id,
+                &key,
                 at,
                 Body::Session {
                     kind: SessionKind::Session,
@@ -488,20 +550,20 @@ impl Run<'_> {
             }
         }
         self.cards.activate(&mut self.pack, at);
-        for (_, account) in self.pack.accounts() {
-            let id = account.id();
+        for (id, variant, key) in self.account_keys() {
             if self
                 .cards
                 .active
                 .get(&id)
                 .is_some_and(|registration| registration.registered_at_ms > at)
             {
-                self.journal.write(
-                    &stream(id.0, account.variant),
+                self.write_account(
+                    id,
+                    &key,
                     at,
                     Body::Record {
                         id: id.0.into(),
-                        variant: account.variant.into(),
+                        variant: variant.into(),
                         window: None,
                         kind: pm_strategy::account::RecordKind::RegistryRefuse.into(),
                         decision_hash: None,
@@ -523,7 +585,9 @@ impl Run<'_> {
             kind: record.kind.into(),
             decision_hash: None,
         };
-        self.journal.write(&key, at, body.clone())?;
+        if !self.write_account(record.strategy_id, &key, at, body.clone())? {
+            return Ok(());
+        }
         self.evidence.fact(
             &key,
             &Fact {
@@ -605,29 +669,15 @@ impl Run<'_> {
     }
 
     fn journal_stop(&mut self, error: JournalError) -> io::Result<Exit> {
-        match error {
-            JournalError::Cap => {
-                self.journal.close()?;
-                self.pack = self.cards.pack()?;
-                self.evidence.clear_samples();
-                let b = &self.cards.config.budgets;
-                self.journal = Journal::new(self.state, b.journal_cap_bytes, b.segment_bytes);
-                self.recover()?;
-                self.cards.activate(&mut self.pack, self.process.at_ms);
-                self.finish(Exit::Stopped, "journal_cap")
-            }
-            JournalError::Io(error) => {
-                eprintln!("journal or summary I/O: {error}");
-                if let Err(error) = self.journal.close() {
-                    eprintln!("journal shutdown: {error}");
-                }
-                self.process.stop_reason = Some("journal_error");
-                if let Err(error) = self.publish() {
-                    eprintln!("final summary: {error}");
-                }
-                Ok(Exit::Stopped)
-            }
+        eprintln!("journal or summary I/O: {error:?}");
+        if let Err(error) = self.journal.close() {
+            eprintln!("journal shutdown: {error}");
         }
+        self.process.stop_reason = Some("journal_error");
+        if let Err(error) = self.publish() {
+            eprintln!("final summary: {error}");
+        }
+        Ok(Exit::Stopped)
     }
 
     fn finish(&mut self, exit: Exit, reason: &'static str) -> io::Result<Exit> {

@@ -19,6 +19,7 @@ from pathlib import Path
 config = json.loads(Path("crates/pm-paper-pack/tests/fixtures/config.json").read_text())
 # CI exercises a small recording on workers with varying free disk.
 config["budgets"]["min_free_bytes"] = 0
+config["replay_only"] = True
 (Path(sys.argv[1]) / "config.json").write_text(json.dumps(config))
 PY
 "$binary" register deploy/paper/cards "$work/registry.jsonl" \

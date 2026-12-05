@@ -27,6 +27,8 @@ pub struct Config {
     pub strategies: Vec<Entry>,
     pub budgets: Budgets,
     #[serde(default)]
+    pub replay_only: bool,
+    #[serde(default)]
     pub shadows: Shadows,
 }
 
@@ -67,7 +69,8 @@ pub struct Shadows {
 #[serde(deny_unknown_fields)]
 pub struct Budgets {
     pub min_free_bytes: u64,
-    pub journal_cap_bytes: u64,
+    pub account_journal_cap_bytes: u64,
+    pub heartbeat_cap_bytes: u64,
     pub segment_bytes: u64,
     pub max_rss_bytes: u64,
     pub disk_check_ms: u64,
@@ -128,12 +131,16 @@ impl Config {
             }
         }
         let b = &self.budgets;
+        if b.min_free_bytes == 0 && !self.replay_only {
+            return Err(invalid("zero disk floor requires replay_only"));
+        }
         if self.cards_dir.as_os_str().is_empty()
             || self.registry_path.as_os_str().is_empty()
             || !self.strategies.iter().any(|entry| entry.enabled)
             || [
                 b.segment_bytes,
-                b.journal_cap_bytes,
+                b.account_journal_cap_bytes,
+                b.heartbeat_cap_bytes,
                 b.max_rss_bytes,
                 b.disk_check_ms,
                 b.summary_ms,

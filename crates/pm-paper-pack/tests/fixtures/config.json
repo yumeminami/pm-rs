@@ -29,9 +29,11 @@
       "enabled": true
     }
   ],
+  "replay_only": false,
   "budgets": {
     "min_free_bytes": 15032385536,
-    "journal_cap_bytes": 2147483648,
+    "account_journal_cap_bytes": 134217728,
+    "heartbeat_cap_bytes": 134217728,
     "segment_bytes": 8388608,
     "max_rss_bytes": 268435456,
     "disk_check_ms": 30000,

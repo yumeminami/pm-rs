@@ -331,6 +331,11 @@ fn clock(output: Output, gamma_origin: &str) {
 }
 
 pub fn serve(config: &Config, digest: &str, state: &Path) -> io::Result<Exit> {
+    if config.replay_only || config.budgets.min_free_bytes == 0 {
+        return Err(crate::invalid(
+            "serve requires a live config with a positive disk floor",
+        ));
+    }
     let (source, output) =
         Source::channel((wall_ms()? / 1000).saturating_add(1).saturating_mul(1000));
     let mut workers = Workers {

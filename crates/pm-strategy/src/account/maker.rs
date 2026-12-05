@@ -349,7 +349,9 @@ fn quote_evidence(
             } else {
                 1_000_000_u32.checked_sub(policy.fv_up_ppm)?
             };
-            mid.and_then(|pm| fee::mid_edge(fair, pm, 0, price.checked_mul(100)?))
+            mid.and_then(|pm| {
+                i64::from(fair.midpoint(pm)).checked_sub(i64::from(price).checked_mul(100)?)
+            })
         }
         _ => None,
     };

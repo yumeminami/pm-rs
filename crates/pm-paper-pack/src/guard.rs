@@ -127,10 +127,14 @@ pub fn disk_available(path: &Path) -> io::Result<u64> {
 }
 
 pub fn rss_bytes() -> io::Result<u64> {
-    fs::read_to_string("/proc/self/statm")?
-        .split_whitespace()
-        .nth(1)
-        .and_then(|field| field.parse::<u64>().ok())
-        .and_then(|pages| pages.checked_mul(4096))
-        .ok_or_else(|| invalid("invalid resident page count"))
+    fs::read_to_string("/proc/self/status")?
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))
+        .and_then(|value| {
+            let mut fields = value.split_whitespace();
+            let kib = fields.next()?.parse::<u64>().ok()?;
+            (fields.next()? == "kB").then_some(kib)
+        })
+        .and_then(|kib| kib.checked_mul(1024))
+        .ok_or_else(|| invalid("invalid VmRSS"))
 }

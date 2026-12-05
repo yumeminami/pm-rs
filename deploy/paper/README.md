@@ -168,14 +168,36 @@ directory. The runtime writes account evidence and verdict ceilings.
 Independent offline analysis of the raw logs produces e-BH, bootstrap-BH
 concordance, DSR and acceptance checkpoint verdicts.
 
-The journal rotates on UTC hour boundaries and at 8 MiB. Its 2 GiB cap
-includes heartbeats. The service syncs at least every second while processing
-events and publishes summaries every 30 seconds. A free disk reading below
-14 GiB, three consecutive failed disk probes, the journal cap, or RSS above
-256 MiB stops the pack with exit status 3. The unit stays stopped and retained
-journal files remain available for operator review. The pack must run below
+The journal rotates on UTC hour boundaries and at 8 MiB. The service syncs at
+least every second while processing events and publishes summaries every 30
+seconds. A free disk reading below 14 GiB, three consecutive failed disk
+probes, or RSS above 256 MiB stops the pack with exit status 3. The pack must run below
 wsrec in CPU priority. The unit sets a 25% CPU quota, CPU weight 20, nice
 level 15, idle disk scheduling, and 320 MiB high / 384 MiB hard memory limits.
+
+
+Each account stream, including each shadow, has a 128 MiB
+`budgets.account_journal_cap_bytes` budget. Reaching it quarantines that
+strategy and all its shadows with reason `journal_cap`. The pack retains
+account evidence and records the pause across restarts. Other strategies
+continue. Heartbeats are diagnostics. The separate 128 MiB
+`budgets.heartbeat_cap_bytes` budget evicts the oldest closed heartbeat
+segments first. The active heartbeat segment stays available, so a single oversized row can
+briefly exceed the heartbeat budget.
+
+The replay fixture with the deploy roster measured 3,152 bytes for one
+closed S002 trade, including headers and the session record. A second run
+using the same fixture with one Tick per second wrote 367,181 heartbeat
+bytes over 337 seconds, about 1.09 kB/s or 94 MB/day. For sizing, allow
+3.2 kB per opportunity, 1,536 opportunities per day per stream
+(two assets, 288 five-minute and 96 fifteen-minute windows per asset,
+counted once each in the current and next phases), and 52 streams
+(13 primary accounts and three shadows each). This gives about 256 MB/day
+of account evidence and 350 MB/day of total writes before heartbeat
+eviction. At that rate an account stream takes about 27 days to reach its
+cap, and 1,600 trades use about 5 MB. Heartbeat eviction begins after about
+1.4 days. These estimates use the fixture's record sizes and assumed
+decision frequency. Live decision volume and diagnostic payloads can vary.
 
 The replay input is receipt-ordered UTF-8 JSONL with a `kind` discriminator
 such as `WindowOpen`, `VenueTrade`, `Book`, `Print`, `Tick` or

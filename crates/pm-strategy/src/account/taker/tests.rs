@@ -18,6 +18,66 @@ const W: WindowId = WindowId {
 };
 
 #[test]
+fn late_snapshot_cannot_fill_at_ready() {
+    let mut ctx = Ctx::default();
+    let window = Window {
+        id: W,
+        len_s: 300,
+        up: UP,
+        down: DOWN,
+        fee_rate_ppm: 10_000,
+        tick_pips: 100,
+        min_size_micros: 5_000_000,
+        k_micros: None,
+    };
+    assert!(ctx.apply(&Event::WindowOpen { at_ms: 0, window }));
+    let book = Book::new(
+        Vec::new(),
+        alloc::vec![Level {
+            price: Price::new(5000),
+            size_micros: 5_000_000
+        }],
+    )
+    .unwrap();
+    assert!(ctx.apply(&Event::Book {
+        at_ms: 1001,
+        token: UP,
+        book,
+        fresh: true
+    }));
+    assert!(ctx.book_fresh(UP));
+    let mut account = Account::new(StrategyId("test"), 100_000_000, 1000, None).unwrap();
+    account.pending.insert(
+        W,
+        Pending {
+            first: Leg::new(UP, 5100),
+            second: None,
+            ready: 1000,
+            check_at: 1000,
+            expires: 4000,
+            rate: 10_000,
+            target_shares: 5_000_000,
+            model: None,
+            gate: GateMode::ReportOnly,
+        },
+    );
+    let mut records = Vec::new();
+    account.execute_due(&ctx, &mut records).unwrap();
+    assert!(records.is_empty());
+    assert!(ctx.apply(&Event::Tick { at_ms: 4000 }));
+    account.execute_due(&ctx, &mut records).unwrap();
+    assert!(matches!(
+        records.as_slice(),
+        [Record {
+            kind: RecordKind::NoFill {
+                reason: "no_snapshot"
+            },
+            ..
+        }]
+    ));
+}
+
+#[test]
 fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
     let ctx = Ctx::default();
     let mut a = Account::new(StrategyId("test"), 100_000_000, 1000, None).unwrap();
@@ -47,7 +107,6 @@ fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
         ready: 1000,
         check_at: 1000,
         expires: 4000,
-        mid: Some(650_000),
         rate: 10_000,
         target_shares: 5_000_000,
         model: Some(750_000),
@@ -61,7 +120,7 @@ fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
     assert!(records.iter().any(|r| matches!(
         r.kind,
         RecordKind::ExecutionViolation {
-            realised_edge_ppm: Some(-2100),
+            realised_edge_ppm: Some(22_900),
             ..
         }
     )));

@@ -48,9 +48,9 @@ pub(crate) fn pair_edge(up: u32, down: u32, rate: u32) -> Option<i64> {
         .checked_sub(i64::try_from(fees).ok()?)
 }
 
-/// Midpoint-anchored edge at a fractional average price expressed in ppm.
-pub fn mid_edge(model: u32, mid: u32, rate: u32, paid_ppm: u32) -> Option<i64> {
-    if model > 1_000_000 || mid > 1_000_000 || paid_ppm > 1_000_000 || rate > 1_000_000 {
+/// Shrink model probability halfway toward the paid price, expressed in ppm.
+pub fn paid_edge(model: u32, rate: u32, paid_ppm: u32) -> Option<i64> {
+    if model > 1_000_000 || paid_ppm > 1_000_000 || rate > 1_000_000 {
         return None;
     }
     let paid = i128::from(paid_ppm);
@@ -58,21 +58,20 @@ pub fn mid_edge(model: u32, mid: u32, rate: u32, paid_ppm: u32) -> Option<i64> {
         .checked_mul(paid)?
         .checked_mul(1_000_000_i128.checked_sub(paid)?)?;
     let raw = i128::from(model)
-        .checked_add(i128::from(mid))?
-        .checked_sub(paid.checked_mul(2)?)?
+        .checked_sub(paid)?
         .checked_mul(500_000_000_000)?
         .checked_sub(fees)?;
     i64::try_from(raw.checked_div_euclid(1_000_000_000_000)?).ok()
 }
 
 /// Return zero when the gate admits no positive tick.
-pub fn max_ask(model: u32, mid: u32, rate: u32, tick: u32) -> Option<u32> {
+pub fn max_ask(model: u32, rate: u32, tick: u32) -> Option<u32> {
     let mut lo = 0_u32;
     let mut hi = 9999_u32.checked_div(tick)?;
     while lo < hi {
         let test = lo.midpoint(hi).checked_add(1)?;
         let paid = test.checked_mul(tick)?.checked_mul(100)?;
-        if mid_edge(model, mid, rate, paid)? >= GATE_PPM {
+        if paid_edge(model, rate, paid)? >= GATE_PPM {
             lo = test;
         } else {
             hi = test.checked_sub(1)?;

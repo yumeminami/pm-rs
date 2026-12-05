@@ -1,6 +1,6 @@
 //! Store bounded, append-only account facts and shared heartbeats. Hash links
 //! preserve segment order and acknowledged torn tails. Rejected: rewriting
-//! crash-damaged segments or deleting history to satisfy the cap.
+//! crash-damaged segments or deleting account history to satisfy a cap.
 use crate::{
     invalid,
     registry::{hash, hex},
@@ -25,7 +25,7 @@ const BUFFER: usize = 1024 * 1024;
 
 #[derive(Debug)]
 pub enum Error {
-    Cap,
+    AccountCap,
     Io(io::Error),
 }
 
@@ -139,11 +139,13 @@ struct Active {
 
 #[derive(Default)]
 struct Stream {
+    bytes: u64,
     seq: u64,
     segment: u64,
     previous: Option<String>,
     torn: bool,
     decision_hash: Option<String>,
+    needs_seq_anchor: bool,
     closed: Vec<Closed>,
     active: Option<Active>,
 }
@@ -184,8 +186,8 @@ impl Corruption {
 pub struct Journal {
     root: PathBuf,
     streams: BTreeMap<String, Stream>,
-    bytes: u64,
-    cap: u64,
+    account_cap: u64,
+    heartbeat_cap: u64,
     segment_bytes: u64,
     pub(crate) latest_ms: u64,
     pub(crate) last_run_id: Option<u64>,
@@ -193,12 +195,12 @@ pub struct Journal {
 }
 
 impl Journal {
-    pub fn new(root: &Path, cap: u64, segment_bytes: u64) -> Self {
+    pub fn new(root: &Path, account_cap: u64, heartbeat_cap: u64, segment_bytes: u64) -> Self {
         Self {
             root: root.into(),
             streams: BTreeMap::new(),
-            bytes: 0,
-            cap,
+            account_cap,
+            heartbeat_cap,
             segment_bytes,
             latest_ms: 0,
             last_run_id: None,
@@ -278,6 +280,7 @@ impl Journal {
             Err(error) => return Err(Corruption::new(&dir, None, error)),
         };
         let mut files = Vec::new();
+        let mut stream = Stream::default();
         for entry in entries {
             let entry = entry.map_err(|error| Corruption::new(&dir, None, error))?;
             let path = entry.path();
@@ -291,15 +294,24 @@ impl Journal {
                     invalid("unexpected journal path"),
                 ));
             }
-            self.bytes = self.bytes.saturating_add(metadata.len());
+            stream.bytes = stream.bytes.saturating_add(metadata.len());
             files.push(path);
         }
         files.sort();
-        let mut stream = Stream::default();
         let mut last_run_id = self.last_run_id;
         let mut last_heartbeat_s = self.last_heartbeat_s;
         let mut latest_ms = self.latest_ms;
         for path in files {
+            // A retained heartbeat suffix starts at its own segment and sequence.
+            let retained_prefix = key == "heartbeat"
+                && stream.segment == 0
+                && segment_path(&dir, 1).as_ref().ok() != Some(&path);
+            if retained_prefix {
+                stream.needs_seq_anchor = true;
+                stream.segment = segment_number(&path)
+                    .ok_or_else(|| Corruption::header(&path, invalid("invalid segment filename")))?
+                    .saturating_sub(1);
+            }
             stream.segment = stream.segment.saturating_add(1);
             if segment_path(&dir, stream.segment).as_ref().ok() != Some(&path) {
                 return Err(Corruption::new(
@@ -308,7 +320,7 @@ impl Journal {
                     invalid("missing or unexpected journal segment"),
                 ));
             }
-            let latest = stream.read_segment(&path, key, |fact| {
+            let latest = stream.read_segment(&path, key, retained_prefix, |fact| {
                 if let Body::Session { run_id, .. } = &fact.body {
                     last_run_id = Some(last_run_id.map_or(*run_id, |id| id.max(*run_id)));
                 }
@@ -331,11 +343,13 @@ impl Journal {
     }
 
     pub(crate) fn has_history(&self) -> bool {
-        self.bytes != 0
+        self.streams.values().any(|stream| stream.bytes != 0)
     }
 
-    pub(crate) fn exhausted(&self) -> bool {
-        self.bytes >= self.cap
+    pub(crate) fn account_exhausted(&self, key: &str) -> bool {
+        self.streams
+            .get(key)
+            .is_some_and(|stream| stream.bytes >= self.account_cap)
     }
 
     pub(crate) fn write(&mut self, key: &str, at_ms: u64, body: Body) -> Result<(), Error> {
@@ -349,8 +363,13 @@ impl Journal {
         let line = encode(&fact)?;
         let hour = at_ms / HOUR_MS;
         let len = length(&line)?;
+        let segment_limit = if key == "heartbeat" {
+            self.segment_bytes.min(self.heartbeat_cap)
+        } else {
+            self.segment_bytes
+        };
         let rotate = stream.active.as_ref().is_none_or(|active| {
-            active.hour != hour || active.size.saturating_add(len) > self.segment_bytes
+            active.hour != hour || active.size.saturating_add(len) > segment_limit
         });
         if rotate {
             stream.close(key)?;
@@ -361,13 +380,13 @@ impl Journal {
             None
         };
         let header_len = header.as_ref().map_or(Ok(0), |(_, bytes)| length(bytes))?;
-        let total = self
+        let total = stream
             .bytes
             .checked_add(header_len)
             .and_then(|n| n.checked_add(len))
-            .ok_or(Error::Cap)?;
-        if total > self.cap {
-            return Err(Error::Cap);
+            .ok_or_else(|| invalid("journal size overflow"))?;
+        if key != "heartbeat" && total > self.account_cap {
+            return Err(Error::AccountCap);
         }
         if let Some((segment, bytes)) = header {
             stream.open(&self.root.join(key), segment, hour, &bytes)?;
@@ -378,10 +397,13 @@ impl Journal {
             .as_mut()
             .ok_or_else(|| invalid("journal writer missing"))?;
         active.write(&line)?;
-        self.bytes = total;
+        stream.bytes = total;
         stream.seq = seq;
         if decision_hash.is_some() {
             stream.decision_hash = decision_hash;
+        }
+        if key == "heartbeat" {
+            stream.trim_heartbeat(&self.root, self.heartbeat_cap)?;
         }
         self.latest_ms = self.latest_ms.max(at_ms);
         Ok(())
@@ -412,6 +434,25 @@ impl Journal {
 }
 
 impl Stream {
+    fn trim_heartbeat(&mut self, root: &Path, cap: u64) -> io::Result<()> {
+        let mut removed = 0_usize;
+        for closed in &self.closed {
+            if self.bytes <= cap {
+                break;
+            }
+            let path = root.join(&closed.file);
+            let bytes = fs::metadata(&path)?.len();
+            fs::remove_file(path)?;
+            self.bytes = self.bytes.saturating_sub(bytes);
+            removed = removed.saturating_add(1);
+        }
+        if removed != 0 {
+            self.closed.drain(..removed);
+            File::open(root.join("heartbeat"))?.sync_all()?;
+        }
+        Ok(())
+    }
+
     fn header(&self, key: &str, hour: u64) -> io::Result<(u64, Vec<u8>)> {
         let segment = self
             .segment
@@ -485,6 +526,7 @@ impl Stream {
         &mut self,
         path: &Path,
         key: &str,
+        retained_prefix: bool,
         fold: impl FnMut(Fact) -> io::Result<()>,
     ) -> Result<u64, Corruption> {
         let file = File::open(path).map_err(|error| Corruption::new(path, None, error))?;
@@ -507,6 +549,10 @@ impl Stream {
             || header.segment != self.segment
         {
             return Err(Corruption::header(path, invalid("invalid journal header")));
+        }
+        if retained_prefix {
+            self.previous = header.prev_file_sha256.clone();
+            self.torn = header.prev_torn_tail;
         }
         // A link mismatch may be the first evidence of damage in an earlier record.
         if header.prev_file_sha256 != self.previous || header.prev_torn_tail != self.torn {
@@ -541,6 +587,10 @@ impl Stream {
                 return Ok((latest, true));
             }
             let mut fact: Fact = serde_json::from_slice(&bytes)?;
+            if self.needs_seq_anchor {
+                self.seq = fact.seq.saturating_sub(1);
+                self.needs_seq_anchor = false;
+            }
             if self.seq.checked_add(1) != Some(fact.seq) || fact.at_ms / HOUR_MS != hour {
                 return Err(invalid("invalid journal sequence or UTC hour"));
             }
@@ -593,6 +643,15 @@ impl Active {
         }
         result
     }
+}
+
+fn segment_number(path: &Path) -> Option<u64> {
+    path.file_name()?
+        .to_str()?
+        .strip_prefix("seg-")?
+        .strip_suffix(".jsonl")?
+        .parse()
+        .ok()
 }
 
 fn segment_path(dir: &Path, seq: u64) -> io::Result<PathBuf> {

@@ -44,13 +44,13 @@ seconds or a REST verification within 15 seconds.
 
 ## Execution and risk
 
-The taker gate uses the decision-time midpoint and model probability. Solve
-for the greatest admissible tick with midpoint-shrunk edge of at least
-50,000 ppm. Reject if that price is below the best ask. The IOC limit is
-the smaller of that tick and the best ask plus 200 pips. Walk the first
-complete execution observation with fresh book receipts at or after decision
-time plus account latency, measured in milliseconds. Wait up to three seconds
-for eligible book receipts, capped at window close for regular entries.
+The R33 taker gate shrinks the model probability halfway toward the price
+paid. Solve for the greatest tick where the shrunk probability minus the
+paid price and fee per share is at least 50,000 ppm. Reject if that price is below the best ask. The IOC limit is
+the smaller of that tick and the best ask plus 200 pips. At order readiness, walk fresh book snapshots received no later than
+decision time plus account latency, measured in milliseconds. The snapshot
+deadline is three seconds after readiness, capped at window close for regular
+entries.
 S034 can observe the post-close book. Expiry without a qualifying snapshot
 records `no_snapshot`. Spend
 up to the target using all displayed size on primary accounts. Partial fills
@@ -167,13 +167,39 @@ The pack lists quarantines in both summaries and logs each once per run with
 its file path and journal line when available. Quarantined strategies are
 excluded from results. A quarantined enabled control invalidates the harness.
 An unreadable or corrupt registry, an invalid segment header, or corruption
-in the shared journal stops the pack. The journal cap includes retained
-account data, and the atomic summary includes closed-segment hashes. Keep the 14 GiB disk floor and existing resource
-guards from SPEC. The pack must run below wsrec in CPU priority. Its unit sets
+in the shared journal stops the pack. The atomic summary includes
+closed-segment hashes. The 14 GiB disk floor and existing resource guards
+apply to the whole pack. The pack runs below wsrec in CPU priority. Its unit sets
 a 25% CPU quota, CPU weight 20, and nice level 15. Live discovery covers both
 horizons and discovers the next 5m market at least 60 seconds before open.
 The program supplies REST book
 verification, fee refresh, clock skew observations, and explicit outcomes.
+
+
+Each account stream, including each shadow, has a 128 MiB
+`budgets.account_journal_cap_bytes` budget. Reaching it quarantines that
+strategy and all its shadows with reason `journal_cap`. The pack retains
+account evidence and records the pause across restarts. Other strategies
+continue. Heartbeats are diagnostics. The separate 128 MiB
+`budgets.heartbeat_cap_bytes` budget evicts the oldest closed heartbeat
+segments first. The active heartbeat segment stays available, so a single oversized row can
+briefly exceed the heartbeat budget.
+
+The replay fixture with the deploy roster measured 3,152 bytes for one
+closed S002 trade, including headers and the session record. A second run
+using the same fixture with one Tick per second wrote 367,181 heartbeat
+bytes over 337 seconds, about 1.09 kB/s or 94 MB/day. For sizing, allow
+3.2 kB per opportunity, 1,536 opportunities per day per stream
+(two assets, 288 five-minute and 96 fifteen-minute windows per asset,
+counted once each in the current and next phases), and 52 streams
+(13 primary accounts and three shadows each). This gives about 256 MB/day
+of account evidence and 350 MB/day of total writes before heartbeat
+eviction. At that rate an account stream takes about 27 days to reach its
+cap, and 1,600 trades use about 5 MB. Heartbeat eviction begins after about
+1.4 days. These estimates use the fixture's record sizes and assumed
+decision frequency. Live decision volume and diagnostic payloads can vary.
+A zero disk floor requires `replay_only: true` in the config. Serve requires
+a positive disk floor and a live config.
 
 Coverage, feed diagnostics, verdict ceilings, and failure sample summaries
 are program outputs. Statistical verdicts, e-BH, bootstrap-BH concordance,
@@ -207,3 +233,6 @@ produce identical bytes. Shadows retain their own decision chains.
 For deployment and registration, see [the strategy pack service
 instructions](../deploy/paper/README.md#strategy-paper-pack). The feature-gated serve source supplies discovery, public market
 observations, clock ticks and feed diagnostics.
+
+`OKX_PUBLIC_PROXY` is an optional egress knob for public OKX requests in
+`pm-feeds`. The strategy pack unit leaves it unset.
