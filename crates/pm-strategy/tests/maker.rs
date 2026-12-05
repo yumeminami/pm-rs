@@ -1,178 +1,251 @@
-//! Exercise visible maker quotes with public events and exact expected volume.
-//! Fail if a print without qualifying queue access produces a fill. Rejected:
-//! using snapshots as evidence of execution.
+//! Replay M1 venue evidence through Pack. Explicit book and print times
+//! distinguish execution from cancels and same-timestamp ambiguity.
 #![allow(clippy::disallowed_macros)]
-#![allow(clippy::disallowed_methods)]
 #![allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
-use pm_strategy::{
-    account::RecordKind,
-    book::{Book, Level},
-    fill::queue_ahead,
-    *,
-};
-use pm_types::Price;
+mod support;
+use pm_strategy::{account::RecordKind, *};
+use support::*;
 
-const UP: TokenId = TokenId(1);
-const DOWN: TokenId = TokenId(2);
-fn new() -> Pack {
-    let id = StrategyId("S019");
-    let mut p = Pack::new(vec![(
-        strategies::by_id(id.0).unwrap(),
-        Account::new(id, 10_000_000_000, 1000, None).unwrap(),
-    )])
-    .unwrap();
-    p.apply(Event::WindowOpen {
-        at_ms: 0,
-        window: Window {
-            id: WindowId {
-                asset: Asset::Btc,
-                t0_s: 0,
-            },
-            len_s: 300,
-            up: UP,
-            down: DOWN,
-            fee_rate_ppm: 50_000,
-            tick_pips: 100,
-            min_size_micros: 5_000_000,
-            k_micros: None,
-        },
-    });
-    p
-}
-fn level(price: u32, shares: i64) -> Level {
-    Level {
-        price: Price::new(price),
-        size_micros: shares * 1_000_000,
+struct Quote;
+impl Strategy for Quote {
+    fn id(&self) -> StrategyId {
+        StrategyId("maker-test")
+    }
+    fn spec(&self) -> &StrategySpec {
+        static SPEC: StrategySpec = StrategySpec::new(
+            Tier::Control,
+            Style::Maker,
+            GateMode::ReportOnly,
+            &[Asset::Btc],
+        );
+        &SPEC
+    }
+    fn on_tick(&mut self, _: &Ctx, _: WindowId) -> Option<Intent> {
+        Some(Intent::Quote {
+            token: UP,
+            price_pips: 5000,
+        })
+    }
+    fn on_trade(&mut self, _: &Ctx, p: &Print) -> Option<Intent> {
+        (p.price_pips == 6000).then_some(Intent::CancelQuote { token: UP })
     }
 }
-fn book(p: &mut Pack, token: TokenId, at_ms: u64, bid: u32, ask: u32, qty: i64) -> i64 {
-    let book = Book::new(vec![level(bid, qty)], vec![level(ask, qty)]).unwrap();
-    filled(&p.apply(Event::Book { at_ms, token, book }))
+fn signal() -> Box<dyn Strategy> {
+    Box::new(Quote)
 }
-fn quote(p: &mut Pack, down_at: u64, up_at: u64) {
-    assert_eq!(book(p, DOWN, down_at, 3600, 4000, 7), 0);
-    assert_eq!(book(p, UP, up_at, 6000, 6100, 5), 0);
+fn market(p: &mut Pack, own: i64, comp: i64) {
+    open(p, 10_000, W, UP, DOWN);
+    uplvl(p, 10_000, own);
+    book(p, 10_000, DOWN, &[(4700, 20)], &[(5000, comp)]);
 }
-fn trade(
-    p: &mut Pack,
-    token: TokenId,
-    at_ms: u64,
-    side: TakerSide,
-    price_pips: u32,
-    shares: i64,
-) -> Vec<(StrategyId, Record)> {
-    p.apply(Event::Print(Print {
-        token,
-        at_ms,
-        side,
-        price_pips,
-        size_micros: shares * 1_000_000,
-        wallet_tag: None,
-    }))
+fn live(own: i64, comp: i64) -> Pack {
+    let mut p = strategy(signal());
+    market(&mut p, own, comp);
+    tick(&mut p, 10_000);
+    p
 }
-fn sell(p: &mut Pack, at: u64, price: u32, shares: i64) -> i64 {
-    filled(&trade(p, UP, at, TakerSide::Sell, price, shares))
+fn uplvl(p: &mut Pack, at: u64, size: i64) -> Batch {
+    let mut bids = Vec::new();
+    if size > 0 {
+        bids.push((5000, size));
+    }
+    bids.push((4900, 100));
+    book(p, at, UP, &bids, &[(5200, 50)])
 }
-fn filled(out: &[(StrategyId, Record)]) -> i64 {
-    out.iter()
-        .filter_map(|(_, record)| match &record.kind {
-            RecordKind::Fill { levels, .. } => levels.first().map(|f| {
-                assert_eq!((f.price_pips, f.fee_micros), (6000, 0));
-                f.shares_micros
-            }),
-            _ => None,
-        })
-        .sum()
+fn sell(p: &mut Pack, at: u64, price: u32, size: i64) -> Batch {
+    print(p, at, UP, TakerSide::Sell, price, size)
+}
+fn cancel(p: &mut Pack, at: u64) -> Batch {
+    sell(p, at, 6000, 1)
+}
+fn elapsed_fill(batch: &Batch) -> i64 {
+    fills(batch).fold(0, |sum, f| sum + f.shares_micros)
 }
 
 #[test]
-fn sell_print_alone_does_not_fill() {
-    assert_eq!(sell(&mut new(), 11_000, 5800, 100), 0);
+fn sell_with_no_resting_order_or_before_visibility_never_fills() {
+    let mut p = strategy(signal());
+    market(&mut p, 5, 5);
+    sell(&mut p, 10_010, 5000, 40);
+    assert_eq!(elapsed_fill(&uplvl(&mut p, 10_020, 0)), 0);
+    tick(&mut p, 10_020);
+    let mut p = live(5, 5);
+    sell(&mut p, 10_990, 5000, 40);
+    assert_eq!(elapsed_fill(&uplvl(&mut p, 11_020, 0)), 0);
+    assert_eq!(elapsed_fill(&tick(&mut p, 11_300)), 0);
 }
 
 #[test]
-fn irrelevant_prints_and_book_changes_leave_queue_unchanged() {
-    let mut p = new();
-    quote(&mut p, 10_000, 10_000);
-    assert_eq!(sell(&mut p, 10_999, 5900, 100), 0);
-    assert_eq!(sell(&mut p, 11_000, 6001, 100), 0);
-    assert_eq!(
-        filled(&trade(&mut p, DOWN, 11_001, TakerSide::Buy, 4000, 100)),
-        0
-    );
-    assert_eq!(book(&mut p, UP, 11_002, 6000, 6100, 1), 0);
-    assert_eq!(sell(&mut p, 11_003, 6000, 7), 0);
-    assert_eq!(sell(&mut p, 11_004, 6000, 1), 1_000_000);
+fn unconfirmed_and_same_ms_sells_never_fill() {
+    let mut p = live(6, 5);
+    sell(&mut p, 11_020, 5000, 20);
+    assert_eq!(elapsed_fill(&tick(&mut p, 11_271)), 0);
+    sell(&mut p, 11_300, 5000, 20);
+    assert_eq!(elapsed_fill(&uplvl(&mut p, 11_300, 0)), 0);
+    assert_eq!(elapsed_fill(&tick(&mut p, 11_551)), 0);
+    assert!(state(&p).positions().is_empty());
 }
 
 #[test]
-fn at_price_fills_only_strict_excess_and_uses_each_print_once() {
-    let mut p = new();
-    quote(&mut p, 10_000, 10_000);
-    assert_eq!(sell(&mut p, 11_000, 6000, 9), 2_000_000);
-    assert_eq!(sell(&mut p, 11_001, 6000, 2), 2_000_000);
-    assert_eq!(sell(&mut p, 11_002, 6000, 100), 12_666_666);
-    assert_eq!(sell(&mut p, 11_003, 6000, 100), 0);
-}
-
-#[test]
-fn through_price_ignores_queue_and_old_quote_fills_until_cancel_effective() {
-    let mut p = new();
-    quote(&mut p, 10_000, 10_000);
-    book(&mut p, UP, 11_000, 5900, 6000, 50);
-    assert_eq!(sell(&mut p, 11_999, 5800, 3), 3_000_000);
-    assert_eq!(sell(&mut p, 12_000, 5950, 20), 0);
-    assert_eq!(sell(&mut p, 12_001, 5950, 20), 0);
-}
-
-#[test]
-fn quote_stop_and_hard_expiry_bound_matching() {
-    let mut p = new();
-    quote(&mut p, 269_000, 269_000);
-    p.apply(Event::Tick { at_ms: 270_000 });
-    assert_eq!(sell(&mut p, 270_999, 5900, 3), 3_000_000);
-    assert_eq!(sell(&mut p, 271_000, 5900, 20), 0);
-    let mut p = new();
-    quote(&mut p, 269_000, 269_000);
-    assert_eq!(sell(&mut p, 275_000, 5900, 20), 0);
-}
-
-#[test]
-fn stale_complement_falls_back_to_own_depth() {
-    let mut p = new();
-    quote(&mut p, 2000, 10_000);
-    let out = trade(&mut p, UP, 11_000, TakerSide::Sell, 6000, 6);
-    assert!(out.iter().any(|(_, r)| matches!(
-        r.kind,
+fn complement_confirmation_advances_and_cancels_alone_do_not() {
+    let mut p = live(20, 25);
+    let batch = tick(&mut p, 11_000);
+    assert!(records(&batch).any(|r| matches!(
+        r,
         RecordKind::QuoteVisible {
-            q_own_only: true,
-            ahead_micros: 5_000_000,
+            ahead_micros: 25_000_000,
             ..
         }
     )));
-    assert_eq!(filled(&out), 1_000_000);
-}
-
-#[test]
-fn queue_aggregates_equal_bids_and_improvement_starts_at_zero() {
-    let own = Book::new(vec![level(6000, 5), level(6000, 6)], vec![level(6200, 5)]).unwrap();
-    let complement = Book::new(vec![level(3900, 5)], vec![level(4000, 7)]).unwrap();
-    assert_eq!(queue_ahead(&own, Some(&complement), 6000), Some(11_000_000));
-    assert_eq!(queue_ahead(&own, Some(&complement), 6100), Some(0));
-}
-
-#[test]
-fn feed_gap_cancels_visible_and_pending_quotes() {
-    for gap_ms in [10_500, 11_500] {
-        let mut p = new();
-        quote(&mut p, 10_000, 10_000);
-        if gap_ms > 11_000 {
-            p.apply(Event::Tick { at_ms: 11_000 });
+    let cancel_only = uplvl(&mut p, 11_020, 10);
+    assert!(!records(&cancel_only).any(|r| matches!(r, RecordKind::QueueAdvance { .. })));
+    print(&mut p, 11_300, DOWN, TakerSide::Buy, 5000, 10);
+    let batch = uplvl(&mut p, 11_550, 5);
+    assert!(records(&batch).any(|r| matches!(
+        r,
+        RecordKind::QueueAdvance {
+            ahead_micros: 15_000_000,
+            ..
         }
-        p.apply(Event::FeedGap {
-            gap: Gap::Token(UP),
-            at_ms: gap_ms,
-        });
-        assert_eq!(sell(&mut p, 12_000, 5900, 100), 0);
-    }
+    )));
+    assert_eq!(elapsed_fill(&batch), 0);
+}
+
+#[test]
+fn preceding_drop_confirms_print_once_and_only_excess_fills() {
+    let mut p = live(9, 10);
+    tick(&mut p, 11_000);
+    uplvl(&mut p, 11_010, 0);
+    let result = sell(&mut p, 11_260, 5000, 17);
+    assert_eq!(elapsed_fill(&result), 7_000_000);
+    assert_eq!(elapsed_fill(&sell(&mut p, 11_261, 5000, 17)), 0);
+    assert_eq!(elapsed_fill(&tick(&mut p, 11_512)), 0);
+}
+
+#[test]
+fn confirmed_through_price_fills_remainder_and_handles_dust() {
+    let mut p = live(5, 5);
+    sell(&mut p, 11_010, 4900, 1);
+    let batch = uplvl(&mut p, 11_020, 0);
+    assert_eq!(elapsed_fill(&batch), 20_000_000);
+    assert!(records(&batch).any(|r| matches!(r, RecordKind::QuoteCancel { reason: "dust", .. })));
+}
+
+#[test]
+fn partial_leaving_fewer_than_five_shares_cancels_dust() {
+    let mut p = live(5, 5);
+    sell(&mut p, 11_010, 5000, 21);
+    let batch = uplvl(&mut p, 11_020, 0);
+    assert_eq!(elapsed_fill(&batch), 16_000_000);
+    assert!(records(&batch).any(|r| matches!(r, RecordKind::QuoteCancel { reason: "dust", .. })));
+}
+
+#[test]
+fn cancel_in_flight_fills_and_cancel_effective_blocks() {
+    let mut p = live(15, 15);
+    cancel(&mut p, 11_050);
+    sell(&mut p, 12_000, 5000, 20);
+    let batch = uplvl(&mut p, 12_025, 0);
+    assert_eq!(elapsed_fill(&batch), 5_000_000);
+    uplvl(&mut p, 12_040, 20);
+    sell(&mut p, 12_050, 4900, 10);
+    assert_eq!(elapsed_fill(&uplvl(&mut p, 12_051, 0)), 0);
+    assert_eq!(state(&p).positions().get(&W).unwrap().up_shares, 5_000_000);
+}
+
+#[test]
+fn post_only_rejects_cross_and_live_queue_uses_updated_complement() {
+    let mut p = strategy(signal());
+    market(&mut p, 10, 20);
+    book(&mut p, 10_000, UP, &[(4900, 10)], &[(5000, 10)]);
+    let rejected = tick(&mut p, 10_000);
+    assert!(records(&rejected).any(|r| matches!(r, RecordKind::PostOnlyReject { .. })));
+    let mut p = live(3, 20);
+    uplvl(&mut p, 10_950, 0);
+    book(&mut p, 10_960, DOWN, &[(4700, 20)], &[(5000, 33)]);
+    let output = tick(&mut p, 11_000);
+    assert!(records(&output).any(|r| matches!(
+        r,
+        RecordKind::QuoteVisible {
+            ahead_micros: 33_000_000,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn maker_shadows_vary_only_confirmation_queue_or_latency() {
+    let flags = ShadowFlags {
+        maker_optimistic: true,
+        maker_queue150: true,
+        maker_l2000: true,
+        ..ShadowFlags::default()
+    };
+    let mut p = Pack::with_shadows(
+        vec![(signal, account(StrategyId("maker-test"), None))],
+        flags,
+        4,
+    )
+    .unwrap();
+    market(&mut p, 10, 20);
+    tick(&mut p, 10_000);
+    let visible = tick(&mut p, 11_000);
+    assert!(visible
+        .iter()
+        .any(|(_, r)| r.variant == AccountVariant::MakerS2Queue150
+            && matches!(
+                r.kind,
+                RecordKind::QuoteVisible {
+                    ahead_micros: 30_000_000,
+                    ..
+                }
+            )));
+    let batch = sell(&mut p, 11_010, 5000, 25);
+    assert!(batch
+        .iter()
+        .any(|(_, r)| r.variant == AccountVariant::MakerS1Optimistic
+            && matches!(r.kind, RecordKind::Fill { .. })));
+    assert!(!batch
+        .iter()
+        .any(|(_, r)| r.variant == AccountVariant::Primary
+            && matches!(r.kind, RecordKind::Fill { .. })));
+    let visible = tick(&mut p, 12_000);
+    assert!(visible
+        .iter()
+        .any(|(_, r)| r.variant == AccountVariant::MakerS3L2000
+            && matches!(
+                r.kind,
+                RecordKind::QuoteVisible {
+                    ahead_micros: 20_000_000,
+                    ..
+                }
+            )));
+}
+
+#[test]
+fn s019_improves_when_permitted_and_requires_book_confirmation() {
+    let mut p = pack("S019");
+    open(&mut p, 10_000, W, UP, DOWN);
+    book(&mut p, 10_000, UP, &[(6000, 10)], &[(6300, 10)]);
+    book(&mut p, 10_000, DOWN, &[(3700, 10)], &[(3900, 10)]);
+    let batch = tick(&mut p, 11_000);
+    assert!(records(&batch).any(|r| matches!(
+        r,
+        RecordKind::QuoteVisible {
+            token: UP,
+            price_pips: 6100,
+            ahead_micros: 10_000_000,
+            ..
+        }
+    )));
+    sell(&mut p, 11_020, 6100, 30);
+    assert!(fills(&tick(&mut p, 11_271)).next().is_none());
+}
+
+#[test]
+fn visible_print_can_confirm_from_the_preceding_book_drop() {
+    let mut p = live(8, 5);
+    uplvl(&mut p, 10_950, 0);
+    let batch = sell(&mut p, 11_010, 5000, 12);
+    assert_eq!(elapsed_fill(&batch), 7_000_000);
 }

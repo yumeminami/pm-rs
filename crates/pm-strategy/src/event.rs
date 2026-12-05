@@ -16,6 +16,7 @@ pub struct TokenId(pub u32);
 pub struct WindowId {
     pub asset: Asset,
     pub t0_s: u64,
+    pub len_s: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,6 +74,26 @@ pub enum Gap {
     Asset(Asset),
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Venue {
+    Coinbase,
+    Hyperliquid,
+    Binance,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StrikeSource {
+    Gamma,
+    Proxy,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FeeSchedule {
+    pub rate_ppm: u32,
+    pub exponent: u32,
+    pub taker_only: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Event {
     WindowOpen {
@@ -83,18 +104,28 @@ pub enum Event {
         at_ms: u64,
         window: WindowId,
         k_micros: i64,
+        source: StrikeSource,
     },
     Book {
         at_ms: u64,
         token: TokenId,
         book: Book,
+        fresh: bool,
     },
     Print(Print),
-    Spot {
+    BookVerified {
+        token: TokenId,
         at_ms: u64,
-        close_ms: u64,
+    },
+    VenueTrade {
+        at_ms: u64,
+        venue: Venue,
         asset: Asset,
         price_micros: i64,
+    },
+    ClockSkew {
+        at_ms: u64,
+        abs_skew_ms: u64,
     },
     Tick {
         at_ms: u64,
@@ -108,11 +139,12 @@ pub enum Event {
         at_ms: u64,
         gap: Gap,
     },
-    FeeMismatch {
+    FeeSchedule {
         at_ms: u64,
         window: WindowId,
-        observed_ppm: u32,
-        configured_ppm: u32,
+        rate_ppm: u32,
+        exponent: u32,
+        taker_only: bool,
     },
 }
 
@@ -123,11 +155,13 @@ impl Event {
             Self::WindowOpen { at_ms, .. }
             | Self::StrikeKnown { at_ms, .. }
             | Self::Book { at_ms, .. }
-            | Self::Spot { at_ms, .. }
+            | Self::BookVerified { at_ms, .. }
+            | Self::VenueTrade { at_ms, .. }
             | Self::Tick { at_ms }
+            | Self::ClockSkew { at_ms, .. }
             | Self::WindowResolved { at_ms, .. }
             | Self::FeedGap { at_ms, .. }
-            | Self::FeeMismatch { at_ms, .. } => at_ms,
+            | Self::FeeSchedule { at_ms, .. } => at_ms,
         }
     }
 }

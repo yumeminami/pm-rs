@@ -1,210 +1,148 @@
-# Strategy paper pack
+# Sage wave-1 strategy paper pack
 
-## Purpose
+The binding inputs are WAVES_LIVE_PAPER.md (SHA-256 prefix 1d918314),
+WAVES_LIVE_PAPER.csv (370bd684) and LIVE_PAPER_ACCEPTANCE.md (775b2fc5),
+as extracted in SPEC2.md on 2026-12-05. Apply SPEC.md where the binding
+extract leaves it unchanged.
 
-Run the ten wave-1 BTC and ETH five-minute strategies on shared public inputs.
-Record decisions, execution coverage and realized paper P&L per strategy.
-Replay identical inputs for reproducible comparisons, and use the controls to
-check the behavior of the execution model.
+## Core and program boundary
 
-## Paper-only boundary
+pm-strategy processes public observations into simulated orders and plain
+journal records. The core is no_std and deterministic. Prices, quantities,
+cash, and probabilities use integer units. The program supplies timestamps,
+validated cards, live or replay observations, and official resolution.
+Market observations are shared. Each account owns its own balances, risk,
+orders, depth consumption, and queue state. An invariant failure halts the
+affected account. This change delivers the core. Feed and journal I/O,
+registration CLI, card files, deployment, and leaderboard generation are
+program work.
 
-The program design uses public reads and local journals. Strict configuration
-rejects unknown fields. A dependency and source check covers the all-features
-graph and rejects signing, authenticated execution and related cryptographic
-packages. Replay reads its event file with sockets closed. This slice delivers
-the core. The program, deployment assets and graph enforcement belong to the
-program slice.
-
-## Architecture
-
-One pm-paper-pack process feeds timestamped events to a shared Market. Pack
-runs strategies in sorted ID order against that market. Each Account owns
-its cash, positions, pending orders, shadow depth, queue state and counters.
-An invariant failure stops the affected account and records its reason.
-
-The program has three planned commands. check-config validates a configuration,
-replay reads JSONL, and feature-gated serve ingests public feeds. Discovery
-starts 20 seconds before each window, retries every five seconds through the
-first minute and logs misses. Token streams stop 30 seconds after window end.
-Resolution polls start five seconds after window end and retry every 15 seconds
-for up to six hours. An explicit outcome settles exposure.
-
-## Events
-
-| Event | Observation |
+| Input | Core interpretation |
 |---|---|
-| WindowOpen | Asset and start identify the window. Carries tokens, tick, minimum size, configured fee rate and optional strike. |
-| StrikeKnown | Supplies the Binance strike proxy. |
-| Book | Full top-five bid and ask snapshot. |
-| Print | Sized BUY or SELL aggressor print with optional replay wallet tag. |
-| Spot | One-second Binance close with source close time and receipt time. |
-| Tick | Advances deadlines. The first Tick in each elapsed second runs time-based signals. |
-| WindowResolved | Supplies the winning side for settlement. |
-| FeedGap | Invalidates affected books and cancels related pending orders and quotes. An asset gap also clears spot history. |
-| FeeMismatch | Audits a discovered rate that differs from configuration. |
+| WindowOpen | Window identity includes asset, open second and horizon. Includes tokens, tick and minimum size. An optional discovery strike is a proxy. |
+| VenueTrade | Coinbase, Hyperliquid or Binance last trade with receipt time and spot price in cash micros. |
+| StrikeKnown | Carries strike, source and publication receipt time. The first Gamma strike takes precedence. |
+| Book | Receipt timestamp, freshness flag and full sorted displayed depth per side. Decision evidence copies the first ten levels per side. |
+| BookVerified | REST comparison verified the current book and refreshes freshness. |
+| Print | Taker BUY or SELL, token, price, size and optional replay wallet tag. |
+| FeeSchedule | Live market rate, exponent and taker-only flag. |
+| ClockSkew | Absolute skew from the program's Gamma clock check. |
+| FeedGap | Discards affected books and cancels dependent orders. An asset gap also invalidates venue trades. |
+| Tick | Closes the receipt timestamp after all observations at that time. Supply a Tick at each whole second for the decision grid. |
+| WindowResolved | Official winning outcome. Positions can settle after their market inputs age out. |
 
-Receipt time is monotonic across the stream. Spot close time stays separate
-so a delayed close cannot backdate a decision. Retain up to 60 seconds and
-8,192 prints per token, plus the last BUY within the preceding ten seconds
-even during bursts. Spot history holds up to 3,600 closes per asset. The market
-holds up to eight windows and can evict expired inputs while unresolved
-positions remain available for later settlement.
+S1 uses the median of at least two venues observed in the previous two
+seconds. Dispersion uses millionths of a basis point. The core keeps up to
+3,600 one-second samples. A missing composite leaves a missing sample.
+sig1 is the centered population standard deviation of one-second log
+returns in the trailing 1,800 seconds and requires 900 returns. Khat is the
+mean of the 60 samples through the opening second. Models use the integer
+normal CDF and log ratio, with TWAP fair value from the last 60 seconds of
+the horizon. At expiry the TWAP model is an indicator. The midpoint
+requires two sides, a spread of at most 0.10, and a book within three
+seconds or a REST verification within 15 seconds.
 
-## Strategy trait
+## Execution and risk
 
-The Strategy trait exposes ID and metadata, then receives Book, Print,
-whole-second Tick and window-end callbacks. The immutable Ctx exposes
-market data to the strategy. Strategies emit Take, Lock, Quote or
-CancelQuote. The account sizes and executes the intent and holds at most one
-position per window. A maker can accumulate partial fills in that position.
+The taker gate uses the decision-time midpoint and model probability. Solve
+for the greatest admissible tick with midpoint-shrunk edge of at least
+50,000 ppm. Reject if that price is below the best ask. The IOC limit is
+the smaller of that tick and the best ask plus 200 pips. At decision time
+plus account latency, walk the last reconstructed snapshot through that
+timestamp, including the existing snapshot when there was no update. Spend
+up to the target using all displayed size on primary accounts. Partial fills
+are valid at five shares or the larger venue minimum. Realised edge uses
+the average execution price. A gate or limit violation halts the account
+with InvalidBug. S002 checks paired quotes at decision and books an atomic
+complete set. S034 caps paid price at 300 pips. S035 audits the required
+rejection at the trigger price.
 
-Volatility is the integer square root of the mean squared per-second ppb log
-returns, assuming zero mean. Use at least 120 consecutive one-second spot
-closes and up to 300. The log series covers ratios within 5% of unity.
-The normal CDF uses a generated 0.01 grid, interpolates in ppm and clamps
-beyond four standard deviations.
+Size takers at 1% of closed-trade equity, floored to whole shares using the
+limit including fees, then apply the card's throttle multiplier. Allow at
+most three submitted IOC attempts and one filled entry per window. Taker
+fees and debits round up per fill level. Maker fees and rebates are zero.
+Every new order requires a verified registration applicable at receipt time
+and a matching live fee schedule no older than five minutes. The core uses
+the binding exponent-one fee formula and latches a mismatch for the affected
+asset and horizon for the life of the account. A spot outage longer than five
+seconds pauses new orders until 60 continuous healthy seconds. A book gap
+blocks entries in that market. Clock skew above two seconds pauses new
+orders. Drawdown throttling clears strictly below half its card threshold.
+A drawdown stop is permanent. Official resolution pays one USDC per winning
+share without an exit fee. Unresolved positions stay pending and do not
+contribute to closed-trade counts.
 
-## Fill models
+M1 posts a bid after the account latency and rejects a cross at submission
+or visibility. At visibility, Q0 is the larger of own displayed bid size
+and complement ask size at the complementary price. A same-token sell or
+complement buy at the corresponding price advances the queue after an
+own-level reduction of at least half the print size or a clear within 250 ms
+before or after the print. Same-millisecond changes cannot confirm a print.
+A confirmed through-price sell with the level cleared fills the remainder.
+Prints before visibility and from cancellation effective time onward are
+ineligible. Valid prints still fill while cancellation is in flight. Cancel
+remaining dust below five shares. Paired makers merge equal inventory at one
+USDC per set as an accounting event with zero simulated gas. The remaining
+single leg settles separately.
 
-### Taker walk and R33 at the paid price
+Pack::with_shadows builds fresh strategy instances using the same card
+factory and separate accounts. IOC variants are L500, L2000 and Depth50.
+Maker variants are S1 optimistic without book confirmation, S2 with 150%
+starting queue and S3 with two-second latency. The program journals these
+under the corresponding @L500, @L2000, @D50, @S1, @S2, and @S3 suffixes
+and excludes shadows from verdicts.
 
-Record the intended ask at decision. The first token snapshot from decision
-plus latency through decision plus 12 seconds inclusive is executable.
-Latency defaults to 1,000 ms and accepts 500 or 2,000 ms. Walk up to five
-ascending asks, capped at intended ask plus 200 pips, with at most half
-each displayed size minus the account's consumption at that price. No
-snapshot produces no_snapshot. S034 has a separate absolute cap of 300 pips.
+## Strategy roster
 
-R33 shrinks the model probability halfway toward the paid price. The gate
-requires (model − paid) / 2 − fee per share at the paid price to reach
-50,000 ppm. Enforce stops at the first rejected level. ReportOnly buys and
-records the edge and gate flag per level, including a missing model. S035
-checks the equal model and print price at the trigger so a later price drop
-cannot turn the required negative control into a fill.
+| ID | Market | Rule |
+|---|---|---|
+| S002 | BTC 5m | Atomic complete-set control. |
+| S018 | BTC and ETH 5m | Replay-only tagged wallet-follow control. Missing wallet identity produces zero live entries and a flag. |
+| S019 | BTC and ETH 5m | Favourite-quote control using M1. |
+| S034 | BTC and ETH 5m | Post-window low-price control. |
+| S035 | BTC and ETH 5m | Equal-price rejection control. Any trade is control drift. |
+| S066 | BTC and ETH 5m | Three-second spot jump with fair value leading the book. |
+| S029 | ETH 5m | Late TWAP taker using a Gamma strike. |
+| S099 | ETH 15m | Late value taker using the 15m Gamma strike and a final-minute TWAP model. |
+| S083 | ETH 5m | BTC-led ETH projection with a fixed-point exponential. |
+| S077 | BTC and ETH 15m | Normal-model lean at the first healthy second of each checkpoint. |
+| S068 | BTC and ETH 5m | Fade extreme two-token flow using FVn. The card must supply q90 for the asset. |
+| S101 | BTC and ETH next 5m | Project the next strike and act ten seconds before open using the next market's streamed book and fee. |
+| S021 | ETH 5m | Join one side using FVn and M1, with delayed cancellation and one repost. |
+| S024 | ETH 5m | Early locked-discount pair, with a 240-second cutoff after a single leg fills. |
+| S022 | BTC and ETH 15m | Two-sided FVn-discounted bids and checkpoint repricing. |
 
-### Lock and stale_leg
+Controls always have a CONTROL verdict ceiling. Candidate takers have a
+PASS_PAPER ceiling. Candidate makers have a PASS_PAPER_M ceiling and the
+queue-modeled label. Strategy modules expose typed card parameters with Sage
+defaults. Set q90 in cash micros for S068.
 
-S002 signals a complete set when the sum of both best asks and fees fits
-under 0.95 USDC. At decision each book must be at most one second old and
-the timestamps must be within one second of each other. Otherwise record
-StaleLeg. Capture the first eligible snapshot for each leg. Commit both
-legs atomically at equal quantity after checking combined cash and the
-venue minimum. Report the worst paired edge across the executed levels.
-A pair pays one USDC per share at settlement.
+## Evidence and program obligations
 
-### Maker queue PRIM_S
+Core records expose the decision timestamp and slug, strategy and account
+variant, registration data, strike and proxy, price composite and venue
+ages, volatility, model values, selected midpoint and margin, both books,
+order sizing, and execution and settlement details. S066 records the time
+for the Up midpoint to reach the decision's modeled Up fair value. S099
+records top-five dollar depth. S101 records projected strike, subsequent
+Gamma basis, pre-open depth, and seeded quotes. Maker records report queue
+changes and time to first fill. Pair records provide accounting merges, the
+first matching fill across legs, and separate single-leg P&L. The program
+computes decision hashes and writes one shared heartbeat per second.
 
-A quote becomes visible after the latency. Replace and cancel use the same
-delay, and the old order stays eligible until the transition. Queue ahead at
-decision is the maximum of own bid size at the quote and complement ask size
-at the complementary price. An improved bid starts at zero. A missing or
-more than seven-second-old complement sets q_own_only.
+The program uses append-only card registration and verifies canonical JSON
+hashes, registry chain integrity, and runtime SHA at startup and hourly.
+Journal segments rotate at every UTC hour and at the configured byte limit.
+Each segment header carries the previous file hash. Recovery folds durable
+fills, merges, settlements, and statuses. Restart drops transient orders and
+records a coverage gap. The program reports torn tails, stops on other
+corruption, enforces the journal cap, and publishes closed-segment hashes
+with its atomic summary. Keep the 14 GiB disk floor and existing resource
+guards from SPEC. Live discovery covers both horizons and discovers the next
+5m market at least 60 seconds before open. The program supplies REST book
+verification, fee refresh, clock skew observations, and explicit outcomes.
 
-Only a same-token SELL print in the visible interval can allocate volume.
-Through-price volume ignores the queue. At the quote price, volume consumes
-the queue ahead first and only the excess fills. Each print allocates at most
-its own volume per account. Above-price prints, book changes and complement
-BUY prints leave the order unfilled. Quote decisions stop at second 270 and
-hard expiry is second 275. Apply a $10 order cap, five-share placement minimum,
-$30 per-token cap, $50 per-window cap and 40-share imbalance cap. Hold exposure
-until settlement.
-
-## Fees
-
-Use the configured BTC rate of 50,000 ppm and ETH rate of 10,000 ppm.
-Discovery rate differences produce a FeeMismatch record and counter while
-execution uses the configured rate. Taker fees are shares × rate × p × (1 − p)
-per level. Round fee and cost up to whole cash micros at each level. Maker
-fees are zero.
-
-## Sizing and drawdown
-
-Takers target 1% of starting bankroll plus realized P&L, with a risk-card
-multiplier during throttling. Floor the target order to whole shares at the
-intended price plus fees. Clip by eligible depth and available cash. A clip
-below five shares or a higher venue minimum produces MinSize. Settlement
-pays one USDC per winning share and deducts cost and fees from P&L. Positive
-P&L counts as a win. Closed-trade equity determines current and maximum
-drawdown. Optional cards supply throttle and stop thresholds. A missing card
-is surfaced as card_missing and leaves thresholds unset.
-
-## Journal, rotation and disk cap
-
-The program writes one JSON object per line to
-accounts/<id>/seg-<8-digit-seq>.jsonl. The first record of each run identifies
-the session, version and FNV-1a config digest. Buffer event batches and
-sync_data at least every second by default, before publishing a summary
-and at shutdown. Rotate at 8 MiB by default or whenever the UTC day changes.
-Stop at the 2 GiB aggregate default cap and preserve existing segments.
-
-Core records expose public integers, enums, owned fill vectors and fixed
-strings. The program mirrors these fields with Serde so the core avoids a
-serialization dependency and the disk schema can carry its own version.
-Recovery folds fills and settlements into positions, cash, counters and
-drawdown. Restart drops transient orders and records a coverage gap. Report
-and ignore a torn final line of the last segment, then start a fresh segment.
-Other corruption prevents startup.
-
-## Resource guards
-
-Before opening journals and every 30 seconds by default, run a disk probe
-bounded to two seconds. The default free-space floor is 14 GiB. Three
-consecutive probe failures stop with disk_unknown. Check resident memory
-every ten seconds against a default 256 MiB cap. Guard or journal failures
-trigger a clean stop, final sync and summary on a best-effort basis, and
-exit 3. Invalid startup input exits 2.
-
-Use one main loop and at most three workers for discovery, spot and
-resolution. Bound worker channels at 1,024 events and count drops. Limit
-accounts to 128 and journal buffers to 1 MiB per account. The service design
-sets Nice=15, CPUQuota=50%, MemoryHigh=320M, MemoryMax=384M, idle I/O
-scheduling, IOWeight=10 and TasksMax=64. A STOP file requests a clean stop.
-The service uses its own state directory apart from the recorder.
-
-## Summary
-
-Publish JSON and Markdown atomically every 30 seconds by default and at stop,
-after syncing journals. Include status, verdict cap, trades, open positions,
-wins, hit rate, net P&L, fees, edge per share, drawdown, cash and execution
-counters. Include card and feed flags, and report uptime, windows, feed gaps,
-disk, RSS and the stop reason. Use UTC milliseconds and fixed +08:00 display
-time for Shanghai. Sort the Markdown table by net P&L.
-
-## Wave-1 strategies
-
-| ID | Verdict cap | Live rule and adaptation | Gate |
-|---|---|---|---|
-| S002 | CONTROL | BTC complete sets at seconds 15–270 with fresh paired books. | ReportOnly |
-| S018 | CONTROL | Follow FVM or DSP BUY prints after one second, then apply execution latency. The public wallet feed is missing, so serve reports wallet_feed_missing and produces zero entries. Replay can carry tags. | ReportOnly |
-| S019 | CONTROL | Quote the midpoint favourite at seconds 10–269. Improve one tick where the spread permits, within 0.10–0.90 and at least one tick below the ask. | PRIM_S |
-| S034 | CONTROL | From second 300, a print at or below 0.03 triggers a capped taker order. | ReportOnly |
-| S035 | CONTROL | From second 270, a BUY print in 0.90–0.99 triggers the equal-price rejection control. | Enforce |
-| S009 | PAPER | BTC and ETH, seconds 60–200. Trade the preferred side at absolute z of at least 1 and an ask up to 0.85. | Enforce |
-| S010 | PAPER | S009 filtered to ETH. | Enforce |
-| S012 | PAPER | Seconds 30–60. Lean with a move of at least 5 bps from the opening close and buy up to 0.65. | Enforce |
-| S014 | PAPER | Seconds 90–180. Buy the first-minute breakout side after clearing one 60-second volatility unit. Requires all 60 opening closes. | Enforce |
-| S089 | PAPER | Seconds 15–45. Trade strike divergence of at least 0.2 full-window volatility units. | Enforce |
-
-K0 is the mean of the 60 one-second Binance closes ending immediately before
-the window opens. It proxies the Chainlink TWAP60 strike. The summary carries
-k_proxy. Parameters use fixed wave-1 values pending registration cards. Core
-exposes model thresholds for program-side configuration. S019 retains the
-CONTROL cap under the wave-1 ruling. The general candidate maker tier is
-available for future non-control strategies.
-
-## Tests
-
-Core integration tests cover exact fee rounding, latency, price and depth
-limits, per-price gating, isolated accounts, atomic locks, the PRIM_S queue,
-settlement, risk cards, recovery and fixed-point accuracy. The program slice
-adds disk and journal guards, rotation, torn-tail recovery, byte-identical
-replay, strict configuration and the dependency-graph self-test.
-
-## Rejected alternatives
-
-- Multiple strategy processes would duplicate public feeds and buffers.
-- Shared balances or shadow depth would couple results to account order.
-- Quote disappearance and implicit resolution would invent market observations.
-- A live execution binary would expand the dependency graph across the paper boundary.
-- Automatic deletion would remove journal evidence needed for replay.
+Coverage, feed diagnostics, verdict ceilings, and failure sample summaries
+are program outputs. Statistical verdicts, e-BH, bootstrap-BH concordance,
+DSR, and acceptance checkpoints belong in the independent offline leaderboard
+over raw logs.

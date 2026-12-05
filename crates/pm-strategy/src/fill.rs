@@ -5,7 +5,6 @@ use crate::{
     book::{Book, ShadowDepth},
     event::*,
     fee,
-    strategy::GateMode,
 };
 use alloc::vec::Vec;
 
@@ -51,7 +50,7 @@ pub struct TakeRules {
     pub cap_pips: u32,
     pub rate_ppm: u32,
     pub model_ppm: Option<u32>,
-    pub gate: GateMode,
+    pub mid_ppm: Option<u32>,
 }
 
 pub fn walk(
@@ -72,17 +71,15 @@ pub fn walk(
             continue;
         }
         let edge_ppm = match rules.model_ppm {
-            Some(p) => Some(fee::edge(p, rules.rate_ppm, price)?),
+            Some(p) => Some(fee::mid_edge(
+                p,
+                rules.mid_ppm?,
+                rules.rate_ppm,
+                price.checked_mul(100)?,
+            )?),
             None => None,
         };
         let gate_pass = edge_ppm.is_some_and(|e| e >= fee::GATE_PPM);
-        if !gate_pass && rules.gate == GateMode::Enforce {
-            result.rejected = Some(GateFailure {
-                price_pips: price,
-                edge_ppm,
-            });
-            break;
-        }
         let size = max_affordable(available, cash, |n| debit(n, rules.rate_ppm, price))?;
         if size == 0 {
             break;
@@ -198,46 +195,7 @@ pub(crate) fn paired_edge(up: &Walk, down: &Walk, rate: u32) -> Option<i64> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MakerQueue {
-    pub token: TokenId,
-    pub price_pips: u32,
-    pub ahead_micros: i64,
-    pub remaining_micros: i64,
-    pub visible_ms: u64,
-    pub cancel_ms: Option<u64>,
-    pub expiry_ms: u64,
-}
-
-impl MakerQueue {
-    pub fn print(&mut self, print: Print) -> Option<i64> {
-        if print.token != self.token
-            || print.side != TakerSide::Sell
-            || print.size_micros <= 0
-            || print.at_ms < self.visible_ms
-            || print.at_ms >= self.expiry_ms
-            || self.cancel_ms.is_some_and(|cancel| print.at_ms >= cancel)
-            || print.price_pips > self.price_pips
-        {
-            return Some(0);
-        }
-        let size = if print.price_pips == self.price_pips {
-            let ahead = self.ahead_micros.min(print.size_micros);
-            self.ahead_micros = self.ahead_micros.checked_sub(ahead)?;
-            print.size_micros.checked_sub(ahead)?
-        } else {
-            print.size_micros
-        };
-        let filled = size.min(self.remaining_micros);
-        self.remaining_micros = self.remaining_micros.checked_sub(filled)?;
-        Some(filled)
-    }
-}
-
 pub fn queue_ahead(own: &Book, complement: Option<&Book>, price: u32) -> Option<i64> {
-    if own.best_bid().is_none_or(|bid| price > bid) {
-        return Some(0);
-    }
     let sum_at = |levels: &[crate::book::Level], p| {
         levels
             .iter()

@@ -62,3 +62,17 @@ fn normal_cdf_reference_points() {
     assert_eq!(fixed::phi(i64::MIN), fixed::phi(-4_000_000));
     assert_eq!(fixed::phi(5000), 501_995);
 }
+
+#[test]
+fn exponential_ppb_matches_rounded_reference() {
+    for (input, output) in [
+        (0, 1_000_000_000),
+        (1_000_000, 1_001_000_500),
+        (-1_000_000, 999_000_500),
+        (50_000_000, 1_051_271_096),
+        (-50_000_000, 951_229_425),
+    ] {
+        assert_eq!(fixed::exp_ppb(input), Some(output));
+    }
+    assert_eq!(fixed::exp_ppb(50_000_001), None);
+}

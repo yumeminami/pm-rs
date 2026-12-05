@@ -1,0 +1,119 @@
+//! Inject execution faults below the decider and verify fail-closed account
+//! behavior. Rejected: bypassing the actual execution invariant check.
+#![allow(clippy::disallowed_macros)]
+#![allow(clippy::unwrap_used)]
+use super::*;
+use crate::{
+    account::{RiskCard, Status},
+    book::Level,
+};
+use pm_types::Price;
+
+const UP: TokenId = TokenId(1);
+const DOWN: TokenId = TokenId(2);
+const W: WindowId = WindowId {
+    asset: Asset::Btc,
+    t0_s: 0,
+    len_s: 300,
+};
+
+#[test]
+fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
+    let ctx = Ctx::default();
+    let mut a = Account::new(StrategyId("test"), 100_000_000, 1000, None).unwrap();
+    let window = Window {
+        id: W,
+        len_s: 300,
+        up: UP,
+        down: DOWN,
+        fee_rate_ppm: 10_000,
+        tick_pips: 100,
+        min_size_micros: 5_000_000,
+        k_micros: None,
+    };
+    let pending = Pending {
+        first: Leg {
+            token: UP,
+            cap: 7000,
+            snapshot: Book::new(
+                Vec::new(),
+                alloc::vec![Level {
+                    price: Price::new(7000),
+                    size_micros: 5_000_000,
+                }],
+            ),
+        },
+        second: None,
+        ready: 1000,
+        mid: Some(650_000),
+        rate: 10_000,
+        target_shares: 5_000_000,
+        model: Some(750_000),
+        gate: GateMode::Enforce,
+    };
+    let mut records = Vec::new();
+    a.execute(&ctx, window, &pending, &mut records).unwrap();
+    assert_eq!(a.status(), Status::InvalidBug);
+    assert_eq!(a.cash_micros(), 100_000_000);
+    assert!(a.positions().is_empty());
+    assert!(records.iter().any(|r| matches!(
+        r.kind,
+        RecordKind::ExecutionViolation {
+            realised_edge_ppm: Some(-2100),
+            ..
+        }
+    )));
+}
+
+#[test]
+fn drawdown_restores_strictly_below_half_and_stop_is_permanent() {
+    let ctx = Ctx::default();
+    let card = RiskCard {
+        dd_throttle_ppm: 120_000,
+        throttle_size_multiplier_ppm: 500_000,
+        dd_stop_ppm: 250_000,
+    };
+    let mut a = Account::new(StrategyId("test"), 100_000_000, 1000, Some(card)).unwrap();
+    let mut out = Vec::new();
+    let settle = |a: &mut Account, price, shares, won| {
+        let level = fill::make_fill(UP, price, shares, 0, None, true).unwrap();
+        let mut records = Vec::new();
+        a.emit(
+            &ctx,
+            &mut records,
+            Some(W),
+            RecordKind::Fill {
+                up: UP,
+                down: DOWN,
+                lock: false,
+                maker: false,
+                levels: alloc::vec![level],
+                decision_at_ms: 0,
+                fill_at_ms: 0,
+                avg_price_ppm: None,
+                fee_micros: 0,
+                shares_filled_micros: shares,
+            },
+        )
+        .unwrap();
+        a.settle(&ctx, W, won, &mut records).unwrap();
+        records
+    };
+    out.extend(settle(&mut a, 5000, 24_000_000, false));
+    assert_eq!(a.status(), Status::Throttled);
+    assert_eq!(a.budget(), Some(440_000));
+    out.extend(settle(&mut a, 5000, 12_000_000, true));
+    assert_eq!(a.status(), Status::Throttled);
+    out.extend(settle(&mut a, 5000, 2_000_000, true));
+    assert_eq!(a.status(), Status::Running);
+    out.extend(settle(&mut a, 5000, 40_000_000, false));
+    assert_eq!(a.status(), Status::Stopped { reason: "drawdown" });
+    out.extend(settle(&mut a, 5000, 44_000_000, true));
+    assert_eq!(a.status(), Status::Stopped { reason: "drawdown" });
+    let mut recovered = Account::new(a.id(), 100_000_000, 1000, Some(card)).unwrap();
+    for record in &out {
+        recovered.recover(record).unwrap();
+    }
+    assert_eq!(recovered.status(), a.status());
+    assert_eq!(recovered.cash_micros(), a.cash_micros());
+}

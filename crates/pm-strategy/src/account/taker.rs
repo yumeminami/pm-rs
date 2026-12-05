@@ -1,7 +1,7 @@
 //! Schedule taker observations and commit executable plans. Both pair legs
 //! are priced and cash-checked before either is booked. Missing books expire.
 //! Rejected: retrying against a better second execution snapshot.
-use super::{Account, Record, RecordKind};
+use super::{Account, OrderEvidence, Record, RecordKind};
 use crate::{
     book::{Book, ShadowDepth},
     event::*,
@@ -18,34 +18,63 @@ pub(super) struct Leg {
     snapshot: Option<Book>,
 }
 
+impl Leg {
+    fn new(token: TokenId, cap: u32) -> Self {
+        Self {
+            token,
+            cap,
+            snapshot: None,
+        }
+    }
+}
+
 pub(super) struct Pending {
     first: Leg,
     second: Option<Leg>,
-    ready: u64,
-    deadline: u64,
+    pub(super) ready: u64,
+    mid: Option<u32>,
+    rate: u32,
     target_shares: i64,
     model: Option<u32>,
     gate: GateMode,
 }
 
 impl Account {
-    pub(super) fn expire_pending(&mut self, ctx: &Ctx, out: &mut Vec<Record>) -> Option<()> {
-        let expired: Vec<_> = self
+    pub(super) fn execute_due(&mut self, ctx: &Ctx, out: &mut Vec<Record>) -> Option<()> {
+        let due: Vec<_> = self
             .pending
             .iter()
-            .filter(|(_, p)| ctx.at_ms() > p.deadline)
+            .filter(|(_, p)| p.ready <= ctx.at_ms())
             .map(|(id, _)| *id)
             .collect();
-        for id in expired {
-            self.pending.remove(&id);
-            self.emit(
-                ctx,
-                out,
-                Some(id),
-                RecordKind::NoFill {
-                    reason: "no_snapshot",
-                },
-            )?;
+        for id in due {
+            let mut pending = self.pending.remove(&id)?;
+            let Some(w) = ctx.window(id).copied() else {
+                continue;
+            };
+            for leg in core::iter::once(&mut pending.first).chain(pending.second.iter_mut()) {
+                leg.snapshot = ctx
+                    .book(leg.token)
+                    .filter(|(at, _)| *at <= pending.ready)
+                    .map(|(_, book)| book.clone());
+            }
+            if pending.first.snapshot.is_none()
+                || pending
+                    .second
+                    .as_ref()
+                    .is_some_and(|leg| leg.snapshot.is_none())
+            {
+                self.emit(
+                    ctx,
+                    out,
+                    Some(id),
+                    RecordKind::NoFill {
+                        reason: "no_snapshot",
+                    },
+                )?;
+                continue;
+            }
+            self.execute(ctx, w, &pending, out)?;
         }
         Some(())
     }
@@ -56,35 +85,32 @@ impl Account {
         id: WindowId,
         spec: &StrategySpec,
         intent: Intent,
-        decided_ms: u64,
         out: &mut Vec<Record>,
     ) -> Option<()> {
-        if self.positions.contains_key(&id) || self.pending.contains_key(&id) {
+        if self.positions.contains_key(&id)
+            || self.pending.contains_key(&id)
+            || self.attempts.get(&id).copied().unwrap_or_default() >= 3
+        {
             return Some(());
         }
         let Some(w) = ctx.window(id) else {
             return Some(());
         };
-        let (token, pair, model) = match intent {
-            Intent::Take { token, p_model_ppm } if w.other(token).is_some() => {
-                (token, None, p_model_ppm)
-            }
-            Intent::Lock { up, down } if up == w.up && down == w.down => (up, Some(down), None),
-            _ => return None,
-        };
-        self.emit(ctx, out, Some(id), RecordKind::Decision { intent })?;
+        let (token, pair, model) = route(*w, intent)?;
+        if !self.orders_allowed(ctx, *w, out)? {
+            return Some(());
+        }
+        let mid = ctx.mid(token);
+        let rate = w.fee_rate_ppm;
         if self.id.0 == "S035" {
-            return self.emit(
-                ctx,
-                out,
-                Some(id),
-                negative_control(model?, w.fee_rate_ppm)?,
-            );
+            return self.reject_negative_control(ctx, *w, intent, token, out);
         }
         if pair.is_some_and(|other| !fresh_pair(ctx, token, other)) {
+            self.decision(ctx, *w, intent, OrderEvidence::default(), out)?;
             return self.emit(ctx, out, Some(id), RecordKind::StaleLeg);
         }
         let Some(ask) = best_ask(ctx, token) else {
+            self.decision(ctx, *w, intent, OrderEvidence::default(), out)?;
             return self.emit(
                 ctx,
                 out,
@@ -94,53 +120,53 @@ impl Account {
                 },
             );
         };
-        let mut cap = ask.checked_add(200)?;
-        if self.id.0 == "S034" {
-            cap = cap.min(300);
-        }
-        let first = Leg {
-            token,
-            cap,
-            snapshot: None,
-        };
-        let (second, target_shares) = if let Some(other) = pair {
-            let Some(other_ask) = best_ask(ctx, other) else {
+        let mut evidence = gate_evidence(token, model, mid, rate, w.tick_pips, ask)?;
+        let mut cap = ask.checked_add(200)?.min(9999);
+        if spec.gate == GateMode::Enforce {
+            let Some(maximum) = evidence.a_max_pips else {
+                return Some(());
+            };
+            if maximum < ask {
+                let edge = evidence.gate_margin_ppm;
+                self.decision(ctx, *w, intent, evidence, out)?;
                 return self.emit(
                     ctx,
                     out,
                     Some(id),
-                    RecordKind::NoFill {
-                        reason: "no_decision_book",
-                    },
+                    RecordKind::GateReject(GateFailure {
+                        price_pips: ask,
+                        edge_ppm: edge,
+                    }),
                 );
-            };
-            let qty = fill::whole_shares_at(
-                self.budget()?,
-                &[(ask, w.fee_rate_ppm), (other_ask, w.fee_rate_ppm)],
-            )?;
-            (
-                Some(Leg {
-                    token: other,
-                    cap: other_ask.checked_add(200)?,
-                    snapshot: None,
-                }),
-                qty,
-            )
-        } else {
-            (
-                None,
-                fill::whole_shares(self.budget()?, ask, w.fee_rate_ppm)?,
-            )
-        };
-        let ready = decided_ms.max(ctx.at_ms()).checked_add(self.latency_ms)?;
-        let deadline = decided_ms.max(ctx.at_ms()).checked_add(12_000)?;
+            }
+            cap = cap.min(maximum);
+        }
+        if self.id.0 == "S034" {
+            cap = cap.min(300);
+        }
+        let first = Leg::new(token, cap);
+        let second = pair.and_then(|token| {
+            Some(Leg::new(
+                token,
+                best_ask(ctx, token)?.checked_add(200)?.min(9999),
+            ))
+        });
+        if pair.is_some() && second.is_none() {
+            return Some(());
+        }
+        let target_shares = self.taker_size(&first, second.as_ref(), rate)?;
+        let ready = ctx.at_ms().checked_add(self.latency_ms)?;
+        evidence.order_limit_pips = Some(cap);
+        evidence.shares_target_micros = Some(target_shares);
+        self.decision(ctx, *w, intent, evidence, out)?;
         self.pending.insert(
             id,
             Pending {
                 first,
                 second,
                 ready,
-                deadline,
+                mid,
+                rate,
                 target_shares,
                 model,
                 gate: spec.gate,
@@ -149,43 +175,52 @@ impl Account {
         Some(())
     }
 
-    pub(super) fn snapshot(
+    fn reject_negative_control(
         &mut self,
         ctx: &Ctx,
+        w: Window,
+        intent: Intent,
         token: TokenId,
-        book: &Book,
         out: &mut Vec<Record>,
     ) -> Option<()> {
-        let w = *ctx.for_token(token)?;
-        let Some(pending) = self.pending.get_mut(&w.id) else {
-            return Some(());
+        let Intent::Take {
+            p_model_ppm: Some(model),
+            ..
+        } = intent
+        else {
+            return None;
         };
-        if ctx.at_ms() < pending.ready {
-            return Some(());
-        }
-        for leg in core::iter::once(&mut pending.first).chain(pending.second.iter_mut()) {
-            if leg.token == token && leg.snapshot.is_none() {
-                leg.snapshot = Some(book.clone());
-            }
-        }
-        if pending.first.snapshot.is_none()
-            || pending
-                .second
-                .as_ref()
-                .is_some_and(|leg| leg.snapshot.is_none())
-        {
-            return Some(());
-        }
-        let p = self.pending.remove(&w.id)?;
-        self.execute(ctx, w, &p, out)
+        let rejection = negative_control(model, w.fee_rate_ppm)?;
+        self.decision(
+            ctx,
+            w,
+            intent,
+            OrderEvidence {
+                token: Some(token),
+                pm_ppm: ctx.mid(token),
+                ..Default::default()
+            },
+            out,
+        )?;
+        self.emit(ctx, out, Some(w.id), rejection)
+    }
+
+    fn taker_size(&self, first: &Leg, second: Option<&Leg>, rate: u32) -> Option<i64> {
+        let budget = self.raw_budget()?;
+        let qty = if let Some(other) = second {
+            fill::whole_shares_at(budget, &[(first.cap, rate), (other.cap, rate)])?
+        } else {
+            fill::whole_shares(budget, first.cap, rate)?
+        };
+        self.throttle_size(qty)
     }
 
     fn execute(&mut self, ctx: &Ctx, w: Window, p: &Pending, out: &mut Vec<Record>) -> Option<()> {
         let (mut result, lock) = if let Some(second) = &p.second {
-            (self.lock_walk(w, p, second)?, true)
+            (self.lock_walk(p, second)?, true)
         } else {
             (
-                self.walk_leg(w, p, &p.first, p.target_shares, self.cash)?,
+                self.walk_leg(p, &p.first, p.target_shares, self.cash)?,
                 false,
             )
         };
@@ -199,60 +234,81 @@ impl Account {
         if leg_shares < minimum {
             return self.emit(ctx, out, Some(w.id), RecordKind::MinSize);
         }
+        if !lock {
+            let edge = match (p.model, p.mid) {
+                (Some(model), Some(mid)) => Some(realised_edge(&result, model, mid, p.rate)?),
+                _ => None,
+            };
+            if result.fills.iter().any(|f| f.price_pips > p.first.cap)
+                || (p.gate == GateMode::Enforce && edge.is_none_or(|e| e < fee::GATE_PPM))
+            {
+                self.emit(
+                    ctx,
+                    out,
+                    Some(w.id),
+                    RecordKind::ExecutionViolation {
+                        order_limit_pips: p.first.cap,
+                        realised_edge_ppm: edge,
+                    },
+                )?;
+                return self.invalid_bug(ctx, w.id, out);
+            }
+            for f in &mut result.fills {
+                f.edge_ppm = edge;
+                f.gate_pass = edge.is_some_and(|e| e >= fee::GATE_PPM);
+            }
+        }
         let levels = core::mem::take(&mut result.fills);
         for f in &levels {
             self.shadows
                 .entry(f.token)
-                .or_default()
+                .or_insert_with(|| ShadowDepth::new(self.depth_fraction_ppm))
                 .consume(f.price_pips, f.shares_micros)?;
         }
         self.emit(
             ctx,
             out,
             Some(w.id),
-            RecordKind::Fill {
-                up: w.up,
-                down: w.down,
+            Self::fill_record(
+                w,
                 lock,
-                maker: false,
+                false,
                 levels,
-            },
+                p.ready.checked_sub(self.latency_ms)?,
+                p.ready,
+            )?,
         )
     }
 
-    fn walk_leg(&self, w: Window, p: &Pending, leg: &Leg, shares: i64, cash: i64) -> Option<Walk> {
-        let empty = ShadowDepth::default();
+    fn walk_leg(&self, p: &Pending, leg: &Leg, shares: i64, cash: i64) -> Option<Walk> {
+        let empty = ShadowDepth::new(self.depth_fraction_ppm);
         fill::walk(
             leg.snapshot.as_ref()?,
             self.shadows.get(&leg.token).unwrap_or(&empty),
             TakeRules {
                 token: leg.token,
                 cap_pips: leg.cap,
-                rate_ppm: w.fee_rate_ppm,
+                rate_ppm: p.rate,
+                mid_ppm: p.mid,
                 model_ppm: p.model,
-                gate: if p.second.is_some() {
-                    GateMode::ReportOnly
-                } else {
-                    p.gate
-                },
             },
             shares,
             cash,
         )
     }
 
-    fn lock_walk(&self, w: Window, p: &Pending, second: &Leg) -> Option<Walk> {
+    fn lock_walk(&self, p: &Pending, second: &Leg) -> Option<Walk> {
         let upper = self
-            .walk_leg(w, p, &p.first, p.target_shares, self.cash)?
+            .walk_leg(p, &p.first, p.target_shares, self.cash)?
             .shares()?
             .min(
-                self.walk_leg(w, p, second, p.target_shares, self.cash)?
+                self.walk_leg(p, second, p.target_shares, self.cash)?
                     .shares()?,
             );
         let pair = |n| {
             Some((
-                self.walk_leg(w, p, &p.first, n, self.cash)?,
-                self.walk_leg(w, p, second, n, self.cash)?,
+                self.walk_leg(p, &p.first, n, self.cash)?,
+                self.walk_leg(p, second, n, self.cash)?,
             ))
         };
         let quantity = fill::max_affordable(upper, self.cash, |n| {
@@ -266,7 +322,7 @@ impl Account {
         if up.shares()? != quantity || down.shares()? != quantity {
             return None;
         }
-        let edge = fill::paired_edge(&up, &down, w.fee_rate_ppm)?;
+        let edge = fill::paired_edge(&up, &down, p.rate)?;
         let pass = edge >= fee::GATE_PPM;
         if !pass && p.gate == GateMode::Enforce {
             return Some(Walk {
@@ -312,3 +368,48 @@ fn fresh_pair(ctx: &Ctx, first: TokenId, second: TokenId) -> bool {
         && ctx.at_ms().saturating_sub(*a) <= 1000
         && ctx.at_ms().saturating_sub(*b) <= 1000
 }
+
+pub(crate) fn realised_edge(walk: &Walk, model: u32, mid: u32, rate: u32) -> Option<i64> {
+    let weighted = walk.fills.iter().try_fold(0_i128, |sum, f| {
+        sum.checked_add(i128::from(f.price_pips).checked_mul(i128::from(f.shares_micros))?)
+    })?;
+    let numerator = weighted.checked_mul(100)?;
+    let shares = i128::from(walk.shares()?);
+    let paid = numerator
+        .checked_add(shares.checked_sub(1)?)?
+        .checked_div(shares)?;
+    fee::mid_edge(model, mid, rate, u32::try_from(paid).ok()?)
+}
+
+fn route(w: Window, intent: Intent) -> Option<(TokenId, Option<TokenId>, Option<u32>)> {
+    match intent {
+        Intent::Take { token, p_model_ppm } if w.other(token).is_some() => {
+            Some((token, None, p_model_ppm))
+        }
+        Intent::Lock { up, down } if up == w.up && down == w.down => Some((up, Some(down), None)),
+        _ => None,
+    }
+}
+
+fn gate_evidence(
+    token: TokenId,
+    model: Option<u32>,
+    mid: Option<u32>,
+    rate: u32,
+    tick: u32,
+    ask: u32,
+) -> Option<OrderEvidence> {
+    let mut evidence = OrderEvidence {
+        token: Some(token),
+        pm_ppm: mid,
+        ..Default::default()
+    };
+    if let Some((model, mid)) = model.zip(mid) {
+        evidence.a_max_pips = Some(fee::max_ask(model, mid, rate, tick)?);
+        evidence.gate_margin_ppm = Some(fee::mid_edge(model, mid, rate, ask.checked_mul(100)?)?);
+    }
+    Some(evidence)
+}
+
+#[cfg(test)]
+mod tests;

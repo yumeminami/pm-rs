@@ -20,8 +20,8 @@ mod phi_table;
 pub mod strategies;
 pub mod strategy;
 
-pub use account::{Account, Record, RiskCard};
+pub use account::{Account, AccountVariant, Record, Registration, RiskCard};
 pub use event::*;
 pub use market::{Ctx, Market};
-pub use pack::Pack;
+pub use pack::{Pack, ShadowFlags};
 pub use strategy::*;

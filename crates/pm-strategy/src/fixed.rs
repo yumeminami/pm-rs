@@ -69,3 +69,19 @@ fn interpolate(z: u64) -> Option<u32> {
             .checked_div(10_000)?,
     )
 }
+
+/// Exponential multiplier in ppb, for arguments within 5% of zero.
+pub fn exp_ppb(x: i64) -> Option<i64> {
+    if x.unsigned_abs() > 50_000_000 {
+        return None;
+    }
+    let mut term = 1_000_000_000_000_000_000_i128;
+    let mut sum = term;
+    for n in 1..=9 {
+        term = term
+            .checked_mul(i128::from(x))?
+            .checked_div(1_000_000_000_i128.checked_mul(n)?)?;
+        sum = sum.checked_add(term)?;
+    }
+    i64::try_from(sum.checked_add(500_000_000)?.checked_div(1_000_000_000)?).ok()
+}

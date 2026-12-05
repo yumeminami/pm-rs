@@ -1270,7 +1270,14 @@ text change. F86 comes from the final review, which supplements plan 8.5.
 
 ## 13. Strategy paper pack
 
-The strategy paper pack shares public market observations across isolated
-simulated accounts. The core owns event-driven decisions, matching and
-accounting. The program design covers feed ingestion, replay, persistence and
-resource limits. See [Strategy paper pack](docs/STRATEGY_PACK.md).
+Sage wave 1 shares public venue trades and Polymarket observations across
+isolated paper accounts for the 5-minute and 15-minute horizons. Core
+calculates the composite, strike models, signals, midpoint-gated IOC
+execution, and book-confirmed M1 maker queues. Registration, fee checks and
+drawdown guards apply per account. Sensitivity accounts run independently
+against the same observations. Paired makers can realize a complete set
+through an accounting merge and keep unmatched inventory for resolution.
+
+The program owns card verification, feed ingestion, replay, persistence,
+and resource guards. An independent offline leaderboard determines
+statistical verdicts. [Strategy paper pack](docs/STRATEGY_PACK.md)

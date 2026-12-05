@@ -1,29 +1,19 @@
-//! Exercise account execution through Pack's replay entry point. Explicit
-//! timestamps make execution and recovery reproducible. Rejected: sleeps
-//! or direct mutation of account state for test setup.
+//! Exercise the binding IOC and control rules through Pack. Receipt-time
+//! fixtures verify delayed execution and isolated account state. Rejected:
+//! inferring fills from trigger prints.
 #![allow(clippy::disallowed_macros)]
-#![allow(clippy::unwrap_used, clippy::arithmetic_side_effects, clippy::panic)]
-
+#![allow(clippy::unwrap_used, clippy::arithmetic_side_effects)]
+mod support;
 use pm_strategy::{
     account::{RecordKind, Status},
-    book::{Book, Level},
-    fill::Fill,
     *,
 };
-use pm_types::Price;
+use support::*;
 
-const B0: i64 = 10_000_000_000;
-const UP: TokenId = TokenId(1);
-const DOWN: TokenId = TokenId(2);
-const ID: WindowId = WindowId {
-    asset: Asset::Btc,
-    t0_s: 0,
-};
-
-struct Signal(StrategyId, GateMode);
+struct Signal(GateMode);
 impl Strategy for Signal {
     fn id(&self) -> StrategyId {
-        self.0
+        StrategyId("test")
     }
     fn spec(&self) -> &StrategySpec {
         static ENFORCE: StrategySpec =
@@ -34,7 +24,7 @@ impl Strategy for Signal {
             GateMode::ReportOnly,
             &[Asset::Btc],
         );
-        match self.1 {
+        match self.0 {
             GateMode::Enforce => &ENFORCE,
             GateMode::ReportOnly => &REPORT,
         }
@@ -42,461 +32,368 @@ impl Strategy for Signal {
     fn on_trade(&mut self, _: &Ctx, p: &Print) -> Option<Intent> {
         Some(Intent::Take {
             token: p.token,
-            p_model_ppm: Some(625_000),
+            p_model_ppm: Some(700_000),
         })
     }
 }
 
-fn account(id: &'static str, cash: i64, card: Option<RiskCard>) -> Account {
-    Account::new(StrategyId(id), cash, 1000, card).unwrap()
+fn signal() -> Box<dyn Strategy> {
+    Box::new(Signal(GateMode::Enforce))
 }
-
-fn one(id: &'static str, gate: GateMode, card: Option<RiskCard>) -> Pack {
-    Pack::new(vec![(
-        Box::new(Signal(StrategyId(id), gate)),
-        account(id, B0, card),
-    )])
-    .unwrap()
+fn setup(p: &mut Pack) {
+    open(p, 0, W, UP, DOWN);
+    both(p, 0, 4800, 5000, 100);
 }
-
-fn registered(id: &'static str) -> Pack {
-    Pack::new(vec![(
-        strategies::by_id(id).unwrap(),
-        account(id, B0, None),
-    )])
-    .unwrap()
-}
-
-fn open(pack: &mut Pack, at: u64, id: WindowId) {
-    pack.apply(Event::WindowOpen {
-        at_ms: at,
-        window: Window {
-            id,
-            len_s: 300,
-            up: UP,
-            down: DOWN,
-            fee_rate_ppm: 50_000,
-            tick_pips: 100,
-            min_size_micros: 5_000_000,
-            k_micros: None,
-        },
-    });
-}
-
-fn levels(values: &[(u32, i64)]) -> Vec<Level> {
-    values
-        .iter()
-        .map(|&(p, n)| Level {
-            price: Price::new(p),
-            size_micros: n * 1_000_000,
-        })
-        .collect()
-}
-
-fn book(
-    pack: &mut Pack,
-    at_ms: u64,
-    token: TokenId,
-    bids: &[(u32, i64)],
-    asks: &[(u32, i64)],
-) -> Vec<(StrategyId, Record)> {
-    pack.apply(Event::Book {
-        at_ms,
-        token,
-        book: Book::new(levels(bids), levels(asks)).unwrap(),
-    })
-}
-
-fn print(
-    pack: &mut Pack,
-    at_ms: u64,
-    token: TokenId,
-    side: TakerSide,
-    price_pips: u32,
-    size: i64,
-) -> Vec<(StrategyId, Record)> {
-    pack.apply(Event::Print(Print {
-        token,
-        at_ms,
-        side,
-        price_pips,
-        size_micros: size * 1_000_000,
-        wallet_tag: None,
-    }))
-}
-
-fn tick(pack: &mut Pack, at_ms: u64) -> Vec<(StrategyId, Record)> {
-    pack.apply(Event::Tick { at_ms })
-}
-
-fn fills(records: &[(StrategyId, Record)]) -> Vec<Fill> {
-    records
-        .iter()
-        .flat_map(|(_, r)| match &r.kind {
-            RecordKind::Fill { levels, .. } => levels.as_slice(),
-            _ => &[],
-        })
-        .copied()
-        .collect()
-}
-
-fn state(pack: &Pack) -> &Account {
-    pack.accounts().next().unwrap().1
-}
-
-fn take_setup(pack: &mut Pack, id: WindowId, at: u64) {
-    open(pack, at, id);
-    book(pack, at, UP, &[], &[(5000, 1000)]);
-    print(pack, at, UP, TakerSide::Buy, 5000, 50);
+fn trigger(p: &mut Pack, at: u64) -> Batch {
+    print(p, at, UP, TakerSide::Buy, 5000, 20)
 }
 
 #[test]
-fn taker_latency_price_cap_and_half_depth() {
-    let mut p = one("report", GateMode::ReportOnly, None);
-    take_setup(&mut p, ID, 100);
-    assert!(fills(&book(&mut p, 1099, UP, &[], &[(4900, 50)])).is_empty());
-    assert!(fills(&book(&mut p, 1100, DOWN, &[], &[(4800, 400)])).is_empty());
-    let trades = fills(&book(
+fn solves_tick_grid_mid_gate_and_rejects_impossible_ask() {
+    assert_eq!(fee::max_ask(700_000, 490_000, 10_000, 100), Some(5400));
+    let x = fee::max_ask(700_000, 580_000, 10_000, 100).unwrap();
+    assert!(fee::mid_edge(700_000, 580_000, 10_000, x * 100).unwrap() >= fee::GATE_PPM);
+    assert!(fee::mid_edge(700_000, 580_000, 10_000, (x + 100) * 100).unwrap() < fee::GATE_PPM);
+    let mut p = strategy(signal());
+    setup(&mut p);
+    both(&mut p, 100, 5700, 5900, 100);
+    let batch = trigger(&mut p, 125);
+    assert!(records(&batch).any(|r| matches!(r, RecordKind::GateReject(_))));
+    let evidence = records(&batch)
+        .find_map(|r| match r {
+            RecordKind::Decision { evidence, .. } => Some(evidence),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(evidence.order.pm_ppm, Some(580_000));
+    assert_eq!(evidence.order.a_max_pips, Some(x));
+    assert_eq!(evidence.order.order_limit_pips, None);
+}
+
+#[test]
+fn fills_full_depth_from_last_book_at_ready_with_limit_and_partial() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    let decision = trigger(&mut p, 100);
+    let evidence = records(&decision)
+        .find_map(|r| match r {
+            RecordKind::Decision { evidence, .. } => Some(evidence),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(evidence.order.order_limit_pips, Some(5200));
+    assert_eq!(evidence.order.shares_target_micros, Some(191_000_000));
+    book(&mut p, 900, UP, &[(4800, 10)], &[(4900, 15)]);
+    book(
         &mut p,
         1100,
         UP,
-        &[],
-        &[(5000, 10), (5200, 20), (5201, 100)],
-    ));
-    assert_eq!(
-        trades
-            .iter()
-            .map(|f| (f.price_pips, f.shares_micros))
-            .collect::<Vec<_>>(),
-        [(5000, 5_000_000), (5200, 10_000_000)]
+        &[(4800, 10)],
+        &[(5000, 20), (5200, 13), (5300, 99)],
     );
-    assert!(fills(&book(&mut p, 1200, UP, &[], &[(4900, 1000)])).is_empty());
-}
-
-#[test]
-fn expiry_includes_exact_twelve_second_boundary() {
-    let mut p = one("test", GateMode::Enforce, None);
-    take_setup(&mut p, ID, 100);
-    assert_eq!(
-        fills(&book(&mut p, 12_100, UP, &[], &[(5000, 10)])).len(),
-        1
-    );
-    let mut p = one("test", GateMode::Enforce, None);
-    take_setup(&mut p, ID, 100);
-    let out = book(&mut p, 12_101, UP, &[], &[(5000, 10)]);
-    assert!(fills(&out).is_empty());
-    assert!(out.iter().any(|(_, r)| matches!(
-        r.kind,
-        RecordKind::NoFill {
-            reason: "no_snapshot"
-        }
-    )));
-}
-
-#[test]
-fn gate_checks_paid_price_and_report_only_logs_failure() {
-    let mut p = Pack::new(vec![
-        (
-            Box::new(Signal(StrategyId("report"), GateMode::ReportOnly)),
-            account("report", B0, None),
-        ),
-        (
-            Box::new(Signal(StrategyId("enforce"), GateMode::Enforce)),
-            account("enforce", B0, None),
-        ),
-    ])
-    .unwrap();
-    take_setup(&mut p, ID, 100);
-    let out = book(&mut p, 1100, UP, &[], &[(5000, 10), (5100, 10)]);
-    let [(first, _), (second, _)] = out.as_slice() else {
-        panic!("expected two atomic journal records");
-    };
-    assert_eq!(
-        (*first, *second),
-        (StrategyId("enforce"), StrategyId("report"))
-    );
-    let trades = fills(&out);
-    assert_eq!(trades.len(), 3);
-    assert_eq!(trades.first().map(|f| f.edge_ppm), Some(Some(50_000)));
-    let fail = trades.last().unwrap();
-    assert_eq!(
-        (fail.price_pips, fail.edge_ppm, fail.gate_pass),
-        (5100, Some(45_005), false)
-    );
-    let mut accounts = p.accounts();
-    assert_eq!(accounts.next().unwrap().1.counters().gate_report_fail, 0);
-    assert_eq!(accounts.next().unwrap().1.counters().gate_report_fail, 1);
-}
-
-#[test]
-fn independent_accounts_and_one_position_per_window() {
-    let mut p = Pack::new(vec![
-        (
-            Box::new(Signal(StrategyId("small"), GateMode::Enforce)),
-            account("small", 500_000_000, None),
-        ),
-        (
-            Box::new(Signal(StrategyId("large"), GateMode::Enforce)),
-            account("large", B0, None),
-        ),
-    ])
-    .unwrap();
-    take_setup(&mut p, ID, 100);
-    let out = book(&mut p, 1100, UP, &[], &[(5000, 20)]);
-    assert_eq!(
-        fills(&out)
-            .iter()
-            .map(|f| f.shares_micros)
-            .collect::<Vec<_>>(),
-        [10_000_000, 9_000_000]
-    );
-    let balances = p
-        .accounts()
-        .map(|(_, a)| a.cash_micros())
-        .collect::<Vec<_>>();
-    assert_eq!(balances, [B0 - 5_125_000, 500_000_000 - 4_612_500]);
-    assert!(print(&mut p, 1200, DOWN, TakerSide::Buy, 5000, 100).is_empty());
-    assert!(fills(&book(&mut p, 2200, UP, &[], &[(5000, 1000)])).is_empty());
-    assert_eq!(
-        p.accounts()
-            .map(|(_, a)| a.cash_micros())
-            .collect::<Vec<_>>(),
-        balances
-    );
-}
-
-fn pair_setup(p: &mut Pack, first_at: u64, second_at: u64) {
-    open(p, 0, ID);
-    book(p, first_at, UP, &[], &[(4000, 100)]);
-    book(p, second_at, DOWN, &[], &[(4500, 100)]);
-}
-
-#[test]
-fn stale_pair_never_schedules() {
-    let mut p = registered("S002");
-    pair_setup(&mut p, 13_999, 15_000);
-    assert!(tick(&mut p, 15_000)
-        .iter()
-        .any(|(_, r)| r.kind == RecordKind::StaleLeg));
-    assert_eq!(state(&p).counters().stale_leg, 1);
-    assert!(book(&mut p, 16_000, UP, &[], &[(4000, 100)]).is_empty());
-    assert!(book(&mut p, 16_001, DOWN, &[], &[(4500, 100)]).is_empty());
-}
-
-#[test]
-fn lock_never_books_one_leg_and_uses_first_snapshots() {
-    let mut p = registered("S002");
-    pair_setup(&mut p, 14_000, 15_000);
-    tick(&mut p, 15_000);
-    assert!(fills(&book(&mut p, 16_000, UP, &[], &[(4100, 20)])).is_empty());
-    book(&mut p, 16_100, UP, &[], &[(4000, 100)]);
-    assert_eq!(state(&p).cash_micros(), B0);
-    let out = book(&mut p, 16_400, DOWN, &[], &[(4600, 50)]);
-    assert_eq!(
-        fills(&out)
-            .iter()
-            .map(|f| (f.price_pips, f.shares_micros))
-            .collect::<Vec<_>>(),
-        [(4100, 10_000_000), (4600, 10_000_000)]
-    );
-    let out = p.apply(Event::WindowResolved {
-        at_ms: 300_000,
-        window: ID,
-        up_won: false,
-    });
-    assert!(out.iter().any(|(_, r)| matches!(
-        r.kind,
-        RecordKind::Settle {
-            payoff_micros: 10_000_000,
+    let batch = book(&mut p, 1101, UP, &[(4800, 10)], &[(4900, 2)]);
+    let levels: Vec<_> = fills(&batch)
+        .map(|f| (f.price_pips, f.shares_micros, f.gate_pass))
+        .collect();
+    assert_eq!(levels, [(5000, 20_000_000, true), (5200, 13_000_000, true)]);
+    assert!(records(&batch).any(|r| matches!(
+        r,
+        RecordKind::Fill {
+            decision_at_ms: 100,
+            fill_at_ms: 1100,
+            avg_price_ppm: Some(507_878),
+            shares_filled_micros: 33_000_000,
             ..
         }
     )));
 }
 
 #[test]
-fn lock_missing_or_too_small_complement_is_atomic() {
-    for complement in [false, true] {
-        let mut p = registered("S002");
-        pair_setup(&mut p, 14_000, 15_000);
-        tick(&mut p, 15_000);
-        book(&mut p, 16_000, UP, &[], &[(4100, 30)]);
-        let out = if complement {
-            book(&mut p, 16_100, DOWN, &[], &[(4600, 8)])
-        } else {
-            tick(&mut p, 27_001)
-        };
-        assert!(fills(&out).is_empty());
-        assert_eq!(state(&p).cash_micros(), B0);
-        assert!(state(&p).positions().is_empty());
-    }
+fn no_new_book_uses_existing_book_and_only_one_entry() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    trigger(&mut p, 100);
+    let batch = tick(&mut p, 1100);
+    assert_eq!(fills(&batch).next().unwrap().shares_micros, 100_000_000);
+    assert!(trigger(&mut p, 1200).is_empty());
+    assert!(tick(&mut p, 2500).is_empty());
 }
 
 #[test]
-fn negative_control_always_rejects_even_when_book_improves() {
-    let mut p = registered("S035");
-    open(&mut p, 0, ID);
-    book(&mut p, 270_000, UP, &[], &[(5000, 100)]);
-    for price in [9000, 9500, 9900] {
-        let out = print(&mut p, 270_000, UP, TakerSide::Buy, price, 20);
-        assert!(out
+fn three_attempts_and_minimum_size() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    for second in 0..3 {
+        let now = second * 1200;
+        both(&mut p, now, 4800, 5000, 4);
+        trigger(&mut p, now + 10);
+        let batch = tick(&mut p, now + 1010);
+        assert!(records(&batch).any(|r| matches!(r, RecordKind::MinSize)));
+        assert_eq!(fills(&batch).count(), 0);
+    }
+    both(&mut p, 3600, 4800, 5000, 100);
+    assert!(trigger(&mut p, 3610).is_empty());
+    assert!(state(&p).positions().is_empty());
+}
+
+#[test]
+fn full_depth_beyond_top_ten_stays_executable() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    trigger(&mut p, 100);
+    let asks: Vec<_> = (4990..=5001).map(|price| (price, 1)).collect();
+    book(&mut p, 1100, UP, &[(4800, 10)], &asks);
+    let batch = tick(&mut p, 1100);
+    assert_eq!(fills(&batch).count(), 12);
+}
+
+#[test]
+fn default_and_sensitivity_accounts_are_isolated() {
+    let flags = ShadowFlags {
+        l500: true,
+        l2000: true,
+        depth50: true,
+        ..ShadowFlags::default()
+    };
+    let mut p =
+        Pack::with_shadows(vec![(signal, account(StrategyId("test"), None))], flags, 4).unwrap();
+    let mut primary = strategy(signal());
+    for p in [&mut p, &mut primary] {
+        setup(p);
+        trigger(p, 100);
+    }
+    for p in [&mut p, &mut primary] {
+        both(p, 600, 4800, 4900, 80);
+    }
+    let short = tick(&mut p, 600);
+    assert!(records(&short).any(|r| matches!(
+        r,
+        RecordKind::Fill {
+            fill_at_ms: 600,
+            ..
+        }
+    )));
+    assert_eq!(short.first().unwrap().1.variant, AccountVariant::L500);
+    for p in [&mut p, &mut primary] {
+        both(p, 1100, 4900, 5100, 60);
+    }
+    let normal = tick(&mut primary, 1100);
+    let cohort = tick(&mut p, 1100);
+    assert_eq!(
+        cohort
             .iter()
-            .any(|(_, r)| matches!(r.kind, RecordKind::GateReject(_))));
-    }
-    assert!(fills(&book(&mut p, 271_000, UP, &[], &[(4000, 100)])).is_empty());
-    assert_eq!(state(&p).counters().gate_rejects, 3);
+            .filter(|(_, r)| r.variant == AccountVariant::Primary)
+            .cloned()
+            .collect::<Vec<_>>(),
+        normal
+    );
+    assert_eq!(
+        cohort.iter().find_map(|(_, r)| match (&r.kind, r.variant) {
+            (
+                RecordKind::Fill {
+                    shares_filled_micros,
+                    ..
+                },
+                AccountVariant::Depth50,
+            ) => Some(*shares_filled_micros),
+            _ => None,
+        }),
+        Some(30_000_000)
+    );
+    both(&mut p, 2100, 4900, 5200, 35);
+    let long = tick(&mut p, 2100);
+    assert_eq!(long.first().unwrap().1.variant, AccountVariant::L2000);
+    assert_eq!(fills(&long).next().unwrap().price_pips, 5200);
+    assert!(
+        Pack::with_shadows(vec![(signal, account(StrategyId("test"), None))], flags, 3).is_none()
+    );
 }
 
 #[test]
-fn late_control_logs_missing_model_and_respects_absolute_cap() {
-    let mut p = registered("S034");
-    open(&mut p, 0, ID);
-    book(&mut p, 300_000, UP, &[], &[(300, 100)]);
-    print(&mut p, 300_001, UP, TakerSide::Sell, 300, 20);
-    let out = book(&mut p, 301_001, UP, &[], &[(300, 20), (301, 100)]);
-    let trades = fills(&out);
-    assert_eq!(trades.len(), 1);
-    let f = trades.first().unwrap();
-    assert_eq!((f.edge_ppm, f.gate_pass), (None, false));
-    assert_eq!(state(&p).counters().gate_report_fail, 1);
-}
-
-#[test]
-fn settlement_pnl_drawdown_throttle_stop_and_recovery() {
-    let card = Some(RiskCard {
-        dd_throttle_ppm: 5000,
-        throttle_size_multiplier_ppm: 500_000,
-        dd_stop_ppm: 13_000,
+fn registration_refuses_once_and_marks_pre_registration_uncounted() {
+    let mut a = account(StrategyId("test"), None);
+    a.registered = Some(Registration {
+        registered_at_ms: 1000,
+        ..REG
     });
-    let mut p = one("test", GateMode::Enforce, card);
-    let mut recovered = account("test", B0, card);
-    for (index, won) in [false, false, true].into_iter().enumerate() {
-        let start = u64::try_from(index).unwrap() * 301;
-        let at = start * 1000;
-        let id = WindowId { t0_s: start, ..ID };
-        take_setup(&mut p, id, at);
-        let out = book(&mut p, at + 1000, UP, &[], &[(5000, 1000)]);
-        for (_, r) in &out {
-            recovered.recover(r).unwrap();
-        }
-        let qty = fills(&out).first().map(|f| f.shares_micros);
-        assert_eq!(
-            qty,
-            [Some(195_000_000), Some(96_000_000), None]
-                .get(index)
-                .copied()
-                .unwrap()
-        );
-        let out = p.apply(Event::WindowResolved {
-            at_ms: at + 300_000,
-            window: id,
-            up_won: won,
-        });
-        for (_, r) in &out {
-            recovered.recover(r).unwrap();
-            if matches!(r.kind, RecordKind::Settle { .. }) {
-                assert_eq!(recovered.status(), state(&p).status());
-            }
-        }
-        assert_eq!(recovered.cash_micros(), state(&p).cash_micros());
-        assert_eq!(recovered.positions(), state(&p).positions());
-        assert_eq!(recovered.counters(), state(&p).counters());
-    }
-    let state = state(&p);
-    assert_eq!(state.net_pnl_micros(), -149_137_500);
-    assert_eq!(state.max_drawdown_ppm(), 14_913);
-    assert_eq!(state.status(), Status::Stopped { reason: "drawdown" });
-    assert_eq!(state.counters().trades, 2);
-    assert_eq!(state.counters().losses, 2);
+    let mut p = Pack::new(vec![(signal(), a)]).unwrap();
+    setup(&mut p);
+    let batch = trigger(&mut p, 100);
+    assert!(records(&batch).any(|r| matches!(r, RecordKind::RegistryRefuse)));
+    assert!(records(&batch)
+        .any(|r| matches!(r, RecordKind::Decision { evidence, .. } if !evidence.counted)));
+    assert!(trigger(&mut p, 200).is_empty());
+    let batch = trigger(&mut p, 1000);
+    assert!(records(&batch)
+        .any(|r| matches!(r, RecordKind::Decision { evidence, .. } if evidence.counted)));
+    p.set_registration(StrategyId("test"), None);
+    assert_eq!(fills(&tick(&mut p, 2000)).count(), 0);
 }
 
 #[test]
-fn wallet_follow_uses_exact_delayed_decision_then_execution_latency() {
-    let mut p = registered("S018");
-    open(&mut p, 0, ID);
-    book(&mut p, 100, UP, &[], &[(5000, 100)]);
-    assert!(print(&mut p, 110, UP, TakerSide::Buy, 5000, 1).is_empty());
-    assert!(p
-        .apply(Event::Print(Print {
-            token: UP,
-            at_ms: 125,
-            side: TakerSide::Buy,
-            price_pips: 5000,
-            size_micros: 1_000_000,
-            wallet_tag: Some(WalletTag::Fvm),
-        }))
-        .is_empty());
-    let out = book(&mut p, 2000, UP, &[], &[(6000, 100)]);
-    assert!(out
-        .iter()
-        .any(|(_, r)| r.at_ms == 1125 && matches!(r.kind, RecordKind::Decision { .. })));
-    assert!(fills(&out).is_empty());
-    let out = book(&mut p, 2125, UP, &[], &[(5000, 100)]);
-    assert_eq!(
-        fills(&out).first().map(|f| f.shares_micros),
-        Some(50_000_000)
+fn book_gap_and_verification_gate_entries() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    // Continuous spot keeps the independent spot kill clear.
+    for s in 0..=4 {
+        spot(&mut p, s, Asset::Btc, 100_000_000);
+    }
+    assert!(trigger(&mut p, 4000).is_empty());
+    for token in [UP, DOWN] {
+        p.apply(Event::BookVerified { token, at_ms: 4100 });
+    }
+    assert!(records(&trigger(&mut p, 4200)).any(|r| matches!(r, RecordKind::Decision { .. })));
+    p.apply(Event::FeedGap {
+        at_ms: 4300,
+        gap: Gap::Token(DOWN),
+    });
+    assert!(trigger(&mut p, 4400).is_empty());
+    assert_eq!(fills(&tick(&mut p, 5200)).count(), 0);
+}
+
+#[test]
+fn mismatch_blocks_entire_market_class() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    let mismatch = fee(
+        &mut p,
+        100,
+        W,
+        FeeSchedule {
+            taker_only: false,
+            ..FEE
+        },
     );
+    assert!(records(&mismatch).any(|r| matches!(r, RecordKind::FeeMismatch { .. })));
+    assert!(trigger(&mut p, 200).is_empty());
+    let next = WindowId { t0_s: 300, ..W };
+    open(&mut p, 250, next, TokenId(3), TokenId(4));
+    book(&mut p, 250, TokenId(3), &[(4800, 30)], &[(5000, 30)]);
+    book(&mut p, 250, TokenId(4), &[(4900, 30)], &[(5100, 30)]);
+    assert!(print(&mut p, 300, TokenId(3), TakerSide::Buy, 5000, 20).is_empty());
 }
 
 #[test]
-fn winning_settlement_recovers_cash_and_rejects_duplicate_resolution() {
-    let mut p = one("test", GateMode::Enforce, None);
-    take_setup(&mut p, ID, 100);
-    let mut recovered = account("test", B0, None);
-    let out = book(&mut p, 1100, UP, &[], &[(5000, 10)]);
-    for (_, r) in &out {
-        recovered.recover(r).unwrap();
-    }
-    assert_eq!(recovered.positions(), state(&p).positions());
-    for at_ms in [300_000, 300_001] {
-        for (_, r) in p.apply(Event::WindowResolved {
-            at_ms,
-            window: ID,
-            up_won: true,
-        }) {
-            recovered.recover(&r).unwrap();
+fn s002_stale_and_atomic_lock() {
+    let mut p = pack("S002");
+    open(&mut p, 14_000, W, UP, DOWN);
+    book(&mut p, 14_000, DOWN, &[(4100, 50)], &[(4400, 50)]);
+    book(&mut p, 16_000, UP, &[(4100, 50)], &[(4400, 50)]);
+    assert!(records(&tick(&mut p, 16_000)).any(|r| matches!(r, RecordKind::StaleLeg)));
+    book(&mut p, 17_000, DOWN, &[(4100, 50)], &[(4400, 4)]);
+    book(&mut p, 17_000, UP, &[(4100, 50)], &[(4400, 50)]);
+    tick(&mut p, 17_000);
+    let batch = tick(&mut p, 18_000);
+    assert!(records(&batch).any(|r| matches!(r, RecordKind::MinSize)));
+    book(&mut p, 19_000, DOWN, &[(4100, 50)], &[(4400, 25)]);
+    book(&mut p, 19_000, UP, &[(4100, 50)], &[(4400, 50)]);
+    let batch = tick(&mut p, 19_000);
+    assert_eq!(
+        fills(&batch).map(|f| f.shares_micros).collect::<Vec<_>>(),
+        [25_000_000; 2]
+    );
+    let settled = p.apply(Event::WindowResolved {
+        at_ms: 310_000,
+        window: W,
+        up_won: false,
+    });
+    assert!(records(&settled).any(|r| matches!(
+        r,
+        RecordKind::Settle {
+            payoff_micros: 25_000_000,
+            ..
         }
-    }
-    assert_eq!(state(&p).cash_micros(), B0 + 2_437_500);
-    assert_eq!(recovered.cash_micros(), state(&p).cash_micros());
-    assert_eq!(recovered.net_pnl_micros(), 2_437_500);
-    assert_eq!(recovered.max_drawdown_ppm(), 0);
-    assert_eq!(recovered.counters().wins, 1);
-    assert!(recovered.card_missing());
+    )));
 }
 
 #[test]
-fn shadow_depth_clips_only_the_account_that_consumed_it() {
-    use pm_strategy::{
-        book::ShadowDepth,
-        fill::{walk, TakeRules},
-    };
-    let book = Book::new(vec![], levels(&[(5000, 20)])).unwrap();
-    let rule = TakeRules {
+fn s018_wallet_absence_and_exact_replay_delay() {
+    let mut p = pack("S018");
+    setup(&mut p);
+    assert!(records(&trigger(&mut p, 100)).any(|r| matches!(r, RecordKind::WalletFeedMissing)));
+    assert!(state(&p).counters().wallet_feed_missing);
+    p.apply(Event::Print(Print {
         token: UP,
-        cap_pips: 5200,
-        rate_ppm: 50_000,
-        model_ppm: Some(625_000),
-        gate: GateMode::Enforce,
-    };
-    let mut consumed = ShadowDepth::default();
-    consumed.consume(5000, 6_000_000).unwrap();
-    consumed.refresh(&book);
+        at_ms: 125,
+        side: TakerSide::Buy,
+        price_pips: 5000,
+        size_micros: 10_000_000,
+        wallet_tag: Some(WalletTag::Fvm),
+    }));
+    let batch = tick(&mut p, 2125);
+    assert!(records(&batch)
+        .any(|r| matches!(r, RecordKind::Decision { evidence, .. } if evidence.ts_rx_ms == 1125)));
+    assert!(records(&batch).any(|r| matches!(
+        r,
+        RecordKind::Fill {
+            fill_at_ms: 2125,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn s034_caps_late_entries_and_s035_cannot_fill() {
+    let mut p = pack("S034");
+    open(&mut p, 290_000, W, UP, DOWN);
+    for second in 290..=300 {
+        spot(&mut p, second, Asset::Btc, 100_000_000);
+    }
+    both(&mut p, 300_000, 100, 300, 50);
+    print(&mut p, 300_000, UP, TakerSide::Sell, 300, 50);
+    book(&mut p, 301_000, UP, &[(100, 30)], &[(300, 20), (400, 80)]);
     assert_eq!(
-        walk(&book, &consumed, rule, 20_000_000, B0)
-            .unwrap()
-            .shares(),
-        Some(4_000_000)
+        fills(&tick(&mut p, 301_000))
+            .map(|f| f.price_pips)
+            .collect::<Vec<_>>(),
+        [300]
     );
-    assert_eq!(
-        walk(&book, &ShadowDepth::default(), rule, 20_000_000, B0)
-            .unwrap()
-            .shares(),
-        Some(10_000_000)
-    );
-    assert_eq!(
-        walk(&book, &ShadowDepth::default(), rule, 20_000_000, 2_562_500)
-            .unwrap()
-            .shares(),
-        Some(5_000_000)
-    );
+    let mut p = pack("S035");
+    open(&mut p, 269_000, W, UP, DOWN);
+    both(&mut p, 270_000, 8900, 9000, 50);
+    let batch = print(&mut p, 270_000, UP, TakerSide::Buy, 9000, 50);
+    assert!(records(&batch).any(|r| matches!(r, RecordKind::GateReject(_))));
+    assert_eq!(fills(&tick(&mut p, 271_000)).count(), 0);
+}
+
+#[test]
+fn recovery_preserves_paid_fees_and_settlement() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    trigger(&mut p, 100);
+    let mut journal = tick(&mut p, 1100);
+    journal.extend(p.apply(Event::WindowResolved {
+        at_ms: 301_000,
+        window: W,
+        up_won: true,
+    }));
+    let mut recovered = account(StrategyId("test"), Some(risk()));
+    for (_, record) in &journal {
+        recovered.recover(record).unwrap();
+    }
+    assert_eq!(recovered.cash_micros(), state(&p).cash_micros());
+    assert_eq!(recovered.net_pnl_micros(), state(&p).net_pnl_micros());
+    assert_eq!(recovered.status(), Status::Running);
+}
+
+#[test]
+fn recovery_keeps_ioc_attempt_cap_without_restoring_pending_orders() {
+    let mut p = strategy(signal());
+    setup(&mut p);
+    let mut decisions = Vec::new();
+    for second in 0..3 {
+        let now = second * 1200;
+        both(&mut p, now, 4800, 5000, 4);
+        decisions.extend(trigger(&mut p, now + 10));
+        tick(&mut p, now + 1010);
+    }
+    let mut recovered = account(StrategyId("test"), None);
+    for (_, decision) in &decisions {
+        recovered.recover(decision).unwrap();
+    }
+    let mut p = Pack::new(vec![(signal(), recovered)]).unwrap();
+    setup(&mut p);
+    both(&mut p, 4000, 4800, 5000, 40);
+    assert!(trigger(&mut p, 4010).is_empty());
+    assert_eq!(fills(&tick(&mut p, 5010)).count(), 0);
 }

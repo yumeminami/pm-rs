@@ -1,12 +1,14 @@
 //! Define journal facts and fold them into balances, positions and risk.
 //! Validate arithmetic before applying a fact. Rejected: serializing private
 //! execution state or coupling recovery to a JSON library.
-use super::Account;
+use super::{Account, AccountVariant, Registration};
 use crate::{
+    book::Level,
     event::*,
     fill::{Fill, GateFailure},
     market::Ctx,
-    strategy::Intent,
+    market::{Composite, Strike},
+    strategy::{Intent, StrategyId},
 };
 use alloc::vec::Vec;
 
@@ -14,6 +16,7 @@ use alloc::vec::Vec;
 pub enum Status {
     Running,
     Throttled,
+    InvalidBug,
     Stopped { reason: &'static str },
 }
 
@@ -22,6 +25,8 @@ pub struct RecoveryError;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Record {
+    pub variant: AccountVariant,
+    pub strategy_id: StrategyId,
     pub at_ms: u64,
     pub window: Option<WindowId>,
     pub kind: RecordKind,
@@ -31,6 +36,7 @@ pub struct Record {
 pub enum RecordKind {
     Decision {
         intent: Intent,
+        evidence: alloc::boxed::Box<DecisionEvidence>,
     },
     Fill {
         up: TokenId,
@@ -38,6 +44,11 @@ pub enum RecordKind {
         lock: bool,
         maker: bool,
         levels: Vec<Fill>,
+        decision_at_ms: u64,
+        fill_at_ms: u64,
+        avg_price_ppm: Option<u32>,
+        fee_micros: i64,
+        shares_filled_micros: i64,
     },
     NoFill {
         reason: &'static str,
@@ -46,8 +57,44 @@ pub enum RecordKind {
     StaleLeg,
     MinSize,
     FeeMismatch {
-        observed_ppm: u32,
-        configured_ppm: u32,
+        observed: FeeSchedule,
+        expected: Option<FeeSchedule>,
+    },
+    RegistryRefuse,
+    ExecutionViolation {
+        order_limit_pips: u32,
+        realised_edge_ppm: Option<i64>,
+    },
+    WalletFeedMissing,
+    PostOnlyReject {
+        token: TokenId,
+        price_pips: u32,
+    },
+    QueueAdvance {
+        token: TokenId,
+        ahead_micros: i64,
+        print_at_ms: u64,
+    },
+    StrikeBasis {
+        projected_micros: i64,
+        gamma_micros: i64,
+        abs_basis_micros: u64,
+    },
+    BookCatchup {
+        decision_at_ms: u64,
+        delay_ms: u64,
+    },
+    PairComplete {
+        first_fill_at_ms: u64,
+        delay_ms: u64,
+    },
+    MakerFirstFill {
+        delay_ms: u64,
+    },
+    Merge {
+        shares_micros: i64,
+        pnl_micros: i64,
+        accounting_only: bool,
     },
     QuoteVisible {
         token: TokenId,
@@ -64,6 +111,8 @@ pub enum RecordKind {
         up_won: bool,
         payoff_micros: i64,
         pnl_micros: i64,
+        single_leg_pnl_micros: Option<i64>,
+        edge_ppm: Option<i64>,
     },
     Status {
         status: Status,
@@ -73,6 +122,11 @@ pub enum RecordKind {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Counters {
+    pub wallet_feed_missing: bool,
+    pub single_leg_pnl_micros: i64,
+    pub merged_sets_micros: i64,
+    pub paired_windows_with_fill: u64,
+    pub completed_pair_windows: u64,
     pub trades: u64,
     pub wins: u64,
     pub losses: u64,
@@ -143,18 +197,41 @@ fn increment(value: &mut u64) -> Option<()> {
 impl Account {
     pub(super) fn fold(&mut self, record: &Record) -> Option<()> {
         match &record.kind {
+            RecordKind::Decision {
+                intent: Intent::Take { .. } | Intent::Lock { .. },
+                evidence,
+            } if evidence.counted && evidence.order.order_limit_pips.is_some() => {
+                let attempts = self.attempts.entry(record.window?).or_default();
+                *attempts = attempts.checked_add(1)?;
+                Some(())
+            }
             RecordKind::Fill {
                 up,
                 down,
                 lock,
                 maker,
                 levels,
+                ..
             } => self.fold_fill(record.window?, (*up, *down), *lock, *maker, levels),
             RecordKind::Settle {
                 up_won,
                 payoff_micros,
                 pnl_micros,
+                ..
             } => self.fold_settle(record.window?, *up_won, *payoff_micros, *pnl_micros),
+            RecordKind::Merge {
+                shares_micros,
+                pnl_micros,
+                accounting_only: true,
+            } => self.fold_merge(record.window?, *shares_micros, *pnl_micros),
+            RecordKind::MakerFirstFill { .. } if matches!(self.id.0, "S024" | "S022") => {
+                increment(&mut self.counters.paired_windows_with_fill)
+            }
+            RecordKind::PairComplete { .. } => increment(&mut self.counters.completed_pair_windows),
+            RecordKind::WalletFeedMissing => {
+                self.counters.wallet_feed_missing = true;
+                Some(())
+            }
             RecordKind::NoFill { .. } => increment(&mut self.counters.no_fill),
             RecordKind::GateReject(_) => increment(&mut self.counters.gate_rejects),
             RecordKind::StaleLeg => increment(&mut self.counters.stale_leg),
@@ -179,7 +256,12 @@ impl Account {
         maker: bool,
         levels: &[Fill],
     ) -> Option<()> {
-        if up == down || levels.is_empty() || levels.len() > 10 || (lock && maker) {
+        if self.id.0 == "S035"
+            || up == down
+            || levels.is_empty()
+            || levels.len() >= 20_000
+            || (lock && maker)
+        {
             return None;
         }
         let mut position = self.positions.get(&id).copied().unwrap_or(Position {
@@ -235,6 +317,9 @@ impl Account {
         let peak = self.peak.max(equity);
         let dd = drawdown(peak, equity)?;
         let mut counters = self.counters;
+        if matches!(self.id.0, "S024" | "S022") {
+            counters.single_leg_pnl_micros = counters.single_leg_pnl_micros.checked_add(pnl)?;
+        }
         increment(&mut counters.trades)?;
         if pnl > 0 {
             increment(&mut counters.wins)?;
@@ -268,6 +353,11 @@ impl Account {
             return Some(());
         };
         let (payoff_micros, pnl_micros) = position.payoff(up_won)?;
+        let settled_shares = if position.lock {
+            position.up_shares
+        } else {
+            position.up_shares.checked_add(position.down_shares)?
+        };
         let prior = self.status;
         self.emit(
             ctx,
@@ -277,6 +367,14 @@ impl Account {
                 up_won,
                 payoff_micros,
                 pnl_micros,
+                single_leg_pnl_micros: matches!(self.id.0, "S024" | "S022").then_some(pnl_micros),
+                edge_ppm: i64::try_from(
+                    i128::from(pnl_micros)
+                        .checked_mul(1_000_000)?
+                        .checked_div(i128::from(settled_shares))
+                        .unwrap_or_default(),
+                )
+                .ok(),
             },
         )?;
         if self.status != prior {
@@ -287,6 +385,7 @@ impl Account {
                 }
                 Status::Throttled => "drawdown_throttle",
                 Status::Running => "drawdown_recovered",
+                Status::InvalidBug => "realised_gate",
             };
             self.emit(
                 ctx,
@@ -301,16 +400,18 @@ impl Account {
         Some(())
     }
 
-    fn risk_status(&self, dd: u32) -> Status {
+    pub(super) fn risk_status(&self, dd: u32) -> Status {
         let Some(card) = self.card else {
             return self.status;
         };
-        if matches!(self.status, Status::Stopped { .. }) {
+        if matches!(self.status, Status::Stopped { .. } | Status::InvalidBug) {
             return self.status;
         }
         if dd >= card.dd_stop_ppm {
             Status::Stopped { reason: "drawdown" }
-        } else if dd >= card.dd_throttle_ppm {
+        } else if dd >= card.dd_throttle_ppm
+            || (self.status == Status::Throttled && dd.saturating_mul(2) >= card.dd_throttle_ppm)
+        {
             Status::Throttled
         } else {
             Status::Running
@@ -318,7 +419,7 @@ impl Account {
     }
 }
 
-fn drawdown(peak: i64, equity: i64) -> Option<u32> {
+pub(super) fn drawdown(peak: i64, equity: i64) -> Option<u32> {
     let delta = u128::try_from(peak.checked_sub(equity)?).ok()?;
     u32::try_from(
         delta
@@ -326,4 +427,52 @@ fn drawdown(peak: i64, equity: i64) -> Option<u32> {
             .checked_div(u128::try_from(peak).ok()?)?,
     )
     .ok()
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct OrderEvidence {
+    pub token: Option<TokenId>,
+    pub pm_ppm: Option<u32>,
+    pub a_max_pips: Option<u32>,
+    pub gate_margin_ppm: Option<i64>,
+    pub order_limit_pips: Option<u32>,
+    pub shares_target_micros: Option<i64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BookEvidence {
+    pub token: TokenId,
+    pub age_ms: Option<u64>,
+    pub verified_age_ms: Option<u64>,
+    pub best_bid_pips: Option<u32>,
+    pub best_ask_pips: Option<u32>,
+    pub spread_pips: Option<u32>,
+    pub bids: Vec<Level>,
+    pub asks: Vec<Level>,
+    pub bid_depth5_usd_micros: i64,
+    pub ask_depth5_usd_micros: i64,
+    pub ws_gap: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DecisionEvidence {
+    pub ts_rx_ms: u64,
+    pub runtime_sha: Option<&'static str>,
+    pub registration: Option<Registration>,
+    pub counted: bool,
+    pub slug: alloc::string::String,
+    pub asset: Asset,
+    pub horizon_s: u32,
+    pub t_rel_s: i64,
+    pub strike: Option<Strike>,
+    pub composite: Option<Composite>,
+    pub sig1_ppb: Option<u128>,
+    pub fvn_up_ppm: Option<u32>,
+    pub fvtw_up_ppm: Option<u32>,
+    pub p_model_ppm: Option<u32>,
+    pub books: [BookEvidence; 2],
+    pub fee_schedule: Option<FeeSchedule>,
+    pub order: OrderEvidence,
+    pub khat_proj_micros: Option<i64>,
+    pub seeded_quotes: bool,
 }

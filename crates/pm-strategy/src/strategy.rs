@@ -22,7 +22,7 @@ pub enum Style {
 pub enum Tier {
     Control,
     Paper,
-    ClassA,
+    QueueModeled,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,9 +62,34 @@ pub enum Intent {
         token: TokenId,
         price_pips: u32,
     },
+    MakerSingle {
+        token: TokenId,
+        price_pips: u32,
+        policy: MakerPolicy,
+    },
+    MakerPair {
+        up_pips: u32,
+        down_pips: u32,
+        policy: MakerPolicy,
+    },
     CancelQuote {
         token: TokenId,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MakerPolicy {
+    pub fv_up_ppm: u32,
+    pub first_post_s: Option<u64>,
+    pub cancel_fv_move_ppm: u32,
+    pub adverse_jump_ppb: u64,
+    pub cancel_margin_ppm: i64,
+    pub max_age_ms: u64,
+    pub end_s: u64,
+    pub single_leg_cutoff_s: u64,
+    pub max_posts: u32,
+    pub requote_move_ppm: u32,
+    pub lock_margin_pips: u32,
 }
 
 pub trait Strategy {
