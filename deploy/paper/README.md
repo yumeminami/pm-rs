@@ -79,10 +79,22 @@ offline journal snapshot.
 ## Strategy paper pack
 
 Build and register from a reviewed checkout. The registry binds cards to the
-exact build SHA. Sage reviews cards before registration. S068 stays refused
-until the BTC and ETH q90 values are fitted on TRAIN D1.
-The S018 card is retained as a control. S018 is disabled in the deployment
-config and excluded from wave-1 results.
+exact build SHA. Sage reviews cards before registration. Registration uses
+the enabled roster from the required `--config` file and logs disabled IDs.
+S018 is replay-only and disabled in deployment. S068 is disabled while
+its BTC and ETH q90 values await fitting on TRAIN D1. Each ID binds once.
+Use a new ID for changes. A duplicate ID in the registry fails verification.
+Each enabled strategy needs a complete card with typed parameters.
+
+Cards bind acceptance §4.4 at trade counts 50, 100, 200, 400, 800 and 1600.
+Estimated clock skew above 250 ms pauses new entries. The live Gamma HTTP
+Date clock check has one-second timestamp granularity. S029, S099 and S022
+use simulated 20% stops and 10% throttles. S077 and the other candidates
+retain 25% stops and 12% throttles. The five controls are exempt from
+drawdown verdicts. S019 logs a paper pause at 25% and keeps the CONTROL
+label. See the [strategy pack reference](../../docs/STRATEGY_PACK.md) for
+the calibration method. Run `scripts/card_hashes.sh` to print SHA-256 hashes
+of the canonical templates before binding the runtime SHA.
 
 ```sh
 export PM_PAPER_PACK_SHA="$(git rev-parse HEAD)"
@@ -91,6 +103,7 @@ sudo install -m 0755 target/release/pm-paper-pack /usr/local/bin/pm-paper-pack
 sudo install -d -m 0755 /etc/polybot-paper /etc/polybot-paper/registered
 sudo install -m 0644 deploy/paper/strategy-pack.json /etc/polybot-paper/
 sudo /usr/local/bin/pm-paper-pack register deploy/paper/cards /etc/polybot-paper/registry.jsonl \
+    --config /etc/polybot-paper/strategy-pack.json \
     --runtime-sha "$PM_PAPER_PACK_SHA" --out /etc/polybot-paper/registered
 sudo install -m 0644 deploy/paper/polybot-strategy-pack.service /etc/systemd/system/
 sudo systemctl daemon-reload

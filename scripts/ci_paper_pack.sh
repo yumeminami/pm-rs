@@ -11,7 +11,6 @@ cargo build --release -p pm-paper-pack --features pm-paper-pack/live --offline -
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 binary=${CARGO_TARGET_DIR:-target}/release/pm-paper-pack
-"$binary" register deploy/paper/cards "$work/registry.jsonl" --runtime-sha "$PM_PAPER_PACK_SHA" --out "$work/registered"
 python3 - "$work" <<'PY'
 import json
 import sys
@@ -22,6 +21,8 @@ config = json.loads(Path("crates/pm-paper-pack/tests/fixtures/config.json").read
 config["budgets"]["min_free_bytes"] = 0
 (Path(sys.argv[1]) / "config.json").write_text(json.dumps(config))
 PY
+"$binary" register deploy/paper/cards "$work/registry.jsonl" \
+    --config "$work/config.json" --runtime-sha "$PM_PAPER_PACK_SHA" --out "$work/registered"
 "$binary" replay "$work/config.json" crates/pm-paper-pack/tests/fixtures/events.jsonl "$work/state"
 grep -rE '"kind":"Fill"' "$work/state/accounts/S002" >/dev/null
 grep -rE '"kind":"GateReject"' "$work/state/accounts/S035" >/dev/null

@@ -558,6 +558,7 @@ impl Evidence {
         let (label, status) = match account.status() {
             Status::InvalidBug => ("INVALID_BUG", "realised_gate"),
             Status::Stopped { reason } => ("STOPPED", reason),
+            Status::PaperPaused => ("CONTROL", "paper_paused"),
             _ if registration.is_none() => ("REGISTRY_REFUSED", "registry_refused"),
             _ if state.stop_reason.is_some_and(|reason| reason != "eof") => {
                 ("STOPPED", "process_stop")

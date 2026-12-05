@@ -1,7 +1,6 @@
 //! Realize one USDC per matched maker set. Allocate each leg's cost pro rata
 //! and leave residual inventory for resolution. Rejected: pricing an exit
 //! from the displayed market or charging simulated gas.
-use super::super::Status;
 use super::*;
 
 impl Account {
@@ -30,22 +29,7 @@ impl Account {
                 accounting_only: true,
             },
         )?;
-        if self.status != prior {
-            let reason = match self.status {
-                Status::Stopped { reason } => reason,
-                Status::Throttled => "drawdown_throttle",
-                _ => "drawdown_recovered",
-            };
-            self.emit(
-                ctx,
-                out,
-                Some(id),
-                RecordKind::Status {
-                    status: self.status,
-                    reason,
-                },
-            )?;
-        }
+        self.log_risk_change(ctx, id, prior, out)?;
         Some(true)
     }
 

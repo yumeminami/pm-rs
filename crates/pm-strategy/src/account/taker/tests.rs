@@ -69,6 +69,8 @@ fn realised_e_violation_halts_execution_and_keeps_cash_intact() {
 fn drawdown_restores_strictly_below_half_and_stop_is_permanent() {
     let ctx = Ctx::default();
     let card = RiskCard {
+        dd_exempt: false,
+        paper_stop_ppm: None,
         dd_throttle_ppm: 120_000,
         throttle_size_multiplier_ppm: 500_000,
         dd_stop_ppm: 250_000,
@@ -116,4 +118,69 @@ fn drawdown_restores_strictly_below_half_and_stop_is_permanent() {
     }
     assert_eq!(recovered.status(), a.status());
     assert_eq!(recovered.cash_micros(), a.cash_micros());
+}
+
+#[test]
+fn exempt_controls_only_pause_with_a_paper_stop() {
+    let ctx = Ctx::default();
+    for paper_stop_ppm in [None, Some(250_000)] {
+        let card = RiskCard {
+            dd_exempt: true,
+            paper_stop_ppm,
+            dd_throttle_ppm: 120_000,
+            throttle_size_multiplier_ppm: 500_000,
+            dd_stop_ppm: 250_000,
+        };
+        let mut account = Account::new(StrategyId("S019"), 100_000_000, 1000, Some(card)).unwrap();
+        assert_eq!(account.risk_status(120_000), Status::Running);
+        let mut records = Vec::new();
+        let level = fill::make_fill(UP, 5000, 50_000_000, 0, None, true).unwrap();
+        account
+            .emit(
+                &ctx,
+                &mut records,
+                Some(W),
+                RecordKind::Fill {
+                    up: UP,
+                    down: DOWN,
+                    lock: false,
+                    maker: true,
+                    levels: alloc::vec![level],
+                    decision_at_ms: 0,
+                    fill_at_ms: 0,
+                    avg_price_ppm: None,
+                    fee_micros: 0,
+                    shares_filled_micros: 50_000_000,
+                },
+            )
+            .unwrap();
+        account.settle(&ctx, W, false, &mut records).unwrap();
+        assert_eq!(account.max_drawdown_ppm(), 250_000);
+        let pause = paper_stop_ppm.is_some();
+        assert_eq!(account.status().entries_halted(), pause);
+        assert_eq!(
+            account.status(),
+            if pause {
+                Status::PaperPaused
+            } else {
+                Status::Running
+            }
+        );
+        assert_eq!(
+            records.iter().any(|r| matches!(
+                r.kind,
+                RecordKind::Status {
+                    status: Status::PaperPaused,
+                    reason: "paper_stop"
+                }
+            )),
+            pause
+        );
+        let mut recovered = Account::new(account.id(), 100_000_000, 1000, Some(card)).unwrap();
+        for record in &records {
+            recovered.recover(record).unwrap();
+        }
+        assert_eq!(recovered.status(), account.status());
+        assert_eq!(recovered.risk_status(0), account.status());
+    }
 }

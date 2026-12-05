@@ -288,7 +288,7 @@ fn run_sequence(sequence: Vec<Observation>, mode: &str) {
     let mut config = Config::parse(include_bytes!("../../tests/fixtures/config.json")).unwrap();
     let state = std::env::temp_dir().join(format!("pm-live-{mode}-{}", std::process::id()));
     fs::create_dir(&state).unwrap();
-    config.cards_dir = state.join("cards");
+    config.cards_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/paper/cards");
     config.registry_path = state.join("registry");
     let result = runner::run(
         &config,

@@ -16,8 +16,18 @@ use alloc::vec::Vec;
 pub enum Status {
     Running,
     Throttled,
+    PaperPaused,
     InvalidBug,
     Stopped { reason: &'static str },
+}
+
+impl Status {
+    pub(super) fn entries_halted(self) -> bool {
+        matches!(
+            self,
+            Self::Stopped { .. } | Self::InvalidBug | Self::PaperPaused
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -385,12 +395,23 @@ impl Account {
                 .ok(),
             },
         )?;
+        if self.status != prior && self.status.entries_halted() {
+            self.clear_orders();
+        }
+        self.log_risk_change(ctx, id, prior, out)
+    }
+
+    pub(super) fn log_risk_change(
+        &mut self,
+        ctx: &Ctx,
+        id: WindowId,
+        prior: Status,
+        out: &mut Vec<Record>,
+    ) -> Option<()> {
         if self.status != prior {
             let reason = match self.status {
-                Status::Stopped { reason } => {
-                    self.clear_orders();
-                    reason
-                }
+                Status::Stopped { reason } => reason,
+                Status::PaperPaused => "paper_stop",
                 Status::Throttled => "drawdown_throttle",
                 Status::Running => "drawdown_recovered",
                 Status::InvalidBug => "realised_gate",
@@ -412,8 +433,15 @@ impl Account {
         let Some(card) = self.card else {
             return self.status;
         };
-        if matches!(self.status, Status::Stopped { .. } | Status::InvalidBug) {
+        if self.status.entries_halted() {
             return self.status;
+        }
+        if card.dd_exempt {
+            return if card.paper_stop_ppm.is_some_and(|stop| dd >= stop) {
+                Status::PaperPaused
+            } else {
+                Status::Running
+            };
         }
         if dd >= card.dd_stop_ppm {
             Status::Stopped { reason: "drawdown" }

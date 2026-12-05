@@ -43,11 +43,11 @@
     "b0_usd": 10000,
     "stake_pct": "1.0",
     "min_shares": 5,
-    "dd_throttle_pct": "12",
+    "dd_throttle_pct": "10",
     "throttle_size_multiplier": "0.5"
   },
-  "dd_stop_pct": "25",
-  "stop_line_usd": "7500",
+  "dd_stop_pct": "20",
+  "stop_line_usd": "8000",
   "expected_edge_pp": "unknown",
   "expected_trades_per_day": "unknown",
   "expected_edge_pp_derivation": "“Log depth5 usd bid/ask” defines evidence collection. The supplied Sage extract gives no expected net edge.",
@@ -92,15 +92,36 @@
     "fee_mismatch": true,
     "invalid_bug": true,
     "registry_integrity": true,
-    "clock_skew_s": 2,
+    "clock_skew_s": "0.25",
     "clock_check_s": 300
   },
   "checkpoints": {
     "owner": "offline_leaderboard",
     "spec_file": "LIVE_PAPER_ACCEPTANCE.md",
-    "section": "5"
+    "acceptance_sha256": "775b2fc58ca9333ad0b2108eadc018fc3db1199fc23eff1a6eef5eef3e3dd778",
+    "acceptance_section": "§4.4",
+    "n_k": [
+      50,
+      100,
+      200,
+      400,
+      800,
+      1600
+    ]
   },
   "runtime_sha": "PENDING",
   "seed": 0,
-  "registered_by": "Forge"
+  "registered_by": "Forge",
+  "dd_sim": {
+    "script": "scripts/dd_sim.py",
+    "seed": 0,
+    "paths": 20000,
+    "trades": 1000,
+    "method": "Uniform entry prices, +5 pp win probability, fixed B0 stake, runtime drawdown hysteresis",
+    "price_range": [
+      0.0001,
+      0.899
+    ],
+    "p_stop": "0.09220"
+  }
 }

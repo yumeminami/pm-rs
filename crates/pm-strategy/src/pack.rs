@@ -54,13 +54,31 @@ impl Pack {
     where
         F: Fn() -> Box<dyn Strategy>,
     {
+        Self::try_with_shadows(
+            configs
+                .into_iter()
+                .map(|(build, account)| (move || Some(build()), account)),
+            flags,
+            max_accounts,
+        )
+    }
+
+    /// Construct a pack only if every enabled variant can be built.
+    pub fn try_with_shadows<F>(
+        configs: impl IntoIterator<Item = (F, Account)>,
+        flags: ShadowFlags,
+        max_accounts: usize,
+    ) -> Option<Self>
+    where
+        F: Fn() -> Option<Box<dyn Strategy>>,
+    {
         use AccountVariant::*;
         let mut accounts = Vec::new();
         for (build, account) in configs {
             if account.variant != Primary {
                 return None;
             }
-            let strategy = build();
+            let strategy = build()?;
             let flags = if strategy.spec().style == Style::Maker {
                 [
                     (flags.maker_optimistic, MakerS1Optimistic),
@@ -79,7 +97,7 @@ impl Pack {
                     if accounts.len() >= max_accounts.min(128) {
                         return None;
                     }
-                    accounts.push((build(), account.shadow(variant)?));
+                    accounts.push((build()?, account.shadow(variant)?));
                 }
             }
             if accounts.len() >= max_accounts.min(128) {

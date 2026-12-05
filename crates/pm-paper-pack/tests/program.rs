@@ -60,9 +60,9 @@ fn config(temp: &Temp) -> Config {
 }
 fn registered(temp: &Temp) -> Config {
     let c = config(temp);
-    let refused = registry::register(&cards_dir(), &c.registry_path, SHA, &c.cards_dir, 0).unwrap();
-    assert_eq!(refused.len(), 1);
-    assert!(refused[0].contains("S068 q90 must be fitted"));
+    let refused =
+        registry::register(&c, &cards_dir(), &c.registry_path, SHA, &c.cards_dir, 0).unwrap();
+    assert!(refused.is_empty());
     c
 }
 fn disk_ok(_: &Path) -> io::Result<u64> {
@@ -121,7 +121,7 @@ fn strategy<'a>(report: &'a Value, id: &str) -> &'a Value {
 #[test]
 fn rotates_by_size() {
     let temp = Temp::new();
-    let mut c = config(&temp);
+    let mut c = registered(&temp);
     c.budgets.segment_bytes = 600;
     let root = temp.0.join("state");
     let input: String = (1..8)
@@ -142,7 +142,7 @@ fn rotates_by_size() {
 #[test]
 fn rotates_by_utc_hour_and_day() {
     let temp = Temp::new();
-    let c = config(&temp);
+    let c = registered(&temp);
     let root = temp.0.join("state");
     let input = [82_799_000, 82_800_000, 86_399_000, 86_400_000]
         .into_iter()
@@ -163,7 +163,7 @@ fn rotates_by_utc_hour_and_day() {
 #[test]
 fn cap_stops_without_exceeding_budget() {
     let temp = Temp::new();
-    let mut c = config(&temp);
+    let mut c = registered(&temp);
     c.budgets.journal_cap_bytes = 1600;
     let root = temp.0.join("state");
     assert_eq!(run(&c, &root, EVENTS, disk_ok).unwrap(), Exit::Stopped);
@@ -224,7 +224,7 @@ fn recovery_matches_account_after_replay() {
 #[test]
 fn torn_tail_is_ignored_and_next_segment_links_original_bytes() {
     let temp = Temp::new();
-    let c = config(&temp);
+    let c = registered(&temp);
     let root = temp.0.join("state");
     assert_eq!(
         run(&c, &root, "{\"kind\":\"Tick\",\"at_ms\":1000}\n", disk_ok).unwrap(),
@@ -264,7 +264,7 @@ fn torn_tail_is_ignored_and_next_segment_links_original_bytes() {
 #[test]
 fn complete_invalid_line_refuses_recovery() {
     let temp = Temp::new();
-    let c = config(&temp);
+    let c = registered(&temp);
     let root = temp.0.join("state");
     assert_eq!(run(&c, &root, "", disk_ok).unwrap(), Exit::Clean);
     let paths = segments(&root, "accounts/S002");
@@ -280,7 +280,7 @@ fn complete_invalid_line_refuses_recovery() {
 #[test]
 fn disk_floor_is_a_prewrite_stop_with_final_summary() {
     let temp = Temp::new();
-    let c = config(&temp);
+    let c = registered(&temp);
     let root = temp.0.join("state");
     assert_eq!(run(&c, &root, EVENTS, disk_low).unwrap(), Exit::Stopped);
     assert_eq!(summary(&root)["process"]["stop_reason"], "disk_floor");
@@ -352,6 +352,20 @@ fn rejects_unknown_field_and_unknown_strategy() {
 
 #[test]
 fn all_cards_validate_and_hash_canonically() {
+    use std::{collections::BTreeMap, process::Command};
+    let output =
+        Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/card_hashes.sh"))
+            .output()
+            .unwrap();
+    assert!(output.status.success());
+    let hashes = String::from_utf8(output.stdout).unwrap();
+    let hashes: BTreeMap<_, _> = hashes
+        .lines()
+        .map(|line| {
+            let (digest, id) = line.split_once(' ').unwrap();
+            (id, digest)
+        })
+        .collect();
     let paths = fs::read_dir(cards_dir()).unwrap();
     let mut ids = Vec::new();
     for path in paths {
@@ -362,8 +376,10 @@ fn all_cards_validate_and_hash_canonically() {
         let mut incomplete = card.clone();
         incomplete.as_object_mut().unwrap().remove("max_feed_age_s");
         assert!(registry::validate_card(id, &incomplete).is_err());
-        let decoded = serde_json::from_slice(&registry::canonical(&card)).unwrap();
-        assert_eq!(registry::card_hash(&card), registry::card_hash(&decoded));
+        let mut unknown = card.clone();
+        unknown["unexpected"] = json!(true);
+        assert!(registry::validate_card(id, &unknown).is_err());
+        assert_eq!(registry::card_hash(&card), hashes[id], "{id}");
         ids.push(id.to_owned());
     }
     ids.sort();
@@ -375,7 +391,7 @@ fn registry_refuses_mutated_card_unknown_build_and_pre_registration_orders() {
     let temp = Temp::new();
     let c = config(&temp);
     let late = 4_102_445_100_000;
-    registry::register(&cards_dir(), &c.registry_path, SHA, &c.cards_dir, late).unwrap();
+    registry::register(&c, &cards_dir(), &c.registry_path, SHA, &c.cards_dir, late).unwrap();
     let registry = Registry::read(&c.registry_path).unwrap();
     let mut card = registry::read_card(&c.cards_dir, "S002").unwrap();
     assert!(registry.verify("S002", &card, SHA).is_some());
@@ -444,4 +460,78 @@ fn hourly_card_reverification_refuses_orders_for_only_the_changed_strategy() {
     assert!(changed["shadows"][0].get("verdict_ceiling").is_none());
     assert_eq!(strategy(&report, "S035")["gate_rejects"], 1);
     assert_eq!(strategy(&report, "S035")["label"], "CONTROL");
+}
+
+#[test]
+fn duplicate_registration_preserves_the_registry_and_bound_card() {
+    let temp = Temp::new();
+    let c = registered(&temp);
+    let registry = fs::read(&c.registry_path).unwrap();
+    let card_path = c.cards_dir.join("S002.card.json");
+    let card = fs::read(&card_path).unwrap();
+    let refused = registry::register(
+        &c,
+        &cards_dir(),
+        &c.registry_path,
+        "1".repeat(40).as_str(),
+        &c.cards_dir,
+        1,
+    )
+    .unwrap();
+    assert_eq!(refused.len(), 3);
+    assert!(refused
+        .iter()
+        .any(|message| message.starts_with("S002: already registered")));
+    assert_eq!(fs::read(&c.registry_path).unwrap(), registry);
+    assert_eq!(fs::read(card_path).unwrap(), card);
+}
+
+#[test]
+fn registry_rejects_a_hash_linked_duplicate_id() {
+    let temp = Temp::new();
+    let mut c = config(&temp);
+    c.strategies.truncate(1);
+    registry::register(&c, &cards_dir(), &c.registry_path, SHA, &c.cards_dir, 0).unwrap();
+    let registry = fs::read_to_string(&c.registry_path).unwrap();
+    let first = registry.strip_suffix('\n').unwrap();
+    let mut duplicate: Value = serde_json::from_str(first).unwrap();
+    duplicate["seq"] = json!(2);
+    duplicate["prev_line_sha256"] = json!(registry::hex(&registry::hash(first.as_bytes())));
+    fs::write(&c.registry_path, format!("{first}\n{duplicate}\n")).unwrap();
+    let Err(error) = Registry::read(&c.registry_path) else {
+        panic!("duplicate ID was accepted");
+    };
+    assert!(error.to_string().contains("duplicate registry ID S002"));
+}
+
+#[test]
+fn register_skips_disabled_ids() {
+    let temp = Temp::new();
+    let mut c = config(&temp);
+    c.strategies[0].enabled = false;
+    let refused =
+        registry::register(&c, &cards_dir(), &c.registry_path, SHA, &c.cards_dir, 0).unwrap();
+    assert_eq!(refused, ["S002: disabled by pack config"]);
+    assert!(!c.cards_dir.join("S002.card.json").exists());
+    let registry = fs::read_to_string(&c.registry_path).unwrap();
+    assert!(!registry.contains("S002"));
+    assert!(registry.contains("S019"));
+    assert!(Registry::read(&c.registry_path).is_ok());
+}
+
+#[test]
+fn replay_refuses_missing_card_params() {
+    let temp = Temp::new();
+    let c = registered(&temp);
+    let mut card = registry::read_card(&c.cards_dir, "S019").unwrap();
+    card.as_object_mut().unwrap().remove("params");
+    fs::write(
+        c.cards_dir.join("S019.card.json"),
+        registry::canonical(&card),
+    )
+    .unwrap();
+    let error = run(&c, &temp.0.join("state"), EVENTS, disk_ok).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("invalid or incomplete card S019"));
 }

@@ -1,6 +1,6 @@
 //! Verify cards against a hash-linked registry and build identity. Missing or
 //! changed evidence refuses orders. Rejected: trusting a card by filename.
-use crate::{cards, invalid, journal::bounded_line, summary::atomic_write};
+use crate::{cards, config::Config, invalid, journal::bounded_line, summary::atomic_write};
 use pm_strategy::{strategies, Registration, Strategy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -83,7 +83,16 @@ const FIELDS: &[&str] = &[
     "registered_by",
 ];
 
-pub fn validate_card(id: &str, card: &Value) -> io::Result<()> {
+const OPTIONAL_FIELDS: &[&str] = &[
+    "dd_exempt",
+    "dd_exempt_reason",
+    "paper_stop_pct",
+    "dd_sim",
+    "params_note",
+];
+const ACCEPTANCE_SHA: &str = "775b2fc58ca9333ad0b2108eadc018fc3db1199fc23eff1a6eef5eef3e3dd778";
+
+fn validate_identity(id: &str, card: &Value) -> io::Result<bool> {
     let strategy = strategies::by_id(id).ok_or_else(|| invalid("unknown card id"))?;
     let spec = strategy.spec();
     let style = match spec.style {
@@ -104,6 +113,10 @@ pub fn validate_card(id: &str, card: &Value) -> io::Result<()> {
         || field(card, "maker_taker") != style
         || card.get("assets") != Some(&json!(assets))
         || card.get("horizons") != Some(&json!([spec.horizon_s]))
+        || card
+            .get("spec_ref")
+            .and_then(Value::as_object)
+            .is_none_or(|reference| reference.len() != 3)
         || card.pointer("/spec_ref/file") != Some(&json!("WAVES_LIVE_PAPER.md"))
         || card.pointer("/spec_ref/sha256") != Some(&json!(SPEC_SHA))
         || card
@@ -153,32 +166,43 @@ pub fn validate_card(id: &str, card: &Value) -> io::Result<()> {
                             .is_some_and(|text| text == "unknown" || decimal(text))
                 })
             })
+        || card.as_object().is_none_or(|fields| {
+            fields.keys().any(|key| {
+                !FIELDS.contains(&key.as_str()) && !OPTIONAL_FIELDS.contains(&key.as_str())
+            })
+        })
         || card.get("max_feed_age_s")
             != Some(&json!({"spot":2,"book":3,"book_rest_verified":15,"fee":300}))
         || card.get("kill_triggers")
             != Some(
                 &json!({"spot_invalid_s":5,"spot_recovery_s":60,"book_idle_s":3,
             "book_rest_max_age_s":15,"ws_disconnect":true,"fee_mismatch":true,"invalid_bug":true,
-            "registry_integrity":true,"clock_skew_s":2,"clock_check_s":300}),
+            "registry_integrity":true,"clock_skew_s":"0.25","clock_check_s":300}),
             )
-        || card.pointer("/checkpoints/spec_file") != Some(&json!("LIVE_PAPER_ACCEPTANCE.md"))
-        || card.pointer("/checkpoints/section") != Some(&json!("5"))
+        || card.get("checkpoints")
+            != Some(&json!({
+            "owner":"offline_leaderboard","spec_file":"LIVE_PAPER_ACCEPTANCE.md",
+            "acceptance_sha256":ACCEPTANCE_SHA,"acceptance_section":"§4.4",
+            "n_k":[50,100,200,400,800,1600]}))
     {
         return Err(invalid(format!("invalid or incomplete card {id}")));
     }
-    validate_economics(card, spec.control)
+    Ok(spec.control)
 }
 
-fn validate_economics(card: &Value, control: bool) -> io::Result<()> {
-    let optional = |value| if control { Value::Null } else { json!(value) };
-    let sizing = json!({"b0_usd":10000,"stake_pct":"1.0","min_shares":5,
-        "dd_throttle_pct":optional("12"),"throttle_size_multiplier":optional("0.5")});
-    if card.get("sizing") != Some(&sizing)
-        || card.get("dd_stop_pct") != Some(&optional("25"))
-        || card.get("stop_line_usd") != Some(&optional("7500"))
-        || card.get("consistency_floor_pp") != Some(&optional("0"))
+pub fn validate_card(id: &str, card: &Value) -> io::Result<()> {
+    let control = validate_identity(id, card)?;
+    cards::validate_risk(id, card, control)?;
+    validate_fees(card)
+}
+
+fn validate_fees(card: &Value) -> io::Result<()> {
+    if card
+        .get("fee_expectation")
+        .and_then(Value::as_object)
+        .is_none_or(|fees| fees.len() != 4)
     {
-        return Err(invalid("unsupported card risk or sizing"));
+        return Err(invalid("unsupported card fees"));
     }
     for (asset, rate) in [("btc", "0.05"), ("eth", "0.01")] {
         for minutes in [5, 15] {
@@ -247,6 +271,9 @@ impl Registry {
             {
                 return Err(invalid("broken registry chain"));
             }
+            if registry.entries.contains_key(&line.id) {
+                return Err(invalid(format!("duplicate registry ID {}", line.id)));
+            }
             registry.seq = line.seq;
             registry.tail = Some(hex(&hash(&bytes)));
             registry.entries.insert(line.id.clone(), line);
@@ -297,6 +324,7 @@ pub(crate) fn build(id: &str, card: &Value) -> io::Result<Box<dyn Strategy>> {
 }
 
 pub fn register(
+    config: &Config,
     dir: &Path,
     registry_path: &Path,
     runtime: &str,
@@ -312,16 +340,28 @@ pub fn register(
             "registered cards require a separate output directory",
         ));
     }
-    let mut cards = BTreeMap::new();
     let mut refused = Vec::new();
-    for file in fs::read_dir(dir)? {
-        let name = file?.file_name();
-        let Some(id) = name
-            .to_str()
-            .and_then(|name| name.strip_suffix(".card.json"))
-        else {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(registry_path)?;
+    file.try_lock().map_err(io::Error::other)?;
+    let mut registry = Registry::fold(BufReader::new(&file))?;
+    let mut entries: Vec<_> = config.strategies.iter().collect();
+    entries.sort_by_key(|entry| &entry.id);
+    for entry in entries {
+        let id = &entry.id;
+        if !entry.enabled {
+            refused.push(format!("{id}: disabled by pack config"));
             continue;
-        };
+        }
+        if registry.entries.contains_key(id) {
+            refused.push(format!(
+                "{id}: already registered; changes require a new ID"
+            ));
+            continue;
+        }
         let mut card = read_card(dir, id)?;
         if let Err(error) = build(id, &card) {
             refused.push(format!("{id}: {error}"));
@@ -330,16 +370,6 @@ pub fn register(
         card.as_object_mut()
             .ok_or_else(|| invalid("expected card object"))?
             .insert("runtime_sha".into(), json!(runtime));
-        cards.insert(id.to_owned(), card);
-    }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(registry_path)?;
-    file.try_lock().map_err(io::Error::other)?;
-    let mut registry = Registry::fold(BufReader::new(&file))?;
-    for (id, card) in cards {
         let seq = registry
             .seq
             .checked_add(1)
@@ -360,6 +390,7 @@ pub fn register(
         file.write_all(&bytes)?;
         file.sync_data()?;
         registry.seq = seq;
+        registry.entries.insert(id.clone(), line);
     }
     if let Some(parent) = registry_path.parent() {
         File::open(if parent.as_os_str().is_empty() {

@@ -66,9 +66,13 @@ and a matching live fee schedule no older than five minutes. The core uses
 the binding exponent-one fee formula and latches a mismatch for the affected
 asset and horizon for the life of the account. A spot outage longer than five
 seconds pauses new orders until 60 continuous healthy seconds. A book gap
-blocks entries in that market. Clock skew above two seconds pauses new
-orders. Drawdown throttling clears strictly below half its card threshold.
-A drawdown stop is permanent. Official resolution pays one USDC per winning
+blocks entries in that market. Estimated clock skew above 250 ms pauses new orders. Drawdown throttling clears strictly below half its card threshold.
+A candidate drawdown stop is permanent. Drawdown is the difference between
+the peak and current closed-trade equity divided by the peak, rounded down
+to ppm. S002, S018, S019, S034 and S035 are exempt from drawdown throttle
+and stop verdicts. S019 pauses new entries at 25% drawdown, clears working
+orders, journals `paper_stop`, and keeps the CONTROL label. Open positions
+continue to settle and replay recovery preserves the pause. Official resolution pays one USDC per winning
 share without an exit fee. Unresolved positions stay pending and do not
 contribute to closed-trade counts.
 
@@ -106,16 +110,17 @@ and excludes shadows from verdicts.
 | S099 | ETH 15m | Late value taker using the 15m Gamma strike and a final-minute TWAP model. |
 | S083 | ETH 5m | BTC-led ETH projection with a fixed-point exponential. |
 | S077 | BTC and ETH 15m | Normal-model lean at the first healthy second of each checkpoint. |
-| S068 | BTC and ETH 5m | Fade extreme two-token flow using FVn. The card must supply q90 for the asset. |
+| S068 | BTC and ETH 5m | Fade extreme two-token flow using FVn. Disabled until both q90 values are fitted on TRAIN D1. |
 | S101 | BTC and ETH next 5m | Project the next strike and act ten seconds before open using the next market's streamed book and fee. |
 | S021 | ETH 5m | Join one side using FVn and M1, with delayed cancellation and one repost. |
-| S024 | ETH 5m | Early locked-discount pair, with a 240-second cutoff after a single leg fills. |
+| S024 | ETH 5m | Early locked-discount pair. An ineligible follower bid can be retried through second 15. A single filled leg has a 240-second cutoff. |
 | S022 | BTC and ETH 15m | Two-sided FVn-discounted bids and checkpoint repricing. |
 
 Controls always have a CONTROL verdict ceiling. Candidate takers have a
 PASS_PAPER ceiling. Candidate makers have a PASS_PAPER_M ceiling and the
-queue-modeled label. Strategy modules expose typed card parameters with Sage
-defaults. Set q90 in cash micros for S068.
+queue-modeled label. Enabled strategies require a complete card with typed
+strategy parameters. Runtime startup fails for missing or invalid parameters.
+S068 q90 values use cash micros.
 
 ## Evidence and program obligations
 
@@ -132,6 +137,13 @@ computes decision hashes and writes one shared heartbeat per second.
 
 The program uses append-only card registration and verifies canonical JSON
 hashes, registry chain integrity, and runtime SHA at startup and hourly.
+Registration requires the pack config and skips disabled IDs with a log
+message. Each ID binds once. A changed card or build requires a new ID.
+A duplicate ID makes the registry unreadable, even with a valid hash chain.
+Card hashes use sorted keys, compact separators and unescaped Unicode in
+UTF-8. Run `scripts/card_hashes.sh` to print the template hashes. Registration
+replaces each enabled template's `PENDING` runtime SHA before hashing the
+bound card.
 Journal segments rotate at every UTC hour and at the configured byte limit.
 Each segment header carries the previous file hash. Recovery folds durable
 fills, merges, settlements, and statuses. Restart drops transient orders and
@@ -147,7 +159,23 @@ verification, fee refresh, clock skew observations, and explicit outcomes.
 Coverage, feed diagnostics, verdict ceilings, and failure sample summaries
 are program outputs. Statistical verdicts, e-BH, bootstrap-BH concordance,
 DSR, and acceptance checkpoints belong in the independent offline leaderboard
-over raw logs.
+over raw logs. Every card binds acceptance section §4.4 by SHA-256
+`775b2fc58ca9333ad0b2108eadc018fc3db1199fc23eff1a6eef5eef3e3dd778` and
+uses the closed-trade checkpoints 50, 100, 200, 400, 800 and 1600.
+
+`scripts/dd_sim.py CARD --paths 20000 --seed 0` reproduces the card drawdown
+calibration with 1,000 trades per path. It samples continuous uniform entry prices in
+a band bounded using the one-pip grid, using the gate and
+signal threshold for takers and the fair-value discount and pair lock margin
+for S022. It uses the highest listed taker fee for S077 and zero fees for
+S022. Win probability is price plus five percentage points. Each trade starts
+with a fixed $100 stake before the 0.5 throttle multiplier. Throttling starts
+at the grid threshold and clears strictly below half that threshold, as in the
+runtime. The script tests stops in five-point increments starting at 15%
+and selects the first with a simulated stop probability at or below 10%.
+The throttle threshold is half the stop rounded down to a whole percent.
+S029, S099 and S022 use a 20% stop and 10% throttle. S077, S021, S024, S066,
+S083 and S101 use a 25% stop and 12% throttle.
 
 The receipt-order fixture and config live under
 `crates/pm-paper-pack/tests/fixtures/`. Coverage counts discovered eligible

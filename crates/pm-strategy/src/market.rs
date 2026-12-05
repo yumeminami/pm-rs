@@ -92,7 +92,7 @@ impl Market {
         }
         match *event {
             Event::ClockSkew { abs_skew_ms, .. } => {
-                self.clock_paused = abs_skew_ms > 2000;
+                self.clock_paused = abs_skew_ms > 250;
                 true
             }
             Event::WindowOpen { window, .. } => self.open(window),

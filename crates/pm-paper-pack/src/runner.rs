@@ -2,6 +2,7 @@
 //! stop the whole pack on unsafe resources or journal failures. Rejected:
 //! separate replay and serve accounting paths.
 use crate::{
+    cards,
     config::Config,
     guard::{Guard, Probes},
     invalid,
@@ -12,7 +13,6 @@ use crate::{
 use pm_strategy::{
     strategies, Account, Asset, Event, FeeSchedule, Pack, Registration, ShadowFlags, StrategyId,
 };
-use serde_json::Value;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -85,24 +85,11 @@ impl<'a> Cards<'a> {
         let mut installed = BTreeMap::new();
         let mut entries = Vec::new();
         for entry in config.strategies.iter().filter(|entry| entry.enabled) {
-            let fallback =
-                strategies::by_id(&entry.id).ok_or_else(|| invalid("unknown strategy"))?;
-            let id = fallback.id();
-            let card = registry::read_card(&config.cards_dir, id.0)
-                .ok()
-                .and_then(|card| {
-                    registry::build(id.0, &card).ok()?;
-                    Some(card)
-                });
-            if let Some(card) = &card {
-                installed.insert(id, registry::card_hash(card));
-            }
-            let risk =
-                (!fallback.spec().control && card.is_some()).then_some(pm_strategy::RiskCard {
-                    dd_throttle_ppm: 120_000,
-                    throttle_size_multiplier_ppm: 500_000,
-                    dd_stop_ppm: 250_000,
-                });
+            let card = registry::read_card(&config.cards_dir, &entry.id)?;
+            let strategy = registry::build(&entry.id, &card)?;
+            let id = strategy.id();
+            installed.insert(id, registry::card_hash(&card));
+            let risk = Some(cards::risk(&card)?);
             let mut account = Account::new(id, config.b0_micros, config.latency_ms, risk)
                 .ok_or_else(|| invalid("invalid account configuration"))?;
             account.runtime_sha = Some(runtime);
@@ -122,7 +109,7 @@ impl<'a> Cards<'a> {
                     );
                 }
             }
-            entries.push((move || fresh(id, card.as_ref()), account));
+            entries.push((move || registry::build(id.0, &card).ok(), account));
         }
         let s = &config.shadows;
         let flags = ShadowFlags {
@@ -133,7 +120,7 @@ impl<'a> Cards<'a> {
             maker_queue150: s.maker_queue150,
             maker_l2000: s.maker_l2000,
         };
-        let pack = Pack::with_shadows(entries, flags, 128)
+        let pack = Pack::try_with_shadows(entries, flags, 128)
             .ok_or_else(|| invalid("invalid account roster"))?;
         Ok((
             Self {
@@ -193,13 +180,6 @@ impl<'a> Cards<'a> {
             pack.set_registration(id, registration.filter(|r| r.registered_at_ms <= at));
         }
     }
-}
-
-fn fresh(id: StrategyId, card: Option<&Value>) -> Box<dyn pm_strategy::Strategy> {
-    card.and_then(|card| registry::build(id.0, card).ok())
-        .or_else(|| strategies::by_id(id.0))
-        // Pack construction checks the ID before this closure is created.
-        .unwrap_or_else(|| Box::new(strategies::s002::S002))
 }
 
 struct Run<'a> {

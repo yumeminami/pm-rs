@@ -354,3 +354,34 @@ fn s022_requotes_when_fv_moves_at_thirty_second_grid() {
         assert_eq!(post, matches!(s, 1060 | 1090), "second {s}");
     }
 }
+
+#[test]
+fn s024_retries_when_the_first_follower_bid_is_below_minimum() {
+    let w = id(Asset::Eth, 300);
+    let mut p = pack("S024");
+    warm(&mut p, &[w.asset], 989, |_, s| noise(s));
+    opened(&mut p, w, BASE - 50_000);
+    for s in 990..=1006 {
+        spot(&mut p, s, w.asset, BASE);
+        let (up_bid, down_bid) = if s == 1005 { (9100, 400) } else { (5000, 4500) };
+        book(&mut p, s * 1000, UP, &[(up_bid, 20)], &[(up_bid + 300, 20)]);
+        book(
+            &mut p,
+            s * 1000,
+            DOWN,
+            &[(down_bid, 20)],
+            &[(down_bid + 500, 20)],
+        );
+        let batch = tick(&mut p, s * 1000);
+        let posted = records(&batch).any(|r| {
+            matches!(
+                r,
+                RecordKind::Decision {
+                    intent: Intent::MakerPair { .. },
+                    ..
+                }
+            )
+        });
+        assert_eq!(posted, s == 1006, "at second {s}");
+    }
+}

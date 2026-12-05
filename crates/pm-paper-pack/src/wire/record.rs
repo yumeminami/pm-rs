@@ -81,6 +81,7 @@ impl From<Registration> for pm_strategy::Registration {
 pub enum Status {
     Running,
     Throttled,
+    PaperPaused,
     InvalidBug,
     Stopped { reason: String },
 }
@@ -88,6 +89,7 @@ impl From<pm_strategy::account::Status> for Status {
     fn from(value: pm_strategy::account::Status) -> Self {
         match value {
             pm_strategy::account::Status::Running => Status::Running,
+            pm_strategy::account::Status::PaperPaused => Status::PaperPaused,
             pm_strategy::account::Status::Throttled => Status::Throttled,
             pm_strategy::account::Status::InvalidBug => Status::InvalidBug,
             pm_strategy::account::Status::Stopped { reason } => Status::Stopped {
@@ -101,6 +103,7 @@ impl Status {
         let value = self;
         Some(match value {
             Status::Running => pm_strategy::account::Status::Running,
+            Status::PaperPaused => pm_strategy::account::Status::PaperPaused,
             Status::Throttled => pm_strategy::account::Status::Throttled,
             Status::InvalidBug => pm_strategy::account::Status::InvalidBug,
             Status::Stopped { reason } => pm_strategy::account::Status::Stopped {
@@ -598,6 +601,7 @@ fn static_reason(value: &str) -> Option<&'static str> {
         "dust",
         "replace_or_cancel",
         "drawdown_throttle",
-        "drawdown_recovered"
+        "drawdown_recovered",
+        "paper_stop"
     )
 }

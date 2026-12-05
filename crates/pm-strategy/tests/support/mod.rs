@@ -180,6 +180,8 @@ pub fn strike(
 
 pub fn risk() -> RiskCard {
     RiskCard {
+        dd_exempt: false,
+        paper_stop_ppm: None,
         dd_throttle_ppm: 12_000,
         throttle_size_multiplier_ppm: 500_000,
         dd_stop_ppm: 25_000,

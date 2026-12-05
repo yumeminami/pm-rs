@@ -48,15 +48,18 @@ fn command(args: Vec<OsString>) -> io::Result<Exit> {
         #[cfg(not(feature = "live"))]
         [command, _] if command == "probe" => Err(io::Error::other("built without live feeds")),
         [command, path, state] if command == "serve" => serve(Path::new(path), Path::new(state)),
-        [command, cards, file, runtime_option, sha, out_option, out]
+        [command, cards, file, config_option, config, runtime_option, sha, out_option, out]
             if command == "register"
+                && config_option == "--config"
                 && runtime_option == "--runtime-sha"
                 && out_option == "--out" =>
         {
             let sha = sha
                 .to_str()
                 .ok_or_else(|| io::Error::other("invalid runtime SHA"))?;
+            let (config, _) = Config::read(Path::new(config))?;
             for refusal in registry::register(
+                &config,
                 Path::new(cards),
                 Path::new(file),
                 sha,

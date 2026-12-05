@@ -19,6 +19,8 @@ pub use record::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RiskCard {
+    pub dd_exempt: bool,
+    pub paper_stop_ppm: Option<u32>,
     pub dd_throttle_ppm: u32,
     pub throttle_size_multiplier_ppm: u32,
     pub dd_stop_ppm: u32,
@@ -83,6 +85,8 @@ impl Account {
             || card.is_some_and(|c| {
                 c.dd_throttle_ppm > c.dd_stop_ppm
                     || c.dd_stop_ppm > 1_000_000
+                    || c.paper_stop_ppm
+                        .is_some_and(|stop| !c.dd_exempt || stop == 0 || stop > 1_000_000)
                     || c.throttle_size_multiplier_ppm > 1_000_000
             })
         {
@@ -285,7 +289,7 @@ impl Account {
             self.clear_maker(ctx, window, out)?;
             self.settle(ctx, window, up_won, out)?;
         }
-        if matches!(self.status, Status::Stopped { .. } | Status::InvalidBug) {
+        if self.status.entries_halted() {
             return Some(());
         }
         self.shadows
@@ -334,7 +338,7 @@ impl Account {
         intent: Intent,
         out: &mut Vec<Record>,
     ) -> Option<()> {
-        if matches!(self.status, Status::Stopped { .. } | Status::InvalidBug) {
+        if self.status.entries_halted() {
             return Some(());
         }
         let w = *ctx.window(id)?;

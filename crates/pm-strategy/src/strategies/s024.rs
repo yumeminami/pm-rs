@@ -48,9 +48,6 @@ impl Strategy for S024 {
         }
         let fv = ctx.fv(&w, ctx.at_ms() / 1000, ctx.latest_spot(id.asset)?, false)?;
         self.seen.retain(|id| ctx.window(*id).is_some());
-        if !self.seen.insert(id) {
-            return None;
-        }
         let up = fv >= 500_000;
         let (leader, follower) = if up { (w.up, w.down) } else { (w.down, w.up) };
         let lead = ctx.book(leader)?.1.best_bid()?;
@@ -62,7 +59,7 @@ impl Strategy for S024 {
             ),
             w.tick_pips,
         )?;
-        if follow < p.min_follower_pips {
+        if follow < p.min_follower_pips || !self.seen.insert(id) {
             return None;
         }
         let (up_pips, down_pips) = if up { (lead, follow) } else { (follow, lead) };

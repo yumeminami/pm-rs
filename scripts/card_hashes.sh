@@ -9,6 +9,6 @@ from pathlib import Path
 
 for path in sorted(Path("deploy/paper/cards").glob("*.card.json")):
     card = json.loads(path.read_text(encoding="utf-8"))
-    data = json.dumps(card, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    print(hashlib.sha256(data.encode("utf-8")).hexdigest(), card["id"])
+    data = json.dumps(card, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    print(hashlib.sha256(data).hexdigest(), card["id"])
 PY

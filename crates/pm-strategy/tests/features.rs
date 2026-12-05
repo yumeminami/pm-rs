@@ -122,16 +122,16 @@ fn midpoint_checks_both_sides_spread_and_rest_age() {
 }
 
 #[test]
-fn clock_skew_latches_data_pause_above_two_seconds() {
+fn clock_skew_latches_data_pause_above_250_ms() {
     let mut p = Pack::new(Vec::new()).unwrap();
     p.apply(Event::ClockSkew {
         at_ms: 1,
-        abs_skew_ms: 2001,
+        abs_skew_ms: 251,
     });
     assert!(p.market().clock_paused());
     p.apply(Event::ClockSkew {
         at_ms: 2,
-        abs_skew_ms: 2000,
+        abs_skew_ms: 250,
     });
     assert!(!p.market().clock_paused());
 }

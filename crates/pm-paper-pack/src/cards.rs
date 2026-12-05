@@ -103,3 +103,89 @@ pub fn build(id: &str, params: &Value) -> io::Result<Box<dyn Strategy>> {
     };
     Ok(strategy)
 }
+
+pub(crate) fn risk(card: &Value) -> io::Result<pm_strategy::RiskCard> {
+    let exempt = card["dd_exempt"] == true;
+    let percent = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|&n| (1..=100).contains(&n))
+            .and_then(|n| n.checked_mul(10_000))
+            .ok_or_else(|| invalid("expected a whole percentage string"))
+    };
+    Ok(pm_strategy::RiskCard {
+        dd_exempt: exempt,
+        paper_stop_ppm: card
+            .get("paper_stop_pct")
+            .map(|value| percent(Some(value)))
+            .transpose()?,
+        dd_stop_ppm: if exempt {
+            0
+        } else {
+            percent(card.get("dd_stop_pct"))?
+        },
+        dd_throttle_ppm: if exempt {
+            0
+        } else {
+            percent(card.pointer("/sizing/dd_throttle_pct"))?
+        },
+        throttle_size_multiplier_ppm: 500_000,
+    })
+}
+
+pub(crate) fn validate_risk(id: &str, card: &Value, control: bool) -> io::Result<()> {
+    let risk = risk(card)?;
+    let optional = |value: &str| if control { Value::Null } else { json!(value) };
+    let sizing = json!({"b0_usd":10000,"stake_pct":"1.0","min_shares":5,
+        "dd_throttle_pct":if control { Value::Null } else { json!((risk.dd_throttle_ppm / 10_000).to_string()) },
+        "throttle_size_multiplier":optional("0.5")});
+    let stop_line = 10_000_u32
+        .saturating_sub(risk.dd_stop_ppm / 100)
+        .to_string();
+    if card["sizing"] != sizing
+        || card["stop_line_usd"] != optional(&stop_line)
+        || card["consistency_floor_pp"] != optional("0")
+        || risk.dd_throttle_ppm > risk.dd_stop_ppm
+        || risk.dd_exempt != control
+        || (control
+            && (card["dd_stop_pct"] != Value::Null
+                || card["dd_exempt_reason"]
+                    != "harness control; a stop pauses the control and is never a verdict"))
+        || (!control && (card.get("dd_exempt").is_some() || card.get("dd_exempt_reason").is_some()))
+        || risk.paper_stop_ppm != (id == "S019").then_some(250_000)
+    {
+        return Err(invalid("unsupported card risk or sizing"));
+    }
+    let calibrated = ["S029", "S099", "S077", "S022"].contains(&id);
+    if calibrated {
+        validate_sim(&card["dd_sim"])?;
+    } else if card.get("dd_sim").is_some()
+        || (!control && (risk.dd_stop_ppm != 250_000 || risk.dd_throttle_ppm != 120_000))
+    {
+        return Err(invalid("unsupported uncalibrated card risk"));
+    }
+    if let Some(note) = card.get("params_note") {
+        if id != "S068" || note.as_str().is_none_or(str::is_empty) {
+            return Err(invalid("invalid params note"));
+        }
+    }
+    Ok(())
+}
+
+fn validate_sim(sim: &Value) -> io::Result<()> {
+    if sim.as_object().is_none_or(|fields| fields.len() != 7)
+        || sim["script"] != "scripts/dd_sim.py"
+        || sim["seed"].as_u64().is_none()
+        || sim["paths"] != 20_000
+        || sim["trades"] != 1_000
+        || sim["method"].as_str().is_none_or(str::is_empty)
+        || sim["p_stop"].as_str().is_none_or(str::is_empty)
+        || sim["price_range"]
+            .as_array()
+            .is_none_or(|range| range.len() != 2 || range.iter().any(|price| !price.is_number()))
+    {
+        return Err(invalid("invalid drawdown simulation evidence"));
+    }
+    Ok(())
+}
