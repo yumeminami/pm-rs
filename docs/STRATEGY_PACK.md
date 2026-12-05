@@ -97,7 +97,7 @@ and excludes shadows from verdicts.
 | ID | Market | Rule |
 |---|---|---|
 | S002 | BTC 5m | Atomic complete-set control. |
-| S018 | BTC and ETH 5m | Replay-only tagged wallet-follow control. Missing wallet identity produces zero live entries and a flag. |
+| S018 | BTC and ETH 5m | Card retained as a replay-only tagged wallet-follow control. Disabled in the deployment config and excluded from wave-1 results. |
 | S019 | BTC and ETH 5m | Favourite-quote control using M1. |
 | S034 | BTC and ETH 5m | Post-window low-price control. |
 | S035 | BTC and ETH 5m | Equal-price rejection control. Any trade is control drift. |
@@ -138,8 +138,10 @@ fills, merges, settlements, and statuses. Restart drops transient orders and
 records a coverage gap. The program reports torn tails, stops on other
 corruption, enforces the journal cap, and publishes closed-segment hashes
 with its atomic summary. Keep the 14 GiB disk floor and existing resource
-guards from SPEC. Live discovery covers both horizons and discovers the next
-5m market at least 60 seconds before open. The program supplies REST book
+guards from SPEC. The pack must run below wsrec in CPU priority. Its unit sets
+a 25% CPU quota, CPU weight 20, and nice level 15. Live discovery covers both
+horizons and discovers the next 5m market at least 60 seconds before open.
+The program supplies REST book
 verification, fee refresh, clock skew observations, and explicit outcomes.
 
 Coverage, feed diagnostics, verdict ceilings, and failure sample summaries

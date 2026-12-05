@@ -127,6 +127,9 @@ jobs:
       - name: Experimental paper execution (no credentials)
         run: bash scripts/ci_paper.sh
       - name: Strategy paper pack (no credentials)
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: 0
+          CARGO_BUILD_JOBS: 2
         run: bash scripts/ci_paper_pack.sh
       - name: Pinned strategy component comparisons (offline)
         run: bash scripts/ci_strategy.sh

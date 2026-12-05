@@ -81,6 +81,8 @@ offline journal snapshot.
 Build and register from a reviewed checkout. The registry binds cards to the
 exact build SHA. Sage reviews cards before registration. S068 stays refused
 until the BTC and ETH q90 values are fitted on TRAIN D1.
+The S018 card is retained as a control. S018 is disabled in the deployment
+config and excluded from wave-1 results.
 
 ```sh
 export PM_PAPER_PACK_SHA="$(git rev-parse HEAD)"
@@ -150,8 +152,9 @@ includes heartbeats. The service syncs at least every second while processing
 events and publishes summaries every 30 seconds. A free disk reading below
 14 GiB, three consecutive failed disk probes, the journal cap, or RSS above
 256 MiB stops the pack with exit status 3. The unit stays stopped and retained
-journal files remain available for operator review. The unit applies a 50%
-CPU quota, idle disk scheduling, and 320 MiB high / 384 MiB hard memory limits.
+journal files remain available for operator review. The pack must run below
+wsrec in CPU priority. The unit sets a 25% CPU quota, CPU weight 20, nice
+level 15, idle disk scheduling, and 320 MiB high / 384 MiB hard memory limits.
 
 The replay input is receipt-ordered UTF-8 JSONL with a `kind` discriminator
 such as `WindowOpen`, `VenueTrade`, `Book`, `Print`, `Tick` or
