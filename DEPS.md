@@ -356,3 +356,11 @@ Verify the filtered release bundle builds offline so filtering cannot hide a mis
 Select ring alone. Require empty inverse-tree output for `cargo tree -i aws-lc-rs`.
 Exercise both WS and HTTPS connection setup when transport lands. Competing TLS
 providers have caused connection-time panics or hangs (plan 3.2, PA-8).
+
+## Strategy paper pack
+
+The pack adds zero third-party dependencies. The core uses pm-types and alloc
+for integer values and bounded state. The program design reuses pm-feeds for
+public inputs and the workspace's existing serde and serde_json for disk
+formats. Python's standard library generates the normal CDF table, which
+ships as Rust constants.

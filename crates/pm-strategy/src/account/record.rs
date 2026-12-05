@@ -1,0 +1,329 @@
+//! Define journal facts and fold them into balances, positions and risk.
+//! Validate arithmetic before applying a fact. Rejected: serializing private
+//! execution state or coupling recovery to a JSON library.
+use super::Account;
+use crate::{
+    event::*,
+    fill::{Fill, GateFailure},
+    market::Ctx,
+    strategy::Intent,
+};
+use alloc::vec::Vec;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Status {
+    Running,
+    Throttled,
+    Stopped { reason: &'static str },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RecoveryError;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Record {
+    pub at_ms: u64,
+    pub window: Option<WindowId>,
+    pub kind: RecordKind,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RecordKind {
+    Decision {
+        intent: Intent,
+    },
+    Fill {
+        up: TokenId,
+        down: TokenId,
+        lock: bool,
+        maker: bool,
+        levels: Vec<Fill>,
+    },
+    NoFill {
+        reason: &'static str,
+    },
+    GateReject(GateFailure),
+    StaleLeg,
+    MinSize,
+    FeeMismatch {
+        observed_ppm: u32,
+        configured_ppm: u32,
+    },
+    QuoteVisible {
+        token: TokenId,
+        price_pips: u32,
+        shares_micros: i64,
+        ahead_micros: i64,
+        q_own_only: bool,
+    },
+    QuoteCancel {
+        token: TokenId,
+        reason: &'static str,
+    },
+    Settle {
+        up_won: bool,
+        payoff_micros: i64,
+        pnl_micros: i64,
+    },
+    Status {
+        status: Status,
+        reason: &'static str,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Counters {
+    pub trades: u64,
+    pub wins: u64,
+    pub losses: u64,
+    pub gate_rejects: u64,
+    pub gate_report_fail: u64,
+    pub stale_leg: u64,
+    pub no_fill: u64,
+    pub min_size_skips: u64,
+    pub fee_mismatch: u64,
+    pub q_own_only: u64,
+    pub fees_micros: i64,
+    pub closed_shares_micros: i64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Position {
+    pub up: TokenId,
+    pub down: TokenId,
+    pub up_shares: i64,
+    pub down_shares: i64,
+    pub cost_micros: i64,
+    pub fees_micros: i64,
+    pub lock: bool,
+    pub maker: bool,
+    pub up_cost_micros: i64,
+    pub down_cost_micros: i64,
+}
+
+impl Position {
+    fn add(&mut self, fill: &Fill) -> Option<()> {
+        if fill.shares_micros <= 0 || fill.fee_micros < 0 || fill.cost_micros <= 0 {
+            return None;
+        }
+        let (shares, cost) = if fill.token == self.up {
+            (&mut self.up_shares, &mut self.up_cost_micros)
+        } else if fill.token == self.down {
+            (&mut self.down_shares, &mut self.down_cost_micros)
+        } else {
+            return None;
+        };
+        *shares = shares.checked_add(fill.shares_micros)?;
+        *cost = cost.checked_add(fill.cost_micros)?;
+        self.cost_micros = self.cost_micros.checked_add(fill.cost_micros)?;
+        self.fees_micros = self.fees_micros.checked_add(fill.fee_micros)?;
+        Some(())
+    }
+
+    fn payoff(self, up_won: bool) -> Option<(i64, i64)> {
+        let payoff = if up_won {
+            self.up_shares
+        } else {
+            self.down_shares
+        };
+        Some((
+            payoff,
+            payoff
+                .checked_sub(self.cost_micros)?
+                .checked_sub(self.fees_micros)?,
+        ))
+    }
+}
+
+fn increment(value: &mut u64) -> Option<()> {
+    *value = value.checked_add(1)?;
+    Some(())
+}
+
+impl Account {
+    pub(super) fn fold(&mut self, record: &Record) -> Option<()> {
+        match &record.kind {
+            RecordKind::Fill {
+                up,
+                down,
+                lock,
+                maker,
+                levels,
+            } => self.fold_fill(record.window?, (*up, *down), *lock, *maker, levels),
+            RecordKind::Settle {
+                up_won,
+                payoff_micros,
+                pnl_micros,
+            } => self.fold_settle(record.window?, *up_won, *payoff_micros, *pnl_micros),
+            RecordKind::NoFill { .. } => increment(&mut self.counters.no_fill),
+            RecordKind::GateReject(_) => increment(&mut self.counters.gate_rejects),
+            RecordKind::StaleLeg => increment(&mut self.counters.stale_leg),
+            RecordKind::MinSize => increment(&mut self.counters.min_size_skips),
+            RecordKind::FeeMismatch { .. } => increment(&mut self.counters.fee_mismatch),
+            RecordKind::QuoteVisible {
+                q_own_only: true, ..
+            } => increment(&mut self.counters.q_own_only),
+            RecordKind::Status { status, .. } => {
+                self.status = *status;
+                Some(())
+            }
+            _ => Some(()),
+        }
+    }
+
+    fn fold_fill(
+        &mut self,
+        id: WindowId,
+        (up, down): (TokenId, TokenId),
+        lock: bool,
+        maker: bool,
+        levels: &[Fill],
+    ) -> Option<()> {
+        if up == down || levels.is_empty() || levels.len() > 10 || (lock && maker) {
+            return None;
+        }
+        let mut position = self.positions.get(&id).copied().unwrap_or(Position {
+            up,
+            down,
+            up_shares: 0,
+            down_shares: 0,
+            cost_micros: 0,
+            fees_micros: 0,
+            lock,
+            maker,
+            up_cost_micros: 0,
+            down_cost_micros: 0,
+        });
+        if position.up != up
+            || position.down != down
+            || position.lock != lock
+            || position.maker != maker
+            || (!maker && self.positions.contains_key(&id))
+        {
+            return None;
+        }
+        let mut cash = self.cash;
+        let mut counters = self.counters;
+        for f in levels {
+            position.add(f)?;
+            cash = cash.checked_sub(f.cost_micros)?.checked_sub(f.fee_micros)?;
+            counters.fees_micros = counters.fees_micros.checked_add(f.fee_micros)?;
+            if !maker && !f.gate_pass {
+                increment(&mut counters.gate_report_fail)?;
+            }
+        }
+        if cash < 0
+            || (lock && position.up_shares != position.down_shares)
+            || (!lock && !maker && position.up_shares > 0 && position.down_shares > 0)
+        {
+            return None;
+        }
+        self.cash = cash;
+        self.counters = counters;
+        self.positions.insert(id, position);
+        Some(())
+    }
+
+    fn fold_settle(&mut self, id: WindowId, up_won: bool, payoff: i64, pnl: i64) -> Option<()> {
+        let p = *self.positions.get(&id)?;
+        if p.payoff(up_won)? != (payoff, pnl) {
+            return None;
+        }
+        let cash = self.cash.checked_add(payoff)?;
+        let total = self.pnl.checked_add(pnl)?;
+        let equity = self.b0_micros.checked_add(total)?;
+        let peak = self.peak.max(equity);
+        let dd = drawdown(peak, equity)?;
+        let mut counters = self.counters;
+        increment(&mut counters.trades)?;
+        if pnl > 0 {
+            increment(&mut counters.wins)?;
+        } else {
+            increment(&mut counters.losses)?;
+        }
+        let shares = if p.lock {
+            p.up_shares
+        } else {
+            p.up_shares.checked_add(p.down_shares)?
+        };
+        counters.closed_shares_micros = counters.closed_shares_micros.checked_add(shares)?;
+        self.cash = cash;
+        self.pnl = total;
+        self.peak = peak;
+        self.max_dd = self.max_dd.max(dd);
+        self.counters = counters;
+        self.positions.remove(&id);
+        self.status = self.risk_status(dd);
+        Some(())
+    }
+
+    pub(super) fn settle(
+        &mut self,
+        ctx: &Ctx,
+        id: WindowId,
+        up_won: bool,
+        out: &mut Vec<Record>,
+    ) -> Option<()> {
+        let Some(position) = self.positions.get(&id) else {
+            return Some(());
+        };
+        let (payoff_micros, pnl_micros) = position.payoff(up_won)?;
+        let prior = self.status;
+        self.emit(
+            ctx,
+            out,
+            Some(id),
+            RecordKind::Settle {
+                up_won,
+                payoff_micros,
+                pnl_micros,
+            },
+        )?;
+        if self.status != prior {
+            let reason = match self.status {
+                Status::Stopped { reason } => {
+                    self.clear_orders();
+                    reason
+                }
+                Status::Throttled => "drawdown_throttle",
+                Status::Running => "drawdown_recovered",
+            };
+            self.emit(
+                ctx,
+                out,
+                Some(id),
+                RecordKind::Status {
+                    status: self.status,
+                    reason,
+                },
+            )?;
+        }
+        Some(())
+    }
+
+    fn risk_status(&self, dd: u32) -> Status {
+        let Some(card) = self.card else {
+            return self.status;
+        };
+        if matches!(self.status, Status::Stopped { .. }) {
+            return self.status;
+        }
+        if dd >= card.dd_stop_ppm {
+            Status::Stopped { reason: "drawdown" }
+        } else if dd >= card.dd_throttle_ppm {
+            Status::Throttled
+        } else {
+            Status::Running
+        }
+    }
+}
+
+fn drawdown(peak: i64, equity: i64) -> Option<u32> {
+    let delta = u128::try_from(peak.checked_sub(equity)?).ok()?;
+    u32::try_from(
+        delta
+            .checked_mul(1_000_000)?
+            .checked_div(u128::try_from(peak).ok()?)?,
+    )
+    .ok()
+}

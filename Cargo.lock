@@ -668,6 +668,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pm-strategy"
+version = "0.1.0"
+dependencies = [
+ "pm-types",
+]
+
+[[package]]
 name = "pm-types"
 version = "0.1.0"
 
