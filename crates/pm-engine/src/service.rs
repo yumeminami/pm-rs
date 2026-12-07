@@ -18,6 +18,15 @@ pub(super) enum Mode {
     #[cfg(all(unix, feature = "auto-strategy"))]
     PilotCheck,
 }
+impl Mode {
+    fn read_only(&self) -> bool {
+        match self {
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            Self::PilotCheck => true,
+            _ => false,
+        }
+    }
+}
 #[cfg(test)]
 #[path = "runtime_replay_tests.rs"]
 mod tests;
@@ -228,6 +237,7 @@ impl Engine {
     }
     fn handle(
         &mut self,
+        mode: &Mode,
         route: Transport<'_>,
         work: &Work,
         maintenance_fresh: bool,
@@ -235,6 +245,9 @@ impl Engine {
     ) -> Result<(Response, bool)> {
         let request = &work.request;
         let error = |code| Ok((Response::error(&request.request_id, code), false));
+        if mode.read_only() && !matches!(request.action, Command::Info) {
+            return error("pilot-check-read-only");
+        }
         #[cfg(all(unix, feature = "auto-strategy"))]
         if self.btc5_pilot.is_some()
             && !matches!(request.action, Command::Info | Command::CancelAll)
@@ -723,6 +736,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 #[cfg(not(feature = "auto-strategy"))]
                 let recovered = true;
                 match engine.handle(
+                    &mode,
                     route,
                     &work,
                     maintenance
@@ -814,6 +828,16 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                     .is_some_and(|m| m.fresh(&engine.account));
             if matches!(mode, Mode::PilotCheck) {
                 if pilot.check_readiness(&engine, ready)? {
+                    let timestamp = engine
+                        .time_lease
+                        .as_ref()
+                        .ok_or(Error::Invalid("BTC5 pilot check venue clock"))?
+                        .timestamp()?;
+                    client
+                        .as_ref()
+                        .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?
+                        .require_opening_enabled(timestamp)?;
+                    clob_test::check_empty_venue(route, timestamp)?;
                     return Ok(
                         serde_json::json!({"event":"btc5-pilot-readiness","passed":true})
                             .to_string(),
@@ -832,7 +856,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             engine.btc5_pilot = Some(pilot);
         }
         #[cfg(feature = "auto-strategy")]
-        if let Some(feed) = &mut strategy_feed {
+        if let Some(feed) = strategy_feed.as_mut().filter(|_| !mode.read_only()) {
             let fresh = maintenance
                 .as_ref()
                 .is_some_and(|m| m.fresh(&engine.account));

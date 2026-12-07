@@ -158,7 +158,12 @@ path before another order may use its reserve. The candidate still uses the
 existing placement gate in the generic service. The dedicated
 `serve-btc5-pilot` entry admits one frozen 12-window production run after the
 account, clock, exposure, and CLOB heartbeat checks pass. The
-`check-btc5-pilot` entry runs the read-only startup checks. A true local clock
+`check-btc5-pilot` entry runs the read-only account startup checks. It exposes
+only `info` on its control socket and skips strategy order dispatch. A pass
+confirms the fresh pilot journal's initial reconciliation, time and collateral
+qualification, and CLOB reads showing opening permission and zero working
+orders. Verify production book coverage, location eligibility, and the previous
+account journal separately. A true local clock
 fault stops new orders and starts cancellation and reconciliation. Loopback
 validation covers the decision, signing, and batch response handling.
 Production response time and fill performance require real-window evidence.
