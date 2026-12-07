@@ -45,6 +45,8 @@ mod stream_proxy;
 #[cfg(feature = "market-stream")]
 mod ws;
 pub use ask_history::{AskHistory, ObservedAsk};
+#[cfg(feature = "market-stream")]
+pub use binance::BinanceKlineStream;
 pub use binance::{BinanceHistory, BinancePoint, BinanceSymbol};
 pub use book::{BookBinding, BookSummary, BookTracker, MarketFact, StreamEvent, FRAME_LIMIT};
 pub use lifecycle::{

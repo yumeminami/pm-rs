@@ -654,6 +654,11 @@ pub(super) fn plan(
         .get(&snap.market.condition_id)
         .ok_or(Error::Invalid("paper decision window"))?;
     if matches!(settings.rules, Rules::Mm { .. }) {
+        if !workers.reference_ready(snap.market.series, at) {
+            cache.fair_values.remove(&snap.market.condition_id);
+            cache.clear_quotes(snap.market.series);
+            return Ok(Vec::new());
+        }
         return mm_actions(state, snap, row, at, fee, settings, cache, || {
             workers.fair(snap.market.series, snap.market.start_s, at)
         });

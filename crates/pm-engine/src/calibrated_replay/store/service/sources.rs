@@ -2,111 +2,21 @@
 use super::{now_ms, Event, Market, Profile, Series};
 use crate::calibrated_replay::store::{Outcome, Payout, State};
 use crate::{require, Error, Result};
-use pm_feeds::{paper_market_outcome, BinanceHistory, BinanceSymbol};
+use pm_feeds::{paper_market_outcome, BinanceKlineStream, BinanceSymbol};
 use pm_oms::strategy::{fair_value, Point};
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
-    },
-    thread::JoinHandle,
-    time::{Duration, Instant},
-};
+use std::thread::JoinHandle;
 
-type Pair = [BinanceHistory; 2];
 type SettlementRead = JoinHandle<Result<Option<Payout>>>;
 
-struct Reference {
-    histories: Arc<Mutex<Pair>>,
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
-impl Reference {
-    fn start(include_eth: bool) -> Result<Self> {
-        let empty = || {
-            [
-                BinanceHistory::new(BinanceSymbol::BtcUsdt),
-                BinanceHistory::new(BinanceSymbol::EthUsdt),
-            ]
-        };
-        let histories = Arc::new(Mutex::new(empty()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let service_stop = stop.clone();
-        let service_histories = histories.clone();
-        let thread = std::thread::Builder::new()
-            .name("paper-binance".into())
-            .spawn(move || {
-                let mut history = empty();
-                let active = if include_eth { 2 } else { 1 };
-                while !service_stop.load(Ordering::Relaxed) {
-                    let start = Instant::now();
-                    for reader in history.iter_mut().take(active) {
-                        if service_stop.load(Ordering::Relaxed) {
-                            return;
-                        }
-                        if let Err(error) =
-                            now_ms().and_then(|at| reader.refresh(at).map_err(Error::from))
-                        {
-                            eprintln!("paper reference feed read: {error}");
-                        }
-                    }
-                    if let Ok(mut shared) = service_histories.lock() {
-                        *shared = history.clone();
-                    } else {
-                        return;
-                    }
-                    std::thread::park_timeout(
-                        Duration::from_secs(1).saturating_sub(start.elapsed()),
-                    );
-                }
-            })?;
-        Ok(Self {
-            histories,
-            stop,
-            thread: Some(thread),
-        })
-    }
-
-    fn fair(&self, series: Series, start: u64, at: u64) -> Option<i64> {
-        let snapshot = self.histories.lock().ok()?;
-        let source = if series == Series::Btc5 {
-            snapshot.first()?
-        } else {
-            snapshot.get(1)?
-        };
-        let points = |values: &std::collections::VecDeque<pm_feeds::BinancePoint>| {
-            values
-                .iter()
-                .filter(|point| point.at_ms <= at)
-                .map(|point| Point {
-                    at_ms: point.at_ms,
-                    price_micros: point.price_micros,
-                })
-                .collect::<Vec<_>>()
-        };
-        fair_value(
-            &points(source.spot()),
-            &points(source.twap()),
-            start,
-            300,
-            at,
-        )
-        .ok()
-        .map(|m| m.probability_ppt)
-    }
-}
-impl Drop for Reference {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(worker) = self.thread.take() {
-            worker.thread().unpark();
-            let _ = worker.join();
-        }
+fn binance_symbol(series: Series) -> BinanceSymbol {
+    match series {
+        Series::Btc5 => BinanceSymbol::BtcUsdt,
+        Series::Eth5 => BinanceSymbol::EthUsdt,
     }
 }
 
 pub(super) struct Workers {
-    reference: Option<Reference>,
+    reference: Option<BinanceKlineStream>,
     settlement: Option<(String, SettlementRead)>,
     cursor: Option<String>,
     next_read_ms: u64,
@@ -115,7 +25,7 @@ pub(super) struct Workers {
 impl Workers {
     pub(super) fn new(profile: Profile, series: &[Series]) -> Result<Self> {
         let reference = if matches!(profile, Profile::DualMm | Profile::Wvm) {
-            Some(Reference::start(series.contains(&Series::Eth5))?)
+            Some(BinanceKlineStream::start(series.contains(&Series::Eth5))?)
         } else {
             None
         };
@@ -127,8 +37,37 @@ impl Workers {
         })
     }
 
-    pub(super) fn fair(&mut self, series: Series, start: u64, at: u64) -> Option<i64> {
-        self.reference.as_ref()?.fair(series, start, at)
+    pub(super) fn reference_ready(&self, series: Series, at: u64) -> bool {
+        self.reference.as_ref().is_some_and(|feed| {
+            feed.with_fresh_history(binance_symbol(series), at, |_| ())
+                .is_some()
+        })
+    }
+
+    pub(super) fn fair(&self, series: Series, start: u64, at: u64) -> Option<i64> {
+        self.reference
+            .as_ref()?
+            .with_fresh_history(binance_symbol(series), at, |history| {
+                let points = |values: &std::collections::VecDeque<pm_feeds::BinancePoint>| {
+                    values
+                        .iter()
+                        .filter(|point| point.at_ms <= at)
+                        .map(|point| Point {
+                            at_ms: point.at_ms,
+                            price_micros: point.price_micros,
+                        })
+                        .collect::<Vec<_>>()
+                };
+                fair_value(
+                    &points(history.spot()),
+                    &points(history.twap()),
+                    start,
+                    300,
+                    at,
+                )
+                .ok()
+                .map(|model| model.probability_ppt)
+            })?
     }
 
     pub(super) fn settlement(&mut self, state: &State, at: u64) -> Result<Option<Event>> {

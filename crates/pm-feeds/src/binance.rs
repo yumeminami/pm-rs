@@ -4,11 +4,16 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::VecDeque;
 
+#[cfg(feature = "market-stream")]
+mod stream;
+#[cfg(feature = "market-stream")]
+pub use stream::BinanceKlineStream;
+
 const HISTORY: usize = 3600;
 const WINDOW: usize = 60;
 const MAX_BATCH: usize = 1000;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BinanceSymbol {
     BtcUsdt,
     EthUsdt,
@@ -124,36 +129,37 @@ impl BinanceHistory {
             last = time;
         }
         for point in &accepted {
-            if self.spot.len() == HISTORY {
-                self.spot.pop_front();
-            }
-            self.spot.push_back(*point);
-            if self.spot.len() >= WINDOW {
-                let mut recent = self.spot.iter().rev().take(WINDOW);
-                let average = self
-                    .spot
-                    .iter()
-                    .rev()
-                    .nth(59)
-                    .filter(|first| point.at_ms.saturating_sub(first.at_ms) == 59_000)
-                    .map(|_| {
-                        recent
-                            .try_fold(0i64, |sum, point| sum.checked_add(point.price_micros))
-                            .and_then(|sum| sum.checked_div(60))
-                    });
-                if let Some(average) = average {
-                    let average = average.ok_or(Error::Field("Binance TWAP overflow"))?;
-                    if self.twap.len() == HISTORY {
-                        self.twap.pop_front();
-                    }
-                    self.twap.push_back(BinancePoint {
-                        at_ms: point.at_ms,
-                        price_micros: average,
-                    });
-                }
-            }
+            self.append(*point)?;
         }
         Ok(accepted.len())
+    }
+
+    fn append(&mut self, point: BinancePoint) -> Result<()> {
+        if self.spot.len() == HISTORY {
+            self.spot.pop_front();
+        }
+        self.spot.push_back(point);
+        let mut latest = self.spot.iter().rev().take(WINDOW);
+        if self
+            .spot
+            .iter()
+            .rev()
+            .nth(59)
+            .is_some_and(|first| point.at_ms.saturating_sub(first.at_ms) == 59_000)
+        {
+            let average = latest
+                .try_fold(0i64, |sum, point| sum.checked_add(point.price_micros))
+                .and_then(|sum| sum.checked_div(60))
+                .ok_or(Error::Field("Binance TWAP overflow"))?;
+            if self.twap.len() == HISTORY {
+                self.twap.pop_front();
+            }
+            self.twap.push_back(BinancePoint {
+                at_ms: point.at_ms,
+                price_micros: average,
+            });
+        }
+        Ok(())
     }
 
     pub fn spot(&self) -> &VecDeque<BinancePoint> {

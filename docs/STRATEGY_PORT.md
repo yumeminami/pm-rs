@@ -335,6 +335,13 @@ The runner uses the historical Maker samples, fresh-depth Taker limits and the
 WVM immediate Taker path. The WVM immediate path does not consume a calibrated
 sample index. ASK, Hydrogen and Bosona recheck constraints at delivery.
 
+Dual MM and WVM read completed Binance BTCUSDT and ETHUSDT one-second candles
+from the public Spot WebSocket. The first window with a qualifying opening
+reference needs 60 contiguous closed candles before opening. Missing closes,
+stale data, or a disconnect prevent new quotes until the stream is ready again.
+The Paper reference worker never backfills candles through REST. Polymarket
+book and settlement reads keep their existing sources.
+
 ```sh
 cargo build --locked -p pm-engine --features paper,strategy
 pm-engine paper-calibrated-init PAPER_DIRECTORY opening.json
