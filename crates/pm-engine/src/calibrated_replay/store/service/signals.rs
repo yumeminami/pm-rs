@@ -145,21 +145,23 @@ impl Rules {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct FairValue {
     pub(super) probability_ppt: i64,
     pub(super) reference_prices: Option<(i64, i64)>,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct CachedFairValue {
-    pub(super) probability_ppt: i64,
-    pub(super) reference_prices: Option<(i64, i64)>,
+struct CachedModel {
+    value: FairValue,
+    candle_ms: u64,
     at_ms: u64,
 }
 
 #[derive(Default)]
 pub(super) struct MmDecision {
-    pub(super) fair: Option<CachedFairValue>,
+    pub(super) fair: Option<FairValue>,
+    pub(super) model_ppt: Option<i64>,
     pub(super) hold: Option<&'static str>,
     pub(super) maker_up: Option<&'static str>,
     pub(super) maker_down: Option<&'static str>,
@@ -178,7 +180,7 @@ impl MmDecision {
 
 #[derive(Default)]
 pub(super) struct Cache {
-    fair_values: BTreeMap<String, CachedFairValue>,
+    models: BTreeMap<String, CachedModel>,
     btc_quotes: Vec<Reservation>,
     eth_quotes: Vec<Reservation>,
     pub(super) decision: MmDecision,
@@ -222,6 +224,7 @@ pub(super) fn mm_actions(
     fee: u32,
     settings: &Settings,
     cache: &mut Cache,
+    candle_ms: Option<u64>,
     read_model: impl FnOnce() -> std::result::Result<FairValue, &'static str>,
 ) -> Result<Vec<PaperAction>> {
     let Rules::Mm {
@@ -252,37 +255,64 @@ pub(super) fn mm_actions(
         cache.decision.hold = Some("unsupported_resolution");
         return Ok(Vec::new());
     }
-    cache.fair_values.retain(|key, value| {
+    let Some(up) = snap.up.as_ref() else {
+        cache.decision.hold = Some("up_book_missing");
+        return Ok(Vec::new());
+    };
+    let Some((bid, ask)) = up.bid_pips.zip(up.ask_pips) else {
+        cache.decision.hold = Some("up_book_incomplete");
+        return Ok(Vec::new());
+    };
+    if !up.fresh(at) {
+        cache.decision.hold = Some(if bid >= ask {
+            "up_book_locked_or_crossed"
+        } else {
+            "up_book_stale"
+        });
+        return Ok(Vec::new());
+    }
+    cache.models.retain(|key, value| {
         key == &snap.market.condition_id || at.saturating_sub(value.at_ms) < 600_000
     });
     let key = &snap.market.condition_id;
-    let fair = match cache.fair_values.get(key).copied() {
-        Some(value) if at.saturating_sub(value.at_ms) < fair_refresh_ms => value,
-        _ => {
-            let model = snap.up.as_ref().ok_or("up_book_missing").and_then(|up| {
-                let model = read_model()?;
-                let (bid, ask) = up.bid_pips.zip(up.ask_pips).ok_or("up_book_incomplete")?;
-                let probability_ppt = strategy::shrink(model.probability_ppt, bid, ask, shrink_ppt)
-                    .map_err(|_| "fair_value_invalid")?;
-                Ok(CachedFairValue {
-                    probability_ppt,
-                    reference_prices: model.reference_prices,
-                    at_ms: at,
-                })
-            });
-            match model {
-                Ok(value) => {
-                    cache.fair_values.insert(key.clone(), value);
-                    value
-                }
-                Err(reason) => {
-                    cache.fair_values.remove(key);
-                    cache.decision.hold = Some(reason);
-                    return Ok(Vec::new());
-                }
-            }
+    // Cache the reference calculation only. Mix the current book into each decision.
+    let (model, model_at) = match cache.models.get(key).copied() {
+        Some(model)
+            if candle_ms == Some(model.candle_ms)
+                && at.saturating_sub(model.at_ms) < fair_refresh_ms =>
+        {
+            (model.value, model.at_ms)
         }
+        _ => match read_model() {
+            Ok(value) => {
+                if let Some(candle_ms) = candle_ms {
+                    cache.models.insert(
+                        key.clone(),
+                        CachedModel {
+                            value,
+                            candle_ms,
+                            at_ms: at,
+                        },
+                    );
+                }
+                (value, at)
+            }
+            Err(reason) => {
+                cache.models.remove(key);
+                cache.decision.hold = Some(reason);
+                return Ok(Vec::new());
+            }
+        },
     };
+    let Ok(probability_ppt) = strategy::shrink(model.probability_ppt, bid, ask, shrink_ppt) else {
+        cache.decision.hold = Some("fair_value_invalid");
+        return Ok(Vec::new());
+    };
+    let fair = FairValue {
+        probability_ppt,
+        reference_prices: model.reference_prices,
+    };
+    cache.decision.model_ppt = Some(model.probability_ppt);
     cache.decision.fair = Some(fair);
     let profile = PaperMmProfile {
         strategy: policy,
@@ -429,7 +459,7 @@ pub(super) fn mm_actions(
                     outcome,
                     now_ms: at,
                     fair_value_ppt: Some(fair.probability_ppt),
-                    fair_value_at_ms: fair.at_ms,
+                    fair_value_at_ms: model_at,
                 },
                 book: Book {
                     bid_pips: quote.bid_pips,
@@ -724,15 +754,23 @@ pub(super) fn plan(
         .get(&snap.market.condition_id)
         .ok_or(Error::Invalid("paper decision window"))?;
     if matches!(settings.rules, Rules::Mm { .. }) {
-        if !workers.reference_ready(snap.market.series, at) {
-            cache.fair_values.remove(&snap.market.condition_id);
+        let Some(candle_ms) = workers.reference_candle_ms(snap.market.series, at) else {
+            cache.models.remove(&snap.market.condition_id);
             cache.clear_quotes(snap.market.series);
             cache.decision = MmDecision::held("reference_history_not_ready");
             return Ok(Vec::new());
-        }
-        return mm_actions(state, snap, row, at, fee, settings, cache, || {
-            workers.fair(snap.market.series, snap.market.start_s, at)
-        });
+        };
+        return mm_actions(
+            state,
+            snap,
+            row,
+            at,
+            fee,
+            settings,
+            cache,
+            Some(candle_ms),
+            || workers.fair(snap.market.series, snap.market.start_s, at),
+        );
     }
     let (Some(up), Some(down)) = (snap.up.as_ref(), snap.down.as_ref()) else {
         return Ok(Vec::new());
@@ -964,6 +1002,7 @@ mod tests {
             50_000,
             &settings,
             &mut cache,
+            None,
             || Err("opening_reference_missing"),
         )
         .unwrap();
@@ -979,6 +1018,7 @@ mod tests {
             50_000,
             &settings,
             &mut cache,
+            None,
             || {
                 Ok(FairValue {
                     probability_ppt: 500_000_000_000,
@@ -998,6 +1038,89 @@ mod tests {
     }
 
     #[test]
+    fn current_book_updates_fair_value_without_waiting_for_another_candle() {
+        let before = snapshot(Series::Btc5, 3300, 3400);
+        let after = snapshot(Series::Btc5, 4400, 4500);
+        let state = state(Profile::DualMm, &[&before]);
+        let window = &state.windows[&before.market.condition_id];
+        let settings = settings(20_000_000_000);
+        let mut cache = Cache::default();
+        let candle = AT.saturating_sub(1);
+        let raw_model = |probability_ppt| {
+            Ok(FairValue {
+                probability_ppt,
+                reference_prices: None,
+            })
+        };
+        mm_actions(
+            &state,
+            &before,
+            window,
+            AT,
+            50_000,
+            &settings,
+            &mut cache,
+            Some(candle),
+            || raw_model(500_000_000_000),
+        )
+        .unwrap();
+        assert_eq!(
+            cache.decision.fair.unwrap().probability_ppt,
+            376_250_000_000
+        );
+
+        mm_actions(
+            &state,
+            &after,
+            window,
+            AT.saturating_add(250),
+            50_000,
+            &settings,
+            &mut cache,
+            Some(candle),
+            || Err("same candle should use the cached model"),
+        )
+        .unwrap();
+        assert_eq!(
+            cache.decision.fair.unwrap().probability_ppt,
+            458_750_000_000
+        );
+
+        mm_actions(
+            &state,
+            &after,
+            window,
+            AT.saturating_add(1_000),
+            50_000,
+            &settings,
+            &mut cache,
+            Some(candle.saturating_add(1_000)),
+            || raw_model(600_000_000_000),
+        )
+        .unwrap();
+        assert_eq!(
+            cache.decision.fair.unwrap().probability_ppt,
+            483_750_000_000
+        );
+        assert_eq!(cache.decision.model_ppt, Some(600_000_000_000));
+
+        let stale = mm_actions(
+            &state,
+            &after,
+            window,
+            AT.saturating_add(2_001),
+            50_000,
+            &settings,
+            &mut cache,
+            Some(candle.saturating_add(2_000)),
+            || raw_model(600_000_000_000),
+        )
+        .unwrap();
+        assert!(stale.is_empty());
+        assert_eq!(cache.decision.hold, Some("up_book_stale"));
+    }
+
+    #[test]
     fn maker_quotes_reserve_capacity_before_the_other_market() {
         let btc = snapshot(Series::Btc5, 4900, 5100);
         let eth = snapshot(Series::Eth5, 4900, 5100);
@@ -1014,6 +1137,7 @@ mod tests {
                 50_000,
                 &settings,
                 &mut cache,
+                None,
                 || {
                     Ok(FairValue {
                         probability_ppt: 500_000_000_000,
@@ -1050,6 +1174,7 @@ mod tests {
             50_000,
             &settings(46_000_000_000),
             &mut Cache::default(),
+            None,
             || {
                 Ok(FairValue {
                     probability_ppt: 950_000_000_000,
@@ -1087,6 +1212,7 @@ mod tests {
                 50_000,
                 &settings,
                 &mut Cache::default(),
+                None,
                 || {
                     Ok(FairValue {
                         probability_ppt: 950_000_000_000,
@@ -1137,6 +1263,7 @@ mod tests {
                 50_000,
                 &settings,
                 &mut Cache::default(),
+                None,
                 || {
                     Ok(FairValue {
                         probability_ppt: 500_000_000_000,
@@ -1207,6 +1334,7 @@ mod tests {
                 50_000,
                 &settings,
                 &mut Cache::default(),
+                None,
                 || {
                     Ok(FairValue {
                         probability_ppt: 500_000_000_000,

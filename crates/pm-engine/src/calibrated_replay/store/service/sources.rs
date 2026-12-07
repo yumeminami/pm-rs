@@ -37,11 +37,12 @@ impl Workers {
         })
     }
 
-    pub(super) fn reference_ready(&self, series: Series, at: u64) -> bool {
-        self.reference.as_ref().is_some_and(|feed| {
-            feed.with_fresh_history(binance_symbol(series), at, |_| ())
-                .is_some()
-        })
+    pub(super) fn reference_candle_ms(&self, series: Series, at: u64) -> Option<u64> {
+        self.reference
+            .as_ref()?
+            .with_fresh_history(binance_symbol(series), at, |history| {
+                history.spot().back().map(|point| point.at_ms)
+            })?
     }
 
     pub(super) fn fair(

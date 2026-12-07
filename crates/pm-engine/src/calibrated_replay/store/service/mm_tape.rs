@@ -302,6 +302,7 @@ pub(in super::super) fn replay_mm(
                 fee,
                 &settings,
                 &mut cache,
+                None,
                 || {
                     model
                         .map(|probability_ppt| signals::FairValue {

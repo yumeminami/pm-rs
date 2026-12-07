@@ -63,13 +63,12 @@ impl Log {
         *last = Some((window, at));
         let up = book_top(snapshot.and_then(|snapshot| snapshot.up.as_ref()));
         let down = book_top(snapshot.and_then(|snapshot| snapshot.down.as_ref()));
-        let fair = decision.fair.map_or_else(
-            || "-".into(),
-            |fair| {
-                let pips = fair.probability_ppt.unsigned_abs().checked_div(100_000_000);
-                pips.map_or_else(|| "-".into(), price_cents)
-            },
-        );
+        let probability_cents = |ppt: Option<i64>| {
+            ppt.and_then(|value| value.unsigned_abs().checked_div(100_000_000))
+                .map_or_else(|| "-".into(), price_cents)
+        };
+        let fair = probability_cents(decision.fair.map(|value| value.probability_ppt));
+        let model = probability_cents(decision.model_ppt);
         let reference = decision
             .fair
             .and_then(|fair| fair.reference_prices)
@@ -98,7 +97,7 @@ impl Log {
             at,
             "DECISION",
             &format!(
-                "{} | Bid/Ask Up {up} Down {down} | FV Up {fair} | {reference} | {result}",
+                "{} | Bid/Ask Up {up} Down {down} | FV Up {fair} | Model Up {model} | {reference} | {result}",
                 window_name(series, window)
             ),
         );
