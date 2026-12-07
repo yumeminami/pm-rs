@@ -86,8 +86,9 @@ fn deliveries(
     owner: &Owner,
     snapshots: &[(Snapshot, Option<i64>)],
     at: u64,
-    guarded: bool,
+    settings: &Settings,
 ) -> Vec<Event> {
+    let guarded = settings.settlement_guard.is_some();
     owner
         .state
         .account
@@ -109,6 +110,11 @@ fn deliveries(
             let quote: Quote = book.into();
             let executable_top = if guarded && order.simulator.uses_depth() {
                 book.filter(|book| super::fresh_depth(book, at))
+                    .filter(|book| {
+                        book.depth_at_ms.is_some_and(|depth| {
+                            settings.taker_depth_at_arrival(depth, order.submitted_ms, at)
+                        })
+                    })
                     .and_then(|book| book.ask_pips.zip(book.ask_size_micros))
             } else {
                 None
@@ -236,12 +242,12 @@ pub(in super::super) fn replay_mm(
                 frame.evidence.is_empty() && frame.settlements.is_empty(),
                 "paper replay evidence requires evidence_execution settings",
             )?;
-            let pending = deliveries(&owner, &snapshots, clock, settings.wvm_guard.is_some());
+            let pending = deliveries(&owner, &snapshots, clock, &settings);
             apply(&mut owner, pending, cohort)?;
         }
         if frame.poll_only
             || !settings.admits_window(start)
-            || (settings.wvm_guard.is_none()
+            || (settings.settlement_guard.is_none()
                 && owner
                     .state
                     .account
@@ -321,14 +327,7 @@ pub(in super::super) fn replay_mm(
                     })
                     .collect::<Result<Vec<_>>>()?
             } else {
-                orders(
-                    &owner,
-                    snap,
-                    &plan,
-                    fee,
-                    clock,
-                    settings.wvm_guard.is_some(),
-                )?
+                orders(&owner, snap, &plan, fee, clock, &settings)?
             };
             apply(&mut owner, events, cohort)?;
         }

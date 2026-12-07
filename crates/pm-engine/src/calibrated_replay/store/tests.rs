@@ -158,6 +158,44 @@ fn delivered_fill_can_fail_updated_risk_and_export_keeps_terminal_receipt() {
 }
 
 #[test]
+fn delayed_taker_survives_restart_and_checks_its_original_limit() {
+    let dir = Directory::new();
+    let mut open = opening();
+    open.profile = Profile::Wvm;
+    let mut owner = Owner::init(&dir.0, open).unwrap();
+    let request = serde_json::from_value(json!({"sequence":1,"events":[
+        {"kind":"market","market":window(),"at_ms":300000},
+        {"kind":"execution","point":{"id":21,"at_ms":300000,"input":{
+            "kind":"order","token":"12345","side":"BUY","role":"taker","price_pips":4700,
+            "size_micros":5000000,"end_ms":600000,"fee_rate_ppm":50000,"full_taker":false,
+            "quote":{"bid_pips":4600,"ask_pips":4700,"depth_at_ms":300000},
+            "taker_delay_ms":750}}}
+    ]}))
+    .unwrap();
+    owner.apply(request, None).unwrap();
+    drop(owner);
+    let mut owner = Owner::load(&dir.0).unwrap();
+    assert_eq!(
+        owner.state.account.orders()[&21].simulator.due_ms(),
+        300_750
+    );
+    let delivery = |sequence, time, ask| {
+        serde_json::from_value(
+            json!({"sequence":sequence,"events":[{"kind":"execution","point":{
+            "id":21,"at_ms":time,"input":{"kind":"poll",
+            "quote":{"bid_pips":4600,"ask_pips":ask,"depth_at_ms":time},
+            "executable_top":[ask,5000000]}}}]}),
+        )
+        .unwrap()
+    };
+    owner.apply(delivery(2, 300_749, 4700), None).unwrap();
+    assert!(!owner.state.account.orders()[&21].terminal());
+    owner.apply(delivery(3, 300_750, 4800), None).unwrap();
+    assert_eq!(owner.latest[0]["status"], "ZeroFill");
+    assert_eq!(owner.state.account.free_cash().unwrap(), 10_000_000);
+}
+
+#[test]
 fn utc_credit_survives_restart_and_retirement_preserves_cash() {
     let dir = Directory::new();
     let mut open = opening();

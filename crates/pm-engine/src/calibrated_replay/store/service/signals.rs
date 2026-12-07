@@ -174,7 +174,8 @@ fn candidate_id(window: &Window) -> u64 {
 }
 
 fn guard_unit_cost(price: u32, role: PaperRole, fee: u32) -> Result<i64> {
-    strategy::paper_mm_unit_cost(price, role, fee).map_err(|_| Error::Invalid("WVM order cost"))
+    strategy::paper_mm_unit_cost(price, role, fee)
+        .map_err(|_| Error::Invalid("Paper settlement guard order cost"))
 }
 
 #[allow(
@@ -258,7 +259,7 @@ pub(super) fn mm_actions(
     let mut occupied = Vec::new();
     let mut reserve_id = state.last_order_id;
     let mut reserves = Vec::new();
-    if settings.wvm_guard.is_some() {
+    if settings.settlement_guard.is_some() {
         for (id, order) in state
             .account
             .orders()
@@ -269,11 +270,11 @@ pub(super) fn mm_actions(
             let (condition, side) = state
                 .instruments
                 .get(&intent.instrument())
-                .ok_or(Error::Invalid("WVM reserved instrument"))?;
+                .ok_or(Error::Invalid("Paper settlement guard instrument"))?;
             let row = state
                 .windows
                 .get(condition)
-                .ok_or(Error::Invalid("WVM reserved market"))?;
+                .ok_or(Error::Invalid("Paper settlement guard market"))?;
             let role = if order.simulator.uses_depth() {
                 PaperRole::Taker
             } else {
@@ -394,7 +395,7 @@ pub(super) fn mm_actions(
             let action = strategy::paper_mm_signal(lane, profile, portfolio, role)
                 .map_err(|_| Error::Invalid("paper MM signal"))?;
             if let Some(mut action) = action {
-                if let Some(guard) = settings.wvm_guard {
+                if let Some(guard) = settings.settlement_guard {
                     let unit = guard_unit_cost(action.price_pips, role, fee)?;
                     let room = strategy::payout_room(
                         portfolio,
@@ -405,7 +406,7 @@ pub(super) fn mm_actions(
                         guard.window_loss_micros,
                         guard.take_profit_micros,
                     )
-                    .map_err(|_| Error::Invalid("WVM payout admission"))?;
+                    .map_err(|_| Error::Invalid("Paper settlement guard payout"))?;
                     action.size_micros = action.size_micros.min(room);
                     if role == PaperRole::Taker {
                         let visible = if super::fresh_depth(quote, at) {
@@ -938,7 +939,7 @@ mod tests {
         let mut settings = settings(46_000_000_000);
         settings.risk.window_net_micros = 40_000_000;
         settings.risk.total_net_micros = Some(80_000_000);
-        settings.wvm_guard = Some(super::super::WvmGuard {
+        settings.settlement_guard = Some(super::super::SettlementGuard {
             window_loss_micros: 17_400_000,
             take_profit_micros: 15_000_000,
         });
@@ -978,12 +979,67 @@ mod tests {
     }
 
     #[test]
+    fn dual_mm_guard_limits_independent_legs_and_protects_a_settlement_floor() {
+        let btc = snapshot(Series::Btc5, 4900, 5100);
+        let mut state = state(Profile::DualMm, &[&btc]);
+        let mut settings = settings(24_000_000_000);
+        settings.settlement_guard = Some(super::super::SettlementGuard {
+            window_loss_micros: 7_500_000,
+            take_profit_micros: 15_000_000,
+        });
+        settings.configure(Profile::DualMm).unwrap();
+        let condition = &btc.market.condition_id;
+        let plan = |state: &State| {
+            mm_actions(
+                state,
+                &btc,
+                &state.windows[condition],
+                AT,
+                50_000,
+                &settings,
+                &mut Cache::default(),
+                || Some(500_000_000_000),
+            )
+            .unwrap()
+        };
+        let opening_actions = plan(&state);
+        assert_eq!(opening_actions.len(), 2);
+        assert!(opening_actions.iter().all(|action| {
+            action.size_micros < 17_000_000 && order_cost(*action, 50_000).unwrap() <= 7_500_000
+        }));
+
+        let row = state.windows.get_mut(condition).unwrap();
+        row.up.shares_micros = 34_000_000;
+        row.down.shares_micros = 34_000_000;
+        row.up.cost_micros = 15_810_000;
+        row.down.cost_micros = 17_000_000;
+        assert!(plan(&state).is_empty());
+    }
+
+    #[test]
+    fn wvm_delayed_taker_only_uses_recent_depth_observed_since_submission() {
+        let mut settings = settings(46_000_000_000);
+        settings.taker_arrival_ms = Some(750);
+        assert!(settings.configure(Profile::Wvm).is_err());
+        settings.settlement_guard = Some(super::super::SettlementGuard {
+            window_loss_micros: 7_500_000,
+            take_profit_micros: 15_000_000,
+        });
+        assert!(settings.configure(Profile::DualMm).is_err());
+        settings.configure(Profile::Wvm).unwrap();
+        assert!(!settings.taker_depth_at_arrival(AT - 1, AT, AT + 750));
+        assert!(!settings.taker_depth_at_arrival(AT, AT, AT + 751));
+        assert!(!settings.taker_depth_at_arrival(AT + 751, AT, AT + 750));
+        assert!(settings.taker_depth_at_arrival(AT + 500, AT, AT + 750));
+    }
+
+    #[test]
     fn wvm_candidate_reserves_a_resting_order_without_blocking_other_lanes() {
         let btc = snapshot(Series::Btc5, 4900, 5100);
         let eth = snapshot(Series::Eth5, 4900, 5100);
         let mut state = state(Profile::Wvm, &[&btc, &eth]);
         let mut settings = settings(46_000_000_000);
-        settings.wvm_guard = Some(super::super::WvmGuard {
+        settings.settlement_guard = Some(super::super::SettlementGuard {
             window_loss_micros: 17_400_000,
             take_profit_micros: 15_000_000,
         });

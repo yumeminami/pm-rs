@@ -96,6 +96,8 @@ enum Input {
         full_taker: bool,
         #[serde(default)]
         immediate_taker: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        taker_delay_ms: Option<u64>,
     },
     Poll {
         quote: Quote,
@@ -148,6 +150,7 @@ fn candidate(
             fee_rate_ppm,
             full_taker,
             immediate_taker,
+            taker_delay_ms,
         } => {
             require(fee_rate_ppm <= 1_000_000, "paper fee rate")?;
             let side = match side {
@@ -155,6 +158,12 @@ fn candidate(
                 Direction::Sell => Side::Sell,
             };
             let maker = matches!(role, Role::Maker);
+            require(
+                taker_delay_ms.is_none_or(|delay| {
+                    !maker && !immediate_taker && (1..=10_000).contains(&delay)
+                }),
+                "paper taker delay",
+            )?;
             let role = if maker {
                 PaperRole::Maker
             } else {
@@ -218,6 +227,10 @@ fn candidate(
                 simulator
                     .immediate_taker(at_ms)
                     .map_err(|_| Error::Invalid("paper immediate taker"))?
+            } else if let Some(delay) = taker_delay_ms {
+                simulator
+                    .with_taker_delay(at_ms, delay)
+                    .map_err(|_| Error::Invalid("paper taker delay"))?
             } else {
                 simulator
             };

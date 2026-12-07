@@ -367,6 +367,30 @@ outcome token IDs against the public CLOB market. It requires a closed market
 and exactly one winning outcome. The journal stores the observed winner and
 response hash. Live execution and redemption use their separate evidence path.
 
+Dual MM and WVM can use the same optional settlement guard. The guard sizes new
+orders against the worse of the two payouts, with each working order able to
+fill independently. Once confirmed inventory guarantees a profit, new orders
+must preserve at least a breakeven settlement. At the configured take-profit
+level, the planner stops placing new orders for that market. The existing
+`wvm_guard` settings name also works.
+
+```json
+{
+  "settlement_guard": {
+    "window_loss_micros": 7500000,
+    "take_profit_micros": 15000000
+  }
+}
+```
+
+For WVM, `"taker_arrival_ms": 750` is an optional simulated delay with this
+guard. A delayed Taker checks its original price limit and available top-of-book
+size at delivery. Depth must be received since submission and be at most 750 ms
+old at delivery. Missing, stale, or incompatible liquidity produces no fill.
+Choose the delay as a test assumption and record it with the run. Maker fills in
+the Manager service still use historical samples. Use the evidence replay below
+to test whether conclusions survive queue consumption and cancellation timing.
+
 The Ireland shadow run on 2026-12-03 produced 66 simulated fills across the five
 accounts. After restarting the shadow workers, the same journals reconciled 14
 markets and the existing Dashboard queries could read the projected history.
