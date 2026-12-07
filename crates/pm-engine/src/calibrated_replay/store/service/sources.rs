@@ -1,9 +1,9 @@
 //! Bounded read workers. They own neither paper cash nor a venue trading client.
-use super::{now_ms, Event, Market, Profile, Series};
+use super::{now_ms, signals::FairValue, Event, Market, Profile, Series};
 use crate::calibrated_replay::store::{Outcome, Payout, State};
 use crate::{require, Error, Result};
 use pm_feeds::{paper_market_outcome, BinanceKlineStream, BinanceSymbol};
-use pm_oms::strategy::{fair_value, Point};
+use pm_oms::strategy::{fair_value, Error as ModelError, Point};
 use std::thread::JoinHandle;
 
 type SettlementRead = JoinHandle<Result<Option<Payout>>>;
@@ -44,9 +44,15 @@ impl Workers {
         })
     }
 
-    pub(super) fn fair(&self, series: Series, start: u64, at: u64) -> Option<i64> {
+    pub(super) fn fair(
+        &self,
+        series: Series,
+        start: u64,
+        at: u64,
+    ) -> std::result::Result<FairValue, &'static str> {
         self.reference
-            .as_ref()?
+            .as_ref()
+            .ok_or("reference_history_not_ready")?
             .with_fresh_history(binance_symbol(series), at, |history| {
                 let points = |values: &std::collections::VecDeque<pm_feeds::BinancePoint>| {
                     values
@@ -65,9 +71,21 @@ impl Workers {
                     300,
                     at,
                 )
-                .ok()
-                .map(|model| model.probability_ppt)
-            })?
+                .map(|model| FairValue {
+                    probability_ppt: model.probability_ppt,
+                    reference_prices: Some((model.reference_micros, model.spot_micros)),
+                })
+                .map_err(|error| match error {
+                    ModelError::Reference => "opening_reference_missing",
+                    ModelError::Spot => "spot_unavailable",
+                    ModelError::SigmaSamples => "volatility_history_not_ready",
+                    ModelError::SigmaGap | ModelError::SigmaStale => "volatility_history_gap",
+                    ModelError::ZeroVolatility => "zero_volatility",
+                    ModelError::IntegralCoverage => "settlement_history_gap",
+                    _ => "fair_value_invalid",
+                })
+            })
+            .ok_or("reference_history_not_ready")?
     }
 
     pub(super) fn settlement(&mut self, state: &State, at: u64) -> Result<Option<Event>> {

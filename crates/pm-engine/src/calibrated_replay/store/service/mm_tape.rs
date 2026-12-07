@@ -302,7 +302,14 @@ pub(in super::super) fn replay_mm(
                 fee,
                 &settings,
                 &mut cache,
-                || *model,
+                || {
+                    model
+                        .map(|probability_ppt| signals::FairValue {
+                            probability_ppt,
+                            reference_prices: None,
+                        })
+                        .ok_or("reference_history_not_ready")
+                },
             )?;
             let events = if let Some(timing) = settings.evidence_execution {
                 let mut id = owner.state.last_order_id;
