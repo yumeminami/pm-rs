@@ -394,6 +394,10 @@ For WVM, `"taker_arrival_ms": 750` is an optional simulated delay with this
 guard. A delayed Taker checks its original price limit and available top-of-book
 size at delivery. Depth must be received since submission and be at most 750 ms
 old at delivery. Missing, stale, or incompatible liquidity produces no fill.
+Delivery records include `executable_depth_at_ms` alongside `executable_top`
+when that delayed path uses a usable book. This is the local receipt time of
+the depth snapshot used for the execution check. Replay validates the timestamp
+when present. Older records replay with the original schema.
 Choose the delay as a test assumption and record it with the run. Maker fills in
 the Manager service still use historical samples. Use the evidence replay below
 to test whether conclusions survive queue consumption and cancellation timing.

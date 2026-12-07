@@ -4,7 +4,9 @@ mod mm_tape;
 mod signals;
 mod sources;
 use super::{add, Event, Market, Owner, Profile, Request, Series, UTC_DAY_MS};
-use crate::calibrated_replay::{Direction, Input, MakerCohort, Point, Quote, Role};
+use crate::calibrated_replay::{
+    fresh_taker_depth, Direction, Input, MakerCohort, Point, Quote, Role,
+};
 use crate::{require, Error, Result};
 use pm_feeds::{ManagerBook, ManagerFeed, ManagerSeries};
 use pm_oms::sim::CalibratedResult;
@@ -21,7 +23,6 @@ pub(super) use mm_tape::replay_mm;
 
 const MIN_DECISION_INTERVAL: Duration = Duration::from_millis(250);
 const IDLE_DECISION_INTERVAL: Duration = Duration::from_secs(2);
-const TAKER_ARRIVAL_DEPTH_AGE_MS: u64 = 750;
 const BTC5_WINDOW_SECS: u64 = 300;
 const WVM_TRIAL_SECS: u64 = 12 * BTC5_WINDOW_SECS;
 
@@ -110,10 +111,7 @@ impl Settings {
     }
 
     fn taker_depth_at_arrival(&self, depth_at: u64, submitted: u64, observed: u64) -> bool {
-        self.taker_arrival_ms.is_none()
-            || (depth_at >= submitted
-                && depth_at <= observed
-                && observed.saturating_sub(depth_at) <= TAKER_ARRIVAL_DEPTH_AGE_MS)
+        self.taker_arrival_ms.is_none() || fresh_taker_depth(depth_at, submitted, observed)
     }
 
     fn series(&self, profile: Profile) -> &'static [Series] {
@@ -311,8 +309,10 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
             None
         };
         let at = now_ms()?;
+        let depth = depth
+            .filter(|d| settings.taker_depth_at_arrival(d.received_at_ms, order.submitted_ms, at));
         let top = depth
-            .filter(|d| settings.taker_depth_at_arrival(d.received_at_ms, order.submitted_ms, at))
+            .as_ref()
             .and_then(|d| {
                 if intent.side() == Side::Buy {
                     d.book.best_ask()
@@ -321,6 +321,9 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
                 }
             })
             .map(|(p, q)| (p.pips(), q.micros()));
+        let executable_depth_at_ms = depth
+            .filter(|_| settings.taker_arrival_ms.is_some() && top.is_some())
+            .map(|d| d.received_at_ms);
         let delivery_rejected = if !before_due && !signal_paper {
             let draft = preview.get_or_insert_with(|| owner.state.clone());
             let mut simulation = order.simulator.clone();
@@ -359,6 +362,7 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
                 input: Input::Poll {
                     quote: book,
                     executable_top: top,
+                    executable_depth_at_ms,
                     delivery_rejected,
                 },
             },
@@ -430,6 +434,7 @@ fn orders(
                     input: Input::Poll {
                         quote,
                         executable_top: Some((action.price_pips, action.size_micros)),
+                        executable_depth_at_ms: None,
                         delivery_rejected: false,
                     },
                 },

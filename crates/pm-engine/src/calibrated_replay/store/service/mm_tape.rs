@@ -119,6 +119,9 @@ fn deliveries(
             } else {
                 None
             };
+            let executable_depth_at_ms = book
+                .filter(|_| settings.taker_arrival_ms.is_some() && executable_top.is_some())
+                .and_then(|book| book.depth_at_ms);
             (at >= order.simulator.due_ms() || order.simulator.can_join_bid(at, quote.into()))
                 .then_some(Event::Execution {
                     point: Point {
@@ -127,6 +130,7 @@ fn deliveries(
                         input: Input::Poll {
                             quote,
                             executable_top,
+                            executable_depth_at_ms,
                             delivery_rejected: false,
                         },
                     },

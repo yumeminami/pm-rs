@@ -19,10 +19,18 @@ use std::path::Path;
 
 pub(super) mod store;
 
+const TAKER_ARRIVAL_DEPTH_AGE_MS: u64 = 750;
+
+fn fresh_taker_depth(received_ms: u64, submitted_ms: u64, observed_ms: u64) -> bool {
+    received_ms >= submitted_ms
+        && observed_ms
+            .checked_sub(received_ms)
+            .is_some_and(|age| age <= TAKER_ARRIVAL_DEPTH_AGE_MS)
+}
+
 #[derive(Clone)]
 struct Pending {
     simulator: CalibratedOrder,
-    #[cfg(all(unix, feature = "strategy"))]
     submitted_ms: u64,
     fee_rate_ppm: u32,
     nominal_fee_rate_ppm: u32,
@@ -102,6 +110,8 @@ enum Input {
     Poll {
         quote: Quote,
         executable_top: Option<(u32, i64)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        executable_depth_at_ms: Option<u64>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         delivery_rejected: bool,
     },
@@ -239,7 +249,6 @@ fn candidate(
                 risk,
                 Pending {
                     simulator,
-                    #[cfg(all(unix, feature = "strategy"))]
                     submitted_ms: at_ms,
                     fee_rate_ppm,
                     nominal_fee_rate_ppm,
@@ -274,12 +283,21 @@ fn candidate(
         Input::Poll {
             quote,
             executable_top,
+            executable_depth_at_ms,
             delivery_rejected,
         } => {
             let order = account
                 .orders()
                 .get(&id.get())
                 .ok_or(Error::Invalid("paper order owner"))?;
+            require(
+                executable_depth_at_ms.is_none_or(|received_ms| {
+                    executable_top.is_some()
+                        && order.simulator.uses_depth()
+                        && fresh_taker_depth(received_ms, order.submitted_ms, at_ms)
+                }),
+                "paper arrival depth evidence",
+            )?;
             if order.terminal() {
                 return Ok(json!({"status":"already_terminal"}));
             }

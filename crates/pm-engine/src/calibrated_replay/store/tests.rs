@@ -179,20 +179,41 @@ fn delayed_taker_survives_restart_and_checks_its_original_limit() {
         owner.state.account.orders()[&21].simulator.due_ms(),
         300_750
     );
-    let delivery = |sequence, time, ask| {
+    let delivery = |sequence, time, ask, depth_at_ms| {
         serde_json::from_value(
             json!({"sequence":sequence,"events":[{"kind":"execution","point":{
             "id":21,"at_ms":time,"input":{"kind":"poll",
-            "quote":{"bid_pips":4600,"ask_pips":ask,"depth_at_ms":time},
-            "executable_top":[ask,5000000]}}}]}),
+            "quote":{"bid_pips":null,"ask_pips":null,"depth_at_ms":null},
+            "executable_top":[ask,5000000],"executable_depth_at_ms":depth_at_ms}}}]}),
         )
         .unwrap()
     };
-    owner.apply(delivery(2, 300_749, 4700), None).unwrap();
+    for (observed, received) in [(300_750, 299_999), (300_750, 300_751), (300_751, 300_000)] {
+        assert!(owner
+            .apply(delivery(2, observed, 4700, received), None)
+            .is_err());
+    }
+    owner
+        .apply(delivery(2, 300_749, 4700, 300_500), None)
+        .unwrap();
     assert!(!owner.state.account.orders()[&21].terminal());
-    owner.apply(delivery(3, 300_750, 4800), None).unwrap();
+    owner
+        .apply(delivery(3, 300_750, 4800, 300_500), None)
+        .unwrap();
     assert_eq!(owner.latest[0]["status"], "ZeroFill");
     assert_eq!(owner.state.account.free_cash().unwrap(), 10_000_000);
+    drop(owner);
+
+    let output = Directory::new();
+    fs::create_dir_all(&output.0).unwrap();
+    let path = output.0.join("arrival.jsonl");
+    export(&dir.0, &path).unwrap();
+    let record = fs::read_to_string(path).unwrap();
+    let batch: Value = serde_json::from_str(record.lines().nth(3).unwrap()).unwrap();
+    assert_eq!(
+        batch.pointer("/events/0/point/input/executable_depth_at_ms"),
+        Some(&json!(300_500))
+    );
 }
 
 #[test]
