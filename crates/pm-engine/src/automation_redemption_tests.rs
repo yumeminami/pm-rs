@@ -68,6 +68,7 @@ fn reply(e: &mut Engine, request: LifecycleRequest, body: serde_json::Value, at:
                 },
                 received_ms: at,
                 age_ms: 0,
+                resolution_evidence: None,
             }),
         },
     )

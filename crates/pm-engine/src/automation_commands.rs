@@ -14,6 +14,8 @@ impl Engine {
         checkpoint("before-automation-commit")?;
         commit(&mut self.writer)?;
         checkpoint("after-automation-commit")?;
+        #[cfg(unix)]
+        self.btc5_log_abandoned_plans(&record, &next);
         self.account = next;
         Ok(())
     }

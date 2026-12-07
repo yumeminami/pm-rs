@@ -10,10 +10,17 @@ impl Engine {
         self.account.apply_clock(&record)
     }
     pub(super) fn refresh_clock(&mut self, bind: bool) -> Result<()> {
-        self.time_lease = None;
         if self.account.clock.is_none() && !bind {
+            self.time_lease = None;
             return Ok(());
         }
+        let (generation, client) = self.begin_clock_refresh()?;
+        let read = client.read()?;
+        self.finish_clock_refresh(generation, read)
+    }
+
+    pub(super) fn begin_clock_refresh(&mut self) -> Result<(u64, pm_venue::TimeClient)> {
+        self.time_lease = None;
         let origin = &self
             .account
             .opening
@@ -39,7 +46,14 @@ impl Engine {
             generation,
         })?;
         checkpoint("after-clock-begin")?;
-        let read = client.read()?;
+        Ok((generation, client))
+    }
+
+    pub(super) fn finish_clock_refresh(
+        &mut self,
+        generation: u64,
+        read: pm_venue::TimeRead,
+    ) -> Result<()> {
         checkpoint("after-clock-read")?;
         self.record_clock(Event::Round {
             generation,

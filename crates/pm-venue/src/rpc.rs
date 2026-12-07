@@ -14,6 +14,7 @@ enum Call {
     Receipt([u8; 32]),
     Finalized,
     Canonical(u64),
+    BinaryResolutionLogs { block: u64, condition: [u8; 32] },
 }
 impl Call {
     fn request(self) -> Result<(Vec<u8>, usize)> {
@@ -36,6 +37,16 @@ impl Call {
                 "eth_getBlockByNumber",
                 serde_json::json!([format!("0x{height:x}"), false]),
                 BLOCK_LIMIT,
+            ),
+            Self::BinaryResolutionLogs { block, condition } => (
+                5,
+                "eth_getLogs",
+                serde_json::json!([{
+                    "address":crate::receipts::BINARY_MODULE,
+                    "fromBlock":format!("0x{block:x}"), "toBlock":format!("0x{block:x}"),
+                    "topics":[crate::receipts::CONDITION_RESOLVED,format!("0x{}",hex::encode(condition))]
+                }]),
+                16_384,
             ),
         };
         Ok((
@@ -117,4 +128,41 @@ pub fn fetch_receipt(providers: &[String; 2], tx: [u8; 32]) -> Result<ReceiptEvi
     // wait for a canceled resolver while dropping this short-lived runtime.
     runtime.shutdown_background();
     outcome.map_err(|_| Error::Transport("RPC receipt round deadline"))?
+}
+
+pub fn fetch_binary_resolution(
+    providers: &[String; 2],
+    block: u64,
+    condition: [u8; 32],
+) -> Result<ReceiptEvidence> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct LogIdentity {
+        transaction_hash: String,
+    }
+    require(block > 0 && condition != [0; 32], "resolution locator")?;
+    let endpoint = Endpoint::parse(&providers[0])?;
+    let tls = http::tls()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Error::Transport("resolution RPC runtime"))?;
+    let result = runtime.block_on(async {
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            call(
+                &endpoint,
+                &tls,
+                Call::BinaryResolutionLogs { block, condition },
+            ),
+        )
+        .await
+    });
+    runtime.shutdown_background();
+    let raw = result.map_err(|_| Error::Transport("resolution locator deadline"))??;
+    let logs: Vec<LogIdentity> = response(&raw, 5, 16_384)?;
+    let [log] = logs.as_slice() else {
+        return Err(Error::Field("resolution locator log count"));
+    };
+    fetch_receipt(providers, bytes(&log.transaction_hash)?)
 }

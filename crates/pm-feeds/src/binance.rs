@@ -162,6 +162,44 @@ impl BinanceHistory {
     pub fn twap(&self) -> &VecDeque<BinancePoint> {
         &self.twap
     }
+
+    /// Confirm the five-second move and the side of the 60 pre-window closes.
+    /// The caller supplies only data already received as of the decision.
+    /// Missing exact closes return `None`; they are never forward-filled.
+    pub fn confirms_opening_momentum(
+        &self,
+        window_start_ms: u64,
+        decision_at_ms: u64,
+        up: bool,
+    ) -> Option<bool> {
+        if !window_start_ms.is_multiple_of(1000) || decision_at_ms < window_start_ms {
+            return None;
+        }
+        let second = decision_at_ms - decision_at_ms % 1000;
+        // Keep one full second of receipt allowance after the candle closes.
+        let latest_at = second.checked_sub(1001)?;
+        let prior_at = latest_at.checked_sub(5000)?;
+        let close_at = |at| {
+            let index = self
+                .spot
+                .binary_search_by_key(&at, |point| point.at_ms)
+                .ok()?;
+            Some(i128::from(self.spot[index].price_micros))
+        };
+        let latest = close_at(latest_at)?;
+        let prior = close_at(prior_at)?;
+        let mut opening_sum = 0;
+        for seconds in 0..60 {
+            let at = window_start_ms.checked_sub(1 + 1000 * seconds)?;
+            opening_sum += close_at(at)?;
+        }
+        let scaled_latest = latest * 60;
+        Some(if up {
+            latest > prior && scaled_latest >= opening_sum
+        } else {
+            latest < prior && scaled_latest <= opening_sum
+        })
+    }
 }
 
 #[cfg(test)]
@@ -219,5 +257,32 @@ mod tests {
             .ingest(&serde_json::to_vec(&batch).unwrap(), 5_000)
             .is_err());
         assert!(feed.spot().is_empty());
+    }
+
+    #[test]
+    fn opening_confirmation_uses_exact_closes_and_ignores_later_ones() {
+        let mut feed = BinanceHistory::new(BinanceSymbol::BtcUsdt);
+        let mut rows = candles(1..85);
+        // At 76.900s, use candle open 74s, not the much newer data in this batch.
+        rows[74][4] = json!("0.50");
+        let body = serde_json::to_vec(&rows).unwrap();
+        feed.ingest(&body, 84_999).unwrap();
+        assert_eq!(
+            feed.confirms_opening_momentum(61_000, 76_900, true),
+            Some(true)
+        );
+        assert_eq!(
+            feed.confirms_opening_momentum(61_000, 77_000, true),
+            Some(false)
+        );
+        assert_eq!(
+            feed.confirms_opening_momentum(61_000, 77_000, false),
+            Some(true)
+        );
+        rows.remove(6);
+        let mut gap = BinanceHistory::new(BinanceSymbol::BtcUsdt);
+        gap.ingest(&serde_json::to_vec(&rows).unwrap(), 84_999)
+            .unwrap();
+        assert_eq!(gap.confirms_opening_momentum(61_000, 76_900, true), None);
     }
 }

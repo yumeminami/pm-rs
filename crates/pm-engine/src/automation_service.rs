@@ -26,6 +26,8 @@ mod bootstrap;
 #[path = "automation_pair_post.rs"]
 mod pair_post;
 pub(super) use bootstrap::initialize;
+#[cfg(unix)]
+pub(super) use pair_post::PairStages;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,10 +44,14 @@ pub(super) struct Config {
     markets: Vec<Market>,
     #[serde(default)]
     cycle: Option<crate::strategy_runtime::cycle_source::CycleConfig>,
+    #[serde(default)]
+    shared_btc5_books: bool,
 }
 pub(super) struct Feed {
     reference: ReferenceFeed,
     books: Vec<MarketStream>,
+    retiring_books: Vec<MarketStream>,
+    shared_btc5_books: bool,
     clock: Clock,
     resets: Vec<Option<u64>>,
     recovery: BTreeSet<u64>,
@@ -58,14 +64,21 @@ pub(super) struct Feed {
 #[derive(Serialize)]
 struct BookBatch {
     frames: usize,
+    discarded_frames: usize,
     oldest_ms: u64,
     processing_ms: u64,
 }
 struct CycleFeed {
     config: crate::strategy_runtime::cycle_source::CycleConfig,
     worker: crate::strategy_runtime::lifecycle_worker::Worker,
+    resolution_worker: Option<crate::strategy_runtime::lifecycle_worker::Worker>,
     last: Instant,
+    last_resolution: Instant,
     last_clock: Instant,
+    clock_worker: Option<(
+        u64,
+        std::thread::JoinHandle<pm_venue::Result<pm_venue::TimeRead>>,
+    )>,
     cursor: usize,
     resolution_cursor: usize,
 }
@@ -141,6 +154,55 @@ fn sources(account: &Account) -> Result<&Sources> {
         .and_then(|s| s.sources.as_ref())
         .ok_or(Error::Invalid("automation stream state"))
 }
+
+fn obsolete_market_frame(input: &StreamInput, state: &Sources) -> bool {
+    // Use the committed link, not the reader's concurrent live status. An
+    // unknown source must still pass through normal journal validation.
+    match input {
+        StreamInput::Market {
+            source,
+            event: pm_feeds::StreamEvent::Frame { generation, .. },
+            ..
+        } if *source > 0 => state
+            .link(*source)
+            .is_ok_and(|link| !link.online || link.generation != *generation),
+        StreamInput::MarketPair {
+            first_source,
+            event: pm_feeds::StreamEvent::Frame { generation, .. },
+            ..
+        }
+        | StreamInput::MarketPairRecoverable {
+            first_source,
+            event: pm_feeds::StreamEvent::Frame { generation, .. },
+            ..
+        } if first_source
+            .checked_add(1)
+            .is_some_and(|second| state.check_market_pair(*first_source, second).is_ok()) =>
+        {
+            state
+                .link(*first_source)
+                .is_ok_and(|link| !link.online || link.generation != *generation)
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn compact_btc5_batch(
+    account: &Account,
+    mut frames: Vec<StreamInput>,
+) -> Result<(Source, usize)> {
+    let state = sources(account)?;
+    let original = frames.len();
+    frames.retain(|frame| !obsolete_market_frame(frame, state));
+    let discarded = original.saturating_sub(frames.len());
+    // A fully discarded batch still advances the same time/decision boundary.
+    let input = if frames.is_empty() {
+        Source::Clock
+    } else {
+        Source::Btc5Frames { frames }
+    };
+    Ok((input, discarded))
+}
 fn millis(duration: Duration) -> Result<u64> {
     u64::try_from(duration.as_millis()).map_err(|_| Error::Invalid("automation duration"))
 }
@@ -150,7 +212,13 @@ impl Feed {
             .as_ref()
             .is_some_and(|c| c.config.dual_mm_btc5.is_some())
     }
-    pub(super) fn new(engine: &mut Engine, config: Config, base: &Path, uid: u32) -> Result<Self> {
+    pub(super) fn new(
+        engine: &mut Engine,
+        config: Config,
+        base: &Path,
+        uid: u32,
+        providers: Option<[String; 2]>,
+    ) -> Result<Self> {
         require(
             config.version == 1
                 && (if config.cycle.is_some() {
@@ -158,6 +226,11 @@ impl Feed {
                 } else {
                     !config.markets.is_empty()
                 })
+                && (!config.shared_btc5_books
+                    || config
+                        .cycle
+                        .as_ref()
+                        .is_some_and(|c| c.dual_mm_btc5.is_some()))
                 && config.markets.len() <= 8,
             "automation stream configuration",
         )?;
@@ -187,10 +260,23 @@ impl Feed {
                 worker: crate::strategy_runtime::lifecycle_worker::Worker::new(
                     &policy,
                     c.lifecycle_proxy.as_deref(),
+                    None,
                 )?,
+                resolution_worker: providers
+                    .filter(|_| c.dual_mm_btc5.is_some())
+                    .map(|providers| {
+                        crate::strategy_runtime::lifecycle_worker::Worker::new(
+                            &policy,
+                            c.lifecycle_proxy.as_deref(),
+                            Some(providers),
+                        )
+                    })
+                    .transpose()?,
                 config: c,
                 last: Instant::now(),
+                last_resolution: Instant::now(),
                 last_clock: Instant::now(),
+                clock_worker: None,
                 cursor: 0,
                 resolution_cursor: 0,
             })
@@ -279,6 +365,8 @@ impl Feed {
             reference,
             resets: vec![None; books.len().saturating_add(1)],
             books,
+            retiring_books: Vec::new(),
+            shared_btc5_books: config.shared_btc5_books,
             clock,
             recovery,
             last_dispatch: Instant::now(),
@@ -289,11 +377,18 @@ impl Feed {
         })
     }
     fn advance_cycle(&mut self, engine: &mut Engine) -> Result<bool> {
+        self.retiring_books.retain(|reader| !reader.stopped());
         let Some(cycle) = &mut self.cycle else {
             return Ok(false);
         };
         let mut changed = false;
-        if let Some(d) = cycle.worker.take()? {
+        let resolution = cycle
+            .resolution_worker
+            .as_mut()
+            .map(|worker| worker.take())
+            .transpose()?
+            .flatten();
+        for d in [cycle.worker.take()?, resolution].into_iter().flatten() {
             engine.automation_event(
                 self.clock.now()?,
                 Source::Cycle {
@@ -301,37 +396,82 @@ impl Feed {
                         reply: d.reply,
                         received_ms: d.received_ms,
                         age_ms: millis(d.received.elapsed())?,
+                        resolution_evidence: d.resolution_evidence.map(Box::new),
                     }),
                 },
             )?;
             changed = true;
         }
-        if cycle.last_clock.elapsed() >= Duration::from_secs(10) {
-            engine.refresh_clock(true)?;
+        if cycle
+            .clock_worker
+            .as_ref()
+            .is_some_and(|(_, worker)| worker.is_finished())
+        {
+            let (generation, worker) = cycle
+                .clock_worker
+                .take()
+                .ok_or(Error::Invalid("missing clock read"))?;
+            let read = worker
+                .join()
+                .map_err(|_| Error::Invalid("clock reader panicked"))??;
+            engine.finish_clock_refresh(generation, read)?;
+        }
+        if cycle.clock_worker.is_none() && cycle.last_clock.elapsed() >= Duration::from_secs(10) {
+            if cycle.config.dual_mm_btc5.is_some() {
+                let (generation, client) = engine.begin_clock_refresh()?;
+                let worker = std::thread::Builder::new()
+                    .name("btc5-venue-clock".into())
+                    .spawn(move || client.read())?;
+                cycle.clock_worker = Some((generation, worker));
+            } else {
+                engine.refresh_clock(true)?;
+            }
             cycle.last_clock = Instant::now();
         }
-        if !cycle.worker.pending && cycle.last.elapsed() >= Duration::from_secs(2) {
+        let discovery_due = !cycle.worker.pending && cycle.last.elapsed() >= Duration::from_secs(2);
+        let resolution_due = cycle
+            .resolution_worker
+            .as_ref()
+            .is_some_and(|worker| !worker.pending)
+            && cycle.last_resolution.elapsed() >= Duration::from_secs(2);
+        if discovery_due || resolution_due {
             let state = &engine
                 .account
                 .automation
                 .as_ref()
                 .and_then(|s| s.cycle.as_ref())
                 .ok_or(Error::Invalid("automation cycle state"))?;
-            let requests = state.requests(self.clock.now()?, cycle.resolution_cursor)?;
-            let index = cycle
-                .cursor
-                .checked_rem(requests.len())
-                .ok_or(Error::Invalid("automation discovery schedule"))?;
-            let request = requests
-                .get(index)
-                .ok_or(Error::Invalid("automation discovery index"))?
-                .clone();
-            if matches!(request, pm_feeds::LifecycleRequest::Resolve { .. }) {
-                cycle.resolution_cursor = cycle.resolution_cursor.wrapping_add(1);
+            let mut requests = state.requests(self.clock.now()?, cycle.resolution_cursor)?;
+            if let Some(worker) = &mut cycle.resolution_worker {
+                // The optional historical resolution always follows discovery.
+                if matches!(
+                    requests.last(),
+                    Some(pm_feeds::LifecycleRequest::Resolve { .. })
+                ) {
+                    let request = requests
+                        .pop()
+                        .ok_or(Error::Invalid("automation resolution schedule"))?;
+                    if resolution_due {
+                        worker.submit(request)?;
+                        cycle.last_resolution = Instant::now();
+                        cycle.resolution_cursor = cycle.resolution_cursor.wrapping_add(1);
+                    }
+                }
             }
-            cycle.worker.submit(request)?;
-            cycle.cursor = index.saturating_add(1);
-            cycle.last = Instant::now();
+            if discovery_due {
+                if let Some(index) = cycle.cursor.checked_rem(requests.len()) {
+                    let request = requests
+                        .get(index)
+                        .ok_or(Error::Invalid("automation discovery index"))?
+                        .clone();
+                    if matches!(request, pm_feeds::LifecycleRequest::Resolve { .. }) {
+                        cycle.resolution_cursor = cycle.resolution_cursor.wrapping_add(1);
+                    }
+                    cycle.worker.submit(request)?;
+                    cycle.cursor = index.saturating_add(1);
+                }
+                cycle.last = Instant::now();
+            }
         }
         changed |= engine.request_redemption(transport::timestamp()?)?;
         let wanted = engine
@@ -342,6 +482,12 @@ impl Feed {
             .cycle_books()?;
         let old = sources(&engine.account)?.bindings.books.clone();
         if wanted != old {
+            let width = self.book_width();
+            require(
+                wanted.len().is_multiple_of(width)
+                    && old.len() == self.books.len().saturating_mul(width),
+                "automation reader binding groups",
+            )?;
             self.record(
                 engine,
                 StreamInput::Books {
@@ -363,8 +509,11 @@ impl Feed {
             } else {
                 MarketStream::start
             };
-            for binding in wanted {
-                if let Some(i) = old.iter().position(|b| *b == binding) {
+            for group in wanted.chunks_exact(width) {
+                if let Some(i) = old
+                    .chunks_exact(width)
+                    .position(|existing| existing == group)
+                {
                     self.books.push(
                         previous
                             .get_mut(i)
@@ -373,23 +522,55 @@ impl Feed {
                     );
                     resets.push(self.resets.get(i.saturating_add(1)).copied().flatten());
                 } else {
-                    self.books.push(start_book(
-                        &config.source(binding.book.condition),
-                        pm_types::InstrumentId::new(binding.book.instrument)?,
-                    )?);
+                    let reader = match group {
+                        [binding] => start_book(
+                            &config.source(binding.book.condition),
+                            pm_types::InstrumentId::new(binding.book.instrument)?,
+                        )?,
+                        [up, down]
+                            if up.market == down.market
+                                && up.leg == Leg::Up
+                                && down.leg == Leg::Down
+                                && up.book.condition == down.book.condition =>
+                        {
+                            MarketStream::start_btc5_pair(
+                                &config.source(up.book.condition),
+                                [
+                                    pm_types::InstrumentId::new(up.book.instrument)?,
+                                    pm_types::InstrumentId::new(down.book.instrument)?,
+                                ],
+                            )?
+                        }
+                        _ => return Err(Error::Invalid("automation reader pair binding")),
+                    };
+                    self.books.push(reader);
                     resets.push(None);
                 }
             }
             self.resets = resets;
-            // Unmatched workers are dropped after publishing the committed binding
-            // order. No queued old-token frame can be assigned a new source index.
-            drop(previous);
+            // Remove old bindings immediately. Joining a retiring reader may
+            // wait on its network timeout, so do not do it on the BTC5 path.
+            for mut reader in previous.into_iter().flatten() {
+                reader.request_stop();
+                if config.dual_mm_btc5.is_some() {
+                    self.retiring_books.push(reader);
+                }
+            }
             changed = true;
         }
         Ok(changed)
     }
     pub(super) fn recovered(&self) -> bool {
         self.recovery.is_empty()
+    }
+    pub(super) fn cancellation_queued(&self, account: &Account) -> Result<bool> {
+        if !self.btc5_low_latency()
+            || !self.recovered()
+            || account.runtime.as_ref().is_some_and(|r| r.cancel_all)
+        {
+            return Ok(false);
+        }
+        Ok(account.automation_cancellation()?.is_some())
     }
     pub(super) fn recover_one(
         &mut self,
@@ -407,11 +588,15 @@ impl Feed {
         let mut links = vec![self.reference.observed(self.clock.now()?)?];
         for reader in &self.books {
             let s = reader.status()?;
-            links.push(Link {
+            let view = Link {
                 generation: s.generation,
                 online: s.online,
                 fault: s.fault,
-            });
+            };
+            if self.shared_btc5_books {
+                links.push(view.clone());
+            }
+            links.push(view);
         }
         Ok(links)
     }
@@ -437,6 +622,19 @@ impl Feed {
             Ok(false)
         }
     }
+    fn record_btc5_batch(&self, engine: &mut Engine, frames: Vec<StreamInput>) -> Result<usize> {
+        self.links(engine)?;
+        let (input, discarded) = compact_btc5_batch(&engine.account, frames)?;
+        engine.automation_event(self.clock.now()?, input)?;
+        Ok(discarded)
+    }
+    fn book_width(&self) -> usize {
+        if self.shared_btc5_books {
+            2
+        } else {
+            1
+        }
+    }
     pub(super) fn advance(&mut self, engine: &mut Engine) -> Result<bool> {
         let cycle_changed = self.advance_cycle(engine)?;
         let mut changed = self.links(engine)? || cycle_changed;
@@ -445,6 +643,8 @@ impl Feed {
             let mut frames: Vec<_> = self.reference.take()?.into_iter().collect();
             let mut book_bytes: usize = 0;
             let mut drained = 0usize;
+            let mut discarded = 0usize;
+            let mut producer_fenced = 0usize;
             let mut oldest_ms = 0;
             // Drain already-queued frames fairly across outcomes. This does not
             // wait for another event or skip intermediate book updates.
@@ -454,7 +654,9 @@ impl Feed {
                     if drained == 32 {
                         break 'drain;
                     }
-                    if let Some(delivery) = reader.take()? {
+                    let (delivery, obsolete) = reader.take_btc5()?;
+                    producer_fenced = producer_fenced.saturating_add(obsolete);
+                    if let Some(delivery) = delivery {
                         progressed = true;
                         drained = drained.saturating_add(1);
                         let age_ms = millis(delivery.received.elapsed())?;
@@ -463,29 +665,39 @@ impl Feed {
                             pm_feeds::StreamEvent::Frame { text, .. } => text.len(),
                             _ => 0,
                         };
-                        let input = StreamInput::Market {
-                            source: index.saturating_add(1),
-                            age_ms,
-                            event: delivery.event,
+                        let source = index.saturating_mul(self.book_width()).saturating_add(1);
+                        let input = if self.shared_btc5_books {
+                            StreamInput::MarketPairRecoverable {
+                                first_source: source,
+                                age_ms,
+                                event: delivery.event,
+                            }
+                        } else {
+                            StreamInput::Market {
+                                source,
+                                age_ms,
+                                event: delivery.event,
+                            }
                         };
                         // Bound the journal record even if all text bytes need
                         // JSON escaping. A large snapshot retains its own record.
                         const BATCH_BOOK_BYTES: usize = 96 * 1024;
                         if book_bytes.saturating_add(size) > BATCH_BOOK_BYTES && !frames.is_empty()
                         {
-                            self.links(engine)?;
-                            engine.automation_event(
-                                self.clock.now()?,
-                                Source::Btc5Frames {
-                                    frames: std::mem::take(&mut frames),
-                                },
-                            )?;
+                            discarded = discarded.saturating_add(
+                                self.record_btc5_batch(engine, std::mem::take(&mut frames))?,
+                            );
                             book_bytes = 0;
                             changed = true;
                         }
                         if size > BATCH_BOOK_BYTES {
                             self.links(engine)?;
-                            self.record(engine, input)?;
+                            if obsolete_market_frame(&input, sources(&engine.account)?) {
+                                engine.automation_event(self.clock.now()?, Source::Clock)?;
+                                discarded = discarded.saturating_add(1);
+                            } else {
+                                self.record(engine, input)?;
+                            }
                             changed = true;
                         } else {
                             frames.push(input);
@@ -498,13 +710,13 @@ impl Feed {
                 }
             }
             if !frames.is_empty() {
-                self.links(engine)?;
-                engine.automation_event(self.clock.now()?, Source::Btc5Frames { frames })?;
+                discarded = discarded.saturating_add(self.record_btc5_batch(engine, frames)?);
                 changed = true;
             }
-            if drained > 0 {
+            if drained > 0 || producer_fenced > 0 {
                 self.last_book_batch = Some(BookBatch {
-                    frames: drained,
+                    frames: drained.saturating_add(producer_fenced),
+                    discarded_frames: discarded.saturating_add(producer_fenced),
                     oldest_ms,
                     processing_ms: millis(started.elapsed())?,
                 });
@@ -532,15 +744,28 @@ impl Feed {
         }
         self.links(engine)?;
         let state = sources(&engine.account)?;
+        let width = self.book_width();
+        let now = self.clock.now()?;
         for (index, reset) in self.resets.iter_mut().enumerate() {
-            let link = state.link(index)?;
+            let first = if index == 0 {
+                0
+            } else {
+                index
+                    .saturating_sub(1)
+                    .saturating_mul(width)
+                    .saturating_add(1)
+            };
+            let link = state.link(first)?;
             let fenced = if index == 0 {
                 state.reference_fenced
             } else {
+                let offset = first.saturating_sub(1);
                 state
                     .books
-                    .get(index.saturating_sub(1))
-                    .is_some_and(|b| b.fenced)
+                    .get(offset..offset.saturating_add(width))
+                    .ok_or(Error::Invalid("automation reset sources"))?
+                    .iter()
+                    .any(|b| b.needs_resnapshot(now))
             };
             if link.online && fenced && *reset != Some(link.generation) {
                 if index == 0 {
@@ -602,7 +827,13 @@ impl Feed {
             return Ok(());
         };
         if cancel {
-            engine.cancel(route, id)?;
+            if self.btc5_low_latency() {
+                // Let a companion DELETE go out before a synchronous order
+                // lookup. The normal owner poll still proves terminal fills.
+                engine.send_cancel_resident(route, id)?;
+            } else {
+                engine.cancel(route, id)?;
+            }
             self.dispatch_reason = "cancellation-dispatched";
             return Ok(());
         }
@@ -640,7 +871,7 @@ impl Feed {
             return Ok(());
         }
         let source_state = sources(&engine.account)?;
-        let expected = (0..self.books.len().saturating_add(1))
+        let expected = (0..source_state.books.len().saturating_add(1))
             .map(|i| source_state.link(i).cloned())
             .collect::<Result<Vec<_>>>()?;
         let gate = || {
@@ -685,13 +916,43 @@ impl Feed {
         Ok(())
     }
     pub(super) fn view(&self, account: &Account) -> Result<serde_json::Value> {
-        Ok(
-            serde_json::json!({"enabled":true,"strategy_driven":true,"current_links":self.observed()?,
-            "recorded_sources":sources(account)?.view()?,"startup_queries_remaining":self.recovery.len(),
+        let sources = sources(account)?;
+        let shadow = account
+            .automation
+            .as_ref()
+            .filter(|state| {
+                state.paused
+                    && state
+                        .cycle
+                        .as_ref()
+                        .is_some_and(|cycle| cycle.policy.version == 3)
+            })
+            .map(|state| {
+                Ok::<_, Error>(serde_json::json!({
+                    "at_ms": state.now,
+                    "valuations": account.market_valuations(false)?,
+                }))
+            })
+            .transpose()?;
+        let market_validation_failures: Vec<_> = sources
+            .books
+            .iter()
+            .filter_map(|book| {
+                book.last_validation_failure.as_ref().map(|failure| {
+                    serde_json::json!({"market":book.binding.market,"leg":book.binding.leg,"failure":failure})
+                })
+            })
+            .collect();
+        let mut view = serde_json::json!({"enabled":true,"strategy_driven":true,"current_links":self.observed()?,
+            "recorded_sources":sources.view()?,"market_validation_failures":market_validation_failures,
+            "startup_queries_remaining":self.recovery.len(),
             "dispatch_reason":self.dispatch_reason,"local_clock":self.clock.view(),"last_pair_timing":self.last_pair_timing,
             "last_book_batch":self.last_book_batch,
             "cycle":account.automation.as_ref().and_then(|s| s.cycle.as_ref()),
-            "production_qualified":false}),
-        )
+            "production_qualified":false});
+        if let Some(shadow) = shadow {
+            view["shadow_valuation"] = shadow;
+        }
+        Ok(view)
     }
 }

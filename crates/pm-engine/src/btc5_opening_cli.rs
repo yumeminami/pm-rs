@@ -1,8 +1,9 @@
 //! Offline BTC5 opening and share hedge comparison. All inputs come from the batch.
 use crate::{require, strategy_cli, strategy_decision_cli, Error, Result};
 use pm_oms::strategy::{
-    btc5_opening_prices, btc5_share_hedge, size_btc5_opening, Book, HedgeAsk, HedgeDepth,
-    HedgeParams, OpeningLimits, OpeningMarket, OpeningPrices, OpeningReservation,
+    btc5_opening_prices, btc5_opening_prices_with_cost_cap, btc5_share_hedge, size_btc5_opening,
+    Book, HedgeAsk, HedgeDepth, HedgeParams, OpeningLimits, OpeningMarket, OpeningPrices,
+    OpeningReservation,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -36,6 +37,7 @@ struct Case {
     up: Option<Bbo>,
     down: Option<Bbo>,
     fair_up_ppt: Option<i64>,
+    pair_cost_cap_pips: Option<u32>,
     sizing: Option<Sizing>,
     hedge: Option<Hedge>,
 }
@@ -190,13 +192,19 @@ pub(super) fn run(path: &Path, args: &[&str]) -> Result<String> {
         let selected = case
             .fair_up_ppt
             .map(|fair| {
-                btc5_opening_prices(
-                    case.up.map(Book::from).unwrap_or_default(),
-                    case.down.map(Book::from).unwrap_or_default(),
-                    case.tick_pips,
-                    case.now_ms,
-                    fair,
-                )
+                let up = case.up.map(Book::from).unwrap_or_default();
+                let down = case.down.map(Book::from).unwrap_or_default();
+                match case.pair_cost_cap_pips {
+                    None => btc5_opening_prices(up, down, case.tick_pips, case.now_ms, fair),
+                    Some(cap) => btc5_opening_prices_with_cost_cap(
+                        up,
+                        down,
+                        case.tick_pips,
+                        case.now_ms,
+                        fair,
+                        cap,
+                    ),
+                }
             })
             .transpose()
             .map_err(|_| Error::Invalid("BTC5 opening tick or fair value"))?

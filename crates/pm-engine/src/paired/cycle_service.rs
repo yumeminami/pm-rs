@@ -13,7 +13,7 @@ pub(super) struct Service {
 impl Service {
     pub fn new(policy: &Policy, proxy: Option<&str>) -> Result<Self> {
         Ok(Self {
-            worker: crate::strategy_runtime::lifecycle_worker::Worker::new(policy, proxy)?,
+            worker: crate::strategy_runtime::lifecycle_worker::Worker::new(policy, proxy, None)?,
             last: Instant::now(),
             discovery: 0,
             resolution: ResolutionCursor::default(),

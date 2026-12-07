@@ -354,6 +354,7 @@ fn publish(
         "version":1,"venue":settings.venue,"status":status,"detail":detail,"strategy":"dual_mm",
         "estimate":"venue_book_mid","as_of_ms":feeds::now_ms()?,
         "market_data":if settings.okx_websocket {"okx_books5_trades_all"} else {"rest"},
+        "execution_profile": if settings.timing.stress.is_some() { "severe" } else { "standard" },
         "cash_micros":owner.state.account.free_cash()?,"initial_cash_micros":settings.cash_micros,
         "settled_pnl_micros":owner.state.windows.values().filter_map(|row|row.settlement_micros)
             .try_fold(0i64, |total, pnl| super::money(total.checked_add(pnl)))?,

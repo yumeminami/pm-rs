@@ -10,8 +10,8 @@ use crate::{
     Error, Result,
 };
 use pm_oms::strategy::{
-    self as s, HedgeAsk, HedgeDepth, HedgeParams, HedgeQuote, OpeningLimits, OpeningMarket,
-    OpeningReservation,
+    self as s, HedgeAsk, HedgeAssessment, HedgeDepth, HedgeParams, HedgeQuote, OpeningLimits,
+    OpeningMarket, OpeningReservation,
 };
 use pm_types::OrderType;
 
@@ -19,6 +19,11 @@ fn picos(micros: i64) -> Result<i64> {
     micros
         .checked_mul(1_000_000)
         .ok_or(Error::Invalid("BTC5 cash conversion"))
+}
+
+enum HedgeState {
+    Ready(Leg, HedgeQuote),
+    Held(&'static str),
 }
 
 impl Account {
@@ -108,24 +113,43 @@ impl Account {
         now: u64,
         except: Option<u64>,
     ) -> Result<Option<(Leg, HedgeQuote)>> {
+        Ok(match self.assess_btc5_hedge(market, now, except)? {
+            HedgeState::Ready(leg, quote) => Some((leg, quote)),
+            HedgeState::Held(_) => None,
+        })
+    }
+
+    fn assess_btc5_hedge(
+        &self,
+        market: &Market,
+        now: u64,
+        except: Option<u64>,
+    ) -> Result<HedgeState> {
         let state = self.automation_state()?;
         let trial = self
             .btc5_trial()
             .ok_or(Error::Invalid("BTC5 trial policy"))?;
-        if state.paused
-            || self.alarm
-            || self.financial_pending()
-            || !state.fresh(market.id)
-            || !market.quoting(now)
-            || !self.working_in(market.id, except)?.is_empty()
-        {
-            return Ok(None);
+        let held = if state.paused {
+            Some("paused")
+        } else if self.alarm || self.financial_pending() {
+            Some("awaiting_reconciliation")
+        } else if let Some(reason) = state.market_data_hold(market.id) {
+            Some(reason)
+        } else if !market.quoting(now) {
+            Some("outside_quote_window")
+        } else if !self.working_in(market.id, except)?.is_empty() {
+            Some("working_orders")
+        } else {
+            None
+        };
+        if let Some(reason) = held {
+            return Ok(HedgeState::Held(reason));
         }
         let position = self.confirmed_btc5(market)?;
         if position.up_micros == position.down_micros
             || profit_floor(position)? >= picos(trial.take_profit_micros)?
         {
-            return Ok(None);
+            return Ok(HedgeState::Held("position_locked"));
         }
         let leg = if position.up_micros < position.down_micros {
             Leg::Up
@@ -134,7 +158,7 @@ impl Account {
         };
         let book = state.book(market.id, leg)?;
         let Some(event_at_ms) = book.at else {
-            return Ok(None);
+            return Ok(HedgeState::Held("missing_depth"));
         };
         let asks = book
             .asks
@@ -144,7 +168,7 @@ impl Account {
                 shares_micros,
             })
             .collect::<Vec<_>>();
-        let quote = s::btc5_share_hedge(
+        let assessment = s::assess_btc5_share_hedge(
             position,
             HedgeDepth {
                 outcome: leg.outcome(),
@@ -163,7 +187,51 @@ impl Account {
             },
         )
         .map_err(|_| Error::Invalid("BTC5 hedge pricing"))?;
-        Ok(quote.map(|value| (leg, value)))
+        Ok(match assessment {
+            HedgeAssessment::Quote(quote) => {
+                if let Some(multiple) = trial
+                    .hedge_stability_depth_multiple
+                    .filter(|_| !quote.defensive)
+                {
+                    let depth = quote
+                        .shares_micros
+                        .checked_mul(i64::from(multiple))
+                        .ok_or(Error::Invalid("BTC5 hedge stability depth"))?;
+                    if !book.hedge_asks.as_ref().is_some_and(|history| {
+                        history.funded_for_hedge(now, quote.limit_pips, depth)
+                    }) {
+                        return Ok(HedgeState::Held("hedge_depth_unstable"));
+                    }
+                }
+                HedgeState::Ready(leg, quote)
+            }
+            HedgeAssessment::Blocked(reason) => HedgeState::Held(reason.label()),
+        })
+    }
+
+    pub(crate) fn btc5_hedge_observation(&self, window: u64) -> Result<Option<&'static str>> {
+        let state = self.automation_state()?;
+        let Some(market) = state.config.markets.iter().find(|m| m.start_s == window) else {
+            return Ok(None);
+        };
+        let position = self.confirmed_btc5(market)?;
+        if position.up_micros == position.down_micros {
+            return Ok(None);
+        }
+        Ok(Some(
+            match self.assess_btc5_hedge(market, state.now, None)? {
+                HedgeState::Held(reason) => reason,
+                HedgeState::Ready(leg, quote) => {
+                    if !self.cycle_window(market.id, leg, OrderType::Gtc) {
+                        "cycle_not_ready"
+                    } else if quote.cost_cap_micros > self.strategy_budget(market.id, leg)? {
+                        "insufficient_budget"
+                    } else {
+                        "policy_eligible"
+                    }
+                }
+            },
+        ))
     }
 
     pub(super) fn hedge_matches(&self, spec: &Spec, now: u64, except: Option<u64>) -> Result<bool> {

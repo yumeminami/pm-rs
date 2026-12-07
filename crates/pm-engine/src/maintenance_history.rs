@@ -47,9 +47,21 @@ impl Maintenance {
         let due = self
             .asset_scans
             .iter()
-            .map(|(id, s)| (*id, s.due))
+            .map(|(id, s)| {
+                let new_order = engine
+                    .account
+                    .history
+                    .as_ref()
+                    .and_then(|history| history.scopes.get(id))
+                    .is_some_and(|scope| {
+                        scope.error.is_none()
+                            && scope.cursor.is_none()
+                            && scope.completed != Some(scope.generation)
+                    });
+                (*id, if new_order { now } else { s.due })
+            })
             .collect();
-        let Some(token) = next_due(&due, self.last_asset, now) else {
+        let Some(token) = next_due(&due, self.last_asset, now, None) else {
             return Ok(None);
         };
         self.last_asset = Some(token);

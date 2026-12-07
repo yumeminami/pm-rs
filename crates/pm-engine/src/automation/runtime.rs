@@ -96,7 +96,7 @@ impl Account {
         }
         self.check_cycle_order(input, now)
     }
-    pub fn automation_action(&self) -> Result<Option<(u64, bool)>> {
+    pub(crate) fn automation_cancellation(&self) -> Result<Option<u64>> {
         let state = self.automation_state()?;
         for (id, plan) in &state.orders {
             let order = self
@@ -110,9 +110,16 @@ impl Account {
                 && order.cancel_request.is_none()
                 && pm_oms::apply(Some(order.state()), pm_oms::OrderEvent::CancelCommitted).is_ok()
             {
-                return Ok(Some((*id, true)));
+                return Ok(Some(*id));
             }
         }
+        Ok(None)
+    }
+    pub fn automation_action(&self) -> Result<Option<(u64, bool)>> {
+        if let Some(id) = self.automation_cancellation()? {
+            return Ok(Some((id, true)));
+        }
+        let state = self.automation_state()?;
         for (id, order) in self.execution.orders() {
             if self.automation_sendable(&order.input, state.now).is_ok() {
                 return Ok(Some((*id, false)));
@@ -454,21 +461,14 @@ impl Account {
         state.next_id = next_id;
         Ok(())
     }
-}
-impl Runtime for Account {
-    fn valuations(&mut self) -> Result<Vec<Valuation>> {
+    pub(crate) fn market_valuations(&self, paused: bool) -> Result<Vec<Valuation>> {
         let state = self.automation_state()?;
         state
             .config
             .markets
             .iter()
             .map(|m| {
-                let held = if state.paused
-                    || self
-                        .runtime
-                        .as_ref()
-                        .is_some_and(|r| r.paused || r.cancel_all)
-                {
+                let held = if paused {
                     Some("paused")
                 } else if !m.quoting(state.now) {
                     Some("outside_quote_window")
@@ -492,6 +492,16 @@ impl Runtime for Account {
                 )
             })
             .collect()
+    }
+}
+impl Runtime for Account {
+    fn valuations(&mut self) -> Result<Vec<Valuation>> {
+        let paused = self.automation_state()?.paused
+            || self
+                .runtime
+                .as_ref()
+                .is_some_and(|r| r.paused || r.cancel_all);
+        self.market_valuations(paused)
     }
     fn lane(&self, market: u64, leg: Leg) -> Result<Option<Lane>> {
         let state = self.automation_state()?;

@@ -17,6 +17,24 @@ pub(super) struct PairTiming {
     before_post_ms: u64,
     post_ms: u64,
     record_replies_ms: u64,
+    stages: PairStages,
+}
+
+#[derive(Clone, Copy, Default, serde::Serialize)]
+pub(in crate::engine) struct PairStages {
+    pub plan_age_at_sign_ms: Option<u64>,
+    pub prechecks_us: Option<u64>,
+    pub signing_us: Option<u64>,
+    pub post_sign_checks_us: Option<u64>,
+    pub journal_and_permits_us: Option<u64>,
+    pub post_us: Option<u64>,
+    pub http_us: Option<u64>,
+    pub replies_us: Option<u64>,
+    pub statuses: Option<[u16; 2]>,
+}
+
+fn micros(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 impl Engine {
@@ -56,10 +74,34 @@ impl Engine {
     pub(super) fn place_btc5_pair(
         &mut self,
         transport: Transport<'_>,
-        [up, down]: [Input; 2],
+        pair: [Input; 2],
         live_gate: &dyn Fn() -> Result<()>,
     ) -> Result<PairTiming> {
         let started = Instant::now();
+        #[cfg(unix)]
+        let ids = [pair[0].id, pair[1].id];
+        let mut stages = PairStages::default();
+        let result = self.place_btc5_pair_inner(transport, pair, live_gate, started, &mut stages);
+        #[cfg(unix)]
+        if let Some(log) = self.btc5_pilot.as_ref().and_then(|p| p.event_log.as_ref()) {
+            log.pair(
+                ids,
+                stages,
+                micros(started.elapsed()),
+                result.as_ref().err(),
+            );
+        }
+        result
+    }
+
+    fn place_btc5_pair_inner(
+        &mut self,
+        transport: Transport<'_>,
+        [up, down]: [Input; 2],
+        live_gate: &dyn Fn() -> Result<()>,
+        started: Instant,
+        stages: &mut PairStages,
+    ) -> Result<PairTiming> {
         live_gate()?;
         let Transport::Authenticated(client) = transport else {
             return Err(Error::Invalid("BTC5 batch needs authenticated CLOB"));
@@ -93,11 +135,16 @@ impl Engine {
         self.check_market_order(&up)?;
         self.check_market_order(&down)?;
         let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
+        stages.plan_age_at_sign_ms = now.checked_sub(up.timestamp_ms.min(down.timestamp_ms));
+        let signing = Instant::now();
+        stages.prechecks_us = Some(micros(signing.duration_since(started)));
         let [up_wire, down_wire] = crate::identity::prepare_pair(
             [up.clone(), down.clone()],
             self.account.identity,
             transport.owner().into(),
         )?;
+        let post_sign = Instant::now();
+        stages.signing_us = Some(micros(post_sign.duration_since(signing)));
         let up = self.prepare_btc5_leg(up, up_wire, now)?;
         let down = self.prepare_btc5_leg(down, down_wire, now)?;
         require(
@@ -114,6 +161,8 @@ impl Engine {
         }
         self.automatic_placement_route(transport)?;
         live_gate()?;
+        let journaling = Instant::now();
+        stages.post_sign_checks_us = Some(micros(journaling.duration_since(post_sign)));
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         let mut queued = Vec::new();
         for leg in [up, down] {
@@ -162,7 +211,8 @@ impl Engine {
             .as_ref()
             .ok_or(Error::Invalid("market runtime clock unavailable"))?;
         let posting = Instant::now();
-        let replies = client.post_pair(
+        stages.journal_and_permits_us = Some(micros(posting.duration_since(journaling)));
+        let (replies, http_elapsed) = client.post_pair_measured(
             [
                 BatchLeg {
                     permit: up_permit,
@@ -183,15 +233,20 @@ impl Engine {
             &self.stop,
         )?;
         let recording = Instant::now();
+        stages.post_us = Some(micros(recording.duration_since(posting)));
+        stages.http_us = Some(micros(http_elapsed));
+        stages.statuses = Some([replies[0].status, replies[1].status]);
         for (id, reply) in [up.id, down.id].into_iter().zip(replies) {
             self.record_reply(transport::reply(id, reply))?;
         }
         self.check_runtime_clock()?;
         self.stop.check()?;
+        stages.replies_us = Some(micros(recording.elapsed()));
         Ok(PairTiming {
             before_post_ms: millis(posting.duration_since(started))?,
             post_ms: millis(recording.duration_since(posting))?,
             record_replies_ms: millis(recording.elapsed())?,
+            stages: *stages,
         })
     }
 }

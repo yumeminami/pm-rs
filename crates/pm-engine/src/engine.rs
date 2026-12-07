@@ -1159,6 +1159,12 @@ impl Engine {
         self.with_order(id, |engine| engine.cancel_resident(transport, id))
     }
     fn cancel_resident(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
+        if self.send_cancel_resident(transport, id)? {
+            self.lookup(transport, id)?;
+        }
+        Ok(())
+    }
+    fn send_cancel_resident(&mut self, transport: Transport<'_>, id: u64) -> Result<bool> {
         transport.validate(&self.account.opening)?;
         let order = self
             .account
@@ -1171,7 +1177,7 @@ impl Engine {
             "unsigned order requires local strategy cancellation",
         )?;
         if order.terminal() {
-            return Ok(());
+            return Ok(false);
         }
         pm_oms::apply(Some(order.state()), pm_oms::OrderEvent::CancelCommitted)?;
         let body = serde_json::to_vec(
@@ -1215,7 +1221,7 @@ impl Engine {
             ),
         };
         self.record_reply(reply)?;
-        self.lookup(transport, id)
+        Ok(true)
     }
     fn control(&mut self, control: Control) -> Result<()> {
         self.with_order(control.id, |engine| engine.control_resident(control))
@@ -1474,15 +1480,15 @@ pub fn run(args: Vec<String>) -> Result<String> {
     }
     match (command, rest.as_slice()) {
         ("serve", [config]) => {
-            return service::serve(engine, Path::new(config), service::Mode::Standard)
+            return service::serve(engine, Path::new(config), service::Mode::Standard);
         }
         #[cfg(all(unix, feature = "auto-strategy"))]
         ("serve-btc5-pilot", [config]) => {
-            return service::serve(engine, Path::new(config), service::Mode::Pilot)
+            return service::serve(engine, Path::new(config), service::Mode::Pilot);
         }
         #[cfg(all(unix, feature = "auto-strategy"))]
         ("check-btc5-pilot", [config]) => {
-            return service::serve(engine, Path::new(config), service::Mode::PilotCheck)
+            return service::serve(engine, Path::new(config), service::Mode::PilotCheck);
         }
         ("info", []) => {}
         ("journal-info" | "journal-rotate", []) => {

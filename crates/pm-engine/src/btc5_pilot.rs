@@ -2,7 +2,9 @@
 //! remain fixture-only. The service owns heartbeats while draining its orders.
 use super::*;
 use crate::runtime_control::Action;
-use btc5_pilot_start::{BUDGET_MICROS, PARAMETER_REF, TAKE_PROFIT_MICROS, WINDOW_LOSS_MICROS};
+use btc5_pilot_start::{
+    pilot_end, BUDGET_MICROS, PARAMETER_REF, TAKE_PROFIT_MICROS, WINDOW_COUNT, WINDOW_LOSS_MICROS,
+};
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -13,7 +15,6 @@ use std::{
 };
 
 const HELD: &str = "BTC5 pilot placement held";
-const LENGTH_S: u64 = 3600;
 
 pub(super) struct Pilot {
     start: u64,
@@ -26,6 +27,8 @@ pub(super) struct Pilot {
     next_drain_query: Instant,
     pub(super) event_log: Option<btc5_event_log::Log>,
     last_window: Option<u64>,
+    last_hedge_second: Option<u64>,
+    last_hedge_reason: Option<&'static str>,
 }
 
 impl Pilot {
@@ -56,7 +59,7 @@ impl Pilot {
         )?;
         Ok(Self {
             start,
-            end: start.checked_add(LENGTH_S).ok_or(Error::Invalid(HELD))?,
+            end: pilot_end(start)?,
             heartbeat: None,
             resumed: false,
             draining: false,
@@ -65,6 +68,8 @@ impl Pilot {
             next_drain_query: Instant::now(),
             event_log: None,
             last_window: None,
+            last_hedge_second: None,
+            last_hedge_reason: None,
         })
     }
 
@@ -174,7 +179,7 @@ impl Pilot {
             }
             self.resumed = true;
             eprintln!(
-                "BTC5 ARMED | 12 windows | start unix={} | end unix={}",
+                "BTC5 ARMED | {WINDOW_COUNT} windows | start unix={} | end unix={}",
                 self.start, self.end
             );
         }
@@ -186,11 +191,25 @@ impl Pilot {
             let window = now.saturating_sub(now % 300);
             if self.last_window != Some(window) {
                 self.last_window = Some(window);
+                self.last_hedge_reason = None;
                 if let Some(log) = &self.event_log {
                     log.window(
                         window,
                         (window.saturating_sub(self.start) / 300).saturating_add(1),
                     );
+                }
+            }
+            if let Some(log) = &self.event_log {
+                if self.last_hedge_second != Some(now) {
+                    self.last_hedge_second = Some(now);
+                    let reason = match engine.account.btc5_hedge_observation(window) {
+                        Ok(reason) => reason,
+                        Err(_) => Some("diagnostic_unavailable"),
+                    };
+                    if self.last_hedge_reason != reason {
+                        self.last_hedge_reason = reason;
+                        log.hedge(window, reason.unwrap_or("no_confirmed_imbalance"));
+                    }
                 }
             }
         }

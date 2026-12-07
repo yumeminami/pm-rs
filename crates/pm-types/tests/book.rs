@@ -52,6 +52,12 @@ fn invalid_batches_and_snapshots_leave_the_previous_book_unchanged() {
     let before = b.clone();
     for updates in [
         vec![update(Side::Buy, 4100, 7), update(Side::Sell, 4500, -1)],
+        vec![
+            update(Side::Buy, 4200, 0),
+            update(Side::Buy, 4200, 7),
+            update(Side::Sell, 4600, 3),
+            update(Side::Sell, 4100, 4),
+        ],
         vec![update(Side::Buy, 4700, 1)],
         vec![update(Side::Buy, 0, 1)],
         vec![update(Side::Buy, 10000, 1)],

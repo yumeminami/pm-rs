@@ -341,6 +341,7 @@ fn market_history_rejects_forged_capsule_and_old_identity_before_any_journal_cha
                         },
                         received_ms: 1_203_001,
                         age_ms: 0,
+                        resolution_evidence: None,
                     })
                 }
             )
@@ -530,6 +531,7 @@ fn discover(e: &mut Engine, id: u64, at: u64) {
                 },
                 received_ms: at * 1000,
                 age_ms: 0,
+                resolution_evidence: None,
             }),
         },
     )
@@ -564,6 +566,7 @@ fn resolve(e: &mut Engine, id: u64, at: u64) {
                 },
                 received_ms: at * 1000,
                 age_ms: 0,
+                resolution_evidence: None,
             }),
         },
     )

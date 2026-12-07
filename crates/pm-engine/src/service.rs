@@ -375,7 +375,7 @@ impl Engine {
                 }
             }
             Command::PairedParameters | Command::PairedConfigure { .. } => {
-                return error("paired-only-command")
+                return error("paired-only-command");
             }
             Command::PaperResolve { .. } => return error("paper-only-command"),
             Command::Info => {}
@@ -629,9 +629,13 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
     )?;
     engine.service_active = true;
     #[cfg(feature = "auto-strategy")]
+    let resolution_providers = config.maintenance.as_ref().map(|c| c.providers.clone());
+    #[cfg(feature = "auto-strategy")]
     let mut strategy_feed = config
         .strategy_sources
-        .map(|config| automation_service::Feed::new(&mut engine, config, base, uid))
+        .map(|config| {
+            automation_service::Feed::new(&mut engine, config, base, uid, resolution_providers)
+        })
         .transpose()?;
     #[cfg(feature = "market-stream")]
     let mut book_feed = config
@@ -773,7 +777,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                return Err(Error::Invalid("control listener stopped"))
+                return Err(Error::Invalid("control listener stopped"));
             }
         }
         if Instant::now() >= due {
@@ -785,7 +789,15 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             };
             #[cfg(not(feature = "auto-strategy"))]
             let recovering = false;
-            if !recovering {
+            #[cfg(feature = "auto-strategy")]
+            let queued_cancel = strategy_feed
+                .as_ref()
+                .map(|feed| feed.cancellation_queued(&engine.account))
+                .transpose()?
+                .unwrap_or(false);
+            #[cfg(not(feature = "auto-strategy"))]
+            let queued_cancel = false;
+            if !recovering && !queued_cancel {
                 engine.poll_one(route, &mut last, uid, &mut deferred)?;
             }
             due = Instant::now()

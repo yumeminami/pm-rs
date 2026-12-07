@@ -33,6 +33,38 @@ fn change(body: &mut String, edit: impl FnOnce(&mut Value)) {
     *body = value.to_string();
 }
 #[test]
+fn binary_resolution_requires_the_canonical_event_and_agreement() {
+    let (mut proof, _) = fixture(Side::Buy);
+    let condition = [9; 32];
+    let providers = proof.readings.clone().map(|reading| reading.provider);
+    let data = |up: u64, down: u64| format!("0x{:064x}{:064x}{up:064x}{down:064x}", 32, 2);
+    for reading in &mut proof.readings {
+        change(&mut reading.canonical, |v| {
+            v["result"]["timestamp"] = json!("0x64")
+        });
+        change(&mut reading.receipt, |v| {
+            let logs = v["result"]["logs"].as_array_mut().unwrap();
+            logs.truncate(1);
+            logs[0]["address"] = json!("0x1000008dd9001b968442c1000017eae6e0da00ba");
+            logs[0]["topics"] = json!([
+                "0xe560c1a2847d4cf2e66de11fe592605556989449f38cc3ab96e2e287daa68caa",
+                format!("0x{}", hex::encode(condition)),
+            ]);
+            logs[0]["data"] = json!(data(0, 1_000_000));
+        });
+    }
+    let verify = |proof: &ReceiptEvidence| {
+        pm_venue::verify_binary_resolution(proof, providers, condition, 100)
+    };
+    let (index, timestamp, payouts) = verify(&proof).unwrap();
+    assert_eq!((index, timestamp, payouts), (2, 100, [0, 1_000_000]));
+    assert!(pm_venue::verify_binary_resolution(&proof, providers, condition, 101).is_err());
+    change(&mut proof.readings[1].receipt, |v| {
+        v["result"]["logs"][0]["data"] = json!(data(1_000_000, 0))
+    });
+    assert!(verify(&proof).is_err());
+}
+#[test]
 fn python_buy_and_sell_vectors_use_actual_amounts_and_one_fee_per_allocation() {
     for side in [Side::Buy, Side::Sell] {
         let (mut proof, expected) = fixture(side);

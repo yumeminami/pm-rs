@@ -459,6 +459,7 @@ impl State {
         instrument: InstrumentId,
         price_pips: u32,
         key: pm_ledger::ExecutionKey,
+        record_rebates: bool,
     ) -> Result<Option<i64>> {
         let row = self
             .account
@@ -528,6 +529,7 @@ impl State {
         self.realized_micros = money(self.realized_micros.checked_add(realized))?;
         self.rebates
             .as_mut()
+            .filter(|_| record_rebates)
             .map(|rebates| {
                 let quantity = money(shares.checked_abs())?;
                 rebates.fill(
@@ -619,7 +621,7 @@ impl State {
                 .and_then(Value::as_u64)
                 .and_then(|price| u32::try_from(price).ok())
                 .ok_or(Error::Invalid("paper fill price"))?;
-            if let Some(earned) = self.fill(id, instrument, pips, key)? {
+            if let Some(earned) = self.fill(id, instrument, pips, key, true)? {
                 result
                     .as_object_mut()
                     .ok_or(Error::Invalid("paper fill projection"))?

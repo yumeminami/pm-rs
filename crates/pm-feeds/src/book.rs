@@ -3,6 +3,7 @@
 use crate::{require, Error, Result};
 use pm_types::{DepthBook, InstrumentId};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 pub const FRAME_LIMIT: usize = 128 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -110,6 +111,7 @@ pub struct BookSummary {
 pub struct BookTracker {
     pub(crate) trade_fees: Vec<Option<u32>>,
     pub binding: BookBinding,
+    instrument_wire: ([u8; 32], Arc<str>),
     pub(crate) book: DepthBook,
     pub(crate) source_hash: Option<String>,
     pub(crate) tick_pips: Option<u32>,
@@ -124,8 +126,16 @@ pub struct BookTracker {
 impl BookTracker {
     pub fn new(binding: BookBinding) -> Result<Self> {
         binding.validate()?;
+        let instrument =
+            InstrumentId::new(binding.instrument).map_err(|_| Error::Field("book instrument"))?;
+        let mut text = [0; 78];
+        let wire: Arc<str> = instrument
+            .write_decimal(&mut text)
+            .map_err(|_| Error::Field("book instrument"))?
+            .into();
         Ok(Self {
             trade_fees: Vec::new(),
+            instrument_wire: (binding.instrument, wire),
             binding,
             book: DepthBook::default(),
             source_hash: None,
@@ -143,11 +153,37 @@ impl BookTracker {
     pub fn trade_fees(&self) -> &[Option<u32>] {
         &self.trade_fees
     }
+    pub(crate) fn matches_instrument(&self, asset: &str) -> Result<bool> {
+        let (cached, wire) = &self.instrument_wire;
+        if *cached != self.binding.instrument {
+            return InstrumentId::from_decimal_str(asset)
+                .map(|id| id.bytes() == self.binding.instrument)
+                .map_err(|_| Error::Field("stream asset"));
+        }
+        if asset == wire.as_ref() {
+            return Ok(true);
+        }
+        // The parser has already ruled out leading zeroes and excess length.
+        // Unknown tokens still need the same decimal U256 validation.
+        const MAX_INSTRUMENT: &str =
+            "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+        require(
+            !asset.is_empty()
+                && asset.bytes().all(|byte| byte.is_ascii_digit())
+                && (asset.len() < MAX_INSTRUMENT.len() || asset <= MAX_INSTRUMENT),
+            "stream asset",
+        )?;
+        Ok(false)
+    }
     pub fn ready(&self) -> bool {
         self.connected && self.fault.is_none() && self.book.timestamp_ms().is_some()
     }
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+    /// Most recent validated tick size for this connection generation.
+    pub fn tick_pips(&self) -> Option<u32> {
+        self.tick_pips
     }
     /// Read-only validated depth for a strategy projection; mutations stay in apply.
     pub fn depth(&self) -> &DepthBook {
@@ -258,13 +294,13 @@ impl BookTracker {
                 )?;
                 self.sequence = *sequence;
                 self.received_ns = *received_ns;
-                let mut next = self.clone();
-                match crate::book_parse::apply(&mut next, text) {
+                // A failed frame fences all price and trade state, including
+                // any changes made by earlier messages in that frame.
+                match crate::book_parse::apply(self, text) {
                     Ok(parsed) => {
-                        if next.book.timestamp_ms().is_some() {
-                            next.fault = None;
+                        if self.book.timestamp_ms().is_some() {
+                            self.fault = None;
                         }
-                        *self = next;
                         facts = parsed;
                     }
                     Err(Error::Field(reason) | Error::Transport(reason)) => {

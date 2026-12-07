@@ -1,5 +1,5 @@
 //! Read the existing Manager socket so Python and Rust can use the same books.
-use crate::{require, Error, Result};
+use crate::{ask_history::stable_asks, require, Error, ObservedAsk, Result};
 use pm_types::{BookLevel, DepthBook, InstrumentId, Micros, Price, Qty, BOOK_SIDE_LIMIT};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Number, Value};
@@ -47,7 +47,7 @@ pub struct ManagerMarket {
     pub supports_twap60: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ManagerBook {
     pub bid_pips: Option<u32>,
@@ -56,6 +56,13 @@ pub struct ManagerBook {
     pub ask_size_micros: Option<i64>,
     pub bbo_at_ms: u64,
     pub depth_at_ms: Option<u64>,
+}
+
+#[derive(Clone)]
+pub struct ManagerBookUpdate {
+    pub revision: u64,
+    pub up: Option<ManagerBook>,
+    pub down: Option<ManagerBook>,
 }
 
 pub struct ManagerDepth {
@@ -114,6 +121,31 @@ struct RawBook {
     depth_ts: Option<Number>,
 }
 
+impl TryFrom<RawBook> for ManagerBook {
+    type Error = Error;
+
+    fn try_from(raw: RawBook) -> Result<Self> {
+        let size = |value: &Number| {
+            Micros::from_decimal_str(&value.to_string())
+                .map(Micros::micros)
+                .map_err(|_| Error::Field("Manager book quantity"))
+        };
+        Ok(Self {
+            bid_pips: raw.bid.as_ref().map(price).transpose()?,
+            ask_pips: raw.ask.as_ref().map(price).transpose()?,
+            bid_size_micros: raw.bid_size.as_ref().map(size).transpose()?,
+            ask_size_micros: raw.ask_size.as_ref().map(size).transpose()?,
+            bbo_at_ms: decimal(&raw.ts, 3)?,
+            depth_at_ms: raw
+                .depth_ts
+                .as_ref()
+                .map(|at| decimal(at, 3))
+                .transpose()?
+                .filter(|at| *at != 0),
+        })
+    }
+}
+
 #[derive(Deserialize)]
 struct RawDepth {
     token: String,
@@ -160,6 +192,12 @@ fn positive_qty(value: &Number) -> Result<i64> {
 
 fn token(value: &str) -> Result<InstrumentId> {
     InstrumentId::from_decimal_str(value).map_err(|_| Error::Field("Manager token"))
+}
+
+pub(crate) fn validate_book_pair(up_token: &str, down_token: &str) -> Result<()> {
+    token(up_token)?;
+    token(down_token)?;
+    require(up_token != down_token, "Manager duplicate book tokens")
 }
 
 pub struct ManagerFeed {
@@ -275,28 +313,94 @@ impl ManagerFeed {
     pub fn book(&mut self, asset: &str) -> Result<Option<ManagerBook>> {
         token(asset)?;
         let reply: Option<RawBook> = self.request(json!({"method":"book","token":asset}))?;
-        let size = |value: &Number| {
-            Micros::from_decimal_str(&value.to_string())
-                .map(Micros::micros)
-                .map_err(|_| Error::Field("Manager book quantity"))
+        reply.map(ManagerBook::try_from).transpose()
+    }
+
+    /// Read both outcomes under the Manager's book lock in one request.
+    pub fn book_pair(
+        &mut self,
+        up_token: &str,
+        down_token: &str,
+    ) -> Result<(Option<ManagerBook>, Option<ManagerBook>)> {
+        validate_book_pair(up_token, down_token)?;
+        let [up, down]: [Option<RawBook>; 2] = self.request(json!({
+            "method":"book_pair", "up_token":up_token, "down_token":down_token
+        }))?;
+        Ok((
+            up.map(ManagerBook::try_from).transpose()?,
+            down.map(ManagerBook::try_from).transpose()?,
+        ))
+    }
+
+    /// Check stability using authoritative history retained by the Manager.
+    pub fn ask_stability(
+        &mut self,
+        up_token: &str,
+        down_token: &str,
+        decision_ns: u64,
+        minimum_micros: i64,
+    ) -> Result<[bool; 2]> {
+        validate_book_pair(up_token, down_token)?;
+        require(
+            decision_ns >= 2_000_000_000 && minimum_micros > 0,
+            "Manager ask history arguments",
+        )?;
+        type Ask = Option<(u64, u32, i64)>;
+        let reply: [[Ask; 3]; 2] = self.request(json!({
+            "method":"book_ask_history", "up_token":up_token, "down_token":down_token,
+            "decision_ns":decision_ns
+        }))?;
+        Ok(reply.map(|side| {
+            stable_asks(
+                side.map(|ask| {
+                    ask.map(|(received_ms, price_pips, size_micros)| ObservedAsk {
+                        received_ms,
+                        price_pips,
+                        size_micros,
+                    })
+                }),
+                decision_ns / 1_000_000,
+                minimum_micros,
+            )
+        }))
+    }
+
+    /// Long-poll for a revision and read both outcomes in the same response.
+    /// `None` indicates that the wait expired without an update.
+    pub fn wait_book_pair(
+        &mut self,
+        up_token: &str,
+        down_token: &str,
+        revision: Option<u64>,
+        wait_ms: u32,
+    ) -> Result<Option<ManagerBookUpdate>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            revision: u64,
+            books: [Option<RawBook>; 2],
+        }
+        validate_book_pair(up_token, down_token)?;
+        require(wait_ms <= 1000, "Manager wait bound")?;
+        let reply: Option<Reply> = self.request(json!({
+            "method":"wait_book_pair", "up_token":up_token, "down_token":down_token,
+            "revision":revision.map(i128::from).unwrap_or(-1), "timeout":f64::from(wait_ms)/1000.0,
+        }))?;
+        let Some(Reply {
+            revision: updated,
+            books: [up, down],
+        }) = reply
+        else {
+            return Ok(None);
         };
-        reply
-            .map(|raw| {
-                Ok(ManagerBook {
-                    bid_pips: raw.bid.as_ref().map(price).transpose()?,
-                    ask_pips: raw.ask.as_ref().map(price).transpose()?,
-                    bid_size_micros: raw.bid_size.as_ref().map(size).transpose()?,
-                    ask_size_micros: raw.ask_size.as_ref().map(size).transpose()?,
-                    bbo_at_ms: decimal(&raw.ts, 3)?,
-                    depth_at_ms: raw
-                        .depth_ts
-                        .as_ref()
-                        .map(|at| decimal(at, 3))
-                        .transpose()?
-                        .filter(|at| *at != 0),
-                })
-            })
-            .transpose()
+        require(
+            revision.is_none_or(|prior| updated > prior),
+            "Manager book revision did not advance",
+        )?;
+        Ok(Some(ManagerBookUpdate {
+            revision: updated,
+            up: up.map(ManagerBook::try_from).transpose()?,
+            down: down.map(ManagerBook::try_from).transpose()?,
+        }))
     }
 
     pub fn depth(&mut self, asset: &str, now_ms: u64) -> Result<Option<ManagerDepth>> {
@@ -381,12 +485,35 @@ mod tests {
                     json!({"bid":0.44,"ask":0.45,"bid_size":0,"ask_size":153.25,
                     "ts":1800000001.0158,"depth_ts":1800000000.9804}),
                 ),
+                (
+                    "book_pair",
+                    json!([{"bid":0.44,"ask":0.45,"bid_size":0,"ask_size":153.25,
+                           "ts":1800000001.0158,"depth_ts":1800000000.9804}, null]),
+                ),
+                (
+                    "book_ask_history",
+                    json!([
+                        [
+                            [3000, 4400, 40_000_000],
+                            [4000, 4500, 40_000_000],
+                            [5000, 4600, 40_000_000]
+                        ],
+                        [[3000, 4400, 40_000_000], null, [5000, 4600, 40_000_000]],
+                    ]),
+                ),
             ];
             for (method, result) in cases {
                 let mut input = String::new();
                 peer.read_line(&mut input).unwrap();
                 let request: Value = serde_json::from_str(&input).unwrap();
                 assert_eq!(request.get("method"), Some(&json!(method)));
+                if matches!(method, "book_pair" | "book_ask_history") {
+                    assert_eq!(request["up_token"], "12345");
+                    assert_eq!(request["down_token"], "67890");
+                }
+                if method == "book_ask_history" {
+                    assert_eq!(request["decision_ns"], 5_000_000_006_u64);
+                }
                 writeln!(peer.get_mut(), "{}", json!({"result": result})).unwrap();
             }
         });
@@ -408,6 +535,26 @@ mod tests {
         assert!(!book.fresh(1_800_000_001_014));
         assert!(book.fresh(1_800_000_003_015));
         assert!(!book.fresh(1_800_000_003_016));
+        assert!(adapter
+            .book_pair(&market.up_token, &market.up_token)
+            .is_err());
+        assert_eq!(
+            adapter
+                .book_pair(&market.up_token, &market.down_token)
+                .unwrap(),
+            (Some(book), None)
+        );
+        assert_eq!(
+            adapter
+                .ask_stability(
+                    &market.up_token,
+                    &market.down_token,
+                    5_000_000_006,
+                    40_000_000
+                )
+                .unwrap(),
+            [true, false]
+        );
         serve.join().unwrap();
     }
 
@@ -426,5 +573,50 @@ mod tests {
         assert!(adapter.wait_for_update(None, 0).is_err());
         assert!(adapter.stream.is_none());
         serve.join().unwrap();
+    }
+
+    #[test]
+    fn book_wait_distinguishes_timeout_update_and_disconnect() {
+        let (client, peer) = UnixStream::pair().unwrap();
+        let serve = std::thread::spawn(move || {
+            let mut peer = BufReader::new(peer);
+            let mut input = String::new();
+            for (revision, result) in [
+                (7, Value::Null),
+                (
+                    7,
+                    json!({"revision": 8, "books": [null, {"ask": 0.53, "ts": 1800000000.42}]}),
+                ),
+                (8, json!({"revision": 0, "books": [null, null]})),
+            ] {
+                input.clear();
+                peer.read_line(&mut input).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&input).unwrap(),
+                    json!({"method":"wait_book_pair","up_token":"123","down_token":"456",
+                           "revision":revision,"timeout":0.05})
+                );
+                writeln!(peer.get_mut(), "{}", json!({"result":result})).unwrap();
+            }
+        });
+        let mut adapter = ManagerFeed {
+            path: PathBuf::new(),
+            stream: Some(BufReader::new(client)),
+        };
+        assert!(adapter
+            .wait_book_pair("123", "456", Some(7), 50)
+            .unwrap()
+            .is_none());
+        let result = adapter
+            .wait_book_pair("123", "456", Some(7), 50)
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.revision, 8);
+        assert!(result.up.is_none());
+        assert_eq!(result.down.unwrap().ask_pips, Some(5300));
+        assert!(adapter.wait_book_pair("123", "456", Some(8), 50).is_err());
+        serve.join().unwrap();
+        assert!(adapter.wait_book_pair("123", "456", Some(8), 50).is_err());
+        assert!(adapter.stream.is_none());
     }
 }

@@ -5,7 +5,7 @@ use alloc::{
     collections::{BTreeMap, VecDeque},
     vec::Vec,
 };
-use pm_types::{DepthBook, Intent, IntentId, OrderType, Price, Side, TypesError};
+use pm_types::{DepthBook, Intent, IntentId, OrderType, Price, Qty, Side, TypesError};
 
 mod calibrated;
 mod depth;
@@ -251,6 +251,41 @@ impl Matcher {
         submission: Submission,
         arrived_ms: u64,
     ) -> Result<Vec<Fill>> {
+        self.submit_with_queue(submission, arrived_ms, 0)
+    }
+
+    /// Add a conservative allowance for unseen volume ahead of a passive order.
+    pub fn submit_maker_with_queue(
+        &mut self,
+        intent: Intent,
+        arrived_ms: u64,
+        extra_queue: Qty,
+    ) -> Result<Vec<Fill>> {
+        self.submit_with_queue(
+            Submission::new(intent, true).map_err(Error::InvalidSubmission)?,
+            arrived_ms,
+            extra_queue.micros(),
+        )
+    }
+
+    /// Remaining opposite depth executable within the given price, after simulated consumption.
+    pub fn executable_depth(&self, side: Side, limit: Price) -> i64 {
+        self.depth
+            .opposite(side)
+            .into_iter()
+            .take_while(|(price, _)| match side {
+                Side::Buy => *price <= limit,
+                Side::Sell => *price >= limit,
+            })
+            .fold(0i64, |total, (_, amount)| total.saturating_add(amount))
+    }
+
+    fn submit_with_queue(
+        &mut self,
+        submission: Submission,
+        arrived_ms: u64,
+        extra_queue: i64,
+    ) -> Result<Vec<Fill>> {
         let intent = submission.intent();
         let post_only = submission.post_only();
         if intent.id().get() <= self.retired_through || self.orders.contains_key(&intent.id()) {
@@ -331,10 +366,11 @@ impl Matcher {
                     }
                     next.lanes.insert(k, lane);
                 }
-                next.lanes
-                    .get_mut(&k)
-                    .ok_or(Error::BookRequired)?
-                    .push_back(Segment::Own(intent.id()));
+                let lane = next.lanes.get_mut(&k).ok_or(Error::BookRequired)?;
+                if extra_queue > 0 {
+                    append_external(lane, extra_queue)?;
+                }
+                lane.push_back(Segment::Own(intent.id()));
             } else {
                 order.state = OrderState::Canceled;
             }

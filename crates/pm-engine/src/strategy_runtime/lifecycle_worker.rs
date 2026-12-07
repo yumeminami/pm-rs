@@ -12,6 +12,7 @@ pub struct Delivery {
     pub reply: LifecycleReply,
     pub received_ms: u64,
     pub received: Instant,
+    pub resolution_evidence: Option<pm_venue::ReceiptEvidence>,
 }
 pub struct Worker {
     requests: Option<SyncSender<LifecycleRequest>>,
@@ -20,7 +21,11 @@ pub struct Worker {
     pub pending: bool,
 }
 impl Worker {
-    pub fn new(policy: &Policy, proxy: Option<&str>) -> Result<Self> {
+    pub fn new(
+        policy: &Policy,
+        proxy: Option<&str>,
+        providers: Option<[String; 2]>,
+    ) -> Result<Self> {
         let client = LifecycleClient::with_proxy(&policy.gamma_origin, &policy.data_origin, proxy)?;
         let (requests, rx) = mpsc::sync_channel(1);
         let (tx, replies) = mpsc::sync_channel(1);
@@ -30,6 +35,21 @@ impl Worker {
                 while let Ok(request) = rx.recv() {
                     let result = (|| {
                         let reply = client.read(request)?;
+                        let resolution_evidence = match (&reply.request, &providers) {
+                            (LifecycleRequest::Resolve { condition }, Some(providers))
+                                if reply.status == 200 && reply.fault.is_none() =>
+                            {
+                                pm_feeds::missing_binary_resolution_log(
+                                    reply.body.as_bytes(),
+                                    *condition,
+                                )
+                                .and_then(|block| {
+                                    pm_venue::fetch_binary_resolution(providers, block, *condition)
+                                        .ok()
+                                })
+                            }
+                            _ => None,
+                        };
                         let received = Instant::now();
                         let received_ms = u64::try_from(
                             SystemTime::now()
@@ -42,6 +62,7 @@ impl Worker {
                             reply,
                             received_ms,
                             received,
+                            resolution_evidence,
                         })
                     })();
                     if tx.send(result).is_err() {

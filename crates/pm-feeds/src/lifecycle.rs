@@ -175,6 +175,49 @@ pub fn parse_market_resolution(body: &[u8], market: &MarketData) -> Result<Optio
         && market.instruments.first() != market.instruments.get(1);
     resolution(body, market.condition, known_binary)
 }
+
+/// The public indexer may identify the block before supplying the event identity.
+/// This locator is never usable as a resolution on its own.
+pub fn missing_binary_resolution_log(body: &[u8], condition: [u8; 32]) -> Option<u64> {
+    let envelope: Envelope = serde_json::from_slice(body).ok()?;
+    let [row] = envelope.data.as_slice() else {
+        return None;
+    };
+    (row.status == "resolved"
+        && row.market_type.as_deref() == Some("BINARY")
+        && row.resolution_source.as_deref() == Some("reported")
+        && hash(&row.condition_id).ok() == Some(condition)
+        && row.transaction_hash.is_empty()
+        && row.log_index.is_empty())
+    .then_some(row.resolved_block?)
+    .filter(|height| *height > 0)
+}
+
+pub fn parse_binary_resolution_with_log(
+    body: &[u8],
+    market: &MarketData,
+    transaction: [u8; 32],
+    log_index: u64,
+) -> Result<Resolution> {
+    require(
+        market.route == crate::Route::PositionManager
+            && missing_binary_resolution_log(body, market.condition).is_some(),
+        "resolution fallback scope",
+    )?;
+    let mut envelope: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| Error::Field("resolution JSON"))?;
+    let row = envelope
+        .pointer_mut("/data/0")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or(Error::Field("resolution row"))?;
+    row.insert(
+        "transaction_hash".into(),
+        serde_json::json!(format!("0x{}", hex::encode(transaction))),
+    );
+    row.insert("log_index".into(), serde_json::json!(log_index.to_string()));
+    parse_market_resolution(envelope.to_string().as_bytes(), market)?
+        .ok_or(Error::Field("resolution fallback did not resolve"))
+}
 fn resolution(
     body: &[u8],
     condition: [u8; 32],

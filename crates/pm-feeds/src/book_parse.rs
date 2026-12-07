@@ -1,12 +1,14 @@
 //! Raw API schemas are validated here; exact numeric values enter the pure book.
 use crate::{require, BookTracker, Error, MarketFact, Result};
-use pm_types::{BookLevel, BookUpdate, InstrumentId, Micros, Price, Qty, Side, BOOK_SIDE_LIMIT};
-use serde::{de::DeserializeOwned, Deserialize};
+use pm_types::{BookLevel, BookUpdate, Micros, Price, Qty, Side, BOOK_SIDE_LIMIT};
+use serde::Deserialize;
 use serde_json::value::RawValue;
+use std::borrow::Cow;
 
 #[derive(Deserialize)]
-struct Header {
-    event_type: String,
+struct Header<'a> {
+    #[serde(borrow)]
+    event_type: Cow<'a, str>,
 }
 #[derive(Deserialize)]
 pub(crate) struct Level {
@@ -24,20 +26,27 @@ struct Snapshot {
     tick_size: Option<Box<RawValue>>,
 }
 #[derive(Deserialize)]
-struct Change {
-    asset_id: String,
-    price: String,
-    size: String,
-    side: String,
+struct Change<'a> {
+    #[serde(borrow)]
+    asset_id: Cow<'a, str>,
+    #[serde(borrow)]
+    price: Cow<'a, str>,
+    #[serde(borrow)]
+    size: Cow<'a, str>,
+    #[serde(borrow)]
+    side: Cow<'a, str>,
     hash: Option<String>,
     best_bid: Option<String>,
     best_ask: Option<String>,
 }
 #[derive(Deserialize)]
-struct Changes {
-    market: String,
-    timestamp: String,
-    price_changes: Vec<Change>,
+struct Changes<'a> {
+    #[serde(borrow)]
+    market: Cow<'a, str>,
+    #[serde(borrow)]
+    timestamp: Cow<'a, str>,
+    #[serde(borrow)]
+    price_changes: Vec<Change<'a>>,
 }
 #[derive(Deserialize)]
 struct Tick {
@@ -57,7 +66,7 @@ struct Trade {
     size: Option<String>,
     fee_rate_bps: Option<Box<RawValue>>,
 }
-fn parse<T: DeserializeOwned>(raw: &RawValue) -> Result<T> {
+fn parse<'a, T: Deserialize<'a>>(raw: &'a RawValue) -> Result<T> {
     serde_json::from_str(raw.get()).map_err(|_| Error::Field("market stream JSON"))
 }
 fn price(value: &str) -> Result<Price> {
@@ -84,21 +93,23 @@ pub(crate) fn timestamp(value: &str) -> Result<u64> {
     )?;
     Ok(n)
 }
+fn market_id(market: &str) -> Result<[u8; 32]> {
+    let encoded = market
+        .strip_prefix("0x")
+        .ok_or(Error::Field("stream market"))?;
+    let mut decoded = [0; 32];
+    hex::decode_to_slice(encoded, &mut decoded).map_err(|_| Error::Field("stream market"))?;
+    Ok(decoded)
+}
 fn selected(state: &BookTracker, market: &str, asset: &str) -> Result<bool> {
-    let id: [u8; 32] = hex::decode(
-        market
-            .strip_prefix("0x")
-            .ok_or(Error::Field("stream market"))?,
-    )
-    .map_err(|_| Error::Field("stream market"))?
-    .try_into()
-    .map_err(|_| Error::Field("stream market"))?;
+    selected_asset(state, market_id(market)?, asset)
+}
+fn selected_asset(state: &BookTracker, id: [u8; 32], asset: &str) -> Result<bool> {
     require(
         asset.len() <= 78 && !asset.starts_with('0'),
         "stream asset encoding",
     )?;
-    let asset = InstrumentId::from_decimal_str(asset).map_err(|_| Error::Field("stream asset"))?;
-    if asset.bytes() != state.binding.instrument {
+    if !state.matches_instrument(asset)? {
         return Ok(false);
     }
     require(id == state.binding.condition, "stream condition mismatch")?;
@@ -167,7 +178,9 @@ fn side(value: &str, version: u8) -> Result<Side> {
 }
 fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>) -> Result<()> {
     let version = state.binding.version;
-    match parse::<Header>(raw)?.event_type.as_str() {
+    let header: Header<'_> =
+        serde_json::from_str(raw.get()).map_err(|_| Error::Field("market stream JSON"))?;
+    match header.event_type.as_ref() {
         "book" => {
             let v: Snapshot = parse(raw)?;
             if selected(state, &v.market, &v.asset_id)? {
@@ -190,16 +203,17 @@ fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>)
             }
         }
         "price_change" => {
-            let v: Changes = parse(raw)?;
+            let v: Changes<'_> = parse(raw)?;
             require(
                 !v.price_changes.is_empty() && v.price_changes.len() <= BOOK_SIDE_LIMIT,
                 "stream changes bound",
             )?;
             let at = timestamp(&v.timestamp)?;
+            let condition = market_id(&v.market)?;
             let mut updates = Vec::new();
             let mut last = None;
-            for c in &v.price_changes {
-                if selected(state, &v.market, &c.asset_id)? {
+            for c in v.price_changes {
+                if selected_asset(state, condition, &c.asset_id)? {
                     let side = side(&c.side, version)?;
                     updates.push(BookUpdate {
                         side,
@@ -221,7 +235,7 @@ fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>)
                     false,
                     state.book.best_ask(),
                 )?;
-                state.source_hash = hash(c.hash.clone())?;
+                state.source_hash = hash(c.hash)?;
                 state.observe_book();
                 facts.push(MarketFact::Changes { at, updates });
             }
@@ -270,18 +284,21 @@ fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>)
     Ok(())
 }
 pub(crate) fn apply(state: &mut BookTracker, text: &str) -> Result<Vec<MarketFact>> {
-    let values: Vec<Box<RawValue>> = if text.trim_start().starts_with('[') {
-        serde_json::from_str(text).map_err(|_| Error::Field("stream batch"))?
-    } else {
-        vec![serde_json::from_str(text).map_err(|_| Error::Field("stream message"))?]
-    };
-    require(
-        !values.is_empty() && values.len() <= 64,
-        "stream batch bound",
-    )?;
     let mut facts = Vec::new();
-    for value in values {
-        message(state, &value, &mut facts)?;
+    if text.trim_start().starts_with('[') {
+        let values: Vec<&RawValue> =
+            serde_json::from_str(text).map_err(|_| Error::Field("stream batch"))?;
+        require(
+            !values.is_empty() && values.len() <= 64,
+            "stream batch bound",
+        )?;
+        for value in values {
+            message(state, value, &mut facts)?;
+        }
+    } else {
+        let value: &RawValue =
+            serde_json::from_str(text).map_err(|_| Error::Field("stream message"))?;
+        message(state, value, &mut facts)?;
     }
     Ok(facts)
 }

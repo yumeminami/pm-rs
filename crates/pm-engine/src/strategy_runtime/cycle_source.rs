@@ -17,6 +17,8 @@ pub struct CycleConfig {
     pub quote_cutoff_s: u64,
     pub settlement_delay_ms: u64,
     #[serde(default)]
+    pub btc5_fixed_cent_grid: bool,
+    #[serde(default)]
     pub btc5_trial_start_s: Option<u64>,
     #[serde(default)]
     pub dual_mm_btc5: Option<super::lifecycle::DualMmBtc5>,
@@ -43,7 +45,7 @@ impl CycleConfig {
             self.lifecycle_proxy.as_deref(),
         )?;
         let p = super::lifecycle::Policy {
-            version: 2,
+            version: if self.btc5_fixed_cent_grid { 3 } else { 2 },
             symbols: symbols
                 .iter()
                 .map(|s| match s {
