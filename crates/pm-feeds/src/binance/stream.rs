@@ -271,28 +271,28 @@ mod tests {
 
     #[test]
     fn websocket_ingests_only_actual_closed_one_second_candles() {
-        let mut frame = json!({"e":"kline","E":3000,"s":"ETHUSDT","k":{
-            "s":"ETHUSDT","i":"1s","t":2000,"T":2999,"c":"3155.20000000","x":false
-        }});
-        assert!(matches!(
-            decode(&frame.to_string(), 3000).unwrap(),
-            Frame::OpenCandle
-        ));
-        frame["k"]["x"] = json!(true);
-        assert!(decode(&frame.to_string(), 2998).is_err());
-        let Frame::Closed(symbol, point) = decode(&frame.to_string(), 3001).unwrap() else {
-            panic!("closed kline")
+        let frame = |interval, final_candle| {
+            json!({"e":"kline","E":3000,"s":"ETHUSDT","k":{
+                "s":"ETHUSDT","i":interval,"t":2000,"T":2999,"c":"3155.20000000","x":final_candle
+            }})
+            .to_string()
         };
-        assert_eq!(symbol, BinanceSymbol::EthUsdt);
-        assert_eq!(
-            point,
-            BinancePoint {
-                at_ms: 2999,
-                price_micros: 3_155_200_000
-            }
-        );
-        frame["k"]["i"] = json!("1m");
-        assert!(decode(&frame.to_string(), 3001).is_err());
+        assert!(matches!(
+            decode(&frame("1s", false), 3000),
+            Ok(Frame::OpenCandle)
+        ));
+        assert!(decode(&frame("1s", true), 2998).is_err());
+        assert!(matches!(
+            decode(&frame("1s", true), 3001),
+            Ok(Frame::Closed(
+                BinanceSymbol::EthUsdt,
+                BinancePoint {
+                    at_ms: 2999,
+                    price_micros: 3_155_200_000
+                }
+            ))
+        ));
+        assert!(decode(&frame("1m", true), 3001).is_err());
     }
 
     #[test]
