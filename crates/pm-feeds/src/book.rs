@@ -73,6 +73,34 @@ impl StreamEvent {
             | Self::Frame { generation, .. } => *generation,
         }
     }
+
+    pub fn is_price_change(&self) -> bool {
+        matches!(self, Self::Frame { text, .. } if crate::book_parse::change_key(text).is_some())
+    }
+
+    pub fn continues_price_change(&self, next: &Self) -> bool {
+        let (
+            Self::Frame {
+                generation,
+                sequence,
+                text,
+                ..
+            },
+            Self::Frame {
+                generation: next_generation,
+                sequence: next_sequence,
+                text: next_text,
+                ..
+            },
+        ) = (self, next)
+        else {
+            return false;
+        };
+        *generation == *next_generation
+            && sequence.checked_add(1) == Some(*next_sequence)
+            && crate::book_parse::change_key(text)
+                .is_some_and(|key| crate::book_parse::change_key(next_text) == Some(key))
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -113,6 +141,8 @@ pub struct BookTracker {
     pub binding: BookBinding,
     instrument_wire: ([u8; 32], Arc<str>),
     pub(crate) book: DepthBook,
+    pub(crate) last_snapshot_ms: Option<u64>,
+    atomic_price_changes: bool,
     pub(crate) source_hash: Option<String>,
     pub(crate) tick_pips: Option<u32>,
     pub(crate) last_trade: Option<(u64, u32)>,
@@ -138,6 +168,8 @@ impl BookTracker {
             instrument_wire: (binding.instrument, wire),
             binding,
             book: DepthBook::default(),
+            last_snapshot_ms: None,
+            atomic_price_changes: false,
             source_hash: None,
             tick_pips: None,
             last_trade: None,
@@ -192,8 +224,13 @@ impl BookTracker {
     /// Includes the trade timestamp used to suppress older prints, which is not
     /// part of the legacy display summary. Existing summaries stay unchanged.
     pub fn state_digest(&self) -> Result<[u8; 32]> {
-        let bytes = serde_json::to_vec(&(self.summary()?, self.last_trade))
-            .map_err(|_| Error::Field("book state digest"))?;
+        let summary = self.summary()?;
+        let bytes = if self.atomic_price_changes {
+            serde_json::to_vec(&(summary, self.last_trade, self.last_snapshot_ms))
+        } else {
+            serde_json::to_vec(&(summary, self.last_trade))
+        }
+        .map_err(|_| Error::Field("book state digest"))?;
         Ok(pm_codec::sha256(&bytes))
     }
     pub(crate) fn observe_book(&mut self) {
@@ -232,6 +269,7 @@ impl BookTracker {
     }
     fn invalidate(&mut self, reason: &str) {
         self.book = DepthBook::default();
+        self.last_snapshot_ms = None;
         self.book_sequence = 0;
         self.source_hash = None;
         self.tick_pips = None;
@@ -244,6 +282,78 @@ impl BookTracker {
     pub fn apply_with_facts(&mut self, event: &StreamEvent) -> Result<Vec<MarketFact>> {
         self.apply_diagnosed(event).map(|(facts, _)| facts)
     }
+
+    fn advance_frame(&mut self, event: &StreamEvent) -> Result<()> {
+        let StreamEvent::Frame {
+            generation,
+            sequence,
+            received_ns,
+            text,
+        } = event
+        else {
+            return Err(Error::Field("expected book frame"));
+        };
+        require(
+            self.connected
+                && *generation == self.generation
+                && Some(*sequence) == self.sequence.checked_add(1)
+                && *received_ns > 0
+                && text.len() <= FRAME_LIMIT,
+            "book receive sequence/bound",
+        )?;
+        self.sequence = *sequence;
+        self.received_ns = *received_ns;
+        Ok(())
+    }
+
+    fn parsed_frame(
+        &mut self,
+        result: Result<Vec<MarketFact>>,
+    ) -> (Vec<MarketFact>, Option<&'static str>) {
+        match result {
+            Ok(facts) => {
+                if self.book.timestamp_ms().is_some() {
+                    self.fault = None;
+                }
+                (facts, None)
+            }
+            Err(Error::Field(reason) | Error::Transport(reason)) => {
+                self.invalidate("invalid-market-message");
+                (Vec::new(), Some(reason))
+            }
+        }
+    }
+
+    /// Publish the final depth of contiguous fragments of the same venue update.
+    pub fn apply_change_group(
+        &mut self,
+        frames: &[StreamEvent],
+    ) -> Result<(Vec<MarketFact>, Option<&'static str>)> {
+        require(
+            (1..=32).contains(&frames.len())
+                && frames.iter().all(|frame| {
+                    matches!(frame,
+                    StreamEvent::Frame { received_ns, text, .. }
+                        if *received_ns > 0 && text.len() <= FRAME_LIMIT)
+                })
+                && frames.windows(2).all(
+                    |pair| matches!(pair, [left, right] if left.continues_price_change(right)),
+                ),
+            "book price change group",
+        )?;
+        self.trade_fees.clear();
+        let mut texts = Vec::new();
+        for event in frames {
+            self.advance_frame(event)?;
+            if let StreamEvent::Frame { text, .. } = event {
+                texts.push(text.as_str());
+            }
+        }
+        self.atomic_price_changes = true;
+        let result = crate::book_parse::apply_change_group(self, &texts);
+        Ok(self.parsed_frame(result))
+    }
+
     /// Same fold and readiness contract, with a static parser fault for offline
     /// data-quality inspection. No peer strings or extra state enter the digest.
     pub fn apply_diagnosed(
@@ -251,8 +361,6 @@ impl BookTracker {
         event: &StreamEvent,
     ) -> Result<(Vec<MarketFact>, Option<&'static str>)> {
         self.trade_fees.clear();
-        let mut facts = Vec::new();
-        let mut fault = None;
         match event {
             StreamEvent::Connected { generation } => {
                 require(*generation > self.generation, "book connection generation")?;
@@ -278,38 +386,14 @@ impl BookTracker {
                 self.connected = false;
                 self.invalidate(reason);
             }
-            StreamEvent::Frame {
-                generation,
-                sequence,
-                received_ns,
-                text,
-            } => {
-                require(
-                    self.connected
-                        && *generation == self.generation
-                        && Some(*sequence) == self.sequence.checked_add(1)
-                        && *received_ns > 0
-                        && text.len() <= FRAME_LIMIT,
-                    "book receive sequence/bound",
-                )?;
-                self.sequence = *sequence;
-                self.received_ns = *received_ns;
+            StreamEvent::Frame { text, .. } => {
+                self.advance_frame(event)?;
                 // A failed frame fences all price and trade state, including
                 // any changes made by earlier messages in that frame.
-                match crate::book_parse::apply(self, text) {
-                    Ok(parsed) => {
-                        if self.book.timestamp_ms().is_some() {
-                            self.fault = None;
-                        }
-                        facts = parsed;
-                    }
-                    Err(Error::Field(reason) | Error::Transport(reason)) => {
-                        fault = Some(reason);
-                        self.invalidate("invalid-market-message");
-                    }
-                }
+                let result = crate::book_parse::apply(self, text);
+                return Ok(self.parsed_frame(result));
             }
         }
-        Ok((facts, fault))
+        Ok((Vec::new(), None))
     }
 }

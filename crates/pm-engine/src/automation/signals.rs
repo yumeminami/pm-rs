@@ -456,12 +456,20 @@ impl Account {
             }
             Input::Stream { source } => state.ingest_stream(source)?,
             Input::Btc5Frames { frames } => {
+                let native_count = frames.iter().fold(0_usize, |total, frame| {
+                    let count = match frame {
+                        super::streams::Input::MarketPairChangeGroup { frames, .. } => frames.len(),
+                        _ => 1,
+                    };
+                    total.saturating_add(count)
+                });
                 require(
                     state
                         .cycle
                         .as_ref()
                         .is_some_and(|c| c.policy.dual_mm_btc5.is_some())
                         && (1..=33).contains(&frames.len())
+                        && native_count <= 33
                         && frames.iter().all(|frame| {
                             matches!(
                                 frame,
@@ -469,6 +477,7 @@ impl Account {
                                     | super::streams::Input::Market { .. }
                                     | super::streams::Input::MarketPair { .. }
                                     | super::streams::Input::MarketPairRecoverable { .. }
+                                    | super::streams::Input::MarketPairChangeGroup { .. }
                             )
                         }),
                     "BTC5 feed batch contents",

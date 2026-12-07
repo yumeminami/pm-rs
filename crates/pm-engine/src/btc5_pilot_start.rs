@@ -146,6 +146,7 @@ pub(super) fn prepare(dir: &Path) -> Result<String> {
             "fee_rate_ppt":50_000_000_000_u64,"base_qty_micros":30_000_000,"market_net_micros":40_000_000,
             "market_cost_micros":BUDGET_MICROS,"total_net_micros":40_000_000,"total_cost_micros":BUDGET_MICROS}});
     let sources = json!({"version":1,"markets":[],"shared_btc5_books":true,"cycle":{"gamma_origin":GAMMA,"data_origin":DATA,"market_endpoint":BOOKS,
+        "btc5_fixed_cent_grid":true,
         "quote_delay_s":0,"quote_cutoff_s":10,"settlement_delay_ms":1000,"btc5_trial_start_s":start,
         "dual_mm_btc5":{"window_loss_micros":WINDOW_LOSS_MICROS,"cumulative_loss_micros":BUDGET_MICROS,
             "take_profit_micros":TAKE_PROFIT_MICROS,"fee_rate_ppm":50_000,"admit_partial_gtc_matches":true}}});

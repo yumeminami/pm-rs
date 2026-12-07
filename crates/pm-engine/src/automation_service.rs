@@ -199,9 +199,100 @@ pub(super) fn compact_btc5_batch(
     let input = if frames.is_empty() {
         Source::Clock
     } else {
-        Source::Btc5Frames { frames }
+        Source::Btc5Frames {
+            frames: coalesce_price_changes(frames)?,
+        }
     };
     Ok((input, discarded))
+}
+
+fn coalesce_price_changes(frames: Vec<StreamInput>) -> Result<Vec<StreamInput>> {
+    let mut merged = Vec::with_capacity(frames.len());
+    let mut input = frames.into_iter().peekable();
+    while let Some(frame) = input.next() {
+        let StreamInput::MarketPairRecoverable {
+            first_source,
+            mut age_ms,
+            event,
+        } = frame
+        else {
+            merged.push(frame);
+            continue;
+        };
+        let mut continuation = Vec::new();
+        while let Some(StreamInput::MarketPairRecoverable {
+            first_source: next_source,
+            event: next,
+            ..
+        }) = input.peek()
+        {
+            if *next_source != first_source
+                || !continuation
+                    .last()
+                    .unwrap_or(&event)
+                    .continues_price_change(next)
+            {
+                break;
+            }
+            let Some(StreamInput::MarketPairRecoverable {
+                age_ms: next_age,
+                event: next,
+                ..
+            }) = input.next()
+            else {
+                return Err(Error::Invalid("BTC5 price change continuation"));
+            };
+            continuation.push(next);
+            age_ms = age_ms.max(next_age);
+        }
+        if continuation.is_empty() && !event.is_price_change() {
+            merged.push(StreamInput::MarketPairRecoverable {
+                first_source,
+                age_ms,
+                event,
+            });
+        } else {
+            continuation.insert(0, event);
+            merged.push(StreamInput::MarketPairChangeGroup {
+                first_source,
+                age_ms,
+                frames: continuation,
+            });
+        }
+    }
+    Ok(merged)
+}
+
+#[cfg(test)]
+#[test]
+fn coalescing_keeps_generation_source_and_timestamp_boundaries() {
+    let frame = |source, sequence, timestamp| {
+        StreamInput::MarketPairRecoverable {
+        first_source: source,
+        age_ms: sequence,
+        event: pm_feeds::StreamEvent::Frame {
+            generation: 1,
+            sequence,
+            received_ns: 1_000_000,
+            text: serde_json::json!({"event_type":"price_change","market":"0x1", "timestamp":timestamp}).to_string(),
+        },
+    }
+    };
+    let batch = vec![
+        frame(1, 1, "10"),
+        frame(1, 2, "10"),
+        frame(1, 3, "11"),
+        frame(3, 1, "11"),
+        frame(1, 4, "11"),
+    ];
+    let merged = coalesce_price_changes(batch).unwrap();
+    assert_eq!(merged.len(), 4);
+    assert!(matches!(merged.as_slice(), [
+        StreamInput::MarketPairChangeGroup { first_source:1, age_ms:2, frames },
+        StreamInput::MarketPairChangeGroup { first_source:1, .. },
+        StreamInput::MarketPairChangeGroup { first_source:3, .. },
+        StreamInput::MarketPairChangeGroup { first_source:1, .. },
+    ] if frames.len() == 2));
 }
 fn millis(duration: Duration) -> Result<u64> {
     u64::try_from(duration.as_millis()).map_err(|_| Error::Invalid("automation duration"))

@@ -144,8 +144,13 @@ profit-only completion. An explicit bound permits a separate loss-reducing
 hedge, which does not count as locked profit.
 
 The owner consumes already queued book updates together, with the original
-per-feed ordering and no batching timer. Opening prices use two fresh books
-and the Binance reference. Both Maker legs reserve shared risk together and
+per-feed ordering and no batching timer. Contiguous price changes from the
+same connection, market, and venue timestamp are applied together before the
+final best prices are checked. Fragment boundaries and original sequence numbers
+are retained in the journal. A strictly older delta cannot refresh depth after
+a complete snapshot has replaced it. The pilot leaves its order prices on the
+cent grid when the venue temporarily uses a finer tenth-cent grid. Opening prices
+use two fresh books and the Binance reference. Both Maker legs reserve shared risk together and
 reach the CLOB in one `/orders` request, using two signed orders and one
 durable preparation commit. Each leg retains its own order hash, liability,
 and response. An unknown result keeps that leg funded for lookup by hash.
