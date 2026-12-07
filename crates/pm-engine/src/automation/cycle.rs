@@ -27,6 +27,8 @@ pub enum Input {
         reply: LifecycleReply,
         received_ms: u64,
         age_ms: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolution_evidence: Option<Box<pm_venue::ReceiptEvidence>>,
     },
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -191,6 +193,7 @@ impl Account {
             reply,
             received_ms,
             age_ms,
+            resolution_evidence,
         } = input
         else {
             return Err(Error::Invalid("automation cycle input"));
@@ -203,7 +206,13 @@ impl Account {
             .ok_or(Error::Invalid("automation cycle not started"))?;
         // Failures are recorded and fence the affected source. They cannot silently
         // preserve an older ready observation, or publish half of an outcome pair.
-        let result = self.observe_cycle(&mut cycle, reply, *received_ms, *age_ms);
+        let result = self.observe_cycle(
+            &mut cycle,
+            reply,
+            *received_ms,
+            *age_ms,
+            resolution_evidence.as_deref(),
+        );
         cycle.last_fault = result.as_ref().err().map(ToString::to_string);
         if let Err(error) = result {
             for m in cycle.markets.values_mut().filter(|m| match &reply.request {
@@ -223,6 +232,7 @@ impl Account {
         reply: &LifecycleReply,
         received: u64,
         age: u64,
+        evidence: Option<&pm_venue::ReceiptEvidence>,
     ) -> Result<()> {
         let state = self.automation_state()?;
         require(
@@ -246,9 +256,38 @@ impl Account {
                 market.metadata.end_ns / 1_000_000 <= received,
                 "automation early resolution",
             )?;
-            let resolution = cycle
-                .policy
-                .resolution(reply.body.as_bytes(), &market.metadata)?;
+            let body = reply.body.as_bytes();
+            let resolution = if let Some(evidence) = evidence {
+                require(
+                    cycle.policy.dual_mm_btc5.is_some(),
+                    "resolution fallback outside BTC5",
+                )?;
+                let height = pm_feeds::missing_binary_resolution_log(body, *condition)
+                    .ok_or(Error::Invalid("resolution fallback block"))?;
+                let providers = self
+                    .primary
+                    .balances
+                    .as_ref()
+                    .ok_or(Error::Invalid("resolution fallback providers"))?
+                    .binding
+                    .providers;
+                let (index, timestamp, payouts) =
+                    pm_venue::verify_binary_resolution(evidence, providers, *condition, height)?;
+                let resolved = pm_feeds::parse_binary_resolution_with_log(
+                    body,
+                    &market.metadata,
+                    evidence.transaction,
+                    index,
+                )?;
+                require(
+                    resolved.payouts_micros == payouts
+                        && resolved.at_ns / 1_000_000_000 == timestamp,
+                    "resolution indexer and chain differ",
+                )?;
+                Some(resolved)
+            } else {
+                cycle.policy.resolution(body, &market.metadata)?
+            };
             if let Some(old) = &market.resolution {
                 if resolution
                     .as_ref()
@@ -274,6 +313,10 @@ impl Account {
             market.fault = None;
             return Ok(());
         }
+        require(
+            evidence.is_none(),
+            "resolution evidence must bind a resolution reply",
+        )?;
         require(
             cycle.policy.discovery(received)?.contains(&reply.request)
                 && cycle.policy.discovery(state.now)?.contains(&reply.request),
@@ -320,7 +363,9 @@ impl Account {
                 && old.metadata.route == data.route
                 && old.metadata.start_ns == data.start_ns
                 && old.metadata.end_ns == data.end_ns
-                && old.metadata.tick_pips == data.tick_pips
+                && cycle
+                    .policy
+                    .accepts_depth_tick(market.tick_pips, old.metadata.tick_pips)
                 && old.metadata.minimum_micros == data.minimum_micros;
             if !same {
                 cycle.halted = true;

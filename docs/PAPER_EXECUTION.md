@@ -144,3 +144,42 @@ Primary schema references: [official real-time reference](https://docs.polymarke
 and [official SDK bindings](https://github.com/Polymarket/ts-sdk/blob/main/packages/bindings/src/subscriptions/clob.ts).
 The SDK documents empty optional decimal strings; normalization must account for
 that without changing already recorded legacy parser decisions during replay.
+
+## Severe public-evidence Paper profile
+
+The evidence matcher accepts `"stress": "severe"` inside the order timing
+object. Use this option in an external Paper service's `timing` or an offline
+Polymarket evidence replay's `evidence_execution`. A run can use the same
+strategy parameters and a separate journal for a standard-versus-severe
+comparison. The external status endpoint reports `execution_profile`.
+
+For example, the following timing object imposes the severe profile:
+
+```json
+{
+  "arrival_ms": 2000,
+  "maker_lifetime_ms": 3000,
+  "cancel_ms": 1500,
+  "stress": "severe"
+}
+```
+
+- Arrival takes at least 2,000 ms. Cancellation takes at least 1,500 ms. A
+  resting order can still trade before its simulated cancel arrives. Original
+  market expiry still applies.
+- Arrival needs public depth at most 750 ms old. A Taker requires at least
+  eight times its quantity in unconsumed executable depth at or within its
+  original limit and requests a full fill. Thin or stale depth releases the
+  reservation with a terminal reason.
+- A Maker joins behind public queue volume and an extra order-sized allowance
+  for unseen volume. Sized public trades at or after the order's arrival
+  must consume that queue. Quote changes alone provide no execution.
+- Every execution pays the configured venue fee and a 2¢ per-share surcharge.
+  Reservation includes the surcharge. Severe fills earn no simulated rewards.
+
+Omitting the option retains the prior matching rules and journal encoding.
+A Polymarket manager-backed strategy that still uses historical Maker samples
+cannot use the evidence profile directly. Run it against a tape with causal
+depth and trade evidence. These are adverse assumptions for testing execution
+sensitivity. Their relationship to a specific live account can be measured by
+comparing timestamped intents, cancellations, and fills.

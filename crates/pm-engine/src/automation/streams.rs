@@ -45,13 +45,54 @@ pub enum Input {
         age_ms: u64,
         event: StreamEvent,
     },
+    MarketPair {
+        first_source: usize,
+        age_ms: u64,
+        event: StreamEvent,
+    },
+    MarketPairRecoverable {
+        first_source: usize,
+        age_ms: u64,
+        event: StreamEvent,
+    },
 }
+#[derive(Clone, Serialize)]
+pub struct MarketValidationFailure {
+    at_ms: u64,
+    generation: u64,
+    reason: &'static str,
+    queue_age_ms: u64,
+    receive_ms: Option<u64>,
+    future_event_ms: Option<u64>,
+    parser_fault: Option<&'static str>,
+}
+
+const SNAPSHOT_RECOVERY_MS: u64 = 150;
+
+#[derive(Clone, Serialize)]
+struct SnapshotRecovery {
+    at_ms: u64,
+    oldest_snapshot_ms: Option<u64>,
+}
+
 #[derive(Clone)]
 pub struct SourceBook {
     pub binding: PairedBinding,
     pub tracker: BookTracker,
     pub link: Link,
     pub fenced: bool,
+    pub last_validation_failure: Option<MarketValidationFailure>,
+    snapshot_recovery: Option<SnapshotRecovery>,
+}
+
+impl SourceBook {
+    pub fn needs_resnapshot(&self, now: u64) -> bool {
+        self.fenced
+            || self
+                .snapshot_recovery
+                .as_ref()
+                .is_some_and(|recovery| now.saturating_sub(recovery.at_ms) >= SNAPSHOT_RECOVERY_MS)
+    }
 }
 #[derive(Clone)]
 pub struct Sources {
@@ -95,6 +136,8 @@ impl Sources {
                     tracker: BookTracker::new(b.book.clone())?,
                     link: Link::default(),
                     fenced: true,
+                    last_validation_failure: None,
+                    snapshot_recovery: None,
                 })
             })
             .collect::<Result<_>>()?;
@@ -118,6 +161,7 @@ impl Sources {
                         && b.binding.leg == *leg
                         && b.link.online
                         && !b.fenced
+                        && b.snapshot_recovery.is_none()
                         && b.tracker.generation() == b.link.generation
                         && b.tracker.ready()
                 })
@@ -134,11 +178,41 @@ impl Sources {
                 .link)
         }
     }
+    pub(crate) fn check_market_pair(&self, first: usize, second: usize) -> Result<()> {
+        let pair = self.books.get(first.saturating_sub(1)..second);
+        require(
+            first > 0
+                && pair.is_some_and(|rows| match rows {
+                    [up, down] => {
+                        up.binding.market == down.binding.market
+                            && up.binding.leg == Leg::Up
+                            && down.binding.leg == Leg::Down
+                            && up.binding.book.condition == down.binding.book.condition
+                            && up.link == down.link
+                    }
+                    _ => false,
+                }),
+            "automation shared market source scope",
+        )
+    }
     pub fn view(&self) -> Result<serde_json::Value> {
-        let books = self.books.iter().map(|b| Ok(serde_json::json!({
-            "binding":b.binding,"link":b.link,"fenced":b.fenced,
-            "book":b.tracker.summary()?,"state_sha256":hex::encode(b.tracker.state_digest()?)
-        }))).collect::<Result<Vec<_>>>()?;
+        let books = self
+            .books
+            .iter()
+            .map(|b| {
+                let mut view = serde_json::json!({
+                    "binding": b.binding,
+                    "link": b.link,
+                    "fenced": b.fenced,
+                    "book": b.tracker.summary()?,
+                    "state_sha256": hex::encode(b.tracker.state_digest()?),
+                });
+                if let Some(recovery) = &b.snapshot_recovery {
+                    view["snapshot_recovery"] = serde_json::to_value(recovery)?;
+                }
+                Ok(view)
+            })
+            .collect::<Result<Vec<_>>>()?;
         let mut view = serde_json::json!({"session":self.session,"bindings":self.bindings,
             "reference_link":self.reference_link,"reference_sequence":self.reference_sequence,
             "reference_fenced":self.reference_fenced,"reference_ready":self.reference_ready(),
@@ -154,6 +228,7 @@ impl Sources {
         for b in &mut self.books {
             b.link.online = false;
             b.fenced = true;
+            b.snapshot_recovery = None;
         }
     }
 }
@@ -242,6 +317,8 @@ impl State {
                             tracker: BookTracker::new(binding.book.clone())?,
                             link: Link::default(),
                             fenced: true,
+                            last_validation_failure: None,
+                            snapshot_recovery: None,
                         });
                     }
                 }
@@ -352,7 +429,31 @@ impl State {
                 source,
                 age_ms,
                 event,
-            } => self.stream_market(&mut sources, *source, *age_ms, event)?,
+            } => self.stream_market(&mut sources, *source, *age_ms, event, false, false)?,
+            Input::MarketPair {
+                first_source,
+                age_ms,
+                event,
+            }
+            | Input::MarketPairRecoverable {
+                first_source,
+                age_ms,
+                event,
+            } => {
+                let recover = matches!(input, Input::MarketPairRecoverable { .. });
+                require(
+                    self.cycle
+                        .as_ref()
+                        .is_some_and(|cycle| cycle.policy.dual_mm_btc5.is_some()),
+                    "automation shared market requires BTC5",
+                )?;
+                let second = first_source
+                    .checked_add(1)
+                    .ok_or(Error::Invalid("automation shared source index"))?;
+                sources.check_market_pair(*first_source, second)?;
+                self.stream_market(&mut sources, *first_source, *age_ms, event, true, recover)?;
+                self.stream_market(&mut sources, second, *age_ms, event, true, recover)?;
+            }
             Input::Start { .. } => return Err(Error::Invalid("automation stream start branch")),
         }
         self.sources = Some(sources);
@@ -398,6 +499,7 @@ impl State {
             if changed || !link.online {
                 self.clear_market(b.binding.market)?;
                 b.fenced = true;
+                b.snapshot_recovery = None;
             }
             if link.online && b.tracker.generation() < link.generation {
                 b.fenced = false;
@@ -412,73 +514,149 @@ impl State {
         source: usize,
         age_ms: u64,
         event: &StreamEvent,
+        shared: bool,
+        recover: bool,
     ) -> Result<()> {
         require(source > 0, "automation reference is not book")?;
         let b = sources
             .books
             .get_mut(source.saturating_sub(1))
             .ok_or(Error::Invalid("automation book index"))?;
-        if !b.link.online || event.generation() != b.link.generation || b.fenced {
+        if !b.link.online || event.generation() != b.link.generation || b.needs_resnapshot(self.now)
+        {
             return Ok(());
         }
         let received_ok = match event {
             StreamEvent::Frame { received_ns, .. } => self.received_fresh(*received_ns),
             _ => true,
         };
-        let facts = b.tracker.apply_with_facts(event);
-        let valid = age_ms <= 2000
-            && received_ok
-            && facts.as_ref().is_ok_and(|facts| {
-                facts.iter().all(|fact| {
-                    let at = match fact {
-                        MarketFact::Snapshot { at, .. }
-                        | MarketFact::Changes { at, .. }
-                        | MarketFact::Trade { at, .. }
-                        | MarketFact::Tick { at, .. } => *at,
-                    };
-                    at <= self.now
+        let previous_book_ms = b.tracker.depth().timestamp_ms();
+        let facts = b.tracker.apply_diagnosed(event);
+        let parser_fault = facts.as_ref().ok().and_then(|(_, fault)| *fault);
+        let future_event_ms = facts.as_ref().ok().and_then(|(facts, _)| {
+            facts
+                .iter()
+                .map(|fact| match fact {
+                    MarketFact::Snapshot { at, .. }
+                    | MarketFact::Changes { at, .. }
+                    | MarketFact::Trade { at, .. }
+                    | MarketFact::Tick { at, .. } => *at,
+                })
+                .find(|at| *at > self.now)
+        });
+        let tick_ok = b.tracker.tick_pips().is_none_or(|p| {
+            self.market(b.binding.market).is_ok_and(|m| {
+                self.cycle.as_ref().map_or(m.tick_pips == p, |cycle| {
+                    cycle.policy.accepts_depth_tick(m.tick_pips, p)
+                })
+            })
+        });
+        // A shared socket can send the two initial snapshots in distinct
+        // frames. Accept their sequence without treating the sibling's valid
+        // frame as a gap or refreshing this outcome's last depth timestamp.
+        let warming = matches!(event, StreamEvent::Connected { .. })
+            || (shared && matches!(event, StreamEvent::Frame { .. }));
+        let snapshot_regressed = b
+            .snapshot_recovery
+            .as_ref()
+            .and_then(|recovery| recovery.oldest_snapshot_ms)
+            .is_some_and(|oldest| {
+                facts.as_ref().is_ok_and(|(facts, _)| {
+                    facts
+                        .iter()
+                        .any(|fact| matches!(fact, MarketFact::Snapshot { at, .. } if *at < oldest))
                 })
             });
-        let tick_ok = b.tracker.summary()?.tick_pips.is_none_or(|p| {
-            self.market(b.binding.market)
-                .is_ok_and(|m| m.tick_pips == p)
-        });
-        if !valid
-            || !tick_ok
-            || (!b.tracker.ready() && !matches!(event, StreamEvent::Connected { .. }))
-        {
-            b.fenced = true;
-            self.clear_market(b.binding.market)?;
-        } else if let Ok(facts) = facts {
+        let failure = if age_ms > 2000 {
+            Some("dequeue-age")
+        } else if !received_ok {
+            Some("receive-time")
+        } else if facts.as_ref().is_err() {
+            Some("tracker-error")
+        } else if parser_fault.is_some() {
+            Some("tracker-fault")
+        } else if future_event_ms.is_some() {
+            Some("venue-event-ahead")
+        } else if !tick_ok {
+            Some("market-tick-mismatch")
+        } else if snapshot_regressed {
+            Some("recovery-snapshot-regressed")
+        } else if !b.tracker.ready() && !warming {
+            Some("snapshot-required")
+        } else {
+            None
+        };
+        if let Some(reason) = failure {
+            let recoverable = recover
+                && received_ok
+                && age_ms <= 2000
+                && future_event_ms.is_none()
+                && tick_ok
+                && matches!(
+                    parser_fault,
+                    Some(
+                        "depth crossed"
+                            | "depth timestamp regression"
+                            | "stream best price mismatch"
+                            | "depth snapshot required"
+                    )
+                );
+            let was_waiting = b.snapshot_recovery.is_some();
+            let followup_delta =
+                was_waiting && recoverable && parser_fault == Some("depth snapshot required");
+            if !followup_delta {
+                b.last_validation_failure = Some(MarketValidationFailure {
+                    at_ms: self.now,
+                    generation: event.generation(),
+                    reason,
+                    queue_age_ms: age_ms,
+                    receive_ms: match event {
+                        StreamEvent::Frame { received_ns, .. } => Some(received_ns / 1_000_000),
+                        _ => None,
+                    },
+                    future_event_ms,
+                    parser_fault,
+                });
+            }
+            if recoverable {
+                // The tracker already dropped all depth. Only a full native
+                // snapshot can restore it. Repeated deltas never extend the wait.
+                b.snapshot_recovery.get_or_insert(SnapshotRecovery {
+                    at_ms: self.now,
+                    oldest_snapshot_ms: previous_book_ms,
+                });
+            } else {
+                b.fenced = true;
+                b.snapshot_recovery = None;
+            }
+            if !recoverable || !was_waiting {
+                self.clear_market(b.binding.market)?;
+            }
+        } else if let Ok((facts, _)) = facts {
+            if b.tracker.ready() {
+                b.snapshot_recovery = None;
+            }
             if facts
                 .iter()
                 .any(|f| matches!(f, MarketFact::Snapshot { .. } | MarketFact::Changes { .. }))
             {
                 let depth = b.tracker.depth();
+                let track_hedge = self.tracks_hedge_depth();
                 let book = self
                     .books
                     .get_mut(&b.binding.market)
                     .and_then(|v| v.get_mut(super::signals::index(b.binding.leg)))
                     .ok_or(Error::Invalid("automation book projection"))?;
-                book.set(
-                    self.now,
-                    depth
-                        .timestamp_ms()
-                        .ok_or(Error::Invalid("automation snapshot timestamp"))?,
-                    &depth
-                        .bids()
-                        .map(|(p, q)| (p.pips(), q.micros()))
-                        .collect::<Vec<_>>(),
-                    &depth
-                        .asks()
-                        .map(|(p, q)| (p.pips(), q.micros()))
-                        .collect::<Vec<_>>(),
-                )?;
+                book.set_validated_depth(self.now, depth)?;
                 if sources.bindings.reference_provider
                     == crate::strategy_runtime::source_binding::binance_btc_provider()
                 {
                     if let StreamEvent::Frame { received_ns, .. } = event {
-                        book.received_ms = Some(received_ns / 1_000_000);
+                        let received_ms = received_ns / 1_000_000;
+                        book.received_ms = Some(received_ms);
+                        if track_hedge {
+                            book.observe_hedge_ask(self.now, received_ms);
+                        }
                     }
                 }
             }

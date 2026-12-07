@@ -4,6 +4,7 @@ use crate::{http, order_wire, require, ApiCredentials, Error, Result};
 use pm_journal::{PreparedReceipt, SendPermit};
 use pm_types::{CancelOrder, PlaceOrder};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 #[cfg(test)]
 #[path = "order_pair_tests.rs"]
@@ -274,6 +275,16 @@ impl ClobClient {
         clock: &crate::TimeLease,
         stop: &pm_journal::StopFence,
     ) -> Result<[Exchange; 2]> {
+        Ok(self.post_pair_measured(legs, clock, stop)?.0)
+    }
+
+    /// Return time spent in the HTTP exchange, including connection and body read.
+    pub fn post_pair_measured(
+        &self,
+        legs: [BatchLeg<'_>; 2],
+        clock: &crate::TimeLease,
+        stop: &pm_journal::StopFence,
+    ) -> Result<([Exchange; 2], Duration)> {
         let [up, down] = legs;
         let a = up.market;
         let b = down.market;
@@ -314,6 +325,7 @@ impl ClobClient {
         payload.push(b',');
         payload.extend(down_body);
         payload.push(b']');
+        let started = Instant::now();
         let reply = self.send_http(
             "POST",
             "/orders",
@@ -324,6 +336,7 @@ impl ClobClient {
                 stop: Some(stop),
             },
         )?;
+        let http_elapsed = started.elapsed();
         // Only a uniquely identified result can transition a leg. A rejected row
         // without an ID, a malformed response, or a lost packet requires a GET.
         let rows = reply
@@ -352,10 +365,13 @@ impl ClobClient {
                 },
             )
         };
-        Ok([
-            project(up_hash, up_request),
-            project(down_hash, down_request),
-        ])
+        Ok((
+            [
+                project(up_hash, up_request),
+                project(down_hash, down_request),
+            ],
+            http_elapsed,
+        ))
     }
     fn post_inner(
         &self,

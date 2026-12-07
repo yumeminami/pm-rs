@@ -99,7 +99,33 @@ fn parser_versions_preserve_legacy_replay_and_new_frames_are_atomic() {
     sized["size"] = json!("1.234567");
     assert!(facts(&mut modern, json!([sized,{"event_type":"unknown"}])).is_empty());
     assert!(!modern.ready());
+    let invalid = modern.summary().unwrap();
+    assert_eq!(invalid.book_sequence, 0);
+    assert!(invalid.tick_pips.is_none());
+    assert!(invalid.last_trade_pips.is_none());
+    assert!(invalid.source_hash.is_none());
+    assert!(invalid.best_bid.is_none());
+    assert!(invalid.best_ask.is_none());
 }
+#[test]
+fn escaped_event_type_has_the_same_effect_for_single_and_batched_frames() {
+    for wrapped in [false, true] {
+        let mut normal = state();
+        let mut escaped = state();
+        let canonical = snapshot().to_string();
+        let encoded = canonical.replace(r#""book""#, r#""b\u006fok""#);
+        assert_ne!(encoded, canonical);
+        let wrap = |text| if wrapped { format!("[{text}]") } else { text };
+        raw(&mut normal, wrap(canonical));
+        raw(&mut escaped, wrap(encoded));
+        assert!(normal.ready() && escaped.ready());
+        assert_eq!(
+            normal.state_digest().unwrap(),
+            escaped.state_digest().unwrap()
+        );
+    }
+}
+
 fn state() -> BookTracker {
     let mut s = BookTracker::new(BookBinding {
         version: 1,
@@ -129,6 +155,92 @@ fn raw(s: &mut BookTracker, text: String) {
 }
 fn change(size: &str) -> Value {
     json!({"event_type":"price_change","market":format!("0x{}",hex::encode([3;32])),"timestamp":"1001","price_changes":[{"asset_id":"9999","price":"0.1","size":"5","side":"BUY"},{"asset_id":"1234","price":"0.42","size":size,"side":"BUY","best_bid":if size=="0" {"0"}else{"0.42"},"best_ask":"0.46"}]})
+}
+#[test]
+fn delta_preserves_escaped_fields_and_fences_a_mismatched_condition() {
+    let mut plain = state();
+    let mut escaped = state();
+    frame(&mut plain, snapshot());
+    frame(&mut escaped, snapshot());
+    let delta = change("2").to_string();
+    let encoded = delta
+        .replace(r#""1234""#, r#""123\u0034""#)
+        .replace(r#""BUY""#, r#""B\u0055Y""#);
+    assert_ne!(encoded, delta);
+    raw(&mut plain, delta);
+    raw(&mut escaped, encoded);
+    assert!(plain.ready() && escaped.ready());
+    assert_eq!(
+        plain.state_digest().unwrap(),
+        escaped.state_digest().unwrap()
+    );
+
+    let mut wrong = change("3");
+    wrong["market"] = json!(format!("0x{}", hex::encode([4; 32])));
+    let seq = plain.summary().unwrap().sequence + 1;
+    let (_, reason) = plain
+        .apply_diagnosed(&StreamEvent::Frame {
+            generation: 1,
+            sequence: seq,
+            received_ns: 1_000_000 + seq,
+            text: wrong.to_string(),
+        })
+        .unwrap();
+    assert_eq!(reason, Some("stream condition mismatch"));
+    assert!(!plain.ready());
+}
+
+#[test]
+fn ignored_token_still_requires_a_canonical_u256_asset() {
+    let mut tracker = state();
+    frame(&mut tracker, snapshot());
+    let mut delta = change("2");
+    delta["price_changes"][0]["asset_id"] =
+        json!("115792089237316195423570985008687907853269984665640564039457584007913129639935");
+    assert_eq!(facts(&mut tracker, delta.clone()).len(), 1);
+    assert!(tracker.ready());
+    delta["price_changes"][0]["asset_id"] =
+        json!("115792089237316195423570985008687907853269984665640564039457584007913129639936");
+    assert!(facts(&mut tracker, delta).is_empty());
+    assert!(!tracker.ready());
+}
+
+#[test]
+fn multiplexed_snapshots_and_deltas_keep_outcome_depth_separate() {
+    let mut up = state();
+    let mut down_binding = up.binding.clone();
+    down_binding.instrument = InstrumentId::from_decimal_str("9999").unwrap().bytes();
+    let mut down = BookTracker::new(down_binding).unwrap();
+    down.apply(&StreamEvent::Connected { generation: 1 })
+        .unwrap();
+    let mut down_snapshot = snapshot();
+    down_snapshot["asset_id"] = json!("9999");
+    let snapshots = json!([snapshot(), down_snapshot]);
+    assert_eq!(facts(&mut up, snapshots.clone()).len(), 1);
+    assert_eq!(facts(&mut down, snapshots).len(), 1);
+    assert_eq!(facts(&mut up, change("2")).len(), 1);
+    assert_eq!(facts(&mut down, change("2")).len(), 1);
+    assert_eq!(
+        up.summary().unwrap().best_bid.unwrap().size_micros,
+        2_000_000
+    );
+    assert_eq!(
+        down.summary().unwrap().best_bid.unwrap().size_micros,
+        1_234_567
+    );
+    let mut unrelated = snapshot();
+    unrelated["timestamp"] = json!("1002");
+    assert_eq!(facts(&mut up, unrelated.clone()).len(), 1);
+    assert!(facts(&mut down, unrelated).is_empty());
+    assert_eq!(down.summary().unwrap().book_sequence, 2);
+    let gap = StreamEvent::Gap {
+        generation: 1,
+        reason: "stream-backpressure".into(),
+    };
+    up.apply(&gap).unwrap();
+    down.apply(&gap).unwrap();
+    assert!(!up.ready());
+    assert!(!down.ready());
 }
 #[test]
 fn raw_snapshot_batch_delta_and_prints_keep_exact_units() {

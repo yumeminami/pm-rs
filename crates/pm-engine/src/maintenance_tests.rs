@@ -9,6 +9,9 @@ mod commits;
 #[path = "maintenance_redemption_tests.rs"]
 mod redemptions;
 pub(super) fn maintenance(engine: &mut Engine) -> Maintenance {
+    maintenance_with_parallel_authorizations(engine, false)
+}
+fn maintenance_with_parallel_authorizations(engine: &mut Engine, parallel: bool) -> Maintenance {
     let credentials = pm_venue::ApiCredentials::from_json(&serde_json::to_vec(&serde_json::json!({"api_key":"test-owner","api_secret":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=","passphrase":"public-test-passphrase","address":format!("0x{}",hex::encode(engine.account.identity.signer))})).unwrap()).unwrap();
     let client = Arc::new(
         pm_venue::ClobClient::new(
@@ -24,14 +27,95 @@ pub(super) fn maintenance(engine: &mut Engine) -> Maintenance {
             version: 1,
             providers: ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()],
             balances_ms: 100,
+            balance_confirmation_ms: None,
             authorizations_ms: 100,
             discovery_ms: 100,
             receipt_ms: 100,
             market_retirement: false,
+            parallel_authorizations: parallel,
         },
     )
     .unwrap()
 }
+#[test]
+fn parallel_authorization_keeps_a_qualified_proof_until_its_balance_block_moves() {
+    use crate::engine::tests::{authorization_replay, balance_replay};
+    let (_dir, mut engine, _) = crate::engine::tests::private_prepared();
+    let mut work = maintenance_with_parallel_authorizations(&mut engine, true);
+    let at = transport::timestamp().unwrap();
+    for height in [100, 101] {
+        engine
+            .record_balances(balance_replay::round(&engine, at, height))
+            .unwrap();
+    }
+    let context = engine.account.authorization_context().unwrap();
+    engine
+        .record_authorizations(AuthEvent::Begin { at, context })
+        .unwrap();
+    engine
+        .record_authorizations(authorization_replay::round(&engine, context, at, 5_000_000))
+        .unwrap();
+    let now = Instant::now();
+    assert!(work
+        .prepare(&mut engine, Lane::Authorizations, now)
+        .unwrap()
+        .is_none());
+    assert!(engine.account.authorization_budget().unwrap().is_some());
+    engine
+        .record_balances(balance_replay::round(&engine, at, 102))
+        .unwrap();
+    assert!(engine.account.authorization_budget().unwrap().is_none());
+    work.authorizations_due
+        .insert(engine.account.primary.id, now);
+    let Some(Job::Authorizations { context: next }) = work
+        .prepare(&mut engine, Lane::Authorizations, now)
+        .unwrap()
+    else {
+        panic!("expected refresh after a new finalized balance block")
+    };
+    assert_eq!(next.block.height, 102);
+}
+#[test]
+fn balance_confirmation_skips_regular_wait_only_after_first_healthy_read() {
+    use crate::engine::tests::balance_replay;
+    let (_dir, mut engine, _) = crate::engine::tests::private_prepared();
+    let mut work = maintenance(&mut engine);
+    work.config.balances_ms = 25_000;
+    work.config.balance_confirmation_ms = Some(1200);
+    let token = engine.account.primary.id;
+    let job = Job::Balances {
+        maker: engine.account.identity.maker,
+        token,
+    };
+    for height in [100, 101] {
+        let current = transport::timestamp().unwrap();
+        let BalanceEvent::Round { evidence, .. } = balance_replay::round(&engine, current, height)
+        else {
+            panic!("expected balance Round test evidence");
+        };
+        let start = Instant::now();
+        work.complete(
+            &mut engine,
+            job.clone(),
+            Outcome::Balances(*evidence),
+            start,
+        )
+        .unwrap();
+        let interval = if height == 100 { 1200 } else { 25_000 };
+        assert!(work.balances_due[&token] >= start + Duration::from_millis(interval));
+        assert!(work.balances_due[&token] <= Instant::now() + Duration::from_millis(interval));
+        assert_eq!(
+            engine.account.balance_budget_for(token).unwrap().is_some(),
+            height == 101
+        );
+        assert!(engine
+            .account
+            .authorization_budget_for(token)
+            .unwrap()
+            .is_none());
+    }
+}
+
 fn evidence(engine: &Engine) -> pm_venue::BalanceEvidence {
     let event =
         crate::engine::tests::balance_replay::round(engine, transport::timestamp().unwrap(), 100);

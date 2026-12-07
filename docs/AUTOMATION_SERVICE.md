@@ -80,6 +80,27 @@ existing private-file contract (regular file, same owner, no group/other access,
 at most 4 KiB), and are never included in the journal. Existing endpoint/proxy
 validation applies; the example does not enable production placement.
 
+The BTC5 trial can set `"shared_btc5_books": true` in `strategy_sources`.
+This starts one public WebSocket for the Up and Down tokens of each discovered
+window. Book and reference checks still apply to both sides. A reconnect fences
+both books until the new generation restores depth. The reader for a prewarmed
+window survives rollover as long as both token bindings are unchanged.
+
+The option defaults to `false`. The shared reader records one `market_pair`
+event per public delivery so replay applies the same frame to both books.
+Use a build that supports `market_pair` to reopen a journal after shared mode
+has written to it. To return to separate readers on that journal, keep this
+build and set `shared_btc5_books` to `false` before a paused restart.
+
+An experimental BTC5 cycle can also set `hedge_stability_depth_multiple` to
+`4` or `8` in `cycle.dual_mm_btc5`. It requires the best ask to stay at or below
+the computed hedge limit for the preceding 500 ms with executable depth of at
+least the selected multiple of the hedge shares. Missing depth, a source gap,
+or an insufficient observation interval holds a profitable hedge. The existing
+defensive hedge path keeps its original criteria. The field is omitted by
+default and the BTC5 startup generator leaves it unset. The option is part of
+the immutable cycle policy.
+
 The ordinary `pm-ctl info/resume/pause/cancel-all/shutdown` controls apply.
 Manual `place` and single-order `cancel` receive explicit errors for a managed
 strategy. INFO distinguishes current reader links from recorded source state,
@@ -141,3 +162,11 @@ account, clock, exposure, and CLOB heartbeat checks pass. The
 fault stops new orders and starts cancellation and reconciliation. Loopback
 validation covers the decision, signing, and batch response handling.
 Production response time and fill performance require real-window evidence.
+
+The BTC5 pilot journal output reports `UNSENT` for a committed local
+cancellation of an unsigned order. `CANCEL` covers submitted order state
+instead. The `PAIR` line includes the local ID pair, validation and submission
+timings, and a static reason or error class if the operation fails. Check
+`ORDER`, `PENDING` and the account journal for venue and reconciliation
+outcomes. Display lines are written asynchronously and can be dropped when
+their queue fills.

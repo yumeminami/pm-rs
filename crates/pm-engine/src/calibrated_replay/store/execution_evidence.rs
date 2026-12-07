@@ -22,6 +22,11 @@ use std::collections::BTreeMap;
 
 const MAX_PRINTS_PER_MARKET: usize = 65_536;
 const MAX_BOOK_AGE_MS: u64 = 2_000;
+const STRESS_BOOK_AGE_MS: u64 = 750;
+const STRESS_ARRIVAL_MS: u64 = 2_000;
+const STRESS_CANCEL_MS: u64 = 1_500;
+const STRESS_TAKER_DEPTH_MULTIPLE: i64 = 8;
+const STRESS_FEE_PPM: i128 = 20_000;
 // Per-execution integer rounding, using the same ceiling cushion as paired Paper.
 const ROUNDING_CUSHION: i64 = 8_192;
 
@@ -31,9 +36,33 @@ pub(in super::super) struct Timing {
     pub arrival_ms: u64,
     pub maker_lifetime_ms: u64,
     pub cancel_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stress: Option<Stress>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(in super::super) enum Stress {
+    Severe,
 }
 
 impl Timing {
+    fn arrival_delay(self) -> u64 {
+        if self.stress.is_some() {
+            self.arrival_ms.max(STRESS_ARRIVAL_MS)
+        } else {
+            self.arrival_ms
+        }
+    }
+
+    fn cancel_delay(self) -> u64 {
+        if self.stress.is_some() {
+            self.cancel_ms.max(STRESS_CANCEL_MS)
+        } else {
+            self.cancel_ms
+        }
+    }
+
     pub(in super::super) fn check(self) -> Result<()> {
         require(
             (1..=10_000).contains(&self.arrival_ms)
@@ -98,6 +127,8 @@ struct Schedule {
     cancel_delay: u64,
     arrived: bool,
     fills: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stress: Option<Stress>,
 }
 
 impl Schedule {
@@ -177,6 +208,18 @@ fn matcher_error(_: sim::Error) -> Error {
     Error::Invalid("paper public evidence matcher")
 }
 
+fn stress_surcharge(shares: i64, stress: Option<Stress>) -> Result<i64> {
+    if stress.is_none() {
+        return Ok(0);
+    }
+    ceil(
+        i128::from(shares)
+            .checked_mul(STRESS_FEE_PPM)
+            .ok_or(Error::Invalid("paper stress fee"))?,
+        1_000_000,
+    )
+}
+
 fn direction(value: Direction) -> Side {
     match value {
         Direction::Buy => Side::Buy,
@@ -242,13 +285,12 @@ impl State {
             !maker || !order.full_taker,
             "paper maker has taker order type",
         )?;
-        let arrival = add(at, order.timing.arrival_ms)?;
+        let arrival_delay = order.timing.arrival_delay();
+        let cancel_delay = order.timing.cancel_delay();
+        let stress = order.timing.stress;
+        let arrival = add(at, arrival_delay)?;
         let cancel = if maker {
-            add(
-                add(arrival, order.timing.maker_lifetime_ms)?,
-                order.timing.cancel_ms,
-            )?
-            .min(end)
+            add(add(arrival, order.timing.maker_lifetime_ms)?, cancel_delay)?.min(end)
         } else {
             end
         };
@@ -263,7 +305,7 @@ impl State {
             size,
             if maker {
                 OrderType::Gtd
-            } else if order.full_taker {
+            } else if order.full_taker || stress.is_some() {
                 OrderType::Fok
             } else {
                 OrderType::Fak
@@ -277,8 +319,10 @@ impl State {
                 .ok_or(Error::Invalid("paper evidence fee cap"))?,
             4_000_000,
         )?;
+        let stress_fee = stress_surcharge(order.size_micros, stress)?;
         let cap = principal
-            .checked_add(max_fee)
+            .checked_add(stress_fee)
+            .and_then(|v| v.checked_add(max_fee))
             .and_then(|v| v.checked_add(ROUNDING_CUSHION))
             .ok_or(Error::Invalid("paper evidence cash cap"))?;
         self.last_order_id = order.id;
@@ -306,7 +350,7 @@ impl State {
             maker.then_some(CalibratedSample {
                 recorded_size_micros: order.size_micros,
                 recorded_fill_micros: 0,
-                delay_ms: order.timing.arrival_ms,
+                delay_ms: arrival_delay,
                 fractional_delay_ms: false,
                 refused: false,
             }),
@@ -331,9 +375,10 @@ impl State {
                 arrival,
                 end,
                 cancel,
-                cancel_delay: order.timing.cancel_ms,
+                cancel_delay,
                 arrived: false,
                 fills: 0,
+                stress,
             },
         );
         if let Some(prices) = book_prices {
@@ -388,6 +433,7 @@ impl State {
             .ok_or(Error::Invalid("paper evidence fill schedule"))?;
         schedule.fills = add(schedule.fills, 1)?;
         let instrument = schedule.instrument;
+        let stress = schedule.stress;
         let price_pips = if schedule.mirrored_book.is_some() {
             10_000u32.saturating_sub(fill.price.pips())
         } else {
@@ -414,6 +460,12 @@ impl State {
                 .ok_or(Error::Invalid("paper evidence fee"))?,
             100_000_000_000_000,
         )?;
+        let matched = super::money(row.matched().checked_add(fill.shares))?;
+        let surcharge = super::money(
+            stress_surcharge(matched, stress)?
+                .checked_sub(stress_surcharge(row.matched(), stress)?),
+        )?;
+        let fee = super::money(fee.checked_add(surcharge))?;
         let size = Qty::new(fill.shares)?;
         self.account.observe(ExecutionFact {
             instrument,
@@ -432,10 +484,6 @@ impl State {
             .account
             .order_mut(&id)
             .ok_or(Error::Invalid("paper evidence fill owner"))?;
-        let matched = row
-            .matched()
-            .checked_add(fill.shares)
-            .ok_or(Error::Invalid("paper evidence matched size"))?;
         let state = if matched == row.core().risk().intent().signed_shares().micros() {
             OrderState::Matched
         } else {
@@ -443,7 +491,7 @@ impl State {
         };
         row.observe_state(state, matched, true)?;
         let mut earned = self
-            .fill(fill.id, instrument, price_pips, key)?
+            .fill(fill.id, instrument, price_pips, key, stress.is_none())?
             .unwrap_or_default();
         let (condition, _) = self
             .instruments
@@ -454,6 +502,7 @@ impl State {
             .get_mut(condition)
             .ok_or(Error::Invalid("paper evidence fill market"))?;
         if fill.maker
+            && stress.is_none()
             && window
                 .market
                 .external
@@ -491,13 +540,17 @@ impl State {
             .get_mut(&id)
             .ok_or(Error::Invalid("paper evidence arrival schedule"))?;
         let book = schedule.book()?;
+        let stress = schedule.stress.is_some();
+        let max_book_age = if stress {
+            STRESS_BOOK_AGE_MS
+        } else {
+            MAX_BOOK_AGE_MS
+        };
         let found = self.evidence.venues.get_mut(&book);
         let Some(venue) = found.filter(|venue| {
-            venue.depth_at.is_some_and(|at| {
-                ready
-                    .checked_sub(at)
-                    .is_some_and(|age| age <= MAX_BOOK_AGE_MS)
-            })
+            venue
+                .depth_at
+                .is_some_and(|at| ready.checked_sub(at).is_some_and(|age| age <= max_book_age))
         }) else {
             reports.push(self.close_evidence(id, "arrival_depth_unavailable")?);
             return Ok(());
@@ -521,7 +574,23 @@ impl State {
             intent
         };
         let maker = intent.order_type() == OrderType::Gtd;
-        let fills = match venue.matcher.submit_at(intent, maker, ready) {
+        let size = intent.signed_shares();
+        if stress
+            && !maker
+            && venue
+                .matcher
+                .executable_depth(intent.side(), intent.price())
+                < size.micros().saturating_mul(STRESS_TAKER_DEPTH_MULTIPLE)
+        {
+            reports.push(self.close_evidence(id, "stress_insufficient_depth")?);
+            return Ok(());
+        }
+        let result = if stress && maker {
+            venue.matcher.submit_maker_with_queue(intent, ready, size)
+        } else {
+            venue.matcher.submit_at(intent, maker, ready)
+        };
+        let fills = match result {
             Ok(fills) => fills,
             Err(error @ (sim::Error::PostOnly | sim::Error::SelfCross)) => {
                 let reason = if error == sim::Error::PostOnly {

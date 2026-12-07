@@ -268,6 +268,116 @@ fn print(at_ms: u64, matched_ms: u64, id: &str, size: i64) -> Event {
     )
 }
 
+fn stress_order(at_ms: u64, id: u64, maker: bool) -> Event {
+    let mut json =
+        serde_json::to_value(evidence_order(at_ms, id, maker, 5_000_000, false)).unwrap();
+    json["order"]["timing"]["stress"] = json!("severe");
+    serde_json::from_value(json).unwrap()
+}
+
+fn stress_depth(at_ms: u64, ask_micros: i64) -> Event {
+    evidence(
+        at_ms,
+        json!({"kind":"depth","token":"12345","bids":[[4500,10_000_000]],"asks":[[4700,ask_micros]]}),
+    )
+}
+
+#[test]
+fn severe_maker_needs_fresh_arrival_and_extra_queue_then_books_surcharge() {
+    let dir = Directory::new();
+    let mut owner = Owner::init(&dir.0, evidence_opening(Profile::DualMm)).unwrap();
+    let results = observe(
+        &mut owner,
+        vec![
+            Event::Market {
+                at_ms: 300_000,
+                market: window(),
+            },
+            stress_order(300_000, 21, true),
+            stress_depth(301_900, 50_000_000),
+            evidence(302_000, json!({"kind":"clock"})),
+            print(302_100, 302_099, "displayed", 10_000_000),
+            print(302_200, 302_199, "extra", 5_000_000),
+            print(302_300, 302_299, "ours", 5_000_000),
+        ],
+    );
+    assert_eq!(results[1]["due_ms"], 302_000);
+    assert_eq!(results[2]["reports"], json!([]));
+    assert_eq!(results[3]["reports"][0]["status"], "accepted");
+    assert_eq!(results[4]["reports"], json!([]));
+    assert_eq!(results[5]["reports"], json!([]));
+    let fill = &results[6]["reports"][0];
+    assert_eq!(fill["filled_micros"], 5_000_000);
+    assert_eq!(fill["fee_micros"], 100_000);
+    assert_eq!(fill["rebate_micros"], 0);
+    let view = owner.state.view().unwrap();
+    drop(owner);
+    assert_eq!(Owner::load(&dir.0).unwrap().state.view().unwrap(), view);
+}
+
+#[test]
+fn severe_cancel_keeps_order_live_until_cancel_arrival() {
+    let dir = Directory::new();
+    let mut owner = Owner::init(&dir.0, evidence_opening(Profile::DualMm)).unwrap();
+    let results = observe(
+        &mut owner,
+        vec![
+            Event::Market {
+                at_ms: 300_000,
+                market: window(),
+            },
+            stress_order(300_000, 21, true),
+            stress_depth(301_900, 50_000_000),
+            evidence(302_000, json!({"kind":"clock"})),
+            evidence(302_050, json!({"kind":"cancel","id":21})),
+            print(303_549, 303_548, "partial", 17_000_000),
+            evidence(303_550, json!({"kind":"clock"})),
+            print(303_600, 303_599, "after_cancel", 50_000_000),
+        ],
+    );
+    assert_eq!(results[4]["reports"], json!([]));
+    assert_eq!(results[5]["reports"][0]["filled_micros"], 2_000_000);
+    assert_eq!(results[6]["reports"][0]["reason"], "canceled");
+    assert_eq!(results[6]["reports"][0]["matched_micros"], 2_000_000);
+    assert_eq!(results[7]["reports"], json!([]));
+}
+
+#[test]
+fn severe_taker_rejects_stale_or_thin_depth_and_fills_only_when_covered() {
+    let dir = Directory::new();
+    let mut owner = Owner::init(&dir.0, evidence_opening(Profile::DualMm)).unwrap();
+    let results = observe(
+        &mut owner,
+        vec![
+            Event::Market {
+                at_ms: 300_000,
+                market: window(),
+            },
+            stress_depth(300_000, 50_000_000),
+            stress_order(300_000, 21, false),
+            evidence(302_000, json!({"kind":"clock"})),
+            stress_order(302_100, 22, false),
+            stress_depth(304_000, 39_999_999),
+            evidence(304_100, json!({"kind":"clock"})),
+            stress_order(304_200, 23, false),
+            stress_depth(306_100, 40_000_000),
+            evidence(306_200, json!({"kind":"clock"})),
+        ],
+    );
+    assert_eq!(
+        results[3]["reports"][0]["reason"],
+        "arrival_depth_unavailable"
+    );
+    assert_eq!(
+        results[6]["reports"][0]["reason"],
+        "stress_insufficient_depth"
+    );
+    let fill = &results[9]["reports"][1];
+    assert_eq!(fill["filled_micros"], 5_000_000);
+    assert_eq!(fill["price_pips"], 4700);
+    assert_eq!(fill["fee_micros"], 162_275);
+}
+
 #[test]
 fn visible_queue_shared_prints_partial_cancel_and_restart() {
     let dir = Directory::new();

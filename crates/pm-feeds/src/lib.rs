@@ -2,6 +2,7 @@
 //! This edge owns external schemas; core rules receive typed, explicit facts.
 #![forbid(unsafe_code)]
 
+mod ask_history;
 mod binance;
 mod book;
 mod book_parse;
@@ -11,6 +12,8 @@ mod http;
 mod lifecycle;
 #[cfg(unix)]
 mod manager;
+#[cfg(unix)]
+mod manager_watch;
 mod market;
 pub mod outcome_venues;
 mod paper_resolution;
@@ -41,14 +44,20 @@ mod stream;
 mod stream_proxy;
 #[cfg(feature = "market-stream")]
 mod ws;
+pub use ask_history::{AskHistory, ObservedAsk};
 pub use binance::{BinanceHistory, BinancePoint, BinanceSymbol};
 pub use book::{BookBinding, BookSummary, BookTracker, MarketFact, StreamEvent, FRAME_LIMIT};
 pub use lifecycle::{
-    discover_market, parse_market_resolution, parse_resolution, LifecycleClient, LifecycleReply,
-    LifecycleRequest, Resolution,
+    discover_market, missing_binary_resolution_log, parse_binary_resolution_with_log,
+    parse_market_resolution, parse_resolution, LifecycleClient, LifecycleReply, LifecycleRequest,
+    Resolution,
 };
 #[cfg(unix)]
-pub use manager::{ManagerBook, ManagerDepth, ManagerFeed, ManagerMarket, ManagerSeries};
+pub use manager::{
+    ManagerBook, ManagerBookUpdate, ManagerDepth, ManagerFeed, ManagerMarket, ManagerSeries,
+};
+#[cfg(unix)]
+pub use manager_watch::ManagerBookWatch;
 pub use market::{MarketBinding, MarketData, MarketFault, MarketObservation, Route, BODY_LIMIT};
 pub use paper_resolution::{paper_market_outcome, PaperMarketOutcome};
 pub use parse::parse_market;

@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 pub const METADATA_AGE_MS: u64 = 30_000;
 const BTC5_TRIAL_SECS: u64 = 3_600;
+const BTC5_ORDER_TICK_PIPS: u32 = 100;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DualMmBtc5 {
@@ -24,6 +25,8 @@ pub struct DualMmBtc5 {
     pub fee_rate_ppm: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admit_partial_gtc_matches: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hedge_stability_depth_multiple: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,7 +48,8 @@ pub struct Policy {
 impl Policy {
     pub fn check(&self) -> Result<()> {
         require(
-            matches!(self.version, 1 | 2)
+            matches!(self.version, 1..=3)
+                && (self.version != 3 || self.dual_mm_btc5.is_some())
                 && !self.symbols.is_empty()
                 && self.symbols.len() <= 2
                 && self.symbols.iter().collect::<BTreeSet<_>>().len() == self.symbols.len()
@@ -55,7 +59,7 @@ impl Policy {
                 && add(self.quote_delay_s, self.quote_cutoff_s)? < 300
                 && (1000..=600_000).contains(&self.settlement_delay_ms)
                 && self.dual_mm_btc5.as_ref().is_none_or(|p| {
-                    self.version == 2
+                    self.version >= 2
                         && self.btc5_trial_start_s.is_some()
                         && p.window_loss_micros > 0
                         && p.defensive_loss_micros
@@ -63,6 +67,8 @@ impl Policy {
                         && p.window_loss_micros <= p.cumulative_loss_micros
                         && p.take_profit_micros > 0
                         && (1..=1_000_000).contains(&p.fee_rate_ppm)
+                        && p.hedge_stability_depth_multiple
+                            .is_none_or(|n| matches!(n, 4 | 8))
                 })
                 && self.btc5_trial_start_s.is_none_or(|start| {
                     self.symbols.as_slice() == [Symbol::Btc]
@@ -89,7 +95,7 @@ impl Policy {
     pub fn resolution(&self, body: &[u8], market: &MarketData) -> Result<Option<Resolution>> {
         Ok(match self.version {
             1 => pm_feeds::parse_resolution(body, market.condition)?,
-            2 => pm_feeds::parse_market_resolution(body, market)?,
+            2 | 3 => pm_feeds::parse_market_resolution(body, market)?,
             _ => return Err(Error::Invalid("paired cycle policy")),
         })
     }
@@ -116,6 +122,13 @@ impl Policy {
 }
 
 impl Policy {
+    pub(crate) fn accepts_depth_tick(&self, order_tick_pips: u32, venue_tick_pips: u32) -> bool {
+        order_tick_pips == venue_tick_pips
+            || (self.version == 3
+                && order_tick_pips == BTC5_ORDER_TICK_PIPS
+                && venue_tick_pips == 10)
+    }
+
     pub fn market(&self, data: &MarketData) -> Result<Market> {
         let id: u64 = data
             .id
@@ -126,6 +139,17 @@ impl Policy {
             self.allows_market_start(start_s),
             "market outside BTC5 trial schedule",
         )?;
+        let tick_pips = if self.version == 3 {
+            // Keep all order limits on the grid that is valid before and after
+            // the venue switches between cent and tenth-of-a-cent prices.
+            require(
+                self.accepts_depth_tick(BTC5_ORDER_TICK_PIPS, data.tick_pips),
+                "unsupported BTC5 venue tick",
+            )?;
+            BTC5_ORDER_TICK_PIPS
+        } else {
+            data.tick_pips
+        };
         let token = |label: &str| -> Result<String> {
             let index = data
                 .labels
@@ -156,7 +180,7 @@ impl Policy {
                 .ok_or(Error::Invalid("paired quote cutoff"))?,
             up: token("Up")?,
             down: token("Down")?,
-            tick_pips: data.tick_pips,
+            tick_pips,
             min_qty_micros: data.minimum_micros,
         })
     }

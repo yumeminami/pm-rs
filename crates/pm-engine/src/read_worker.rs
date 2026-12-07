@@ -185,7 +185,7 @@ pub struct Worker {
     join: Option<JoinHandle<()>>,
 }
 impl Worker {
-    pub fn new(sources: Sources) -> Result<Self> {
+    pub fn new(sources: Arc<Sources>) -> Result<Self> {
         let (requests, work) = mpsc::sync_channel::<Job>(1);
         let (completed, results) = mpsc::sync_channel(1);
         let join = std::thread::Builder::new()

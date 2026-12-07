@@ -12,6 +12,9 @@ pub const ORDER_FILLED_TOPIC: &str =
     "0xd543adfd945773f1a62f74f0ee55a5e3b9b1a28262980ba90b1a89f2ea84d8ee";
 pub const CTF_EXCHANGE: &str = "0xe111180000d2663c0091e4f400237545b87b996b";
 pub const NEG_RISK_EXCHANGE: &str = "0xe2222d279d744050d28e00520010520000310f59";
+pub(crate) const BINARY_MODULE: &str = "0x1000008dd9001b968442c1000017eae6e0da00ba";
+pub(crate) const CONDITION_RESOLVED: &str =
+    "0xe560c1a2847d4cf2e66de11fe592605556989449f38cc3ab96e2e287daa68caa";
 pub(crate) const RECEIPT_LIMIT: usize = 131_072;
 pub(crate) const BLOCK_LIMIT: usize = 65_536;
 
@@ -27,7 +30,7 @@ pub struct ExpectedReceipt {
 
 /// Original UTF-8 JSON-RPC bodies. Request IDs and methods are fixed by the
 /// reader: 1 chainId, 2 receipt, 3 finalized block, 4 canonical receipt block.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReceiptReading {
     pub provider: [u8; 32],
@@ -36,7 +39,7 @@ pub struct ReceiptReading {
     pub finalized: String,
     pub canonical: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReceiptEvidence {
     pub transaction: [u8; 32],
@@ -332,4 +335,58 @@ pub fn verify_receipt(
     let second = normalize(b, evidence.transaction, expected)?;
     require(first == second, "RPC receipt disagreement")?;
     Ok(first)
+}
+
+pub fn verify_binary_resolution(
+    evidence: &ReceiptEvidence,
+    providers: [[u8; 32]; 2],
+    condition: [u8; 32],
+    height: u64,
+) -> Result<(u64, u64, [i64; 2])> {
+    #[derive(Deserialize)]
+    struct Timestamp {
+        timestamp: String,
+    }
+    let [a, b] = &evidence.readings;
+    require(
+        [a.provider, b.provider] == providers
+            && a.provider != b.provider
+            && a.provider != [0; 32]
+            && b.provider != [0; 32]
+            && condition != [0; 32]
+            && evidence.transaction != [0; 32],
+        "resolution receipt identity",
+    )?;
+    let read = |reading: &ReceiptReading| {
+        let (receipt, block, hash) = checked_receipt(reading, evidence.transaction)?;
+        require(block == height, "resolution receipt block")?;
+        let timestamp =
+            quantity(&response::<Timestamp>(&reading.canonical, 4, BLOCK_LIMIT)?.timestamp)?;
+        let mut matches = receipt.logs.iter().filter(|log| {
+            log.address.eq_ignore_ascii_case(BINARY_MODULE)
+                && log.topics.first().is_some_and(|s| s == CONDITION_RESOLVED)
+                && log.topics.get(1).and_then(|value| bytes::<32>(value).ok()) == Some(condition)
+        });
+        let log = matches
+            .next()
+            .ok_or(Error::Field("resolution event missing"))?;
+        require(
+            matches.next().is_none() && log.topics.len() == 2,
+            "resolution event count",
+        )?;
+        let data = bytes::<128>(&log.data)?;
+        require(
+            integer(word(&data, 0)?)? == 32 && integer(word(&data, 1)?)? == 2,
+            "resolution payout layout",
+        )?;
+        let payouts = [integer(word(&data, 2)?)?, integer(word(&data, 3)?)?];
+        require(
+            payouts[0].checked_add(payouts[1]) == Some(1_000_000),
+            "resolution payout sum",
+        )?;
+        Ok((hash, quantity(&log.log_index)?, timestamp, payouts))
+    };
+    let first = read(a)?;
+    require(first == read(b)?, "resolution RPC disagreement")?;
+    Ok((first.1, first.2, first.3))
 }

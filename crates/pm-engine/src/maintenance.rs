@@ -24,9 +24,13 @@ mod tests;
 pub(super) struct Config {
     #[serde(default)]
     market_retirement: bool,
+    #[serde(default)]
+    parallel_authorizations: bool,
     version: u8,
-    providers: [String; 2],
+    pub(super) providers: [String; 2],
     balances_ms: u64,
+    #[serde(default)]
+    balance_confirmation_ms: Option<u64>,
     authorizations_ms: u64,
     discovery_ms: u64,
     receipt_ms: u64,
@@ -58,6 +62,8 @@ pub(super) struct Maintenance {
     #[cfg(feature = "auto-strategy")]
     last_asset: Option<InstrumentId>,
     worker: Worker,
+    authorization_worker: Option<Worker>,
+    pending_authorization: Option<(Job, Instant)>,
     config: Config,
     lanes: VecDeque<Lane>,
     pending: Option<(Job, Instant)>,
@@ -80,8 +86,13 @@ fn next_due(
     due: &BTreeMap<InstrumentId, Instant>,
     last: Option<InstrumentId>,
     now: Instant,
+    exclude: Option<InstrumentId>,
 ) -> Option<InstrumentId> {
-    let ready = || due.iter().filter(|(_, at)| **at <= now).map(|(id, _)| *id);
+    let ready = || {
+        due.iter()
+            .filter(|(id, at)| **at <= now && Some(**id) != exclude)
+            .map(|(id, _)| *id)
+    };
     ready()
         .find(|id| last.is_none_or(|last| *id > last))
         .or_else(|| ready().next())
@@ -101,6 +112,9 @@ impl Maintenance {
                 ]
                 .iter()
                 .all(|ms| (100..=60_000).contains(ms))
+                && config
+                    .balance_confirmation_ms
+                    .is_none_or(|ms| (100..=config.balances_ms).contains(&ms))
                 && (100..=30_000).contains(&config.discovery_ms),
             "maintenance intervals/version",
         )?;
@@ -190,6 +204,11 @@ impl Maintenance {
                 engine.enable_history()?;
             }
         }
+        let sources = Arc::new(sources);
+        let authorization_worker = config
+            .parallel_authorizations
+            .then(|| Worker::new(Arc::clone(&sources)))
+            .transpose()?;
         Ok(Self {
             #[cfg(feature = "auto-strategy")]
             redemption_due: now,
@@ -202,6 +221,8 @@ impl Maintenance {
             #[cfg(feature = "auto-strategy")]
             last_asset: None,
             worker: Worker::new(sources)?,
+            authorization_worker,
+            pending_authorization: None,
             config,
             lanes: [
                 Lane::Balances,
@@ -243,7 +264,7 @@ impl Maintenance {
             })
     }
     pub(super) fn view(&self, account: &Account) -> serde_json::Value {
-        let view = serde_json::json!({"enabled":true,"active":self.pending.as_ref().map(|(j,_)|j.name()),"last_completed":self.finished,"fault":self.fault,"scan_coverage_fresh":self.fresh(account),"scan_orders":self.scans.len(),"discovery_batch_orders":self.pending.as_ref().map_or(0, |(job,_)| match job { Job::Page { orders,.. } => orders.len(), _ => 0 })});
+        let view = serde_json::json!({"enabled":true,"active":self.pending.as_ref().map(|(j,_)|j.name()),"authorization_in_flight":self.pending_authorization.is_some(),"last_completed":self.finished,"fault":self.fault,"scan_coverage_fresh":self.fresh(account),"scan_orders":self.scans.len(),"discovery_batch_orders":self.pending.as_ref().map_or(0, |(job,_)| match job { Job::Page { orders,.. } => orders.len(), _ => 0 })});
         #[cfg(feature = "auto-strategy")]
         let view = {
             let mut view = view;
@@ -356,7 +377,14 @@ impl Maintenance {
                 }))
             }
             Lane::Balances => {
-                let Some(token) = next_due(&self.balances_due, self.last_balance, now) else {
+                let excluded = match &self.pending_authorization {
+                    Some((Job::Authorizations { context }, _)) => {
+                        Some(InstrumentId::new(context.token)?)
+                    }
+                    _ => None,
+                };
+                let Some(token) = next_due(&self.balances_due, self.last_balance, now, excluded)
+                else {
                     return Ok(None);
                 };
                 self.last_balance = Some(token);
@@ -366,15 +394,31 @@ impl Maintenance {
                 }))
             }
             Lane::Authorizations => {
-                let Some(instrument) =
-                    next_due(&self.authorizations_due, self.last_authorization, now)
-                else {
+                let excluded = match &self.pending {
+                    Some((Job::Balances { token, .. }, _)) => Some(*token),
+                    _ => None,
+                };
+                let Some(instrument) = next_due(
+                    &self.authorizations_due,
+                    self.last_authorization,
+                    now,
+                    excluded,
+                ) else {
                     return Ok(None);
                 };
                 self.last_authorization = Some(instrument);
                 engine.tick_balances()?;
                 engine.tick_authorizations()?;
-                if engine.account.balance_budget_for(instrument)?.is_none() {
+                if engine.account.balance_budget_for(instrument)?.is_none()
+                    || (self.authorization_worker.is_some()
+                        && engine
+                            .account
+                            .authorization_budget_for(instrument)?
+                            .is_some())
+                {
+                    // A new Begin clears the current authorization. In BTC5,
+                    // keep an already qualified proof until it ages or the
+                    // balance refresh moves to a different finalized block.
                     self.authorizations_due
                         .insert(instrument, after(now, self.config.authorizations_ms)?);
                     return Ok(None);
@@ -454,8 +498,21 @@ impl Maintenance {
                         evidence: Box::new(evidence),
                     },
                 )?;
-                self.balances_due
-                    .insert(token, after(now, self.config.balances_ms)?);
+                let tracking = engine
+                    .account
+                    .instrument(token)?
+                    .balances
+                    .as_ref()
+                    .ok_or(Error::Invalid("maintenance balance tracking"))?;
+                let state = tracking.state.snapshot();
+                // A new or recovering scope needs two verified readings. Run
+                // the second check promptly without polling healthy balances
+                // faster or reopening a latched account pause.
+                let interval = match self.config.balance_confirmation_ms {
+                    Some(ms) if !state.paused && state.recovering && state.healthy_reads == 1 => ms,
+                    _ => self.config.balances_ms,
+                };
+                self.balances_due.insert(token, after(now, interval)?);
                 if engine.account.authorization_budget_for(token)?.is_none() {
                     self.authorizations_due.insert(token, now);
                 }
@@ -572,6 +629,20 @@ impl Maintenance {
     }
     pub(super) fn advance(&mut self, engine: &mut Engine) -> Result<()> {
         self.enroll(engine)?;
+        if let Some(done) = self
+            .authorization_worker
+            .as_ref()
+            .map(Worker::take)
+            .transpose()?
+            .flatten()
+        {
+            let (job, started) = self
+                .pending_authorization
+                .take()
+                .ok_or(Error::Invalid("unsolicited authorization result"))?;
+            require(job == done.job, "authorization worker result binding")?;
+            self.complete(engine, job, done.outcome, started)?;
+        }
         if let Some(done) = self.worker.take()? {
             let (job, started) = self
                 .pending
@@ -581,12 +652,11 @@ impl Maintenance {
             checkpoint("after-maintenance-read")?;
             self.complete(engine, job, done.outcome, started)?;
         }
-        if self.pending.is_some() {
-            return Ok(());
-        }
         #[cfg(feature = "auto-strategy")]
-        {
-            engine.retire_history()?;
+        if self.pending.is_none() {
+            if self.pending_authorization.is_none() {
+                engine.retire_history()?;
+            }
             self.balances_due
                 .retain(|id, _| engine.account.instrument(*id).is_ok());
             self.authorizations_due
@@ -601,12 +671,28 @@ impl Maintenance {
                     .any(|w| w.key == *key)
             });
         }
+        if self.authorization_worker.is_some() && self.pending_authorization.is_none() {
+            let now = Instant::now();
+            if let Some(job) = self.prepare(engine, Lane::Authorizations, now)? {
+                self.authorization_worker
+                    .as_ref()
+                    .ok_or(Error::Invalid("missing authorization worker"))?
+                    .submit(job.clone())?;
+                self.pending_authorization = Some((job, now));
+            }
+        }
+        if self.pending.is_some() {
+            return Ok(());
+        }
         for _ in 0..self.lanes.len() {
             let lane = self
                 .lanes
                 .pop_front()
                 .ok_or(Error::Invalid("maintenance lanes"))?;
             self.lanes.push_back(lane);
+            if self.authorization_worker.is_some() && matches!(lane, Lane::Authorizations) {
+                continue;
+            }
             let now = Instant::now();
             if let Some(job) = self.prepare(engine, lane, now)? {
                 self.worker.submit(job.clone())?;

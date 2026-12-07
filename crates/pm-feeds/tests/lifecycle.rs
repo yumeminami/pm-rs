@@ -12,6 +12,29 @@ fn row() -> Value {
 fn parse(v: &Value) -> Result<Option<Resolution>> {
     parse_resolution(&serde_json::to_vec(v).unwrap(), [3; 32])
 }
+#[test]
+fn missing_event_identity_needs_a_binary_position_manager_locator() {
+    let mut reply = row();
+    reply["data"][0]["transaction_hash"] = json!("");
+    reply["data"][0]["log_index"] = json!("");
+    let body = reply.to_string();
+    assert!(parse(&reply).is_err());
+    assert_eq!(
+        missing_binary_resolution_log(body.as_bytes(), [3; 32]),
+        Some(80_000_000)
+    );
+    assert_eq!(
+        missing_binary_resolution_log(body.as_bytes(), [4; 32]),
+        None
+    );
+    let mut metadata = market();
+    assert!(parse_binary_resolution_with_log(body.as_bytes(), &metadata, [7; 32], 3).is_err());
+    metadata.route = Route::PositionManager;
+    let verified =
+        parse_binary_resolution_with_log(body.as_bytes(), &metadata, [7; 32], 3).unwrap();
+    assert_eq!(verified.payouts_micros, [1_000_000, 0]);
+    assert_eq!(verified.log_index, 3);
+}
 fn market() -> MarketData {
     let mut m = discover_market(
         include_bytes!("../../../fixtures/paired/public-discovery.json"),

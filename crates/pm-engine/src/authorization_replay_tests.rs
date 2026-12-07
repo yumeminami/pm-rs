@@ -68,7 +68,7 @@ fn begin(engine: &mut Engine, at: u64) -> pm_venue::AuthorizationContext {
         .unwrap();
     context
 }
-pub(super) fn round(
+pub(in crate::engine) fn round(
     engine: &Engine,
     context: pm_venue::AuthorizationContext,
     at: u64,

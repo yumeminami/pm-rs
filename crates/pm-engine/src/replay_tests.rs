@@ -8,7 +8,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 #[path = "authorization_replay_tests.rs"]
-mod authorization_replay;
+pub(super) mod authorization_replay;
 #[path = "balance_replay_tests.rs"]
 pub(super) mod balance_replay;
 #[path = "budget_tests.rs"]
@@ -70,6 +70,107 @@ pub(super) fn prepared(version: u8) -> (Directory, Engine, [u8; 32]) {
     engine.account.prepared(input, hash).unwrap();
     (dir, engine, hash)
 }
+
+#[test]
+fn sending_two_cancels_without_lookup_keeps_risk_until_exact_order_reads() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    let (dir, mut engine, first_hash) = prepared(2);
+    let mut second = engine.account.execution.orders()[&1].input.clone();
+    second.id = 2;
+    second.salt = 2;
+    let reserve = engine.account.reserve(&second).unwrap();
+    let (body, second_hash, sig) = wire::build(&second).unwrap();
+    let record =
+        Prepared::from_intent(second.intent().unwrap(), &reserve, body, second_hash, sig).unwrap();
+    append(&mut engine.writer, 1, &second).unwrap();
+    append(&mut engine.writer, 2, &2u64).unwrap();
+    engine
+        .writer
+        .append_prepared(0, 0, record, &reserve)
+        .unwrap();
+    commit(&mut engine.writer).unwrap();
+    engine.account.prepared(second, second_hash).unwrap();
+
+    let hashes = [first_hash, second_hash];
+    for (id, hash) in [1, 2].into_iter().zip(hashes) {
+        engine.record_reply(Reply {
+            auth: None, id, method: "POST".into(), status: 200, error: None,
+            body: serde_json::to_vec(&json!({"success":true, "orderID":format!("0x{}",hex::encode(hash)), "status":"LIVE"})).unwrap(),
+        }).unwrap();
+    }
+    let available = engine.account.available().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let route = Transport::Mock(listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for id in [1, 2] {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line.trim_end(), "DELETE /order HTTP/1.1");
+            let mut intent_seen = false;
+            loop {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                if line.trim_end().is_empty() {
+                    break;
+                }
+                intent_seen |= line.to_ascii_lowercase().trim_end() == format!("x-pm-intent: {id}");
+            }
+            assert!(intent_seen);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                .unwrap();
+        }
+    });
+    for id in [1, 2] {
+        assert!(engine.send_cancel_resident(route, id).unwrap());
+    }
+    server.join().unwrap();
+    assert_eq!(engine.account.available().unwrap(), available);
+    assert!(engine
+        .account
+        .execution
+        .orders()
+        .values()
+        .all(|order| !order.terminal()));
+    drop(engine);
+    let mut replay = Engine::load(&dir.0).unwrap();
+    assert_eq!(replay.account.available().unwrap(), available);
+    assert!(replay
+        .account
+        .execution
+        .orders()
+        .values()
+        .all(|order| !order.terminal()));
+    for (id, hash) in [1, 2].into_iter().zip(hashes) {
+        let matched = if id == 1 { "0" } else { "2.5" };
+        replay.record_reply(Reply {
+            auth: None, id, method: "GET".into(), status: 200, error: None,
+            body: serde_json::to_vec(&json!({
+                "id":format!("0x{}",hex::encode(hash)), "status":"CANCELED", "asset_id":"1234",
+                "side":"BUY", "price":"0.44", "original_size":"5", "size_matched":matched,
+                "expiration":"2000000000", "owner":wire::OWNER,
+                "maker_address":format!("0x{}",hex::encode(wire::signer().unwrap().address().unwrap())),
+                "order_type":"GTD"
+            })).unwrap(),
+        }).unwrap();
+    }
+    assert!(replay
+        .account
+        .execution
+        .orders()
+        .values()
+        .all(|order| order.terminal()));
+    assert!(replay.account.financial_pending());
+    assert_eq!(replay.account.available().unwrap().0, 8_900_000);
+}
+
 fn raw(hash: [u8; 32]) -> RawExecution {
     RawExecution::new(
         serde_json::to_vec(&json!({
@@ -455,7 +556,14 @@ fn typed_authenticated_edge_rejects_mutated_requests_before_opening_socket() {
             .unwrap();
             let mut receipt = prepared.receipt().clone();
             if mutation == 6 {
-                let payload=format!("private=1\trequest_sha256={}\trequest_len={}\texpiration={}\torder_type=Gtd\tintent_id=2\torder_hash={}\tsig_sha256={}","01".repeat(32),receipt.request_len(),input.expiration,hex::encode(hash),hex::encode(sig));
+                let payload = format!(
+                    "private=1\trequest_sha256={}\trequest_len={}\texpiration={}\torder_type=Gtd\tintent_id=2\torder_hash={}\tsig_sha256={}",
+                    "01".repeat(32),
+                    receipt.request_len(),
+                    input.expiration,
+                    hex::encode(hash),
+                    hex::encode(sig)
+                );
                 receipt = pm_journal::decode_prepared_receipt(payload.as_bytes()).unwrap();
             }
             let pending = engine

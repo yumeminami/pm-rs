@@ -83,8 +83,27 @@ pub(super) struct Book {
     pub received_ms: Option<u64>,
     pub bids: Vec<(u32, i64)>,
     pub asks: Vec<(u32, i64)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hedge_asks: Option<pm_feeds::AskHistory>,
 }
 impl Book {
+    pub(super) fn observe_hedge_ask(&mut self, observed_ms: u64, received_ms: u64) {
+        // Receipt of an older source event cannot renew its freshness lease.
+        let freshness_ms = self
+            .at
+            .map_or(received_ms, |source_ms| source_ms.min(received_ms));
+        let ask = self
+            .asks
+            .first()
+            .map(|&(price_pips, size_micros)| pm_feeds::ObservedAsk {
+                received_ms: freshness_ms,
+                price_pips,
+                size_micros,
+            });
+        self.hedge_asks
+            .get_or_insert_with(Default::default)
+            .record(observed_ms, ask);
+    }
     pub(super) fn set(
         &mut self,
         now: u64,
@@ -109,10 +128,30 @@ impl Book {
         depth
             .snapshot(at, &levels(bids)?, &levels(asks)?)
             .map_err(|_| Error::Invalid("automation invalid book"))?;
-        self.at = Some(at);
-        self.bids = depth.bids().map(|(p, q)| (p.pips(), q.micros())).collect();
-        self.asks = depth.asks().map(|(p, q)| (p.pips(), q.micros())).collect();
+        self.project_depth(&depth);
         Ok(())
+    }
+    pub(super) fn set_validated_depth(&mut self, now: u64, depth: &DepthBook) -> Result<()> {
+        // DepthBook only exposes checked snapshots and deltas. Retain the
+        // owner's independent time check before publishing that view.
+        let at = depth
+            .timestamp_ms()
+            .ok_or(Error::Invalid("automation snapshot timestamp"))?;
+        require(
+            at > 0 && at <= now && self.at.is_none_or(|old| old <= at),
+            "automation book causality/bounds",
+        )?;
+        self.project_depth(depth);
+        Ok(())
+    }
+    fn project_depth(&mut self, depth: &DepthBook) {
+        self.at = depth.timestamp_ms();
+        self.bids.clear();
+        self.bids
+            .extend(depth.bids().map(|(p, q)| (p.pips(), q.micros())));
+        self.asks.clear();
+        self.asks
+            .extend(depth.asks().map(|(p, q)| (p.pips(), q.micros())));
     }
     pub fn policy(&self) -> pm_oms::strategy::Book {
         let bid = self.bids.last();
@@ -156,6 +195,12 @@ pub struct State {
     pub(super) orders: BTreeMap<u64, Planned>,
 }
 impl State {
+    pub(super) fn tracks_hedge_depth(&self) -> bool {
+        self.cycle
+            .as_ref()
+            .and_then(|cycle| cycle.policy.dual_mm_btc5.as_ref())
+            .is_some_and(|trial| trial.hedge_stability_depth_multiple.is_some())
+    }
     pub(crate) fn planned_leg(&self, order: u64) -> Option<Leg> {
         self.orders.get(&order).map(|row| row.spec.leg)
     }
@@ -258,19 +303,36 @@ impl State {
             .ok_or(Error::Invalid("automation book"))
     }
     pub(super) fn fresh(&self, market: u64) -> bool {
-        self.cycle
+        self.market_data_hold(market).is_none()
+    }
+
+    pub(super) fn market_data_hold(&self, market: u64) -> Option<&'static str> {
+        if self
+            .cycle
             .as_ref()
-            .is_none_or(|c| c.ready(market, self.now))
-            && self.sources.as_ref().is_none_or(|s| s.ready(market))
-            && [Leg::Up, Leg::Down].iter().all(|leg| {
-                self.book(market, *leg).is_ok_and(|b| {
-                    b.at.is_some_and(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
-                        && !b.bids.is_empty()
-                        && !b.asks.is_empty()
-                        && b.received_ms
-                            .is_none_or(|at| at <= self.now && self.now.saturating_sub(at) <= 2000)
-                })
-            })
+            .is_some_and(|c| !c.ready(market, self.now))
+        {
+            return Some("cycle_not_ready");
+        }
+        if self.sources.as_ref().is_some_and(|s| !s.ready(market)) {
+            return Some("feed_not_ready");
+        }
+        let timely = |at| at <= self.now && self.now.saturating_sub(at) <= 2000;
+        for leg in [Leg::Up, Leg::Down] {
+            let Ok(book) = self.book(market, leg) else {
+                return Some("missing_depth");
+            };
+            let Some(at) = book.at else {
+                return Some("missing_depth");
+            };
+            if book.bids.is_empty() || book.asks.is_empty() {
+                return Some("missing_depth");
+            }
+            if !timely(at) || !book.received_ms.is_none_or(timely) {
+                return Some("stale_depth");
+            }
+        }
+        None
     }
 }
 pub(super) fn index(leg: Leg) -> usize {
@@ -405,6 +467,8 @@ impl Account {
                                 frame,
                                 super::streams::Input::BinanceBtc { .. }
                                     | super::streams::Input::Market { .. }
+                                    | super::streams::Input::MarketPair { .. }
+                                    | super::streams::Input::MarketPairRecoverable { .. }
                             )
                         }),
                     "BTC5 feed batch contents",
@@ -456,12 +520,16 @@ impl Account {
                 bids,
                 asks,
             } => {
-                state
+                let track_hedge = state.tracks_hedge_depth();
+                let book = state
                     .books
                     .get_mut(market)
                     .and_then(|b| b.get_mut(index(*leg)))
-                    .ok_or(Error::Invalid("automation book"))?
-                    .set(state.now, *source_ms, bids, asks)?;
+                    .ok_or(Error::Invalid("automation book"))?;
+                book.set(state.now, *source_ms, bids, asks)?;
+                if track_hedge {
+                    book.observe_hedge_ask(state.now, *source_ms);
+                }
             }
             Input::BookGap { market } => {
                 *state

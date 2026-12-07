@@ -5,6 +5,7 @@ use core::cmp::Reverse;
 
 const PIP_PPT: i128 = 100_000_000;
 const FLOAT_TOLERANCE_PPT: i128 = 1_000;
+const BTC5_OPEN_PAIR_LIMIT_PIPS: u32 = 9_900;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OpeningPrices {
@@ -21,8 +22,30 @@ pub fn btc5_opening_prices(
     now_ms: u64,
     fair_up_ppt: i64,
 ) -> Result<Option<OpeningPrices>> {
+    btc5_opening_prices_with_cost_cap(
+        up,
+        down,
+        tick_pips,
+        now_ms,
+        fair_up_ppt,
+        BTC5_OPEN_PAIR_LIMIT_PIPS,
+    )
+}
+
+/// Use the usual Maker choices with an additional stricter combined cost limit.
+pub fn btc5_opening_prices_with_cost_cap(
+    up: Book,
+    down: Book,
+    tick_pips: u32,
+    now_ms: u64,
+    fair_up_ppt: i64,
+    pair_limit_pips: u32,
+) -> Result<Option<OpeningPrices>> {
     let fair_up = i128::from(fair_up_ppt);
-    if !(1..10_000).contains(&tick_pips) || !(0..=SCALE).contains(&fair_up) {
+    if !(1..10_000).contains(&tick_pips)
+        || !(0..=SCALE).contains(&fair_up)
+        || !(1..=BTC5_OPEN_PAIR_LIMIT_PIPS).contains(&pair_limit_pips)
+    {
         return Err(Error::Range);
     }
     let allowance = add(mul(i128::from(tick_pips), PIP_PPT)?, FLOAT_TOLERANCE_PPT)?;
@@ -39,7 +62,7 @@ pub fn btc5_opening_prices(
                 .flatten()
                 .map(move |down| (up, down))
         })
-        .filter(|(up, down)| up.saturating_add(*down) <= 9_900)
+        .filter(|(up, down)| up.saturating_add(*down) <= pair_limit_pips)
         .max_by_key(|&(up, down)| (up.saturating_add(down), Reverse(up.max(down)), up));
     Ok(selected.map(|(up_pips, down_pips)| OpeningPrices { up_pips, down_pips }))
 }
@@ -85,6 +108,26 @@ mod tests {
                 up_pips: 5000,
                 down_pips: 4900,
             }))
+        );
+    }
+
+    #[test]
+    fn fixed_pair_cap_selects_a_cheaper_price_without_adding_worse_queue_levels() {
+        let book = bbo(5000, 5100, 1000);
+        assert_eq!(
+            btc5_opening_prices_with_cost_cap(book, book, 100, 1000, 500_000_000_000, 9800),
+            Ok(Some(OpeningPrices {
+                up_pips: 4900,
+                down_pips: 4900
+            })),
+        );
+        assert_eq!(
+            btc5_opening_prices_with_cost_cap(book, book, 100, 1000, 500_000_000_000, 9700),
+            Ok(None),
+        );
+        assert_eq!(
+            btc5_opening_prices_with_cost_cap(book, book, 100, 1000, 500_000_000_000, 10_000),
+            Err(Error::Range),
         );
     }
 

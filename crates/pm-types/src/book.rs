@@ -2,6 +2,7 @@
 //! The caller supplies ordering/time; no source schema or live authority lives here.
 use crate::{Price, Qty, Side};
 use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 pub const BOOK_SIDE_LIMIT: usize = 1024;
 pub type BookLevel = (Price, Qty);
@@ -95,23 +96,40 @@ impl DepthBook {
         if updates.len() > BOOK_SIDE_LIMIT {
             return Err(BookError::Capacity);
         }
-        let mut next = self.clone();
-        for update in updates {
-            update.price.validate().map_err(|_| BookError::Level)?;
-            let levels = match update.side {
-                Side::Buy => &mut next.bids,
-                Side::Sell => &mut next.asks,
-            };
-            if update.size_micros == 0 {
-                levels.remove(&update.price);
-            } else {
-                let size = Qty::new(update.size_micros).map_err(|_| BookError::Level)?;
-                levels.insert(update.price, size);
+        // Keep only changed levels so a small delta never copies the full book.
+        let mut undo = Vec::with_capacity(updates.len());
+        let applied = (|| {
+            for update in updates {
+                update.price.validate().map_err(|_| BookError::Level)?;
+                let size = if update.size_micros == 0 {
+                    None
+                } else {
+                    Some(Qty::new(update.size_micros).map_err(|_| BookError::Level)?)
+                };
+                let previous = self.replace_level(update.side, update.price, size);
+                undo.push((update.side, update.price, previous));
             }
+            self.valid()
+        })();
+        if let Err(err) = applied {
+            // A price can appear more than once in a frame.
+            for (side, price, previous) in undo.into_iter().rev() {
+                self.replace_level(side, price, previous);
+            }
+            return Err(err);
         }
-        next.timestamp_ms = Some(at);
-        next.valid()?;
-        *self = next;
+        self.timestamp_ms = Some(at);
         Ok(())
+    }
+
+    fn replace_level(&mut self, side: Side, price: Price, size: Option<Qty>) -> Option<Qty> {
+        let levels = match side {
+            Side::Buy => &mut self.bids,
+            Side::Sell => &mut self.asks,
+        };
+        match size {
+            Some(qty) => levels.insert(price, qty),
+            None => levels.remove(&price),
+        }
     }
 }

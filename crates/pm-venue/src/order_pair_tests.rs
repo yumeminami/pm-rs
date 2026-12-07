@@ -163,6 +163,7 @@ fn one_batch_socket_with_mixed_results_or_lost_response() {
             points: Arc::new(Mutex::new(Default::default())),
         };
         let accepted = format!("0x{}", hex::encode(receipt_b.order_hash()));
+        let response_delay = Duration::from_millis(5);
         let peer = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             socket
@@ -189,6 +190,7 @@ fn one_batch_socket_with_mixed_results_or_lost_response() {
             assert_eq!(orders.len(), 2);
             assert_eq!(orders[0]["order"]["salt"], 1);
             assert_eq!(orders[1]["order"]["salt"], 2);
+            std::thread::sleep(response_delay);
             if !lost {
                 let body = json!([{"success":true,"orderID":accepted,"status":"live"},{"success":false,"orderID":"","status":"delayed"}]).to_string();
                 write!(
@@ -199,8 +201,8 @@ fn one_batch_socket_with_mixed_results_or_lost_response() {
                 .unwrap();
             }
         });
-        let [a_out, b_out] = client
-            .post_pair(
+        let ([a_out, b_out], http_elapsed) = client
+            .post_pair_measured(
                 [
                     BatchLeg {
                         permit: permit_a,
@@ -222,6 +224,7 @@ fn one_batch_socket_with_mixed_results_or_lost_response() {
             )
             .unwrap();
         peer.join().unwrap();
+        assert!(http_elapsed >= response_delay);
         assert!(a_out.body.is_empty());
         assert_eq!(b_out.body.is_empty(), lost);
         assert_eq!(a_out.evidence.order_hash, *receipt_a.order_hash());

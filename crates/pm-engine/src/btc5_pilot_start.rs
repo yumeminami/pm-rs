@@ -12,10 +12,33 @@ const CLOB: &str = "https://clob.polymarket.com";
 const GAMMA: &str = "https://gamma-api.polymarket.com";
 const DATA: &str = "https://data-api.polymarket.com";
 const BOOKS: &str = "wss://ws-subscriptions-clob.polymarket.com/ws/market";
-pub(super) const BUDGET_MICROS: i64 = 50_000_000;
+// Leave one cent of the authorized $50 outside this pilot for historical risk.
+pub(super) const BUDGET_MICROS: i64 = 49_990_000;
 pub(super) const WINDOW_LOSS_MICROS: i64 = 7_500_000;
 pub(super) const TAKE_PROFIT_MICROS: i64 = 15_000_000;
-pub(super) const PARAMETER_REF: &str = "dual-mm-btc5-rust-pilot-v1";
+pub(super) const PARAMETER_REF: &str = "dual-mm-btc5-rust-eight-carry-v1";
+pub(super) const WINDOW_COUNT: u64 = 8;
+
+pub(super) fn pilot_end(start: u64) -> Result<u64> {
+    start
+        .checked_add(WINDOW_COUNT * 300)
+        .ok_or(Error::Invalid("BTC5 pilot end time overflow"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pilot_admits_eight_complete_windows() {
+        let start = 1_796_295_300;
+        let end = pilot_end(start).unwrap();
+        assert_eq!(end, start + 2_400);
+        assert!((start..end).contains(&(start + 7 * 300)));
+        assert!(!(start..end).contains(&(start + 8 * 300)));
+        assert!(pilot_end(u64::MAX).is_err());
+    }
+}
 
 fn variable(key: &'static str) -> Result<String> {
     std::env::var(key).map_err(|_| Error::Invalid(key))
@@ -110,19 +133,24 @@ pub(super) fn prepare(dir: &Path) -> Result<String> {
     let [up, down] = future_tokens(start)?;
     let up = balance(&rpc, account.maker, up)?;
     let down = balance(&rpc, account.maker, down)?;
-    require(up.cash_micros == down.cash_micros && up.cash_micros >= 5_000_000 && up.share_micros == 0 && down.share_micros == 0,
-        "BTC5 wallet cash changed, insufficient collateral, or the upcoming round already has inventory")?;
+    require(
+        up.cash_micros == down.cash_micros
+            && up.cash_micros >= 5_000_000
+            && up.share_micros == 0
+            && down.share_micros == 0,
+        "BTC5 wallet cash changed, insufficient collateral, or the upcoming round already has inventory",
+    )?;
     let strategy = json!({"paired_version":1,"policy":"r4-local-fixed-v1","parameter_ref":PARAMETER_REF,
         "cash_micros":up.cash_micros,"optimistic":false,"markets":[],"params":{
             "shrink_ppt":750_000_000_000_u64,"delta_ppt":24_000_000_000_u64,"maker_edge_ppt":0,"taker_edge_ppt":0,
             "fee_rate_ppt":50_000_000_000_u64,"base_qty_micros":30_000_000,"market_net_micros":40_000_000,
             "market_cost_micros":BUDGET_MICROS,"total_net_micros":40_000_000,"total_cost_micros":BUDGET_MICROS}});
-    let sources = json!({"version":1,"markets":[],"cycle":{"gamma_origin":GAMMA,"data_origin":DATA,"market_endpoint":BOOKS,
+    let sources = json!({"version":1,"markets":[],"shared_btc5_books":true,"cycle":{"gamma_origin":GAMMA,"data_origin":DATA,"market_endpoint":BOOKS,
         "quote_delay_s":0,"quote_cutoff_s":10,"settlement_delay_ms":1000,"btc5_trial_start_s":start,
         "dual_mm_btc5":{"window_loss_micros":WINDOW_LOSS_MICROS,"cumulative_loss_micros":BUDGET_MICROS,
             "take_profit_micros":TAKE_PROFIT_MICROS,"fee_rate_ppm":50_000,"admit_partial_gtc_matches":true}}});
     let service = json!({"version":1,"socket":"control.sock","poll_ms":100,"transport":{"kind":"clob","config":"clob.json"},
-        "maintenance":{"version":1,"providers":providers,"balances_ms":1200,"authorizations_ms":1200,"discovery_ms":200,"receipt_ms":200},
+        "maintenance":{"version":1,"providers":providers,"parallel_authorizations":true,"market_retirement":true,"balances_ms":25000,"balance_confirmation_ms":1200,"authorizations_ms":1200,"discovery_ms":8000,"receipt_ms":200},
         "strategy_sources":sources});
     private_json(&dir.join("identity.json"), &identity)?;
     private_json(&dir.join("strategy.json"), &strategy)?;
@@ -135,7 +163,7 @@ pub(super) fn prepare(dir: &Path) -> Result<String> {
     private_file(&dir.join("clob-api.json"), &api)?;
     private_file(&dir.join("pm-signing-key"), key.as_bytes())?;
     Ok(
-        json!({"btc5_preflight":"checked","start_s":start,"end_s":start.saturating_add(3600),
+        json!({"btc5_preflight":"checked","start_s":start,"end_s":pilot_end(start)?,"window_count":WINDOW_COUNT,
         "cash_micros":up.cash_micros,"pilot_budget_micros":BUDGET_MICROS,"wallet_open_orders":0})
         .to_string(),
     )

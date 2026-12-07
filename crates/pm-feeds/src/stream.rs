@@ -279,32 +279,45 @@ async fn run(
 }
 impl MarketStream {
     pub fn start(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
-        Self::start_with_queue(config, instrument, QUEUE, Duration::ZERO)
+        Self::start_with_queue(config, &[instrument], QUEUE, Duration::ZERO)
     }
     /// Absorb a bounded BTC5 burst while the single account owner is syncing.
     /// Preserve receipt time and ordering. A sustained stall still fences the book.
     pub fn start_btc5(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
-        Self::start_with_queue(config, instrument, BTC5_QUEUE, BTC5_PUBLICATION_WAIT)
+        Self::start_with_queue(config, &[instrument], BTC5_QUEUE, BTC5_PUBLICATION_WAIT)
+    }
+    /// Read both outcomes on a single connection. Deliveries share a generation
+    /// and sequence and must be folded in order into both outcome trackers.
+    pub fn start_btc5_pair(config: &StreamConfig, instruments: [InstrumentId; 2]) -> Result<Self> {
+        if instruments[0] == instruments[1] {
+            return Err(Error::Field("duplicate stream instrument"));
+        }
+        Self::start_with_queue(config, &instruments, BTC5_QUEUE * 2, BTC5_PUBLICATION_WAIT)
     }
     /// Recorder-only admission: the same 64-slot queue may wait up to 500 ms for
     /// consumption before disconnecting. Receipt clocks precede this wait.
     pub fn start_recording(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
-        Self::start_with_queue(config, instrument, QUEUE, Duration::from_millis(500))
+        Self::start_with_queue(config, &[instrument], QUEUE, Duration::from_millis(500))
     }
     fn start_with_queue(
         config: &StreamConfig,
-        instrument: InstrumentId,
+        instruments: &[InstrumentId],
         capacity: usize,
         publication_wait: Duration,
     ) -> Result<Self> {
-        config.binding(instrument)?;
+        let assets = instruments
+            .iter()
+            .map(|&instrument| {
+                config.binding(instrument)?;
+                instrument
+                    .write_decimal(&mut [0; 78])
+                    .map(str::to_owned)
+                    .map_err(|_| Error::Field("stream instrument"))
+            })
+            .collect::<Result<Vec<_>>>()?;
         let endpoint = Endpoint::new(&config.endpoint)?;
         let proxy = config.proxy.as_deref().map(Proxy::parse).transpose()?;
-        let mut buffer = [0; 78];
-        let asset = instrument
-            .write_decimal(&mut buffer)
-            .map_err(|_| Error::Field("stream instrument"))?;
-        let subscription = serde_json::json!({"type":"market","assets_ids":[asset]}).to_string();
+        let subscription = serde_json::json!({"type":"market","assets_ids":assets}).to_string();
         let (events, receiver) = mpsc::sync_channel(capacity);
         let (requests, control) = mpsc::sync_channel(1);
         let status = Arc::new(Mutex::new(ConnectionStatus::default()));
@@ -349,6 +362,23 @@ impl MarketStream {
             Err(TryRecvError::Disconnected) => Err(Error::Transport("stream worker stopped")),
         }
     }
+    /// Once the producer has fenced a generation, its queued frames cannot be
+    /// applied. Free their slots before spending the owner's frame budget.
+    pub fn take_btc5(&self) -> Result<(Option<Delivery>, usize)> {
+        let status = self.status()?;
+        let disconnected = !status.online && status.fault.as_deref() != Some("stream-connecting");
+        for discarded in 0..BTC5_QUEUE * 2 {
+            let Some(delivery) = self.take()? else {
+                return Ok((None, discarded));
+            };
+            if !matches!(delivery.event, StreamEvent::Frame { generation, .. }
+                if generation < status.generation || (generation == status.generation && disconnected))
+            {
+                return Ok((Some(delivery), discarded));
+            }
+        }
+        Ok((None, BTC5_QUEUE * 2))
+    }
     pub fn resnapshot(&self, generation: u64) -> Result<()> {
         // Bind nonblocking admission to the status transition. The reader marks
         // offline, then drains old requests before publishing another generation.
@@ -383,6 +413,9 @@ impl MarketStream {
     pub fn request_stop(&mut self) {
         self.requests.take();
     }
+    pub fn stopped(&self) -> bool {
+        self.join.as_ref().is_none_or(JoinHandle::is_finished)
+    }
     /// Stop the producer before draining its bounded queue. Allows a recorder to
     /// put an explicit end boundary after every delivery it actually received.
     pub fn finish(&mut self) -> Result<Vec<Delivery>> {
@@ -399,6 +432,106 @@ impl MarketStream {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    #[test]
+    fn btc5_drain_releases_fenced_slots_but_preserves_a_new_sequence() {
+        let (tx, events) = mpsc::sync_channel(BTC5_QUEUE * 2);
+        let status = Arc::new(Mutex::new(ConnectionStatus {
+            generation: 1,
+            online: false,
+            fault: Some("stream-backpressure".into()),
+        }));
+        let reader = MarketStream {
+            requests: None,
+            events,
+            status: status.clone(),
+            join: None,
+        };
+        let send = |event| {
+            tx.try_send(Delivery {
+                event,
+                received: Instant::now(),
+            })
+            .unwrap()
+        };
+        let frame = |generation, sequence| StreamEvent::Frame {
+            generation,
+            sequence,
+            received_ns: sequence,
+            text: "{}".into(),
+        };
+        for seq in 1..=512 {
+            send(frame(1, seq));
+        }
+        let (delivery, dropped) = reader.take_btc5().unwrap();
+        assert!(delivery.is_none());
+        assert_eq!(dropped, 512);
+        assert!(update(&status, 2, true, None));
+        send(StreamEvent::Connected { generation: 2 });
+        send(frame(2, 1));
+        send(frame(2, 2));
+        let (connected, dropped) = reader.take_btc5().unwrap();
+        assert_eq!(dropped, 0);
+        assert!(matches!(
+            connected.unwrap().event,
+            StreamEvent::Connected { generation: 2 }
+        ));
+        for expected in [1, 2] {
+            let (message, dropped) = reader.take_btc5().unwrap();
+            assert_eq!(dropped, 0);
+            assert!(
+                matches!(message.unwrap().event, StreamEvent::Frame { generation: 2, sequence, .. } if sequence == expected)
+            );
+        }
+    }
+    #[test]
+    fn btc5_pair_subscribes_both_tokens_and_delivers_one_ordered_sequence() {
+        use std::net::TcpListener;
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        let test_server = std::thread::spawn(move || {
+            let (tcp, _) = server.accept().unwrap();
+            tcp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut socket = tokio_tungstenite::tungstenite::accept(tcp).unwrap();
+            let message = socket.read().unwrap().into_text().unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&message).unwrap(),
+                serde_json::json!({"type":"market","assets_ids":["1234","9999"]})
+            );
+            for value in ["{\"a\":1}", "{\"a\":2}"] {
+                socket.send(Message::Text(value.into())).unwrap();
+            }
+            let _ = socket.read();
+        });
+        let config = StreamConfig {
+            version: 1,
+            endpoint: format!("ws://{address}/ws/market"),
+            condition_id: format!("0x{}", "03".repeat(32)),
+            proxy: None,
+        };
+        let up = InstrumentId::from_decimal_str("1234").unwrap();
+        let down = InstrumentId::from_decimal_str("9999").unwrap();
+        assert!(MarketStream::start_btc5_pair(&config, [up, up]).is_err());
+        let reader = MarketStream::start_btc5_pair(&config, [up, down]).unwrap();
+        let event = || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                if let Some(delivery) = reader.take().unwrap() {
+                    break delivery.event;
+                }
+                assert!(Instant::now() < deadline, "stream event timed out");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        assert!(matches!(event(), StreamEvent::Connected { generation: 1 }));
+        for expected in [1, 2] {
+            assert!(
+                matches!(event(), StreamEvent::Frame { generation: 1, sequence, text, .. }
+                if sequence == expected && text == format!("{{\"a\":{expected}}}"))
+            );
+        }
+        drop(reader);
+        test_server.join().unwrap();
+    }
     #[test]
     fn btc5_queue_keeps_all_updates_in_a_burst_larger_than_the_legacy_queue() {
         let runtime = tokio::runtime::Builder::new_current_thread()
