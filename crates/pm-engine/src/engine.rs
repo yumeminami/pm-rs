@@ -1490,6 +1490,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
         ("check-btc5-pilot", [config]) => {
             return service::serve(engine, Path::new(config), service::Mode::PilotCheck);
         }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("observe-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::PilotObserve);
+        }
         ("info", []) => {}
         ("journal-info" | "journal-rotate", []) => {
             if command == "journal-rotate" {

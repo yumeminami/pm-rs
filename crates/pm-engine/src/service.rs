@@ -17,12 +17,14 @@ pub(super) enum Mode {
     Pilot,
     #[cfg(all(unix, feature = "auto-strategy"))]
     PilotCheck,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    PilotObserve,
 }
 impl Mode {
     fn read_only(&self) -> bool {
         match self {
             #[cfg(all(unix, feature = "auto-strategy"))]
-            Self::PilotCheck => true,
+            Self::PilotCheck | Self::PilotObserve => true,
             _ => false,
         }
     }
@@ -843,14 +845,16 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                             .to_string(),
                     );
                 }
-            } else if pilot.advance(
-                &mut engine,
-                client
-                    .as_ref()
-                    .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?,
-                uid,
-                ready,
-            )? {
+            } else if matches!(mode, Mode::Pilot)
+                && pilot.advance(
+                    &mut engine,
+                    client
+                        .as_ref()
+                        .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?,
+                    uid,
+                    ready,
+                )?
+            {
                 break;
             }
             engine.btc5_pilot = Some(pilot);

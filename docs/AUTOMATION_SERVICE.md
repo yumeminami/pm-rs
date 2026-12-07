@@ -162,8 +162,11 @@ account, clock, exposure, and CLOB heartbeat checks pass. The
 only `info` on its control socket and skips strategy order dispatch. A pass
 confirms the fresh pilot journal's initial reconciliation, time and collateral
 qualification, and CLOB reads showing opening permission and zero working
-orders. Verify production book coverage, location eligibility, and the previous
-account journal separately. A true local clock
+orders. `observe-btc5-pilot DIRECTORY CONFIG` uses the same read-only control
+and feed paths and stays paused across market windows. Sample `info` during
+each window to record both book lanes, reference input, and market-scoped
+reconciliation. Verify location eligibility and the previous account journal
+separately. A true local clock
 fault stops new orders and starts cancellation and reconciliation. Loopback
 validation covers the decision, signing, and batch response handling.
 Production response time and fill performance require real-window evidence.

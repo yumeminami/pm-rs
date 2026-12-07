@@ -103,7 +103,7 @@ fn expired_request_is_rejected_before_any_journal_mutation() {
 
 #[cfg(all(unix, feature = "auto-strategy"))]
 #[test]
-fn pilot_check_control_cannot_begin_a_cancel_job() {
+fn read_only_pilot_control_cannot_begin_a_cancel_job() {
     let (_directory, mut engine, _) = crate::engine::tests::prepared(2);
     engine
         .runtime_control(Action::Start, 10, "start", "start paused")
@@ -122,15 +122,14 @@ fn pilot_check_control_cannot_begin_a_cancel_job() {
     };
     let before = fs::read(engine.directory.join(SEGMENT)).unwrap();
     let route = Transport::Mock("127.0.0.1:1".parse().unwrap());
-    let (response, shutdown) = engine
-        .handle(&Mode::PilotCheck, route, &work, true, true)
-        .unwrap();
-    assert_eq!(response.code, "pilot-check-read-only");
-    assert!(!shutdown);
-    assert_eq!(fs::read(engine.directory.join(SEGMENT)).unwrap(), before);
-    work.request.action = Command::Info;
-    let (response, _) = engine
-        .handle(&Mode::PilotCheck, route, &work, true, true)
-        .unwrap();
-    assert!(response.ok);
+    for mode in [Mode::PilotCheck, Mode::PilotObserve] {
+        work.request.action = Command::CancelAll;
+        let (response, shutdown) = engine.handle(&mode, route, &work, true, true).unwrap();
+        assert_eq!(response.code, "pilot-check-read-only");
+        assert!(!shutdown);
+        assert_eq!(fs::read(engine.directory.join(SEGMENT)).unwrap(), before);
+        work.request.action = Command::Info;
+        let (response, _) = engine.handle(&mode, route, &work, true, true).unwrap();
+        assert!(response.ok);
+    }
 }
