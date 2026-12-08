@@ -10,6 +10,7 @@ use pm_types::Side;
 const PIP: i128 = 100_000_000;
 const CENT_SHARE: i64 = 10_000;
 const EXTRA_TAKER_FEE_PPT: i128 = 1_000_000;
+pub const WVM_START_MS: u64 = 30_000;
 
 fn taker_cost_ppt(price: i128, fee_rate_ppm: u32) -> Result<i128> {
     let fee = div(
@@ -42,6 +43,7 @@ pub enum PaperMmStrategy {
 #[derive(Clone, Copy, Debug)]
 pub struct PaperMmProfile {
     pub strategy: PaperMmStrategy,
+    pub wvm_start_ms: Option<u64>,
     pub delta_ppt: i64,
     pub min_maker_edge_ppt: i64,
     pub min_taker_edge_ppt: i64,
@@ -78,6 +80,9 @@ pub fn paper_mm_signal(
         || profile.base_qty_micros <= 0
         || profile.initial_cash_micros < 0
         || lane.credits_micros < 0
+        || profile
+            .wvm_start_ms
+            .is_some_and(|start| start >= WVM_START_MS)
         || lane.fee_rate_ppm > 1_000_000
         || [
             profile.delta_ppt,
@@ -90,9 +95,10 @@ pub fn paper_mm_signal(
         return Err(Error::Range);
     }
     let wvm = profile.strategy == PaperMmStrategy::Wvm;
+    let start = profile.wvm_start_ms.unwrap_or(WVM_START_MS);
     if lane.bbo_at_ms > context.now_ms
         || context.now_ms.saturating_sub(lane.bbo_at_ms) > 2_000
-        || (wvm && !(30_000..=270_000).contains(&lane.elapsed_ms))
+        || (wvm && !(start..=270_000).contains(&lane.elapsed_ms))
         || (!wvm && lane.elapsed_ms >= 300_000)
         || (role == PaperRole::Taker && (!wvm || lane.taker_taken))
     {
@@ -191,6 +197,7 @@ mod tests {
         (
             PaperMmProfile {
                 strategy,
+                wvm_start_ms: None,
                 delta_ppt: 10_000_000_000,
                 min_maker_edge_ppt: 10_000_000_000,
                 min_taker_edge_ppt: 20_000_000_000,

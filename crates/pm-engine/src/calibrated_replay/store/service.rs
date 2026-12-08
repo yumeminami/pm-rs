@@ -8,7 +8,7 @@ use crate::calibrated_replay::{Direction, Input, MakerCohort, Point, Quote, Role
 use crate::{require, Error, Result};
 use pm_feeds::{ManagerBook, ManagerFeed, ManagerSeries};
 use pm_oms::sim::CalibratedResult;
-use pm_oms::strategy::{Outcome as SignalOutcome, PaperAction, PaperRole};
+use pm_oms::strategy::{Outcome as SignalOutcome, PaperAction, PaperRole, WVM_START_MS};
 use pm_types::{Price, Qty, Side};
 use serde::Deserialize;
 use serde_json::json;
@@ -38,6 +38,7 @@ pub(super) struct Settings {
     start_at_window: u64,
     stop_at_window: Option<u64>,
     wvm_btc5_trial_start: Option<u64>,
+    wvm_btc5_start_ms: Option<u64>,
     #[serde(default)]
     wvm_btc5_late_reduce_only: bool,
     btc_fee_rate_ppm: u32,
@@ -85,6 +86,11 @@ impl Settings {
                 && self.eth_fee_rate_ppm <= 1_000_000
                 && (!self.wvm_btc5_late_reduce_only
                     || (matches!(profile, Profile::Wvm) && self.settlement_guard.is_some()))
+                && self.wvm_btc5_start_ms.is_none_or(|start| {
+                    matches!(profile, Profile::Wvm)
+                        && self.settlement_guard.is_some()
+                        && start < WVM_START_MS
+                })
                 && self.settlement_guard.is_none_or(|guard| {
                     matches!(profile, Profile::DualMm | Profile::Wvm)
                         && guard.window_loss_micros > 0
