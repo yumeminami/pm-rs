@@ -160,6 +160,7 @@ fn quote(
     }
     let profile = PaperMmProfile {
         strategy: PaperMmStrategy::DualMm,
+        wvm_maker_start_ms: None,
         delta_ppt: settings.delta_ppt,
         min_maker_edge_ppt: 0,
         min_taker_edge_ppt: 0,

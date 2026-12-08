@@ -225,8 +225,11 @@ pub(super) fn mm_actions(
     let series = snap.market.series;
     cache.clear_quotes(series);
     let elapsed = at.saturating_sub(window.market.start_ms()?);
+    let maker_start = settings
+        .wvm_btc5_maker_start_ms
+        .filter(|_| series == Series::Btc5);
     let policy = if matches!(state.profile, Profile::Wvm) {
-        if !(30_000..=270_000).contains(&elapsed) {
+        if !(maker_start.unwrap_or(strategy::WVM_START_MS)..=270_000).contains(&elapsed) {
             return Ok(Vec::new());
         }
         PaperMmStrategy::Wvm
@@ -259,6 +262,7 @@ pub(super) fn mm_actions(
     };
     let profile = PaperMmProfile {
         strategy: policy,
+        wvm_maker_start_ms: maker_start,
         delta_ppt,
         min_maker_edge_ppt,
         min_taker_edge_ppt,
@@ -1009,6 +1013,52 @@ mod tests {
         assert!(guarded
             .iter()
             .all(|a| a.outcome == Outcome::Down && order_cost(*a, 50_000).unwrap() <= 1_190_000));
+    }
+
+    #[test]
+    fn early_wvm_btc5_allows_only_guarded_makers() {
+        let start = START * 1000 + 5_000;
+        let mut btc = snapshot(Series::Btc5, 4600, 4700);
+        let mut eth = snapshot(Series::Eth5, 4600, 4700);
+        for snap in [&mut btc, &mut eth] {
+            for book in [&mut snap.up, &mut snap.down].into_iter().flatten() {
+                book.bbo_at_ms = start - 1;
+                book.depth_at_ms = Some(start - 1);
+                book.ask_size_micros = Some(100_000_000);
+            }
+        }
+        let state = state(Profile::Wvm, &[&btc, &eth]);
+        let mut settings = settings(46_000_000_000);
+        settings.wvm_btc5_maker_start_ms = Some(5_000);
+        assert!(settings.configure(Profile::Wvm).is_err());
+        settings.settlement_guard = Some(super::super::SettlementGuard {
+            window_loss_micros: 7_500_000,
+            take_profit_micros: 15_000_000,
+        });
+        assert!(settings.configure(Profile::DualMm).is_err());
+        settings.configure(Profile::Wvm).unwrap();
+        let plan = |snap: &Snapshot, at, settings: &Settings| {
+            mm_actions(
+                &state,
+                snap,
+                &state.windows[&snap.market.condition_id],
+                at,
+                50_000,
+                settings,
+                &mut Cache::default(),
+                || Some(950_000_000_000),
+            )
+            .unwrap()
+        };
+        assert!(plan(&btc, start - 1, &settings).is_empty());
+        assert!(plan(&eth, start, &settings).is_empty());
+        let actions = plan(&btc, start, &settings);
+        assert!(!actions.is_empty());
+        assert!(actions.iter().all(|a| {
+            a.role == PaperRole::Maker && order_cost(*a, 50_000).unwrap() <= 7_500_000
+        }));
+        settings.wvm_btc5_maker_start_ms = None;
+        assert!(plan(&btc, start, &settings).is_empty());
     }
 
     #[test]

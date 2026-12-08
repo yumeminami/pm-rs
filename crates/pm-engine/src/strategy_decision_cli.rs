@@ -280,6 +280,7 @@ fn evaluate(c: Case) -> s::Result<Value> {
             };
             let profile = s::PaperMmProfile {
                 strategy: kind,
+                wvm_maker_start_ms: None,
                 delta_ppt,
                 min_maker_edge_ppt,
                 min_taker_edge_ppt,
