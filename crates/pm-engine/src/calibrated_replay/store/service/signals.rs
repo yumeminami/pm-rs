@@ -224,12 +224,15 @@ pub(super) fn mm_actions(
     };
     let series = snap.market.series;
     cache.clear_quotes(series);
-    let elapsed = at.saturating_sub(window.market.start_ms()?);
-    let maker_start = settings
-        .wvm_btc5_maker_start_ms
+    let window_start = window.market.start_ms()?;
+    let elapsed = at.saturating_sub(window_start);
+    let start = settings
+        .wvm_btc5_start_ms
         .filter(|_| series == Series::Btc5);
     let policy = if matches!(state.profile, Profile::Wvm) {
-        if !(maker_start.unwrap_or(strategy::WVM_START_MS)..=270_000).contains(&elapsed) {
+        if at < window_start
+            || !(start.unwrap_or(strategy::WVM_START_MS)..=270_000).contains(&elapsed)
+        {
             return Ok(Vec::new());
         }
         PaperMmStrategy::Wvm
@@ -262,7 +265,7 @@ pub(super) fn mm_actions(
     };
     let profile = PaperMmProfile {
         strategy: policy,
-        wvm_maker_start_ms: maker_start,
+        wvm_start_ms: start,
         delta_ppt,
         min_maker_edge_ppt,
         min_taker_edge_ppt,
@@ -1016,8 +1019,8 @@ mod tests {
     }
 
     #[test]
-    fn early_wvm_btc5_allows_only_guarded_makers() {
-        let start = START * 1000 + 5_000;
+    fn early_wvm_btc5_allows_guarded_maker_and_taker_from_window_start() {
+        let start = START * 1000;
         let mut btc = snapshot(Series::Btc5, 4600, 4700);
         let mut eth = snapshot(Series::Eth5, 4600, 4700);
         for snap in [&mut btc, &mut eth] {
@@ -1029,7 +1032,7 @@ mod tests {
         }
         let state = state(Profile::Wvm, &[&btc, &eth]);
         let mut settings = settings(46_000_000_000);
-        settings.wvm_btc5_maker_start_ms = Some(5_000);
+        settings.wvm_btc5_start_ms = Some(0);
         assert!(settings.configure(Profile::Wvm).is_err());
         settings.settlement_guard = Some(super::super::SettlementGuard {
             window_loss_micros: 7_500_000,
@@ -1057,7 +1060,19 @@ mod tests {
         assert!(actions.iter().all(|a| {
             a.role == PaperRole::Maker && order_cost(*a, 50_000).unwrap() <= 7_500_000
         }));
-        settings.wvm_btc5_maker_start_ms = None;
+        if let Rules::Mm {
+            ref mut min_maker_edge_ppt,
+            ..
+        } = settings.rules
+        {
+            *min_maker_edge_ppt = 900_000_000_000;
+        }
+        let actions = plan(&btc, start, &settings);
+        assert!(!actions.is_empty());
+        assert!(actions.iter().all(|a| {
+            a.role == PaperRole::Taker && order_cost(*a, 50_000).unwrap() <= 7_500_000
+        }));
+        settings.wvm_btc5_start_ms = None;
         assert!(plan(&btc, start, &settings).is_empty());
     }
 

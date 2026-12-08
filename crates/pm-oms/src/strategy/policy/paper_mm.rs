@@ -43,7 +43,7 @@ pub enum PaperMmStrategy {
 #[derive(Clone, Copy, Debug)]
 pub struct PaperMmProfile {
     pub strategy: PaperMmStrategy,
-    pub wvm_maker_start_ms: Option<u64>,
+    pub wvm_start_ms: Option<u64>,
     pub delta_ppt: i64,
     pub min_maker_edge_ppt: i64,
     pub min_taker_edge_ppt: i64,
@@ -81,8 +81,8 @@ pub fn paper_mm_signal(
         || profile.initial_cash_micros < 0
         || lane.credits_micros < 0
         || profile
-            .wvm_maker_start_ms
-            .is_some_and(|start| !(1_000..WVM_START_MS).contains(&start))
+            .wvm_start_ms
+            .is_some_and(|start| start >= WVM_START_MS)
         || lane.fee_rate_ppm > 1_000_000
         || [
             profile.delta_ppt,
@@ -95,11 +95,7 @@ pub fn paper_mm_signal(
         return Err(Error::Range);
     }
     let wvm = profile.strategy == PaperMmStrategy::Wvm;
-    let start = if role == PaperRole::Maker {
-        profile.wvm_maker_start_ms.unwrap_or(WVM_START_MS)
-    } else {
-        WVM_START_MS
-    };
+    let start = profile.wvm_start_ms.unwrap_or(WVM_START_MS);
     if lane.bbo_at_ms > context.now_ms
         || context.now_ms.saturating_sub(lane.bbo_at_ms) > 2_000
         || (wvm && !(start..=270_000).contains(&lane.elapsed_ms))
@@ -201,7 +197,7 @@ mod tests {
         (
             PaperMmProfile {
                 strategy,
-                wvm_maker_start_ms: None,
+                wvm_start_ms: None,
                 delta_ppt: 10_000_000_000,
                 min_maker_edge_ppt: 10_000_000_000,
                 min_taker_edge_ppt: 20_000_000_000,
