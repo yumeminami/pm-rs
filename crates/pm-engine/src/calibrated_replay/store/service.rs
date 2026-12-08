@@ -38,6 +38,8 @@ pub(super) struct Settings {
     start_at_window: u64,
     stop_at_window: Option<u64>,
     wvm_btc5_trial_start: Option<u64>,
+    #[serde(default)]
+    wvm_btc5_late_reduce_only: bool,
     btc_fee_rate_ppm: u32,
     eth_fee_rate_ppm: u32,
     #[serde(alias = "wvm_guard")]
@@ -81,6 +83,8 @@ impl Settings {
                 })
                 && self.btc_fee_rate_ppm <= 1_000_000
                 && self.eth_fee_rate_ppm <= 1_000_000
+                && (!self.wvm_btc5_late_reduce_only
+                    || (matches!(profile, Profile::Wvm) && self.settlement_guard.is_some()))
                 && self.settlement_guard.is_none_or(|guard| {
                     matches!(profile, Profile::DualMm | Profile::Wvm)
                         && guard.window_loss_micros > 0
