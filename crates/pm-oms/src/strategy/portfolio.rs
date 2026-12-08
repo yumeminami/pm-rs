@@ -106,6 +106,10 @@ pub fn payout_room(
     if !(1..=SCALE).contains(&unit) || max_loss_micros <= 0 || take_profit_micros <= 0 {
         return Err(Error::Range);
     }
+    // Both thresholds must be disabled to skip settlement payout checks.
+    if max_loss_micros == i64::MAX && take_profit_micros == i64::MAX {
+        return Ok(i64::MAX);
+    }
     let pos = portfolio.position(market)?;
     let up = sub(i128::from(pos.up_micros), pos.cost_micros.into())?;
     let down = sub(i128::from(pos.down_micros), pos.cost_micros.into())?;
@@ -263,6 +267,36 @@ mod tests {
         assert_eq!(qty(Outcome::Down, 15_000_000), 1_776_119);
         assert_eq!(qty(Outcome::Up, 15_000_000), 1_029_850);
         assert_eq!(qty(Outcome::Down, 1_000_000), 0);
+    }
+
+    #[test]
+    fn skips_locked_profit_restrictions_only_when_both_thresholds_are_disabled() {
+        let position = Position {
+            market: 1,
+            up_micros: 34_000_000,
+            down_micros: 34_000_000,
+            cost_micros: 32_810_000,
+        };
+        let portfolio = Portfolio {
+            positions: &[position],
+            reservations: &[],
+            realized_micros: 0,
+        };
+        let qty = |max_loss, take_profit| {
+            payout_room(
+                portfolio,
+                1,
+                Outcome::Up,
+                0,
+                500_000_000_000,
+                max_loss,
+                take_profit,
+            )
+            .unwrap()
+        };
+        assert_eq!(qty(i64::MAX, i64::MAX), i64::MAX);
+        assert_eq!(qty(i64::MAX, 1_000_000), 0);
+        assert_eq!(qty(17_400_000, i64::MAX), 2_380_000);
     }
 
     #[test]
