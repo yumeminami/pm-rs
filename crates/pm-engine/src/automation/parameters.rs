@@ -49,6 +49,7 @@ impl Account {
             "budget profile requires authenticated V3 owner",
         )?;
         let state = self.automation_state()?;
+        require(!state.config.wvm_btc5(), "WVM pilot parameters are frozen")?;
         require(
             pm_ctl::valid_id(request_id)
                 && state.paused

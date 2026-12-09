@@ -522,26 +522,6 @@ impl Account {
         }
         Ok(())
     }
-
-    fn btc5_step(
-        &mut self,
-        steps: &mut Vec<Step>,
-        market: u64,
-        leg: Leg,
-        taker: bool,
-        reason: &str,
-        op: Op,
-    ) -> Result<()> {
-        self.apply(market, leg, &op)?;
-        steps.push(Step {
-            market,
-            leg,
-            taker,
-            reason: reason.into(),
-            operations: vec![op],
-        });
-        Ok(())
-    }
 }
 
 fn profit_floor(position: OpeningMarket) -> Result<i64> {

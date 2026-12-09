@@ -131,10 +131,26 @@ pub struct Config {
 }
 impl Config {
     pub fn check(&self) -> Result<()> {
-        require(
-            self.paired_version == 1 && self.policy == "r4-local-fixed-v1",
-            "paired schema/policy",
-        )?;
+        self.check_policy(self.policy == "r4-local-fixed-v1")
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub(crate) fn wvm_btc5(&self) -> bool {
+        self.policy == "wvm-btc5-v1"
+    }
+    #[cfg(feature = "auto-strategy")]
+    pub(crate) fn check_automation(&self) -> Result<()> {
+        if self.wvm_btc5() {
+            self.check_policy(
+                !self.optimistic
+                    && self.markets.iter().all(|m| m.symbol == Symbol::Btc)
+                    && self.params.fee_rate_ppt % 1_000_000 == 0,
+            )
+        } else {
+            self.check()
+        }
+    }
+    fn check_policy(&self, allowed: bool) -> Result<()> {
+        require(self.paired_version == 1 && allowed, "paired schema/policy")?;
         require(
             !self.parameter_ref.is_empty()
                 && self.parameter_ref.len() <= 128

@@ -9,10 +9,11 @@ mod runtime;
 mod signals;
 mod snapshot;
 pub mod streams;
+mod wvm;
 use crate::{
     model::Account,
     require,
-    strategy_runtime::{self, Decisions, Runtime},
+    strategy_runtime::{self, config::Leg, Decisions, Op, Runtime, Step},
     Result,
 };
 pub use costs::Release as CostRelease;
@@ -35,6 +36,26 @@ pub(crate) struct VerifiedPredecessor {
     after: [u8; 32],
 }
 impl Account {
+    fn btc5_step(
+        &mut self,
+        steps: &mut Vec<Step>,
+        market: u64,
+        leg: Leg,
+        taker: bool,
+        reason: &str,
+        op: Op,
+    ) -> Result<()> {
+        self.apply(market, leg, &op)?;
+        steps.push(Step {
+            market,
+            leg,
+            taker,
+            reason: reason.into(),
+            operations: vec![op],
+        });
+        Ok(())
+    }
+
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
         self.plan_automation_before(event, self.automation_digest()?, None)
     }
@@ -46,7 +67,9 @@ impl Account {
     ) -> Result<(Self, Record)> {
         let mut next = self.automation_snapshot()?;
         next.ingest_automation(&event)?;
-        let decisions = if next.btc5_trial().is_some() {
+        let decisions = if next.automation_state()?.config.wvm_btc5() {
+            next.decide_wvm_btc5()?
+        } else if next.btc5_trial().is_some() {
             next.decide_dual_mm_btc5()?
         } else {
             strategy_runtime::decide(&mut next)?

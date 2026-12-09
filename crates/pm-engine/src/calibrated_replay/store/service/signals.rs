@@ -1310,7 +1310,12 @@ mod tests {
                 settings,
                 &mut Cache::default(),
                 None,
-                || Some(950_000_000_000),
+                || {
+                    Ok(FairValue {
+                        probability_ppt: 950_000_000_000,
+                        reference_prices: None,
+                    })
+                },
             )
             .unwrap()
         };
@@ -1370,7 +1375,12 @@ mod tests {
                 settings,
                 &mut Cache::default(),
                 None,
-                || Some(950_000_000_000),
+                || {
+                    Ok(FairValue {
+                        probability_ppt: 950_000_000_000,
+                        reference_prices: None,
+                    })
+                },
             )
             .unwrap()
         };
@@ -1513,7 +1523,12 @@ mod tests {
                 &settings,
                 &mut Cache::default(),
                 None,
-                || Some(10_000_000_000),
+                || {
+                    Ok(FairValue {
+                        probability_ppt: 10_000_000_000,
+                        reference_prices: None,
+                    })
+                },
             )
             .unwrap()
         };

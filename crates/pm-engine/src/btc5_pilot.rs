@@ -39,6 +39,7 @@ impl Pilot {
         let start = policy.btc5_trial_start_s.ok_or(Error::Invalid(HELD))?;
         require(
             !client.is_loopback()
+                && !strategy.config.wvm_btc5()
                 && account.opening.identity.is_some_and(|i| {
                     i.protocol_version == 3 && i.chain_id == 137 && i.signature_type == 3
                 })
