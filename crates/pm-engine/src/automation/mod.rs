@@ -10,6 +10,7 @@ mod signals;
 mod snapshot;
 pub mod streams;
 mod wvm;
+mod wvm_risk;
 use crate::{
     model::Account,
     require,

@@ -1,4 +1,4 @@
-//! Activation for one frozen BTC5 production candidate. Generic CLOB routes
+//! Activation for frozen BTC5 production candidates. Generic CLOB routes
 //! remain fixture-only. The service owns heartbeats while draining its orders.
 use super::*;
 use crate::runtime_control::Action;
@@ -15,10 +15,20 @@ use std::{
 };
 
 const HELD: &str = "BTC5 pilot placement held";
+pub(super) const WVM_CHECK_COMPLETE: &str = "wvm-pilot-read-check-complete";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Strategy {
+    DualMm,
+    Wvm,
+}
 
 pub(super) struct Pilot {
+    strategy: Strategy,
     start: u64,
     end: u64,
+    windows: u64,
+    recovery_only: bool,
     heartbeat: Option<Heartbeat>,
     resumed: bool,
     draining: bool,
@@ -32,35 +42,79 @@ pub(super) struct Pilot {
 }
 
 impl Pilot {
-    pub(super) fn arm(account: &Account, client: &pm_venue::ClobClient) -> Result<Self> {
-        let strategy = account.automation.as_ref().ok_or(Error::Invalid(HELD))?;
-        let policy = &strategy.cycle.as_ref().ok_or(Error::Invalid(HELD))?.policy;
-        let limits = policy.dual_mm_btc5.as_ref().ok_or(Error::Invalid(HELD))?;
+    pub(super) fn arm(
+        account: &Account,
+        client: &pm_venue::ClobClient,
+        strategy: Strategy,
+        allow_recovery: bool,
+        now: u64,
+    ) -> Result<Self> {
+        // ClobClient already restricts TLS clients to the production CLOB.
+        // Its canonical binding includes the explicit HTTPS port.
+        require(!client.is_loopback(), "BTC5 pilot production CLOB required")?;
+        Self::plan(account, strategy, allow_recovery, now)
+    }
+
+    fn plan(account: &Account, strategy: Strategy, allow_recovery: bool, now: u64) -> Result<Self> {
+        use crate::strategy_runtime::lifecycle::WvmBtc5;
+        let state = account.automation.as_ref().ok_or(Error::Invalid(HELD))?;
+        let policy = &state.cycle.as_ref().ok_or(Error::Invalid(HELD))?.policy;
         let start = policy.btc5_trial_start_s.ok_or(Error::Invalid(HELD))?;
+        let only_checked = strategy == Strategy::Wvm
+            && account.runtime.as_ref().is_some_and(|r| {
+                r.action == Action::Shutdown
+                    && r.request_id == WVM_CHECK_COMPLETE
+                    && r.reason == WVM_CHECK_COMPLETE
+            });
+        let fresh =
+            (account.runtime.is_none() || only_checked) && account.execution.orders().is_empty();
+        let (end, windows, valid) = match strategy {
+            Strategy::DualMm => {
+                let limits = policy.dual_mm_btc5.as_ref().ok_or(Error::Invalid(HELD))?;
+                (
+                    pilot_end(start)?,
+                    WINDOW_COUNT,
+                    !state.config.wvm_btc5()
+                        && state.config.parameter_ref == PARAMETER_REF
+                        && state.config.params.total_cost_micros == BUDGET_MICROS
+                        && state.config.params.market_cost_micros == BUDGET_MICROS
+                        && limits.cumulative_loss_micros == BUDGET_MICROS
+                        && limits.window_loss_micros == WINDOW_LOSS_MICROS
+                        && limits.take_profit_micros == TAKE_PROFIT_MICROS
+                        && limits.defensive_loss_micros.is_none()
+                        && limits.fee_rate_ppm == 50_000
+                        && policy.quote_delay_s == 0
+                        && policy.quote_cutoff_s == 10,
+                )
+            }
+            Strategy::Wvm => {
+                let limits = policy.wvm_btc5.as_ref().ok_or(Error::Invalid(HELD))?;
+                limits.check()?;
+                (
+                    policy.trial_end().ok_or(Error::Invalid(HELD))?,
+                    limits.window_count,
+                    state.config.wvm_btc5()
+                        && state.config.parameter_ref == WvmBtc5::PARAMETER_REF
+                        && state.config.params == limits.params()
+                        && state.parameters.is_none(),
+                )
+            }
+        };
+        let recovery_only = strategy == Strategy::Wvm && allow_recovery && !fresh;
         require(
-            !client.is_loopback()
-                && !strategy.config.wvm_btc5()
+            valid
                 && account.opening.identity.is_some_and(|i| {
                     i.protocol_version == 3 && i.chain_id == 137 && i.signature_type == 3
                 })
-                && strategy.config.parameter_ref == PARAMETER_REF
-                && strategy.config.params.total_cost_micros == BUDGET_MICROS
-                && strategy.config.params.market_cost_micros == BUDGET_MICROS
-                && limits.cumulative_loss_micros == BUDGET_MICROS
-                && limits.window_loss_micros == WINDOW_LOSS_MICROS
-                && limits.take_profit_micros == TAKE_PROFIT_MICROS
-                && limits.defensive_loss_micros.is_none()
-                && limits.fee_rate_ppm == 50_000
-                && policy.quote_delay_s == 0
-                && policy.quote_cutoff_s == 10
-                && account.runtime.is_none()
-                && account.execution.orders().is_empty()
-                && transport::timestamp()? < start,
-            "production BTC5 requires a fresh and frozen pilot journal",
+                && ((fresh && now < start) || recovery_only),
+            "production BTC5 requires a frozen pilot journal and a future start",
         )?;
         Ok(Self {
+            strategy,
             start,
-            end: pilot_end(start)?,
+            end,
+            windows,
+            recovery_only,
             heartbeat: None,
             resumed: false,
             draining: false,
@@ -74,9 +128,14 @@ impl Pilot {
         })
     }
 
+    pub(super) fn needs_opening_checks(&self) -> bool {
+        self.strategy == Strategy::Wvm && !self.recovery_only
+    }
+
     pub(super) fn allow_placement(&self) -> Result<()> {
         require(
             self.resumed
+                && !self.recovery_only
                 && !self.draining
                 && (self.start..self.end).contains(&transport::timestamp()?)
                 && self.heartbeat.as_ref().is_some_and(Heartbeat::fresh),
@@ -97,7 +156,14 @@ impl Pilot {
         if !self.draining {
             self.draining = true;
             eprintln!("BTC5 STOP | {reason} | reconciling exchange orders");
-            engine.runtime_control(Action::CancelAll, uid, reason, reason)?;
+            if !engine
+                .account
+                .runtime
+                .as_ref()
+                .is_some_and(|r| r.cancel_all)
+            {
+                engine.runtime_control(Action::CancelAll, uid, reason, reason)?;
+            }
         }
         Ok(())
     }
@@ -111,15 +177,30 @@ impl Pilot {
     ) -> Result<bool> {
         let now = transport::timestamp()?;
         let heartbeat_failed = self.heartbeat.as_ref().is_some_and(Heartbeat::failed);
-        if !self.draining && (now >= self.end || heartbeat_failed) {
-            if heartbeat_failed {
+        if !self.draining {
+            if self.recovery_only {
+                self.start_drain(engine, uid, "wvm-pilot-recovery-only", None)?;
+            } else if self.strategy == Strategy::Wvm
+                && engine
+                    .account
+                    .runtime
+                    .as_ref()
+                    .is_some_and(|r| r.cancel_all)
+            {
+                self.start_drain(engine, uid, "wvm-pilot-operator-stop", None)?;
+            } else if self.strategy == Strategy::Wvm
+                && !engine.account.financial_pending()
+                && engine.account.wvm_loss_limit_reached()?
+            {
+                self.start_drain(engine, uid, "wvm-pilot-loss-limit", None)?;
+            } else if heartbeat_failed {
                 self.start_drain(
                     engine,
                     uid,
                     "btc5-pilot-heartbeat-failed",
                     Some("BTC5 pilot stopped after heartbeat failure"),
                 )?;
-            } else {
+            } else if now >= self.end {
                 self.start_drain(engine, uid, "btc5-pilot-time-limit", None)?;
             }
         }
@@ -150,6 +231,12 @@ impl Pilot {
             if engine.account.financial_pending() {
                 return Ok(false);
             }
+            if self.strategy == Strategy::Wvm
+                && self.failure.is_none()
+                && engine.account.wvm_waiting_for_resolution()?
+            {
+                return Ok(false);
+            }
             engine.runtime_control(
                 Action::Shutdown,
                 uid,
@@ -162,13 +249,26 @@ impl Pilot {
             return Ok(true);
         }
         if self.heartbeat.is_none() && self.check_readiness(engine, ready)? {
+            if self.needs_opening_checks() {
+                pm_venue::polymarket_api_region()?;
+            }
             client.require_opening_enabled(now)?;
             clob_test::check_empty_venue(Transport::Authenticated(client), now)?;
             mark_started(&engine.directory)?;
             self.heartbeat = Some(Heartbeat::start(Arc::clone(client))?);
         }
         if !self.resumed && self.heartbeat.as_ref().is_some_and(Heartbeat::fresh) {
-            engine.runtime_control(Action::Resume, uid, "btc5-pilot-resume", PARAMETER_REF)?;
+            if self.strategy == Strategy::Wvm {
+                require(
+                    transport::timestamp()? < self.start,
+                    "WVM pilot missed the scheduled open",
+                )?;
+            }
+            let parameter_ref = match self.strategy {
+                Strategy::DualMm => PARAMETER_REF,
+                Strategy::Wvm => crate::strategy_runtime::lifecycle::WvmBtc5::PARAMETER_REF,
+            };
+            engine.runtime_control(Action::Resume, uid, "btc5-pilot-resume", parameter_ref)?;
             if std::env::var_os("NOTIFY_SOCKET").is_some() {
                 require(
                     std::process::Command::new("/usr/bin/systemd-notify")
@@ -180,8 +280,8 @@ impl Pilot {
             }
             self.resumed = true;
             eprintln!(
-                "BTC5 ARMED | {WINDOW_COUNT} windows | start unix={} | end unix={}",
-                self.start, self.end
+                "BTC5 ARMED | {} windows | start unix={} | end unix={}",
+                self.windows, self.start, self.end
             );
         }
         require(
@@ -197,10 +297,15 @@ impl Pilot {
                     log.window(
                         window,
                         (window.saturating_sub(self.start) / 300).saturating_add(1),
+                        self.windows,
                     );
                 }
             }
-            if let Some(log) = &self.event_log {
+            if let Some(log) = self
+                .event_log
+                .as_ref()
+                .filter(|_| self.strategy == Strategy::DualMm)
+            {
                 if self.last_hedge_second != Some(now) {
                     self.last_hedge_second = Some(now);
                     let reason = match engine.account.btc5_hedge_observation(window) {
@@ -359,4 +464,168 @@ fn visit(client: &pm_venue::ClobClient, id: &str) -> Result<String> {
     let (accepted, next) = client.heartbeat(&next, transport::timestamp()?)?;
     require(accepted, "CLOB heartbeat could not resynchronize")?;
     Ok(next)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::{
+        automation::{cycle, Event, Input as FeedInput},
+        strategy_runtime::{
+            config::{Config, Market, Symbol},
+            lifecycle::{Policy, WvmBtc5},
+        },
+    };
+
+    const START: u64 = 1200;
+
+    fn account() -> Account {
+        let mut identity = crate::identity::Identity::legacy().unwrap();
+        identity.protocol_version = 3;
+        identity.exchange = hex::decode(pm_venue::EXCHANGE_V3.trim_start_matches("0x"))
+            .unwrap()
+            .try_into()
+            .unwrap();
+        identity.signature_type = 3;
+        let account = Account::new(Opening {
+            version: 6,
+            cash: 20_000_000,
+            token: "1234".into(),
+            tick: "0.01".into(),
+            identity: Some(identity),
+            clob: Some(pm_venue::ClobBinding {
+                origin: "http://127.0.0.1:9".into(),
+                owner_sha256: [7; 32],
+            }),
+            portfolio: Some(
+                ["1234", "5678"]
+                    .into_iter()
+                    .map(|token| crate::instruments::Config {
+                        token: token.into(),
+                        tick: "0.01".into(),
+                    })
+                    .collect(),
+            ),
+        })
+        .unwrap();
+        let guard = WvmBtc5 {
+            window_count: 8,
+            total_cost_micros: 20_000_000,
+            window_loss_micros: 5_000_000,
+            cumulative_loss_micros: 10_000_000,
+        };
+        let config = Config {
+            paired_version: 1,
+            policy: "wvm-btc5-v1".into(),
+            parameter_ref: WvmBtc5::PARAMETER_REF.into(),
+            cash_micros: 20_000_000,
+            optimistic: false,
+            params: guard.params(),
+            markets: vec![Market {
+                id: 1,
+                symbol: Symbol::Btc,
+                start_s: START,
+                quote_start_s: START,
+                quote_end_s: START.saturating_add(270),
+                up: "1234".into(),
+                down: "5678".into(),
+                tick_pips: 100,
+                min_qty_micros: 5_000_000,
+            }],
+        };
+        let (account, _) = account
+            .plan_automation(Event {
+                sequence: 1,
+                at_ms: 1_000_000,
+                input: FeedInput::Bind {
+                    config,
+                    namespace: [7; 32],
+                },
+            })
+            .unwrap();
+        let policy = Policy {
+            version: 3,
+            symbols: vec![Symbol::Btc],
+            gamma_origin: "http://127.0.0.1:7".into(),
+            data_origin: "http://127.0.0.1:8".into(),
+            book_provider: [8; 32],
+            quote_delay_s: 0,
+            quote_cutoff_s: 30,
+            settlement_delay_ms: 1000,
+            btc5_trial_start_s: Some(START),
+            dual_mm_btc5: None,
+            wvm_btc5: Some(guard),
+        };
+        account
+            .plan_automation(Event {
+                sequence: 2,
+                at_ms: 1_000_000,
+                input: FeedInput::Cycle {
+                    source: Box::new(cycle::Input::Start { policy }),
+                },
+            })
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn wvm_schedule_arms_only_for_the_frozen_policy_and_before_open() {
+        let mut account = account();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/discovery_auth.json")).unwrap();
+        let credentials = pm_venue::ApiCredentials::from_json(
+            &serde_json::to_vec(&fixture["credentials"]).unwrap(),
+        )
+        .unwrap();
+        let client = pm_venue::ClobClient::new("https://clob.polymarket.com", credentials).unwrap();
+        assert_eq!(client.binding().origin, "https://clob.polymarket.com:443");
+        let pilot = Pilot::arm(&account, &client, Strategy::Wvm, true, 1000).unwrap();
+        assert_eq!(pilot.windows, 8);
+        assert_eq!(pilot.end, 3600);
+        let policy = &account
+            .automation
+            .as_ref()
+            .unwrap()
+            .cycle
+            .as_ref()
+            .unwrap()
+            .policy;
+        assert!(policy.allows_market_start(3300));
+        assert!(!policy.allows_market_start(3600));
+        assert!(Pilot::plan(&account, Strategy::DualMm, false, 1000).is_err());
+        assert!(Pilot::plan(&account, Strategy::Wvm, false, START).is_err());
+        account
+            .automation
+            .as_mut()
+            .unwrap()
+            .config
+            .params
+            .maker_edge_ppt = 19_000_000_000;
+        assert!(Pilot::plan(&account, Strategy::Wvm, false, 1000).is_err());
+    }
+
+    #[test]
+    fn a_completed_read_check_can_arm_but_an_interrupted_run_only_recovers() {
+        let mut account = account();
+        account.runtime = Some(crate::runtime_control::State {
+            session: 1,
+            paused: true,
+            cancel_all: false,
+            maintenance: true,
+            actor_uid: 501,
+            at: 1000,
+            action: Action::Shutdown,
+            request_id: WVM_CHECK_COMPLETE.into(),
+            reason: WVM_CHECK_COMPLETE.into(),
+        });
+        assert!(Pilot::plan(&account, Strategy::Wvm, true, 1000)
+            .unwrap()
+            .needs_opening_checks());
+        account.runtime.as_mut().unwrap().action = Action::Resume;
+        assert!(Pilot::plan(&account, Strategy::Wvm, false, 1300).is_err());
+        let recovery = Pilot::plan(&account, Strategy::Wvm, true, 1300).unwrap();
+        assert!(recovery.recovery_only);
+        assert!(recovery.allow_placement().is_err());
+    }
 }

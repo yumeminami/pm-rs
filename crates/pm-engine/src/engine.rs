@@ -1410,6 +1410,14 @@ pub fn run(args: Vec<String>) -> Result<String> {
     let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | check-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | place-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH [TX_HASH ...] PROVIDERS.json | settle-and-cancel-clob DIR ID CLOB.json TX_HASH [TX_HASH ...] PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if command == "check-wvm-btc5-access" {
+        require(
+            args.next().is_none(),
+            "check-wvm-btc5-access takes no arguments",
+        )?;
+        return btc5_pilot_start::check_wvm_access();
+    }
     if matches!(
         command,
         "nex-check" | "nex-prepare" | "nex-order-status" | "open-orders"
@@ -1425,6 +1433,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     #[cfg(all(unix, feature = "auto-strategy"))]
     if let ("btc5-pilot-prepare", []) = (command, rest.as_slice()) {
         return btc5_pilot_start::prepare(dir);
+    }
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if let ("wvm-btc5-pilot-prepare", [profile]) = (command, rest.as_slice()) {
+        return btc5_pilot_start::prepare_wvm(dir, Path::new(profile));
     }
     #[cfg(all(unix, feature = "paper"))]
     if command == "paper-manager-input" {
@@ -1584,6 +1596,14 @@ pub fn run(args: Vec<String>) -> Result<String> {
         #[cfg(all(unix, feature = "auto-strategy"))]
         ("observe-btc5-pilot", [config]) => {
             return service::serve(engine, Path::new(config), service::Mode::PilotObserve);
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("serve-wvm-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::WvmPilot);
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("check-wvm-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::WvmPilotCheck);
         }
         ("info", []) => {}
         ("journal-info" | "journal-rotate", []) => {

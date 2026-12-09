@@ -189,12 +189,40 @@ marketable GTC and requests cancellation of an outstanding remainder. An
 exchange-reported partial match keeps funds reserved until order and execution
 evidence arrive. Paper retains its own modeled arrival time.
 
-The existing `serve-btc5-pilot` startup only activates the frozen Dual MM
-configuration. WVM uses the existing fixture dispatch gate during local tests.
-A separate production startup must verify location eligibility, account balance
-and risk limits, then pass the controlled BTC5 canary. The owner tests exercise
-the WVM path through recorded feed updates, reservations, partial fills,
-cancellation and journal resimulation.
+The WVM pilot profile requires `window_count` (5–10), `total_cost_micros`,
+`window_loss_micros`, and `cumulative_loss_micros`. The frozen BTC5 rules use a
+17-share target, 20 shares of net exposure per market, 40 shares across markets,
+and a $100 per-market cost cap. During the pilot, the signed-order grid is one
+cent. The loss limits assume that working orders may fill independently.
+
+`wvm-btc5-pilot-prepare DIR PROFILE` reads account and market eligibility and
+writes the bootstrap configuration into a private empty directory. It uses the
+same environment credentials as the BTC5 pilot. It checks the venue's public
+region response and the CLOB account's open-position status separately.
+Polymarket documents Ireland as frontend close-only with API access. For
+Ireland, the account-level CLOB check must still allow opening orders.
+[Polymarket geographic restrictions](https://docs.polymarket.com/api-reference/geoblock)
+
+`check-wvm-btc5-access` runs the region, opening-status, exact open-orders and
+finalized balance reads without creating configuration or reading a risk profile.
+
+Run the existing `auto-cycle-init` with the generated strategy, sources,
+identity and CLOB configurations. `check-wvm-btc5-pilot DIR SERVICE` runs
+read-only venue checks and, on success, records a paused check result in the
+journal. Supply the generated `pm-signing-key` with systemd
+`LoadCredential` or a private `CREDENTIALS_DIRECTORY` for the wallet's
+read-only zero-amount authorization challenge. `serve-wvm-btc5-pilot DIR
+SERVICE` requires a future first window,
+verified reads and a healthy heartbeat before permitting placement. Use a
+durable systemd state directory for its run marker, as for Dual MM.
+`serve-btc5-pilot` still selects the frozen Dual MM variant.
+
+The WVM service stops placements when the scheduled run ends, a loss limit is
+breached or the operator requests cancellation. It then drains orders and
+continues accounting and resolution reads for traded windows. Restarting an
+interrupted run enters the drain path with placement disabled. The local
+fixtures cover frozen activation, independent fill risk, cancellation,
+duplicate receipts and journal resimulation.
 
 The BTC5 pilot journal output reports `UNSENT` for a committed local
 cancellation of an unsigned order. The `PAIR` line includes the local ID pair,

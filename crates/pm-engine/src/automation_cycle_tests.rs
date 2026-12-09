@@ -15,6 +15,7 @@ fn policy() -> Policy {
         settlement_delay_ms: 1000,
         btc5_trial_start_s: None,
         dual_mm_btc5: None,
+        wvm_btc5: None,
     }
 }
 
@@ -86,7 +87,7 @@ fn bound_with_config(
     let (dir, mut e) = super::super::super::tests::portfolio::ready();
     c.markets[0].start_s = 900;
     c.markets[0].quote_start_s = 900;
-    c.markets[0].quote_end_s = 1180;
+    c.markets[0].quote_end_s = 1200 - policy.quote_cutoff_s;
     if policy.dual_mm_btc5.is_some() {
         c.params.base_qty_micros = 5_000_000;
     }
@@ -548,9 +549,19 @@ fn btc5_streamed_books_replay(stability: Option<u8>, wvm: bool) {
     let mut policy = dual_mm_policy();
     let mut strategy = config();
     if wvm {
+        use crate::strategy_runtime::lifecycle::WvmBtc5;
+        let trial = WvmBtc5 {
+            window_count: 8,
+            total_cost_micros: 50_000_000,
+            window_loss_micros: 2_000_000,
+            cumulative_loss_micros: 20_000_000,
+        };
         policy.dual_mm_btc5 = None;
+        policy.quote_cutoff_s = 30;
         strategy.policy = "wvm-btc5-v1".into();
-        strategy.params.fee_rate_ppt = 50_000_000_000;
+        strategy.parameter_ref = WvmBtc5::PARAMETER_REF.into();
+        strategy.params = trial.params();
+        policy.wvm_btc5 = Some(trial);
     } else {
         policy
             .dual_mm_btc5
@@ -855,6 +866,13 @@ fn btc5_streamed_books_replay(stability: Option<u8>, wvm: bool) {
 
     e.automation_event(now, shared).unwrap();
     assert_eq!(e.account.execution.orders().len(), 2);
+    if wvm {
+        assert!(e.account.execution.orders().values().all(|order| {
+            order.input.post_only
+                && order.intent.signed_shares().micros() == 5_000_000
+                && order.hold().ok() == Some(pm_risk::Hold::Cash(pm_types::Micros::new(2_000_000)))
+        }));
+    }
     assert_eq!(e.account.btc5_pair_inputs(1).unwrap().is_some(), !wvm);
     let encoded = serde_json::to_value(e.account.automation.as_ref().unwrap()).unwrap();
     assert!([0, 1].into_iter().all(|side| {

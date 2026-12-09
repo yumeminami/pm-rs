@@ -302,6 +302,10 @@ impl State {
     ) -> Result<()> {
         if let Input::CycleStart { policy } = input {
             policy.check()?;
+            require(
+                policy.wvm_btc5.is_none(),
+                "WVM requires the authenticated owner",
+            )?;
             if let Some(old) = &mut self.cycle {
                 if old.policy == *policy {
                     return Ok(());

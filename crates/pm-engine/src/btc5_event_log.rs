@@ -99,6 +99,7 @@ enum Event {
     Window {
         start: u64,
         index: u64,
+        total: u64,
     },
     Hedge {
         start: u64,
@@ -191,8 +192,12 @@ impl Log {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
-    pub(super) fn window(&self, start: u64, index: u64) {
-        self.emit(Event::Window { start, index });
+    pub(super) fn window(&self, start: u64, index: u64, total: u64) {
+        self.emit(Event::Window {
+            start,
+            index,
+            total,
+        });
     }
     pub(super) fn hedge(&self, start: u64, reason: &'static str) {
         self.emit(Event::Hedge { start, reason });
@@ -412,9 +417,8 @@ fn order_label(
 impl Event {
     fn line(self) -> String {
         match self {
-            Self::Window { start, index } => format!(
-                "WINDOW  {index}/{} | {} – {}",
-                super::btc5_pilot_start::WINDOW_COUNT,
+            Self::Window { start, index, total } => format!(
+                "WINDOW  {index}/{total} | {} – {}",
                 local_time(start),
                 local_time(start.saturating_add(300))
             ),

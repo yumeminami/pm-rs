@@ -1,5 +1,6 @@
 //! WVM signal policy on the authenticated owner's positions and working orders.
 use super::runtime::cash;
+use super::wvm_risk;
 use crate::{
     model::Account,
     strategy_runtime::{
@@ -12,6 +13,56 @@ use pm_oms::strategy as s;
 use pm_types::OrderType;
 
 impl Account {
+    fn wvm_opening_equity(&self, positions: &[s::Position]) -> Result<i64> {
+        positions
+            .iter()
+            .try_fold(
+                self.execution.book().settled_cash().micros(),
+                |cash, position| cash.checked_add(position.cost_micros),
+            )
+            .ok_or(Error::Invalid("WVM equity overflow"))
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn wvm_loss_limit_reached(&self) -> Result<bool> {
+        let state = self.automation_state()?;
+        let Some(guard) = state
+            .cycle
+            .as_ref()
+            .and_then(|c| c.policy.wvm_btc5.as_ref())
+        else {
+            return Ok(false);
+        };
+        let positions = self.strategy_positions()?;
+        let reservations = self.strategy_reservations()?;
+        wvm_risk::tripped(
+            s::Portfolio {
+                positions: &positions,
+                reservations: &reservations,
+                realized_micros: self
+                    .wvm_opening_equity(&positions)?
+                    .saturating_sub(self.opening.cash),
+            },
+            guard,
+        )
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn wvm_waiting_for_resolution(&self) -> Result<bool> {
+        let state = self.automation_state()?;
+        let cycle = state
+            .cycle
+            .as_ref()
+            .ok_or(Error::Invalid("WVM resolution cycle"))?;
+        Ok(self.strategy_positions()?.iter().any(|position| {
+            position.cost_micros > 0
+                && cycle
+                    .markets
+                    .get(&position.market)
+                    .is_none_or(|market| market.resolution.is_none())
+        }))
+    }
+
     pub(super) fn decide_wvm_btc5(&mut self) -> Result<Decisions> {
         let valuations = self.valuations()?;
         let mut steps = Vec::new();
@@ -94,13 +145,7 @@ impl Account {
         };
         let budget = self.strategy_budget(market.id, leg)?;
         let unit = self.strategy_unit(&spec)?;
-        let affordable = i128::from(budget)
-            .saturating_mul(1_000_000_000_000)
-            .checked_div(i128::from(unit))
-            .ok_or(Error::Invalid("WVM affordable size"))?;
-        spec.qty_micros = spec
-            .qty_micros
-            .min(i64::try_from(affordable).unwrap_or(i64::MAX));
+        spec.qty_micros = spec.qty_micros.min(wvm_risk::affordable(budget, unit)?);
         spec.qty_micros = spec.qty_micros.saturating_sub(spec.qty_micros % 10_000);
         if spec.qty_micros < market.min_qty_micros {
             return Ok(());
@@ -193,13 +238,7 @@ impl Account {
             .into_iter()
             .filter(|r| Some(r.id) != exclude)
             .collect::<Vec<_>>();
-        let unspent_and_invested_cash = positions
-            .iter()
-            .try_fold(
-                self.execution.book().settled_cash().micros(),
-                |cash, position| cash.checked_add(position.cost_micros),
-            )
-            .ok_or(Error::Invalid("WVM equity overflow"))?;
+        let unspent_and_invested_cash = self.wvm_opening_equity(&positions)?;
         let profile = s::PaperMmProfile {
             strategy: s::PaperMmStrategy::Wvm,
             wvm_start_ms: Some(0),
@@ -235,14 +274,28 @@ impl Account {
         };
         let action = s::paper_mm_signal(lane, profile, portfolio, role)
             .map_err(|_| Error::Invalid("WVM signal inputs"))?;
-        Ok(action.and_then(|mut action| {
-            if role == s::PaperRole::Taker {
-                let visible = book.ask_size_micros.unwrap_or(0);
-                action.size_micros = action
-                    .size_micros
-                    .min(visible.saturating_sub(visible % 10_000));
-            }
-            (action.size_micros >= market.min_qty_micros).then_some(action)
-        }))
+        let Some(mut action) = action else {
+            return Ok(None);
+        };
+        if role == s::PaperRole::Taker {
+            action.size_micros = action.size_micros.min(book.ask_size_micros.unwrap_or(0));
+        }
+        if let Some(guard) = state
+            .cycle
+            .as_ref()
+            .and_then(|c| c.policy.wvm_btc5.as_ref())
+        {
+            let holding_risk = s::Portfolio {
+                realized_micros: unspent_and_invested_cash.saturating_sub(self.opening.cash),
+                ..portfolio
+            };
+            let budget = wvm_risk::room(holding_risk, guard, market.id, leg.outcome())?;
+            let unit = wvm_risk::unit(action.price_pips, role, lane.fee_rate_ppm)?;
+            action.size_micros = action.size_micros.min(wvm_risk::affordable(budget, unit)?);
+        }
+        action.size_micros = action
+            .size_micros
+            .saturating_sub(action.size_micros % 10_000);
+        Ok((action.size_micros >= market.min_qty_micros).then_some(action))
     }
 }
