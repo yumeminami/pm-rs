@@ -244,6 +244,25 @@ The NEX approval is independent of this Paper work. The Paper candidate can
 consume the existing read-only market socket and public Binance API without
 venue trading credentials. [Binance Kline documentation](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints#klinecandlestick-data)
 
+## Paper service logs
+
+Set `"readable_journal": true` in the Paper service settings to emit dated
+Beijing-time rows. WVM and Dual MM use the same action column for decisions,
+orders, fills and settlements. A `SETTLED` row follows the journal commit and
+shows the market window, winner, payout and net PnL.
+
+On the host, with `scripts/polybot-paper-logs` installed on the command path:
+
+```sh
+sudo polybot-paper-logs both -f
+sudo polybot-paper-logs wvm --settlements -n 30
+```
+
+The command colors action labels on terminals. It reads the systemd journal and
+also formats historical WVM JSON records. The system journal retains diagnostic
+rows according to its host configuration. The Paper PMJ contains the committed
+order and settlement events.
+
 ## Acceptance and current omissions
 
 Reproduce all component checks without credentials or network inputs:
