@@ -86,15 +86,16 @@ impl AskHistory {
         let Some(earliest) = decision_ms.checked_sub(2000) else {
             return false;
         };
-        stable_asks(
-            [
-                self.at(earliest),
-                self.at(earliest + 1000),
-                self.at(decision_ms),
-            ],
-            decision_ms,
-            minimum_micros,
-        )
+        stable_asks(self.samples_at(earliest), decision_ms, minimum_micros)
+    }
+
+    pub(crate) fn samples_at(&self, earliest_ms: u64) -> [Option<ObservedAsk>; 3] {
+        [
+            earliest_ms,
+            earliest_ms.saturating_add(1000),
+            earliest_ms.saturating_add(2000),
+        ]
+        .map(|cutoff| self.at(cutoff))
     }
 }
 

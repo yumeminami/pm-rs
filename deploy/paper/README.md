@@ -215,3 +215,24 @@ ticks after same-timestamp observations. The runnable fixture is in
 `crates/pm-paper-pack/tests/fixtures/`. Cards use fixed-point integer params
 with units in field names and decimal strings for risk percentages, rates
 and latency in seconds.
+
+## Rust Manager for Polymarket Paper
+
+Build with `cargo build --locked --release -p pm-feeds --features market-stream --bin pm-paper-feed`.
+Run the candidate on its own socket first. The Manager discovers and prewarms BTC5
+and ETH5 windows, maintains CLOB depth in Rust, and serves the existing Paper
+read protocol. Test it with `pm-engine paper-manager-input SOCKET BTC5` and the
+same command for ETH5. Check fresh paired books across a window rotation.
+
+When both Paper strategy units are external and the legacy Manager has no
+in-process strategies, install the binary at `/opt/polybot/bin/pm-paper-feed`.
+Install `manager-rust.conf` as a drop-in sorted after the existing Manager
+`ExecStart` overrides and reload systemd. Cut over at the scheduled window
+boundary after checking pending Paper orders. Keep the existing service name,
+socket and Paper settings. The health endpoint and state file report the Rust
+feed's state. Per-strategy state lives in the existing Rust Paper units.
+
+Check the Manager executable, `/healthz`, `/readyz`, and both Paper journals.
+For rollback, remove only the Rust drop-in, reload systemd and restart the
+Manager in the maintenance window. Restart any dependent Paper unit that
+stopped. The Paper journals stay at their existing paths.

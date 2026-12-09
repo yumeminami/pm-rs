@@ -18,6 +18,8 @@ mod manager;
 mod manager_watch;
 mod market;
 pub mod outcome_venues;
+#[cfg(all(unix, feature = "market-stream"))]
+pub mod paper_feed;
 mod paper_resolution;
 mod parse;
 #[cfg(feature = "market-stream")]

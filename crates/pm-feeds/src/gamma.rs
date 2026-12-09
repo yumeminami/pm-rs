@@ -16,11 +16,17 @@ pub struct WindowMetadata {
     pub fee: Option<Fee>,
     pub strike_micros: Option<i64>,
     pub final_price_micros: Option<i64>,
+    pub description: String,
+    pub resolution_source: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MarketFields {
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    resolution_source: String,
     fee_schedule: Option<FeeFields>,
     #[serde(default)]
     events: Vec<EventFields>,
@@ -84,6 +90,8 @@ pub fn decode(body: &[u8], origin: &str, slug: &str) -> Result<WindowMetadata> {
         fee,
         strike_micros: micros(metadata.as_ref().and_then(|m| m.price_to_beat.as_deref()))?,
         final_price_micros: micros(metadata.as_ref().and_then(|m| m.final_price.as_deref()))?,
+        description: fields.description,
+        resolution_source: fields.resolution_source,
     })
 }
 

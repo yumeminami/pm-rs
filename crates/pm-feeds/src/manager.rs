@@ -27,7 +27,7 @@ impl ManagerSeries {
             Self::Eth5 => "ETH5",
         }
     }
-    fn asset(self) -> &'static str {
+    pub(crate) fn asset(self) -> &'static str {
         match self {
             Self::Btc5 => "btc",
             Self::Eth5 => "eth",
@@ -155,7 +155,7 @@ struct RawDepth {
     asks: Vec<(Number, Number)>,
 }
 
-fn decimal(value: &Number, places: u32) -> Result<u64> {
+pub(crate) fn decimal(value: &Number, places: u32) -> Result<u64> {
     let factor = 10u64
         .checked_pow(places)
         .ok_or(Error::Field("Manager precision"))?;
