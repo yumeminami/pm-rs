@@ -3,14 +3,37 @@
 use std::{
     io,
     pin::Pin,
+    sync::{Arc, Mutex},
     task::{Context, Poll},
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 pub struct ClockStream<S> {
     socket: S,
+    guard: Guard,
+}
+
+#[derive(Clone)]
+pub(crate) struct DispatchGuard {
     clock: Option<crate::TimeLease>,
     stop: Option<pm_journal::StopFence>,
+}
+
+impl DispatchGuard {
+    pub(crate) fn new(
+        clock: Option<&crate::TimeLease>,
+        stop: Option<&pm_journal::StopFence>,
+    ) -> Self {
+        Self {
+            clock: clock.cloned(),
+            stop: stop.cloned(),
+        }
+    }
+}
+
+enum Guard {
+    Fixed(DispatchGuard),
+    Shared(Arc<Mutex<DispatchGuard>>),
 }
 impl<S> ClockStream<S> {
     pub fn guarded(
@@ -20,12 +43,27 @@ impl<S> ClockStream<S> {
     ) -> Self {
         Self {
             socket,
-            clock: clock.cloned(),
-            stop: stop.cloned(),
+            guard: Guard::Fixed(DispatchGuard::new(clock, stop)),
+        }
+    }
+    pub(crate) fn shared(socket: S, guard: Arc<Mutex<DispatchGuard>>) -> Self {
+        Self {
+            socket,
+            guard: Guard::Shared(guard),
         }
     }
     fn check(&self) -> io::Result<Option<pm_journal::StopGuard>> {
-        if let Some(clock) = &self.clock {
+        let shared;
+        let guard = match &self.guard {
+            Guard::Fixed(guard) => guard,
+            Guard::Shared(guard) => {
+                shared = guard
+                    .lock()
+                    .map_err(|_| io::Error::other("dispatch guard poisoned"))?;
+                &shared
+            }
+        };
+        if let Some(clock) = &guard.clock {
             clock.bounds().map_err(|_| {
                 io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -33,7 +71,8 @@ impl<S> ClockStream<S> {
                 )
             })?;
         }
-        self.stop
+        guard
+            .stop
             .as_ref()
             .map(|s| {
                 s.guard().map_err(|_| {

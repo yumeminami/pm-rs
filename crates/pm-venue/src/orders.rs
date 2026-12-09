@@ -160,6 +160,7 @@ pub struct ClobClient {
     endpoint: http::Endpoint,
     credentials: ApiCredentials,
     binding: ClobBinding,
+    persistent: Option<http::Persistent>,
 }
 impl ClobClient {
     pub fn new(origin: &str, credentials: ApiCredentials) -> Result<Self> {
@@ -174,7 +175,12 @@ impl ClobClient {
             endpoint,
             credentials,
             binding,
+            persistent: None,
         }
+    }
+    pub fn with_persistent_transport(mut self) -> Result<Self> {
+        self.persistent = Some(http::Persistent::new(self.endpoint.clone())?);
+        Ok(self)
     }
     pub fn binding(&self) -> &ClobBinding {
         &self.binding
@@ -505,6 +511,15 @@ impl ClobClient {
         let request =
             self.credentials
                 .request(&self.endpoint.authority, method, path, timestamp, body)?;
+        if let Some(persistent) = self
+            .persistent
+            .as_ref()
+            .filter(|_| path == "/order" || path.starts_with("/data/order/"))
+        {
+            return Ok(persistent
+                .request(request, 262_144, dispatch.clock, dispatch.stop)
+                .ok());
+        }
         let tls = http::tls()?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

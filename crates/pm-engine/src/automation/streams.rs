@@ -55,6 +55,11 @@ pub enum Input {
         age_ms: u64,
         event: StreamEvent,
     },
+    MarketPairChangeGroup {
+        first_source: usize,
+        age_ms: u64,
+        frames: Vec<StreamEvent>,
+    },
 }
 #[derive(Clone, Serialize)]
 pub struct MarketValidationFailure {
@@ -68,6 +73,14 @@ pub struct MarketValidationFailure {
 }
 
 const SNAPSHOT_RECOVERY_MS: u64 = 150;
+
+#[derive(Clone, Copy)]
+enum BookDelivery {
+    Single,
+    Pair,
+    RecoverablePair,
+    PriceChangeGroup,
+}
 
 #[derive(Clone, Serialize)]
 struct SnapshotRecovery {
@@ -254,7 +267,7 @@ impl State {
             bindings.check_mode(&self.config, self.cycle.is_some())?;
             if let Some(cycle) = &self.cycle {
                 require(
-                    (cycle.policy.dual_mm_btc5.is_some())
+                    self.native_btc5_cycle()
                         == (bindings.reference_provider
                             == crate::strategy_runtime::source_binding::binance_btc_provider()),
                     "BTC5 reference provider binding",
@@ -429,7 +442,13 @@ impl State {
                 source,
                 age_ms,
                 event,
-            } => self.stream_market(&mut sources, *source, *age_ms, event, false, false)?,
+            } => self.stream_market(
+                &mut sources,
+                *source,
+                *age_ms,
+                std::slice::from_ref(event),
+                BookDelivery::Single,
+            )?,
             Input::MarketPair {
                 first_source,
                 age_ms,
@@ -440,19 +459,55 @@ impl State {
                 age_ms,
                 event,
             } => {
-                let recover = matches!(input, Input::MarketPairRecoverable { .. });
+                let delivery = if matches!(input, Input::MarketPairRecoverable { .. }) {
+                    BookDelivery::RecoverablePair
+                } else {
+                    BookDelivery::Pair
+                };
                 require(
-                    self.cycle
-                        .as_ref()
-                        .is_some_and(|cycle| cycle.policy.dual_mm_btc5.is_some()),
+                    self.native_btc5_cycle(),
                     "automation shared market requires BTC5",
                 )?;
                 let second = first_source
                     .checked_add(1)
                     .ok_or(Error::Invalid("automation shared source index"))?;
                 sources.check_market_pair(*first_source, second)?;
-                self.stream_market(&mut sources, *first_source, *age_ms, event, true, recover)?;
-                self.stream_market(&mut sources, second, *age_ms, event, true, recover)?;
+                let frames = std::slice::from_ref(event);
+                self.stream_market(&mut sources, *first_source, *age_ms, frames, delivery)?;
+                self.stream_market(&mut sources, second, *age_ms, frames, delivery)?;
+            }
+            Input::MarketPairChangeGroup {
+                first_source,
+                age_ms,
+                frames,
+            } => {
+                require(
+                    self.native_btc5_cycle()
+                        && (1..=32).contains(&frames.len())
+                        && frames.iter().all(StreamEvent::is_price_change)
+                        && frames.windows(2).all(|pair| {
+                            matches!(pair, [left, right] if left.continues_price_change(right))
+                        }),
+                    "automation BTC5 price change group",
+                )?;
+                let second = first_source
+                    .checked_add(1)
+                    .ok_or(Error::Invalid("automation shared source index"))?;
+                sources.check_market_pair(*first_source, second)?;
+                self.stream_market(
+                    &mut sources,
+                    *first_source,
+                    *age_ms,
+                    frames,
+                    BookDelivery::PriceChangeGroup,
+                )?;
+                self.stream_market(
+                    &mut sources,
+                    second,
+                    *age_ms,
+                    frames,
+                    BookDelivery::PriceChangeGroup,
+                )?;
             }
             Input::Start { .. } => return Err(Error::Invalid("automation stream start branch")),
         }
@@ -513,25 +568,31 @@ impl State {
         sources: &mut Sources,
         source: usize,
         age_ms: u64,
-        event: &StreamEvent,
-        shared: bool,
-        recover: bool,
+        frames: &[StreamEvent],
+        delivery: BookDelivery,
     ) -> Result<()> {
         require(source > 0, "automation reference is not book")?;
         let b = sources
             .books
             .get_mut(source.saturating_sub(1))
             .ok_or(Error::Invalid("automation book index"))?;
+        let event = frames
+            .last()
+            .ok_or(Error::Invalid("automation empty book group"))?;
         if !b.link.online || event.generation() != b.link.generation || b.needs_resnapshot(self.now)
         {
             return Ok(());
         }
-        let received_ok = match event {
+        let received_ok = frames.iter().all(|event| match event {
             StreamEvent::Frame { received_ns, .. } => self.received_fresh(*received_ns),
             _ => true,
-        };
+        });
         let previous_book_ms = b.tracker.depth().timestamp_ms();
-        let facts = b.tracker.apply_diagnosed(event);
+        let facts = if matches!(delivery, BookDelivery::PriceChangeGroup) {
+            b.tracker.apply_change_group(frames)
+        } else {
+            b.tracker.apply_diagnosed(event)
+        };
         let parser_fault = facts.as_ref().ok().and_then(|(_, fault)| *fault);
         let future_event_ms = facts.as_ref().ok().and_then(|(facts, _)| {
             facts
@@ -555,7 +616,8 @@ impl State {
         // frames. Accept their sequence without treating the sibling's valid
         // frame as a gap or refreshing this outcome's last depth timestamp.
         let warming = matches!(event, StreamEvent::Connected { .. })
-            || (shared && matches!(event, StreamEvent::Frame { .. }));
+            || (!matches!(delivery, BookDelivery::Single)
+                && matches!(event, StreamEvent::Frame { .. }));
         let snapshot_regressed = b
             .snapshot_recovery
             .as_ref()
@@ -587,8 +649,10 @@ impl State {
             None
         };
         if let Some(reason) = failure {
-            let recoverable = recover
-                && received_ok
+            let recoverable = matches!(
+                delivery,
+                BookDelivery::RecoverablePair | BookDelivery::PriceChangeGroup
+            ) && received_ok
                 && age_ms <= 2000
                 && future_event_ms.is_none()
                 && tick_ok

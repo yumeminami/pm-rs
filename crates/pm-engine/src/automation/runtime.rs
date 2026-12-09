@@ -87,6 +87,17 @@ impl Account {
                 self.hedge_matches(&plan.spec, now, Some(input.id))?,
                 "BTC5 hedge changed before dispatch",
             )?;
+        } else if state.config.wvm_btc5() {
+            let value = state
+                .decisions
+                .valuations
+                .iter()
+                .find(|value| value.market == plan.spec.market)
+                .ok_or(Error::Invalid("WVM dispatch valuation"))?;
+            require(
+                self.wvm_matches(&plan.spec, value, now, input.id, plan.spec.qty_micros)?,
+                "WVM order changed before dispatch",
+            )?;
         } else if self.btc5_trial().is_some() {
             let book = state.book(plan.spec.market, plan.spec.leg)?.policy();
             require(
@@ -145,7 +156,7 @@ impl Account {
             })
             .collect()
     }
-    fn strategy_reservations(&self) -> Result<Vec<s::Reservation>> {
+    pub(super) fn strategy_reservations(&self) -> Result<Vec<s::Reservation>> {
         let state = self.automation_state()?;
         let mut result = Vec::new();
         for (id, order) in self.execution.orders() {
@@ -167,14 +178,18 @@ impl Account {
                     market: plan.spec.market,
                     outcome: plan.spec.leg.outcome(),
                     remaining_micros: remaining,
-                    unit_cost_ppt: self.strategy_unit(&plan.spec)?,
+                    unit_cost_ppt: if plan.spec.kind == Kind::ShareTake {
+                        self.strategy_unit(&plan.spec)?.min(1_000_000_000_000)
+                    } else {
+                        self.strategy_unit(&plan.spec)?
+                    },
                     cancel_ready_ms: None,
                 });
             }
         }
         Ok(result)
     }
-    fn strategy_unit(&self, spec: &Spec) -> Result<i64> {
+    pub(super) fn strategy_unit(&self, spec: &Spec) -> Result<i64> {
         plus(
             i64::from(spec.price_pips)
                 .checked_mul(100_000_000)
@@ -190,6 +205,15 @@ impl Account {
                     .checked_mul(i64::from(spec.price_pips.max(5000)))
                     .and_then(|v| v.checked_mul(100))
                     .ok_or(Error::Invalid("BTC5 hedge fee bound"))?
+            } else if spec.kind == Kind::ShareTake {
+                let rate = self.automation_state()?.config.params.fee_rate_ppt / 1_000_000;
+                super::wvm_risk::unit(
+                    spec.price_pips,
+                    s::PaperRole::Taker,
+                    u32::try_from(rate).map_err(|_| Error::Invalid("WVM taker fee rate"))?,
+                )?
+                .checked_sub(i64::from(spec.price_pips).saturating_mul(100_000_000))
+                .ok_or(Error::Invalid("WVM taker fee overflow"))?
             } else {
                 shared::fee_unit(
                     self.automation_state()?
@@ -266,13 +290,25 @@ impl Account {
             .cancel_requested = true;
         Ok(())
     }
-    fn strategy_place(&mut self, spec: &Spec) -> Result<()> {
+    pub(crate) fn strategy_order_terms(
+        &self,
+        spec: &Spec,
+        anticipated_slot: Option<u64>,
+    ) -> Result<(Input, [u8; 32], i64)> {
         let state = self.automation_state()?;
         let market = state.market(spec.market)?;
         let btc5 = self.btc5_trial().is_some();
         let hedge = spec.kind == Kind::ShareHedge;
+        let wvm = state.config.wvm_btc5();
+        let share_take = spec.kind == Kind::ShareTake;
         require(
-            (!hedge || btc5) && (!btc5 || matches!(spec.kind, Kind::Maker | Kind::ShareHedge)),
+            if wvm {
+                matches!(spec.kind, Kind::Maker | Kind::ShareTake)
+            } else {
+                !share_take
+                    && (!hedge || btc5)
+                    && (!btc5 || matches!(spec.kind, Kind::Maker | Kind::ShareHedge))
+            },
             "automation order policy",
         )?;
         if hedge {
@@ -295,7 +331,7 @@ impl Account {
                         .checked_mul(1000)
                         .ok_or(Error::Invalid("automation expiry"))?
                 && spec.ready_ms
-                    == if btc5 || spec.kind == Kind::Fok {
+                    == if btc5 || wvm || spec.kind == Kind::Fok {
                         state.now
                     } else {
                         state
@@ -309,7 +345,7 @@ impl Account {
         let budget_limits = state.budget_for_market(spec.market)?;
         require(
             self.identity.protocol_version != 3
-                || matches!(spec.kind, Kind::Maker | Kind::ShareHedge)
+                || matches!(spec.kind, Kind::Maker | Kind::ShareHedge | Kind::ShareTake)
                 || budget_limits.is_some(),
             "budget FOK requires explicit risk profile",
         )?;
@@ -318,9 +354,9 @@ impl Account {
                 spec.market,
                 spec.leg,
                 match spec.kind {
-                    Kind::Maker if btc5 => pm_types::OrderType::Gtc,
+                    Kind::Maker if btc5 || wvm => pm_types::OrderType::Gtc,
                     Kind::Maker => pm_types::OrderType::Gtd,
-                    Kind::ShareHedge => pm_types::OrderType::Gtc,
+                    Kind::ShareHedge | Kind::ShareTake => pm_types::OrderType::Gtc,
                     _ => pm_types::OrderType::Fok,
                 },
             ),
@@ -336,7 +372,7 @@ impl Account {
             .unwrap_or(asset.tick);
         pm_types::price_on_market_tick(Price::new(spec.price_pips), tick)?;
         let budget = budget_limits
-            .filter(|_| !matches!(spec.kind, Kind::Maker | Kind::ShareHedge))
+            .filter(|_| !matches!(spec.kind, Kind::Maker | Kind::ShareHedge | Kind::ShareTake))
             .map(|limits| {
                 limits
                     .plan(
@@ -352,18 +388,38 @@ impl Account {
             Some(plan) => plan.hold,
             None => plus(
                 shared::cost(spec.qty_micros, self.strategy_unit(spec)?)?,
-                if btc5 { 0 } else { 8192 },
+                if btc5 || wvm { 0 } else { 8192 },
             )?,
         };
         require(
             cap <= self.strategy_budget(spec.market, spec.leg)?,
             "automation unfunded order",
         )?;
-        let digest = pm_codec::sha256(&serde_json::to_vec(&(
-            "automation-order-v1",
-            state.namespace,
-            spec,
-        ))?);
+        let current_slot = state
+            .cycle
+            .as_ref()
+            .and_then(|cycle| cycle.policy.presign_timestamp(state.now));
+        require(
+            anticipated_slot.is_none()
+                || anticipated_slot == current_slot.and_then(|slot| slot.checked_add(1_000)),
+            "automation anticipated signing slot",
+        )?;
+        let slot = anticipated_slot.or(current_slot);
+        let digest = if let Some(slot) = slot {
+            let mut terms = spec.clone();
+            terms.ready_ms = slot;
+            pm_codec::sha256(&serde_json::to_vec(&(
+                "wvm-order-slot-v1",
+                state.namespace,
+                terms,
+            ))?)
+        } else {
+            pm_codec::sha256(&serde_json::to_vec(&(
+                "automation-order-v1",
+                state.namespace,
+                spec,
+            ))?)
+        };
         let salt = u64::from_le_bytes(
             digest
                 .get(..8)
@@ -371,6 +427,10 @@ impl Account {
                 .try_into()
                 .map_err(|_| Error::Invalid("automation salt width"))?,
         );
+        let salt = state
+            .cycle
+            .as_ref()
+            .map_or(salt, |cycle| cycle.policy.order_salt(salt));
         let input = Input {
             id: spec.id,
             token: if spec.leg == Leg::Up {
@@ -391,14 +451,14 @@ impl Account {
                 tick: format!("0.{:04}", tick.pips()),
             }),
             order_type: match spec.kind {
-                Kind::Maker if btc5 => "GTC",
+                Kind::Maker if btc5 || wvm => "GTC",
                 Kind::Maker => "GTD",
-                Kind::ShareHedge => "GTC",
+                Kind::ShareHedge | Kind::ShareTake => "GTC",
                 _ => "FOK",
             }
             .into(),
             post_only: spec.kind == Kind::Maker,
-            expiration: if spec.kind == Kind::Maker && !btc5 {
+            expiration: if spec.kind == Kind::Maker && !btc5 && !wvm {
                 if state.cycle.is_some() {
                     market
                         .start_s
@@ -411,7 +471,7 @@ impl Account {
                 0
             },
             salt,
-            timestamp_ms: state.now,
+            timestamp_ms: slot.unwrap_or(state.now),
             cash_fee_cap: if let Some(plan) = &budget {
                 plan.fee_cap
             } else {
@@ -426,6 +486,12 @@ impl Account {
         };
         let intent = input.intent()?;
         self.identity.positions()?.check_intent(intent)?;
+        Ok((input, digest, cap))
+    }
+
+    fn strategy_place(&mut self, spec: &Spec) -> Result<()> {
+        let (input, digest, cap) = self.strategy_order_terms(spec, None)?;
+        let intent = input.intent()?;
         let next_id = spec
             .id
             .checked_add(1)
@@ -618,7 +684,8 @@ impl Runtime for Account {
             Op::Cancel { ready_ms, .. } => {
                 require(
                     (plan.spec.kind == Kind::Maker
-                        || (plan.spec.kind == Kind::ShareHedge && self.btc5_trial().is_some()))
+                        || (plan.spec.kind == Kind::ShareHedge && self.btc5_trial().is_some())
+                        || (plan.spec.kind == Kind::ShareTake && state.config.wvm_btc5()))
                         && state.now.checked_add(s::LATENCY_MS) == Some(*ready_ms),
                     "automation cancel timing",
                 )?;

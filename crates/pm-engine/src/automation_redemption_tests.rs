@@ -28,6 +28,7 @@ fn policy() -> crate::strategy_runtime::lifecycle::Policy {
         settlement_delay_ms: 1000,
         btc5_trial_start_s: None,
         dual_mm_btc5: None,
+        wvm_btc5: None,
     }
 }
 fn metadata(next: bool) -> serde_json::Value {

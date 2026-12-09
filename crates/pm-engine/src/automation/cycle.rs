@@ -6,7 +6,7 @@ use crate::{
     model::Account,
     require,
     strategy_runtime::{
-        config::Leg,
+        config::{Leg, Symbol},
         lifecycle::{Policy, METADATA_AGE_MS},
         source_binding::PairedBinding,
     },
@@ -147,8 +147,8 @@ impl State {
 }
 impl Account {
     pub(crate) fn btc5_trade_condition(&self, token: InstrumentId) -> Option<[u8; 32]> {
-        let cycle = self.automation.as_ref()?.cycle.as_ref()?;
-        cycle.policy.dual_mm_btc5.as_ref()?;
+        let state = self.automation.as_ref()?;
+        let cycle = state.cycle.as_ref().filter(|_| state.native_btc5_cycle())?;
         cycle.markets.values().find_map(|market| {
             market
                 .metadata
@@ -162,6 +162,16 @@ impl Account {
         if let Input::Start { policy } = input {
             policy.check()?;
             let state = self.automation_state()?;
+            require(
+                state.config.wvm_btc5() == policy.wvm_btc5.is_some()
+                    && policy.wvm_btc5.as_ref().is_none_or(|pilot| {
+                        policy.symbols.as_slice() == [Symbol::Btc]
+                            && state.config.params == pilot.params()
+                            && state.config.parameter_ref
+                                == crate::strategy_runtime::lifecycle::WvmBtc5::PARAMETER_REF
+                    }),
+                "WVM requires the frozen BTC5 pilot policy",
+            )?;
             require(
                 state.paused && self.runtime.as_ref().is_none_or(|r| r.paused),
                 "automation cycle starts paused",
@@ -259,7 +269,7 @@ impl Account {
             let body = reply.body.as_bytes();
             let resolution = if let Some(evidence) = evidence {
                 require(
-                    cycle.policy.dual_mm_btc5.is_some(),
+                    state.config.wvm_btc5() || cycle.policy.dual_mm_btc5.is_some(),
                     "resolution fallback outside BTC5",
                 )?;
                 let height = pm_feeds::missing_binary_resolution_log(body, *condition)
@@ -327,7 +337,16 @@ impl Account {
         };
         let data =
             pm_feeds::discover_market(reply.body.as_bytes(), &cycle.policy.gamma_origin, slug)?;
-        if let Some(trial) = &cycle.policy.dual_mm_btc5 {
+        let fee_rate_ppm = if state.config.wvm_btc5() {
+            Some(state.config.params.fee_rate_ppt / 1_000_000)
+        } else {
+            cycle
+                .policy
+                .dual_mm_btc5
+                .as_ref()
+                .map(|trial| i64::from(trial.fee_rate_ppm))
+        };
+        if let Some(fee_rate_ppm) = fee_rate_ppm {
             let raw: serde_json::Value = serde_json::from_str(&reply.body)?;
             let fee = raw
                 .get("feeSchedule")
@@ -346,7 +365,7 @@ impl Account {
                     && fee
                         .get("makerRate")
                         .is_none_or(|_| rate("makerRate") == Some(0))
-                    && rate("rate") == Some(i64::from(trial.fee_rate_ppm)),
+                    && rate("rate") == Some(fee_rate_ppm),
                 "BTC5 verified fee schedule differs",
             )?;
         }
@@ -401,7 +420,7 @@ impl Account {
             )?;
             let mut config = state.config.clone();
             config.markets.push(market.clone());
-            config.check()?;
+            config.check_automation()?;
             let mut assets = Vec::new();
             for leg in [Leg::Up, Leg::Down] {
                 let token = market.token(leg)?;

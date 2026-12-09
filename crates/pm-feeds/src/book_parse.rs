@@ -11,6 +11,12 @@ struct Header<'a> {
     event_type: Cow<'a, str>,
 }
 #[derive(Deserialize)]
+struct ChangeKey<'a> {
+    event_type: &'a str,
+    market: &'a str,
+    timestamp: &'a str,
+}
+#[derive(Deserialize)]
 pub(crate) struct Level {
     price: String,
     size: String,
@@ -176,6 +182,86 @@ fn side(value: &str, version: u8) -> Result<Side> {
         Err(Error::Field("stream side"))
     }
 }
+
+pub(crate) fn change_key(text: &str) -> Option<(&str, &str)> {
+    let key: ChangeKey<'_> = serde_json::from_str(text).ok()?;
+    (key.event_type == "price_change").then_some((key.market, key.timestamp))
+}
+
+fn apply_changes<'a>(
+    state: &mut BookTracker,
+    at: u64,
+    condition: [u8; 32],
+    changes: impl IntoIterator<Item = Vec<Change<'a>>>,
+    skip_superseded: bool,
+) -> Result<Option<MarketFact>> {
+    let version = state.binding.version;
+    let mut updates = Vec::new();
+    let mut last = None;
+    for changes in changes {
+        require(
+            !changes.is_empty() && changes.len() <= BOOK_SIDE_LIMIT,
+            "stream changes bound",
+        )?;
+        for c in changes {
+            if selected_asset(state, condition, &c.asset_id)? {
+                require(updates.len() < BOOK_SIDE_LIMIT, "stream changes bound")?;
+                updates.push(BookUpdate {
+                    side: side(&c.side, version)?,
+                    price: price(&c.price)?,
+                    size_micros: size(&c.size)?,
+                });
+                last = Some(c);
+            }
+        }
+    }
+    let Some(c) = last else { return Ok(None) };
+    if skip_superseded && state.last_snapshot_ms.is_some_and(|snapshot| at < snapshot) {
+        // A later complete snapshot already defines every level. Keep its
+        // timestamp and do not refresh the book on receipt of this old delta.
+        return Ok(None);
+    }
+    state.book.changes(at, &updates).map_err(depth_error)?;
+    hint(
+        optional(c.best_bid.as_deref(), version),
+        true,
+        state.book.best_bid(),
+    )?;
+    hint(
+        optional(c.best_ask.as_deref(), version),
+        false,
+        state.book.best_ask(),
+    )?;
+    state.source_hash = hash(c.hash)?;
+    state.observe_book();
+    Ok(Some(MarketFact::Changes { at, updates }))
+}
+
+pub(crate) fn apply_change_group(
+    state: &mut BookTracker,
+    frames: &[&str],
+) -> Result<Vec<MarketFact>> {
+    let key = frames
+        .first()
+        .and_then(|frame| change_key(frame))
+        .ok_or(Error::Field("stream price change group"))?;
+    let mut changes = Vec::new();
+    for frame in frames {
+        require(
+            change_key(frame) == Some(key),
+            "stream price change group identity",
+        )?;
+        let v: Changes<'_> =
+            serde_json::from_str(frame).map_err(|_| Error::Field("market stream JSON"))?;
+        changes.push(v.price_changes);
+    }
+    Ok(
+        apply_changes(state, timestamp(key.1)?, market_id(key.0)?, changes, true)?
+            .into_iter()
+            .collect(),
+    )
+}
+
 fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>) -> Result<()> {
     let version = state.binding.version;
     let header: Header<'_> =
@@ -188,6 +274,7 @@ fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>)
                 let bids = levels(v.bids)?;
                 let asks = levels(v.asks)?;
                 state.book.snapshot(at, &bids, &asks).map_err(depth_error)?;
+                state.last_snapshot_ms = Some(at);
                 state.source_hash = hash(v.hash)?;
                 state.observe_book();
                 facts.push(MarketFact::Snapshot { at, bids, asks });
@@ -204,41 +291,15 @@ fn message(state: &mut BookTracker, raw: &RawValue, facts: &mut Vec<MarketFact>)
         }
         "price_change" => {
             let v: Changes<'_> = parse(raw)?;
-            require(
-                !v.price_changes.is_empty() && v.price_changes.len() <= BOOK_SIDE_LIMIT,
-                "stream changes bound",
-            )?;
             let at = timestamp(&v.timestamp)?;
             let condition = market_id(&v.market)?;
-            let mut updates = Vec::new();
-            let mut last = None;
-            for c in v.price_changes {
-                if selected_asset(state, condition, &c.asset_id)? {
-                    let side = side(&c.side, version)?;
-                    updates.push(BookUpdate {
-                        side,
-                        price: price(&c.price)?,
-                        size_micros: size(&c.size)?,
-                    });
-                    last = Some(c);
-                }
-            }
-            if let Some(c) = last {
-                state.book.changes(at, &updates).map_err(depth_error)?;
-                hint(
-                    optional(c.best_bid.as_deref(), version),
-                    true,
-                    state.book.best_bid(),
-                )?;
-                hint(
-                    optional(c.best_ask.as_deref(), version),
-                    false,
-                    state.book.best_ask(),
-                )?;
-                state.source_hash = hash(c.hash)?;
-                state.observe_book();
-                facts.push(MarketFact::Changes { at, updates });
-            }
+            facts.extend(apply_changes(
+                state,
+                at,
+                condition,
+                [v.price_changes],
+                false,
+            )?);
         }
         "tick_size_change" => {
             let v: Tick = parse(raw)?;

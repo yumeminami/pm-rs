@@ -89,6 +89,7 @@ fn expired_request_is_rejected_before_any_journal_mutation() {
     let before = fs::read(engine.directory.join(SEGMENT)).unwrap();
     let (response, shutdown) = engine
         .handle(
+            &Mode::Standard,
             Transport::Mock("127.0.0.1:1".parse().unwrap()),
             &work,
             true,
@@ -98,4 +99,37 @@ fn expired_request_is_rejected_before_any_journal_mutation() {
     assert_eq!(response.code, "request-expired");
     assert!(!shutdown);
     assert_eq!(fs::read(engine.directory.join(SEGMENT)).unwrap(), before);
+}
+
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[test]
+fn read_only_pilot_control_cannot_begin_a_cancel_job() {
+    let (_directory, mut engine, _) = crate::engine::tests::prepared(2);
+    engine
+        .runtime_control(Action::Start, 10, "start", "start paused")
+        .unwrap();
+    let (reply, _response) = tokio::sync::oneshot::channel();
+    let mut work = Work {
+        request: pm_ctl::Request {
+            version: 1,
+            session: 1,
+            request_id: "check".into(),
+            action: Command::CancelAll,
+        },
+        uid: 10,
+        deadline: Instant::now() + Duration::from_secs(10),
+        reply,
+    };
+    let before = fs::read(engine.directory.join(SEGMENT)).unwrap();
+    let route = Transport::Mock("127.0.0.1:1".parse().unwrap());
+    for mode in [Mode::PilotCheck, Mode::PilotObserve, Mode::WvmPilotCheck] {
+        work.request.action = Command::CancelAll;
+        let (response, shutdown) = engine.handle(&mode, route, &work, true, true).unwrap();
+        assert_eq!(response.code, "pilot-check-read-only");
+        assert!(!shutdown);
+        assert_eq!(fs::read(engine.directory.join(SEGMENT)).unwrap(), before);
+        work.request.action = Command::Info;
+        let (response, _) = engine.handle(&mode, route, &work, true, true).unwrap();
+        assert!(response.ok);
+    }
 }

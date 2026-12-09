@@ -15,6 +15,7 @@ fn policy() -> Policy {
         settlement_delay_ms: 1000,
         btc5_trial_start_s: None,
         dual_mm_btc5: None,
+        wvm_btc5: None,
     }
 }
 
@@ -77,11 +78,16 @@ fn bound() -> (super::super::super::tests::Directory, Engine) {
     bound_with(policy())
 }
 fn bound_with(policy: Policy) -> (super::super::super::tests::Directory, Engine) {
+    bound_with_config(policy, config())
+}
+fn bound_with_config(
+    policy: Policy,
+    mut c: Config,
+) -> (super::super::super::tests::Directory, Engine) {
     let (dir, mut e) = super::super::super::tests::portfolio::ready();
-    let mut c = config();
     c.markets[0].start_s = 900;
     c.markets[0].quote_start_s = 900;
-    c.markets[0].quote_end_s = 1180;
+    c.markets[0].quote_end_s = 1200 - policy.quote_cutoff_s;
     if policy.dual_mm_btc5.is_some() {
         c.params.base_qty_micros = 5_000_000;
     }
@@ -113,6 +119,70 @@ fn bound_with(policy: Policy) -> (super::super::super::tests::Directory, Engine)
     )
     .unwrap();
     (dir, e)
+}
+
+#[test]
+fn wvm_next_slot_candidate_reuses_exact_order_bytes() {
+    use crate::strategy_runtime::{
+        lifecycle::{WvmBtc5, WVM_PRESIGN_VERSION},
+        Kind, Spec,
+    };
+    use pm_types::{Price, Qty};
+
+    let limits = WvmBtc5 {
+        window_count: 8,
+        total_cost_micros: 20_000_000,
+        window_loss_micros: 5_000_000,
+        cumulative_loss_micros: 10_000_000,
+    };
+    let mut policy = policy();
+    policy.version = WVM_PRESIGN_VERSION;
+    policy.btc5_trial_start_s = Some(900);
+    policy.quote_cutoff_s = 30;
+    policy.wvm_btc5 = Some(limits.clone());
+    let mut strategy = config();
+    strategy.policy = "wvm-btc5-v1".into();
+    strategy.parameter_ref = WvmBtc5::PARAMETER_REF.into();
+    strategy.params = limits.params();
+    let (_dir, mut engine) = bound_with_config(policy, strategy);
+    for leg in [Leg::Up, Leg::Down] {
+        engine
+            .automation_event(
+                1_000_045,
+                Source::Book {
+                    market: 1,
+                    leg,
+                    source_ms: 1_000_045,
+                    bids: vec![(4_900, 20_000_000)],
+                    asks: vec![(5_100, 20_000_000)],
+                },
+            )
+            .unwrap();
+    }
+    engine.automation_event(1_000_045, Source::Resume).unwrap();
+    let candidates = engine.account.wvm_presign_candidates().unwrap();
+    assert_eq!(candidates.len(), 2);
+    let candidate = candidates
+        .iter()
+        .find(|candidate| candidate.token == "1234")
+        .unwrap();
+    let mut actual = Spec {
+        id: candidate.id,
+        market: 1,
+        leg: Leg::Up,
+        kind: Kind::Maker,
+        price_pips: Price::from_decimal_str(&candidate.price).unwrap().pips(),
+        qty_micros: Qty::from_decimal_str(&candidate.size).unwrap().micros(),
+        ready_ms: 1_001_020,
+        expires_ms: 1_170_000,
+    };
+    engine.account.automation.as_mut().unwrap().now = actual.ready_ms;
+    let (input, _, _) = engine.account.strategy_order_terms(&actual, None).unwrap();
+    assert_eq!(&input, candidate);
+    actual.price_pips -= 100;
+    let (repriced, _, _) = engine.account.strategy_order_terms(&actual, None).unwrap();
+    assert_ne!(repriced.salt, candidate.salt);
+    assert_ne!(repriced, *candidate);
 }
 
 fn dual_mm_policy() -> Policy {
@@ -240,7 +310,12 @@ fn dual_mm_does_not_reopen_after_a_profitable_pair_below_take_profit() {
 
 #[test]
 fn dual_mm_binance_and_both_book_frames_are_folded_before_paired_admission() {
-    dual_mm_streamed_books_replay(None);
+    btc5_streamed_books_replay(None, false);
+}
+
+#[test]
+fn wvm_consumes_the_native_btc5_batch_and_replays_independent_maker_orders() {
+    btc5_streamed_books_replay(None, true);
 }
 
 #[test]
@@ -399,7 +474,7 @@ fn btc5_fixed_cent_grid_survives_public_tick_transitions_and_replays() {
 
 #[test]
 fn optional_hedge_history_is_recorded_replayed_and_cleared_with_its_book() {
-    dual_mm_streamed_books_replay(Some(4));
+    btc5_streamed_books_replay(Some(4), false);
 }
 
 fn assert_btc5_snapshot_recovers_in_generation(
@@ -529,19 +604,36 @@ fn assert_btc5_snapshot_recovers_in_generation(
     assert!(!sources.books[1].needs_resnapshot(at + 150));
 }
 
-fn dual_mm_streamed_books_replay(stability: Option<u8>) {
+fn btc5_streamed_books_replay(stability: Option<u8>, wvm: bool) {
     use crate::{
         automation::streams::Input as Stream,
         runtime_control::{self, Action, State},
         strategy_runtime::source_binding::{binance_btc_provider, Bindings, Link},
     };
     let mut policy = dual_mm_policy();
-    policy
-        .dual_mm_btc5
-        .as_mut()
-        .unwrap()
-        .hedge_stability_depth_multiple = stability;
-    let (dir, mut e) = bound_with(policy);
+    let mut strategy = config();
+    if wvm {
+        use crate::strategy_runtime::lifecycle::WvmBtc5;
+        let trial = WvmBtc5 {
+            window_count: 8,
+            total_cost_micros: 50_000_000,
+            window_loss_micros: 2_000_000,
+            cumulative_loss_micros: 20_000_000,
+        };
+        policy.dual_mm_btc5 = None;
+        policy.quote_cutoff_s = 30;
+        strategy.policy = "wvm-btc5-v1".into();
+        strategy.parameter_ref = WvmBtc5::PARAMETER_REF.into();
+        strategy.params = trial.params();
+        policy.wvm_btc5 = Some(trial);
+    } else {
+        policy
+            .dual_mm_btc5
+            .as_mut()
+            .unwrap()
+            .hedge_stability_depth_multiple = stability;
+    }
+    let (dir, mut e) = bound_with_config(policy, strategy);
     for (action, id) in [
         (Action::Start, "fixture-start"),
         (Action::Resume, "fixture-resume"),
@@ -838,7 +930,14 @@ fn dual_mm_streamed_books_replay(stability: Option<u8>) {
 
     e.automation_event(now, shared).unwrap();
     assert_eq!(e.account.execution.orders().len(), 2);
-    assert!(e.account.btc5_pair_inputs(1).unwrap().is_some());
+    if wvm {
+        assert!(e.account.execution.orders().values().all(|order| {
+            order.input.post_only
+                && order.intent.signed_shares().micros() == 5_000_000
+                && order.hold().ok() == Some(pm_risk::Hold::Cash(pm_types::Micros::new(2_000_000)))
+        }));
+    }
+    assert_eq!(e.account.btc5_pair_inputs(1).unwrap().is_some(), !wvm);
     let encoded = serde_json::to_value(e.account.automation.as_ref().unwrap()).unwrap();
     assert!([0, 1].into_iter().all(|side| {
         encoded["books"]["1"][side].get("hedge_asks").is_some() == stability.is_some()

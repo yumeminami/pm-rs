@@ -124,11 +124,15 @@ impl CalibratedOrder {
     }
 
     /// Deployed WVM Paper delivers a taker signal against its submitted level.
-    pub fn immediate_taker(mut self, at_ms: u64) -> super::Result<Self> {
-        if self.role != PaperRole::Taker || self.finished || at_ms >= self.end_ms {
+    pub fn immediate_taker(self, at_ms: u64) -> super::Result<Self> {
+        self.with_taker_delay(at_ms, 0)
+    }
+
+    pub fn with_taker_delay(mut self, submitted_ms: u64, delay_ms: u64) -> super::Result<Self> {
+        if self.role != PaperRole::Taker || self.finished || submitted_ms >= self.end_ms {
             return Err(TypesError::InvalidTransition.into());
         }
-        self.due_ms = at_ms;
+        self.due_ms = submitted_ms.saturating_add(delay_ms).min(self.end_ms);
         Ok(self)
     }
 

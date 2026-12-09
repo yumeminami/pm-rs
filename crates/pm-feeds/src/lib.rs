@@ -30,6 +30,11 @@ pub use reference_source::ReferenceConfig;
 pub use stream_config::StreamConfig;
 #[cfg(feature = "reference-stream")]
 mod reference_stream;
+#[cfg(feature = "reference-stream")]
+mod user_orders;
+#[cfg(feature = "reference-stream")]
+pub use user_orders::{UserOrderHint, UserOrderStream};
+
 pub use reference::{
     reference_micros, ReferenceChannel, ReferenceFact, ReferenceFault, ReferenceFrame,
     ReferenceParser, ReferencePoint, ReferenceSymbol, ReferenceTracker, AUTH_RID, PING_RID,
@@ -45,6 +50,8 @@ mod stream_proxy;
 #[cfg(feature = "market-stream")]
 mod ws;
 pub use ask_history::{AskHistory, ObservedAsk};
+#[cfg(feature = "market-stream")]
+pub use binance::BinanceKlineStream;
 pub use binance::{BinanceHistory, BinancePoint, BinanceSymbol};
 pub use book::{BookBinding, BookSummary, BookTracker, MarketFact, StreamEvent, FRAME_LIMIT};
 pub use lifecycle::{

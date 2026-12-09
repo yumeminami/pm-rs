@@ -45,6 +45,8 @@ pub use authorization_rpc::AuthorizationRpc;
 mod clock_stream;
 pub use clock_stream::ClockStream as DispatchStream;
 mod http;
+mod polymarket_region;
+pub use polymarket_region::{polymarket_api_region, PolymarketRegion};
 mod protocol;
 mod receipts;
 mod redemptions;

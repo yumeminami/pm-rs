@@ -195,6 +195,12 @@ pub struct State {
     pub(super) orders: BTreeMap<u64, Planned>,
 }
 impl State {
+    pub(super) fn native_btc5_cycle(&self) -> bool {
+        self.cycle
+            .as_ref()
+            .is_some_and(|cycle| self.config.wvm_btc5() || cycle.policy.dual_mm_btc5.is_some())
+    }
+
     pub(super) fn tracks_hedge_depth(&self) -> bool {
         self.cycle
             .as_ref()
@@ -345,7 +351,7 @@ pub(super) fn index(leg: Leg) -> usize {
 impl Account {
     pub(super) fn ingest_automation(&mut self, event: &Event) -> Result<()> {
         if let Input::Bind { config, namespace } = &event.input {
-            config.check()?;
+            config.check_automation()?;
             require(
                 self.automation.is_none()
                     && self.execution.orders().is_empty()
@@ -456,12 +462,17 @@ impl Account {
             }
             Input::Stream { source } => state.ingest_stream(source)?,
             Input::Btc5Frames { frames } => {
+                let native_count = frames.iter().fold(0_usize, |total, frame| {
+                    let count = match frame {
+                        super::streams::Input::MarketPairChangeGroup { frames, .. } => frames.len(),
+                        _ => 1,
+                    };
+                    total.saturating_add(count)
+                });
                 require(
-                    state
-                        .cycle
-                        .as_ref()
-                        .is_some_and(|c| c.policy.dual_mm_btc5.is_some())
+                    state.native_btc5_cycle()
                         && (1..=33).contains(&frames.len())
+                        && native_count <= 33
                         && frames.iter().all(|frame| {
                             matches!(
                                 frame,
@@ -469,6 +480,7 @@ impl Account {
                                     | super::streams::Input::Market { .. }
                                     | super::streams::Input::MarketPair { .. }
                                     | super::streams::Input::MarketPairRecoverable { .. }
+                                    | super::streams::Input::MarketPairChangeGroup { .. }
                             )
                         }),
                     "BTC5 feed batch contents",

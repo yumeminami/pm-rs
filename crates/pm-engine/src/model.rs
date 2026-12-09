@@ -518,6 +518,11 @@ impl Account {
         )
     }
     pub fn observe(&mut self, observation: &Observation) -> Result<()> {
+        #[cfg(feature = "auto-strategy")]
+        let wvm = self
+            .automation
+            .as_ref()
+            .is_some_and(|state| state.config.wvm_btc5());
         let order = self
             .execution
             .order_mut(&observation.id)
@@ -563,14 +568,34 @@ impl Account {
                 "Matched" => OrderState::Matched,
                 "Canceled" => OrderState::Canceled,
                 "CancelUnknown" => OrderState::CancelUnknown,
+                "Rejected" if observation.definitive => OrderState::Rejected,
                 _ => return Err(Error::Invalid("observation state")),
             }
         };
+        #[cfg(feature = "auto-strategy")]
+        let cancel_was_unconfirmed = matches!(
+            order.state(),
+            OrderState::CancelInFlight | OrderState::CancelUnknown
+        );
         order.observe_state(
             state,
             observation.matched,
             observation.definitive && !observation.alarm,
         )?;
+        #[cfg(feature = "auto-strategy")]
+        if wvm
+            && cancel_was_unconfirmed
+            && observation.definitive
+            && !observation.alarm
+            && !order.terminal()
+        {
+            // A definitive exact-order GET proved this order still has a live
+            // remainder. A new cancellation needs a new durable permit.
+            if order.state() == OrderState::CancelInFlight {
+                order.transition(pm_oms::OrderEvent::CancelReplyLost)?;
+            }
+            order.cancel_request = None;
+        }
         if order.terminal() {
             if let Some(reservation) = order.reservation.take() {
                 reservation

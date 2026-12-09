@@ -30,6 +30,7 @@ fn policy() -> Policy {
         settlement_delay_ms: 1000,
         btc5_trial_start_s: None,
         dual_mm_btc5: None,
+        wvm_btc5: None,
     }
 }
 fn metadata(id: u64) -> Value {

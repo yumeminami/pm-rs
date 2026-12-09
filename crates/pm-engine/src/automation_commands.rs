@@ -9,7 +9,30 @@ pub(in crate::engine) mod tests;
 impl Engine {
     pub(super) fn record_automation(&mut self, event: Event) -> Result<()> {
         self.history.check_market_admission(&self.account, &event)?;
+        #[cfg(unix)]
+        let (next, record) = if self.wvm_transport.is_some() {
+            self.account
+                .plan_automation_cached(event, &mut self.wvm_encodings)?
+        } else {
+            self.account.plan_automation(event)?
+        };
+        #[cfg(not(unix))]
         let (next, record) = self.account.plan_automation(event)?;
+        #[cfg(unix)]
+        if let Some(signer) = &self.wvm_signer {
+            for op in record
+                .decisions
+                .steps
+                .iter()
+                .flat_map(|step| &step.operations)
+            {
+                if let crate::strategy_runtime::Op::Place { spec } = op {
+                    if let Some(order) = next.execution.orders().get(&spec.id) {
+                        signer.queue(order.input.clone(), false);
+                    }
+                }
+            }
+        }
         append(&mut self.writer, 13, &record)?;
         checkpoint("before-automation-commit")?;
         commit(&mut self.writer)?;
@@ -33,6 +56,24 @@ impl Engine {
             input,
         })
     }
+    #[cfg(unix)]
+    pub(super) fn prime_wvm_signatures(&mut self) {
+        let Some(signer) = self.wvm_signer.as_mut() else {
+            return;
+        };
+        let Some(now) = self.account.automation.as_ref().map(|state| state.now) else {
+            return;
+        };
+        if !signer.wants_next_slot(now) {
+            return;
+        }
+        if let Ok(candidates) = self.account.wvm_presign_candidates() {
+            for input in candidates {
+                signer.queue(input, true);
+            }
+        }
+    }
+
     pub(super) fn automation_send_gate(&self, input: &Input) -> Result<()> {
         let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
         self.account.automation_sendable(input, now)

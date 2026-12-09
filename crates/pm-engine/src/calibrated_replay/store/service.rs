@@ -4,11 +4,13 @@ mod mm_tape;
 mod signals;
 mod sources;
 use super::{add, Event, Market, Owner, Profile, Request, Series, UTC_DAY_MS};
-use crate::calibrated_replay::{Direction, Input, MakerCohort, Point, Quote, Role};
+use crate::calibrated_replay::{
+    fresh_taker_depth, Direction, Input, MakerCohort, Point, Quote, Role,
+};
 use crate::{require, Error, Result};
 use pm_feeds::{ManagerBook, ManagerFeed, ManagerSeries};
 use pm_oms::sim::CalibratedResult;
-use pm_oms::strategy::{Outcome as SignalOutcome, PaperAction, PaperRole};
+use pm_oms::strategy::{Outcome as SignalOutcome, PaperAction, PaperRole, WVM_START_MS};
 use pm_types::{Price, Qty, Side};
 use serde::Deserialize;
 use serde_json::json;
@@ -37,9 +39,14 @@ pub(super) struct Settings {
     start_at_window: u64,
     stop_at_window: Option<u64>,
     wvm_btc5_trial_start: Option<u64>,
+    wvm_btc5_start_ms: Option<u64>,
+    #[serde(default)]
+    wvm_btc5_late_reduce_only: bool,
     btc_fee_rate_ppm: u32,
     eth_fee_rate_ppm: u32,
-    wvm_guard: Option<WvmGuard>,
+    #[serde(alias = "wvm_guard")]
+    settlement_guard: Option<SettlementGuard>,
+    taker_arrival_ms: Option<u64>,
     #[serde(default)]
     readable_journal: bool,
     risk: signals::Risk,
@@ -48,7 +55,7 @@ pub(super) struct Settings {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WvmGuard {
+struct SettlementGuard {
     window_loss_micros: i64,
     take_profit_micros: i64,
 }
@@ -78,10 +85,23 @@ impl Settings {
                 })
                 && self.btc_fee_rate_ppm <= 1_000_000
                 && self.eth_fee_rate_ppm <= 1_000_000
-                && self.wvm_guard.is_none_or(|guard| {
+                && (!self.wvm_btc5_late_reduce_only
+                    || (matches!(profile, Profile::Wvm) && self.settlement_guard.is_some()))
+                && self.wvm_btc5_start_ms.is_none_or(|start| {
                     matches!(profile, Profile::Wvm)
+                        && self.settlement_guard.is_some()
+                        && start < WVM_START_MS
+                })
+                && self.settlement_guard.is_none_or(|guard| {
+                    matches!(profile, Profile::DualMm | Profile::Wvm)
                         && guard.window_loss_micros > 0
                         && guard.take_profit_micros > 0
+                })
+                && self.taker_arrival_ms.is_none_or(|delay| {
+                    matches!(profile, Profile::Wvm)
+                        && self.settlement_guard.is_some()
+                        && self.evidence_execution.is_none()
+                        && (1..=10_000).contains(&delay)
                 }),
             "paper service settings",
         )?;
@@ -98,6 +118,10 @@ impl Settings {
 
     fn admits_window(&self, start: u64) -> bool {
         start >= self.start_at_window && self.stop_at_window.is_none_or(|end| start < end)
+    }
+
+    fn taker_depth_at_arrival(&self, depth_at: u64, submitted: u64, observed: u64) -> bool {
+        self.taker_arrival_ms.is_none() || fresh_taker_depth(depth_at, submitted, observed)
     }
 
     fn series(&self, profile: Profile) -> &'static [Series] {
@@ -280,7 +304,7 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
         let before_due = observed < order.simulator.due_ms();
         let book: Quote = quote
             .as_ref()
-            .filter(|book| settings.wvm_guard.is_none() || book.fresh(observed))
+            .filter(|book| settings.settlement_guard.is_none() || book.fresh(observed))
             .into();
         let signal_paper = matches!(owner.state.profile, Profile::DualMm | Profile::Wvm);
         if before_due
@@ -289,22 +313,27 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
         {
             continue;
         }
-        let top = if !before_due && !expired && order.simulator.uses_depth() {
-            feed.depth(asset, observed)
-                .ok()
-                .flatten()
-                .and_then(|d| {
-                    if intent.side() == Side::Buy {
-                        d.book.best_ask()
-                    } else {
-                        d.book.best_bid()
-                    }
-                })
-                .map(|(p, q)| (p.pips(), q.micros()))
+        let depth = if !before_due && !expired && order.simulator.uses_depth() {
+            feed.depth(asset, observed).ok().flatten()
         } else {
             None
         };
         let at = now_ms()?;
+        let depth = depth
+            .filter(|d| settings.taker_depth_at_arrival(d.received_at_ms, order.submitted_ms, at));
+        let top = depth
+            .as_ref()
+            .and_then(|d| {
+                if intent.side() == Side::Buy {
+                    d.book.best_ask()
+                } else {
+                    d.book.best_bid()
+                }
+            })
+            .map(|(p, q)| (p.pips(), q.micros()));
+        let executable_depth_at_ms = depth
+            .filter(|_| settings.taker_arrival_ms.is_some() && top.is_some())
+            .map(|d| d.received_at_ms);
         let delivery_rejected = if !before_due && !signal_paper {
             let draft = preview.get_or_insert_with(|| owner.state.clone());
             let mut simulation = order.simulator.clone();
@@ -343,6 +372,7 @@ fn completions(owner: &Owner, feed: &mut ManagerFeed, settings: &Settings) -> Re
                 input: Input::Poll {
                     quote: book,
                     executable_top: top,
+                    executable_depth_at_ms,
                     delivery_rejected,
                 },
             },
@@ -362,15 +392,16 @@ fn orders(
     actions: &[PaperAction],
     fee: u32,
     at: u64,
-    guarded: bool,
+    settings: &Settings,
 ) -> Result<Vec<Event>> {
     let mut id = owner.state.last_order_id;
     let mut events = Vec::new();
     for action in actions {
         id = add(id, 1)?;
+        let taker = action.role == PaperRole::Taker;
         let immediate = matches!(owner.state.profile, Profile::Wvm)
-            && !guarded
-            && action.role == PaperRole::Taker;
+            && settings.settlement_guard.is_none()
+            && taker;
         let quote: Quote = snapshot.quote(action.outcome).into();
         events.push(Event::Execution {
             point: Point {
@@ -396,6 +427,11 @@ fn orders(
                     fee_rate_ppm: fee,
                     full_taker: false,
                     immediate_taker: immediate,
+                    taker_delay_ms: if taker {
+                        settings.taker_arrival_ms
+                    } else {
+                        None
+                    },
                 },
             },
             book_prices: snapshot.prices(),
@@ -408,6 +444,7 @@ fn orders(
                     input: Input::Poll {
                         quote,
                         executable_top: Some((action.price_pips, action.size_micros)),
+                        executable_depth_at_ms: None,
                         delivery_rejected: false,
                     },
                 },
@@ -439,7 +476,7 @@ fn complete_frame(
     }
     // The calibrated Python workers wait for their current simulated deliveries.
     if !decision_ready
-        || (settings.wvm_guard.is_none()
+        || (settings.settlement_guard.is_none()
             && owner
                 .state
                 .account
@@ -457,9 +494,19 @@ fn complete_frame(
     if !settings.admits_window(window) {
         return Ok(true);
     }
+    let log_decisions = log.enabled() && matches!(settings.rules, signals::Rules::Mm { .. });
     for &series in settings.series(owner.state.profile) {
         let Some(snapshot) = Snapshot::capture(feed, series, window)? else {
             marks.clear_quotes(series);
+            if log_decisions {
+                log.decision(
+                    owner,
+                    now_ms()?,
+                    (series, window),
+                    None,
+                    &signals::MmDecision::held("market_not_discovered"),
+                );
+            }
             continue;
         };
         let at = now_ms()?;
@@ -503,15 +550,17 @@ fn complete_frame(
             _ => settings.eth_fee_rate_ppm,
         };
         let actions = signals::plan(&owner.state, &snapshot, fee, at, settings, runtime, marks)?;
-        let events = orders(
-            owner,
-            &snapshot,
-            &actions,
-            fee,
-            at,
-            settings.wvm_guard.is_some(),
-        )?;
+        let events = orders(owner, &snapshot, &actions, fee, at, settings)?;
         commit(owner, events, cohort, log)?;
+        if log_decisions {
+            log.decision(
+                owner,
+                at,
+                (series, window),
+                Some(&snapshot),
+                &marks.decision,
+            );
+        }
     }
     Ok(true)
 }

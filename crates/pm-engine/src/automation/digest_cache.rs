@@ -1,4 +1,4 @@
-//! Value-checked tuple encodings owned only by recovery; never cached authority.
+//! Value-checked tuple encodings used for recovery and WVM live planning; no cached authority.
 //! Bounds fall back to the original digest. See RECOVERY_ENCODING_CACHE.md.
 use crate::{model, Result};
 use serde_json::value::RawValue;

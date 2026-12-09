@@ -14,6 +14,8 @@ use crate::{
 use pm_journal::{Cancel, LiveBound, Prepared, Target, Writer};
 use pm_types::{CancelOrder, PlaceOrder};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+#[cfg(all(unix, feature = "auto-strategy"))]
+use std::time::Instant;
 use std::{
     collections::BTreeMap,
     fs,
@@ -57,6 +59,12 @@ mod service;
 #[cfg(feature = "market-stream")]
 #[path = "stream_service.rs"]
 mod stream_service;
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "wvm_transport.rs"]
+mod wvm_transport;
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "wvm_wal.rs"]
+mod wvm_wal;
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
@@ -74,6 +82,14 @@ struct Engine {
     history: crate::history::Cache,
     #[cfg(all(unix, feature = "auto-strategy"))]
     btc5_pilot: Option<btc5_pilot::Pilot>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_transport: Option<wvm_transport::Worker>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_signer: Option<crate::identity::OrderSigner>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_wal: Option<wvm_wal::Worker>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_encodings: crate::automation::DigestCache,
     service_active: bool,
     stop: pm_journal::StopFence,
     directory: PathBuf,
@@ -137,15 +153,40 @@ fn commit(writer: &mut Writer) -> Result<pm_journal::Committed> {
 fn admit_partial_gtc_matches(_account: &Account) -> bool {
     #[cfg(feature = "auto-strategy")]
     {
-        _account
-            .automation
-            .as_ref()
-            .and_then(|state| state.cycle.as_ref())
-            .and_then(|cycle| cycle.policy.dual_mm_btc5.as_ref())
-            .is_some_and(|policy| policy.admit_partial_gtc_matches)
+        _account.automation.as_ref().is_some_and(|state| {
+            state.config.wvm_btc5()
+                || state
+                    .cycle
+                    .as_ref()
+                    .and_then(|cycle| cycle.policy.dual_mm_btc5.as_ref())
+                    .is_some_and(|policy| policy.admit_partial_gtc_matches)
+        })
     }
     #[cfg(not(feature = "auto-strategy"))]
     false
+}
+
+fn classify_order_reply(
+    account: &Account,
+    seq: u64,
+    reply: &Reply,
+    order: &crate::model::Order,
+) -> Observation {
+    #[cfg(feature = "auto-strategy")]
+    if account.automation.as_ref().is_some_and(|state| {
+        state.config.wvm_btc5()
+            && state.cycle.as_ref().is_some_and(|cycle| {
+                cycle.policy.version
+                    >= crate::strategy_runtime::lifecycle::WVM_POST_REJECTION_VERSION
+            })
+    }) {
+        // The persisted policy selects classification for both the live owner
+        // and replay. Earlier journals retain their original response decisions.
+        if let Some(rejection) = wire::wvm_post_rejection(seq, reply, order) {
+            return rejection;
+        }
+    }
+    wire::classify_with_policy(seq, reply, order, admit_partial_gtc_matches(account))
 }
 #[cfg(all(unix, feature = "auto-strategy"))]
 #[path = "btc5_event_log.rs"]
@@ -247,6 +288,14 @@ impl Engine {
             history: crate::history::Cache::new(dir),
             #[cfg(all(unix, feature = "auto-strategy"))]
             btc5_pilot: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_transport: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_signer: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_wal: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_encodings: crate::automation::DigestCache::default(),
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -432,12 +481,7 @@ impl Engine {
                             .ok_or(Error::Invalid("unknown intent"))?;
                         require(
                             observed
-                                == wire::classify_with_policy(
-                                    observed.response_seq,
-                                    &reply,
-                                    order,
-                                    admit_partial_gtc_matches(a),
-                                ),
+                                == classify_order_reply(a, observed.response_seq, &reply, order),
                             "observation differs from evidence",
                         )?;
                         require(
@@ -500,6 +544,14 @@ impl Engine {
             history,
             #[cfg(all(unix, feature = "auto-strategy"))]
             btc5_pilot: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_transport: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_signer: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_wal: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_encodings: crate::automation::DigestCache::default(),
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -522,8 +574,12 @@ impl Engine {
         pending.sort_by_key(|(seq, _)| *seq);
         for (seq, evidence) in pending {
             match evidence {
-                PendingEvidence::Http(reply) => engine.record_observation(seq, &reply)?,
-                PendingEvidence::Execution(raw) => engine.record_execution(seq, &raw)?,
+                PendingEvidence::Http(reply) => {
+                    engine.record_observation(seq, &reply)?;
+                }
+                PendingEvidence::Execution(raw) => {
+                    engine.record_execution(seq, &raw)?;
+                }
             }
         }
         let unfinished: Vec<_> = engine
@@ -544,37 +600,59 @@ impl Engine {
         Ok(engine)
     }
 
-    fn record_observation(&mut self, seq: u64, reply: &Reply) -> Result<()> {
+    fn record_observation(&mut self, seq: u64, reply: &Reply) -> Result<u64> {
         self.with_order(reply.id, |engine| {
             engine.record_observation_resident(seq, reply)
         })
     }
-    fn record_observation_resident(&mut self, seq: u64, reply: &Reply) -> Result<()> {
+    fn record_observation_resident(&mut self, seq: u64, reply: &Reply) -> Result<u64> {
         let order = self
             .account
             .execution
             .orders()
             .get(&reply.id)
             .ok_or(Error::Invalid("unknown intent"))?;
-        let observed =
-            wire::classify_with_policy(seq, reply, order, admit_partial_gtc_matches(&self.account));
+        let observed = classify_order_reply(&self.account, seq, reply, order);
         let kind = if self.account.opening.version == 1 && observed.matched > order.matched() {
             7
         } else {
             5
         };
-        append(&mut self.writer, kind, &observed)?;
+        let decision_seq = append(&mut self.writer, kind, &observed)?;
         commit(&mut self.writer)?;
         if kind == 7 {
             checkpoint("after-trade-commit")?;
         }
         checkpoint("after-observation-commit")?;
-        self.account.observe(&observed)
+        self.account.observe(&observed)?;
+        Ok(decision_seq)
     }
+    #[cfg(test)]
     fn record_reply(&mut self, reply: Reply) -> Result<()> {
-        self.with_order(reply.id, |engine| engine.record_reply_resident(reply))
+        self.record_reply_seen(
+            reply,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            None,
+        )
     }
-    fn record_reply_resident(&mut self, reply: Reply) -> Result<()> {
+    fn record_reply_seen(
+        &mut self,
+        reply: Reply,
+        #[cfg(all(unix, feature = "auto-strategy"))] seen: Option<btc5_event_log::Seen>,
+    ) -> Result<()> {
+        self.with_order(reply.id, |engine| {
+            engine.record_reply_resident(
+                reply,
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                seen,
+            )
+        })
+    }
+    fn record_reply_resident(
+        &mut self,
+        reply: Reply,
+        #[cfg(all(unix, feature = "auto-strategy"))] seen: Option<btc5_event_log::Seen>,
+    ) -> Result<()> {
         #[cfg(all(unix, feature = "auto-strategy"))]
         let prior = self.btc5_log_order(reply.id);
         transport::validate_reply(&self.account, &reply)?;
@@ -582,28 +660,34 @@ impl Engine {
         let seq = append(&mut self.writer, 4, &reply)?;
         commit(&mut self.writer)?;
         checkpoint("after-response-commit")?;
-        self.record_observation(seq, &reply)?;
+        let _decision_seq = self.record_observation(seq, &reply)?;
         #[cfg(all(unix, feature = "auto-strategy"))]
-        self.btc5_log_reply(prior, &reply);
+        if let Some(seen) = seen {
+            self.btc5_log_reply(prior, &reply, seen, seq, _decision_seq);
+        }
         Ok(())
     }
-    fn record_execution(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
+    fn record_execution(
+        &mut self,
+        seq: u64,
+        raw: &RawExecution,
+    ) -> Result<(ExecutionDecision, u64)> {
         self.with_order(raw.input()?.id, |engine| {
             engine.with_execution(raw, |engine| engine.record_execution_resident(seq, raw))
         })
     }
-    fn record_execution_resident(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
+    fn record_execution_resident(
+        &mut self,
+        seq: u64,
+        raw: &RawExecution,
+    ) -> Result<(ExecutionDecision, u64)> {
         let decision = self.account.plan_execution(seq, raw)?;
-        #[cfg(all(unix, feature = "auto-strategy"))]
-        let prior = self.btc5_log_order(decision.input.id);
-        append(&mut self.writer, 7, &decision)?;
+        let decision_seq = append(&mut self.writer, 7, &decision)?;
         commit(&mut self.writer)?;
         checkpoint("after-trade-commit")?;
         checkpoint("after-execution-commit")?;
         self.account.apply_execution_evidence(&decision, raw)?;
-        #[cfg(all(unix, feature = "auto-strategy"))]
-        self.btc5_log_fill(prior, &decision);
-        Ok(())
+        Ok((decision, decision_seq))
     }
     fn import_execution(&mut self, path: &Path) -> Result<()> {
         let raw = RawExecution::new(read_input(path)?)?;
@@ -615,7 +699,12 @@ impl Engine {
         })
     }
     fn import_raw_execution_resident(&mut self, raw: &RawExecution) -> Result<()> {
-        self.account.plan_execution(0, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let seen = self.btc5_audit_seen(Instant::now(), None);
+        let _planned = self.account.plan_execution(0, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let prior = seen.and_then(|_| self.btc5_log_order(_planned.input.id));
+        drop(_planned);
         require(
             payload(raw)?.len() <= 950_000,
             "execution evidence record bound",
@@ -624,7 +713,12 @@ impl Engine {
         let seq = append(&mut self.writer, 13, raw)?;
         commit(&mut self.writer)?;
         checkpoint("after-execution-evidence-commit")?;
-        self.record_execution(seq, raw)
+        let (_decision, _decision_seq) = self.record_execution(seq, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if let Some(seen) = seen {
+            self.btc5_log_fill(prior, &_decision, seen, _decision_seq);
+        }
+        Ok(())
     }
     fn settle(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
         self.with_order(id, |engine| engine.settle_resident(id, tx, config))
@@ -903,8 +997,7 @@ impl Engine {
         if let Some(test) = test {
             self.check_clob_test_scope(transport, &input, instrument, test.cash_cap)?;
         }
-        self.tick_balances()?;
-        self.tick_authorizations()?;
+        self.tick_order_account()?;
         if test.is_none() {
             #[cfg(all(unix, feature = "auto-strategy"))]
             if _automatic {
@@ -944,18 +1037,33 @@ impl Engine {
                 return Ok(());
             }
         }
-        let (body, hash, sig) = crate::identity::prepare(
-            input.clone(),
-            self.account.identity,
-            self.account.opening.version >= 3,
-            (self.account.opening.version >= 4).then(|| transport.owner().to_owned()),
-        )?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let signing_start = Instant::now();
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let prepared_wire = self
+            .wvm_signer
+            .as_mut()
+            .and_then(|signer| signer.take(&input));
+        #[cfg(not(all(unix, feature = "auto-strategy")))]
+        let prepared_wire: Option<(Vec<u8>, [u8; 32], [u8; 32])> = None;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let cached_signature = prepared_wire.is_some();
+        let (body, hash, sig) = match prepared_wire {
+            Some(wire) => wire,
+            None => crate::identity::prepare(
+                input.clone(),
+                self.account.identity,
+                self.account.opening.version >= 3,
+                (self.account.opening.version >= 4).then(|| transport.owner().to_owned()),
+            )?,
+        };
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let signing_elapsed = signing_start.elapsed();
         self.account.unique_hash(&hash)?;
         // Key loading/signing may have taken time. Recheck the explicit funds
         // clock immediately before reserving durably; a stale sample cannot
         // become a Prepared merely because signing began while it was fresh.
-        self.tick_balances()?;
-        self.tick_authorizations()?;
+        self.tick_order_account()?;
         self.check_runtime_clock()?;
         self.check_pilot_order_clock(_automatic)?;
         self.check_market_order(&input)?;
@@ -999,6 +1107,49 @@ impl Engine {
             .queue(pending)
             .map_err(|_| Error::Invalid("outbox writer"))?;
         checkpoint("before-prepared-commit")?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if let Some(worker) = self.wvm_wal.as_mut() {
+            let clock = self
+                .time_lease
+                .clone()
+                .ok_or(Error::Invalid("WVM transport clock"))?;
+            let meta = self
+                .account
+                .cycle_metadata(
+                    instrument,
+                    crate::strategy_runtime::clock::Clock::new(0)?.now()?,
+                )?
+                .ok_or(Error::Invalid("WVM transport market metadata"))?;
+            let intent = input.intent()?;
+            let expected = pm_venue::ExpectedSignedOrder {
+                post_only: input.post_only,
+                buy_budget: intent.budget(),
+                order: wire::order(&input, &self.account.identity)?,
+                domain: self.account.identity.domain(),
+                authorizer: self.account.identity.signer,
+                wallet_signer: self.account.identity.wallet_signer,
+            };
+            let receipt = receipt.ok_or(Error::Invalid("missing WVM prepared receipt"))?;
+            worker.submit(
+                self.writer.begin_background_commit()?,
+                wvm_wal::Placement {
+                    input,
+                    hash,
+                    sequence: prepared_seq,
+                    receipt,
+                    outbox,
+                    expected,
+                    clock,
+                    market: pm_venue::MarketOrder {
+                        intent,
+                        metadata: meta,
+                    },
+                    sign: signing_elapsed,
+                    cached: cached_signature,
+                },
+            )?;
+            return Ok(());
+        }
         let committed = commit(&mut self.writer)?;
         self.account.prepared(input.clone(), hash)?;
         self.account
@@ -1014,10 +1165,26 @@ impl Engine {
             .map_err(|_| Error::Invalid("outbox proof"))?;
         require(permits.len() == 1, "place permit count")?;
         let permit = permits.pop().ok_or(Error::Invalid("missing permit"))?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let seen;
         let reply = match transport {
             Transport::Mock(addr) => {
                 let (_, _, _, bytes) = permit.into_request();
-                network::request_guarded(addr, "POST", "/order", input.id, bytes, Some(&self.stop))?
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                let started = Instant::now();
+                let reply = network::request_guarded(
+                    addr,
+                    "POST",
+                    "/order",
+                    input.id,
+                    bytes,
+                    Some(&self.stop),
+                )?;
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                {
+                    seen = self.btc5_audit_seen(Instant::now(), Some(started));
+                }
+                reply
             }
             Transport::Authenticated(client) => {
                 let expected = pm_venue::ExpectedSignedOrder {
@@ -1052,6 +1219,8 @@ impl Engine {
                         crate::strategy_runtime::clock::Clock::new(0)?.now()?,
                     )?
                 };
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                let started = Instant::now();
                 let result = if let Some(metadata) = metadata {
                     let clock = self
                         .time_lease
@@ -1073,6 +1242,10 @@ impl Engine {
                     require(self.account.clock.is_none(), "missing runtime clock lease")?;
                     client.post(permit, prepared_seq, auth, transport::timestamp()?)
                 };
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                {
+                    seen = self.btc5_audit_seen(Instant::now(), Some(started));
+                }
                 self.check_runtime_clock()?;
                 let exchange = match result {
                     Ok(exchange) => exchange,
@@ -1084,7 +1257,11 @@ impl Engine {
                 transport::reply(input.id, exchange)
             }
         };
-        self.record_reply(reply)?;
+        self.record_reply_seen(
+            reply,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            seen,
+        )?;
         self.stop.check().map_err(Error::Stop)
     }
     fn lookup(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
@@ -1101,8 +1278,34 @@ impl Engine {
         if order.unsigned || (order.terminal() && !order.core().risk().needs_reconcile()) {
             return Ok(());
         }
-        self.record_reply(transport.get(id, order.hash, self.authentication_timestamp()?)?)
+        let timestamp = self.authentication_timestamp()?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let started = Instant::now();
+        let reply = transport.get(id, order.hash, timestamp)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let seen = self.btc5_audit_seen(Instant::now(), Some(started));
+        self.record_reply_seen(
+            reply,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            seen,
+        )
     }
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    fn poll_wvm_order(&mut self, id: u64) -> Result<()> {
+        let Some(order) = self.account.execution.orders().get(&id) else {
+            return Err(Error::Invalid("unknown resident WVM order"));
+        };
+        if order.unsigned || (order.terminal() && !order.core().risk().needs_reconcile()) {
+            return Ok(());
+        }
+        let hash = order.hash;
+        let timestamp = self.authentication_timestamp()?;
+        self.wvm_transport
+            .as_mut()
+            .ok_or(Error::Invalid("WVM lookup worker"))?
+            .send(id, wvm_transport::Request::Lookup { hash, timestamp })
+    }
+
     fn recover(&mut self, transport: Transport<'_>) -> Result<()> {
         transport.validate(&self.account.opening)?;
         #[cfg(feature = "auto-strategy")]
@@ -1202,7 +1405,7 @@ impl Engine {
         order.transition(pm_oms::OrderEvent::CancelCommitted)?;
         checkpoint("after-cancel-commit")?;
         #[cfg(all(unix, feature = "auto-strategy"))]
-        self.btc5_log_cancel(id);
+        self.btc5_log_cancel(id, request.seq);
         let mut permits = outbox
             .release(&committed)
             .map_err(|_| Error::Invalid("cancel proof"))?;
@@ -1210,6 +1413,31 @@ impl Engine {
         let permit = permits
             .pop()
             .ok_or(Error::Invalid("missing cancel permit"))?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self.wvm_transport.is_some()
+            && !self
+                .account
+                .runtime
+                .as_ref()
+                .is_some_and(|state| state.cancel_all)
+        {
+            let timestamp = self.authentication_timestamp()?;
+            self.wvm_transport
+                .as_mut()
+                .ok_or(Error::Invalid("WVM cancel worker"))?
+                .send(
+                    id,
+                    wvm_transport::Request::Cancel {
+                        permit,
+                        binding: request,
+                        hash,
+                        timestamp,
+                    },
+                )?;
+            return Ok(true);
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let started = Instant::now();
         let reply = match transport {
             Transport::Mock(addr) => {
                 let (_, _, _, bytes) = permit.into_request();
@@ -1220,7 +1448,13 @@ impl Engine {
                 client.cancel(permit, &request, hash, self.authentication_timestamp()?)?,
             ),
         };
-        self.record_reply(reply)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let seen = self.btc5_audit_seen(Instant::now(), Some(started));
+        self.record_reply_seen(
+            reply,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            seen,
+        )?;
         Ok(true)
     }
     fn control(&mut self, control: Control) -> Result<()> {
@@ -1247,6 +1481,70 @@ impl Engine {
         checkpoint("after-balance-commit")?;
         self.account.apply_balances(&record)
     }
+    fn tick_order_account(&mut self) -> Result<()> {
+        #[cfg(feature = "auto-strategy")]
+        if self
+            .account
+            .automation
+            .as_ref()
+            .is_some_and(|state| state.config.wvm_btc5())
+        {
+            return self.tick_wvm_account();
+        }
+        self.tick_balances()?;
+        self.tick_authorizations()
+    }
+
+    #[cfg(feature = "auto-strategy")]
+    fn tick_wvm_account(&mut self) -> Result<()> {
+        use crate::authorizations::Event as AuthorizationEvent;
+        let at = transport::timestamp()?;
+        let mut balances = Vec::new();
+        let mut authorizations = Vec::new();
+        for id in self.account.instrument_ids() {
+            let instrument = self.account.instrument(id)?;
+            if instrument
+                .balances
+                .as_ref()
+                .is_some_and(|value| value.state.snapshot().as_of != at)
+            {
+                balances.push(
+                    self.account
+                        .plan_balances_for(id, BalanceEvent::Tick { at })?,
+                );
+            }
+            if instrument
+                .authorizations
+                .as_ref()
+                .is_some_and(|value| value.as_of != at)
+            {
+                authorizations.push(
+                    self.account
+                        .plan_authorizations_for(id, AuthorizationEvent::Tick { at })?,
+                );
+            }
+        }
+        if balances.is_empty() && authorizations.is_empty() {
+            return Ok(());
+        }
+        // A Tick only ages its instrument's snapshot. Commit the independent
+        // records together, then publish them in the same order used by replay.
+        for record in &balances {
+            append(&mut self.writer, 13, record)?;
+        }
+        for record in &authorizations {
+            append(&mut self.writer, 13, record)?;
+        }
+        commit(&mut self.writer)?;
+        for record in &balances {
+            self.account.apply_balances(record)?;
+        }
+        for record in &authorizations {
+            self.account.apply_authorizations(record)?;
+        }
+        Ok(())
+    }
+
     fn tick_balances(&mut self) -> Result<()> {
         let at = transport::timestamp()?;
         let instruments: Vec<_> = self
@@ -1319,6 +1617,14 @@ pub fn run(args: Vec<String>) -> Result<String> {
     let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | check-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | place-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH [TX_HASH ...] PROVIDERS.json | settle-and-cancel-clob DIR ID CLOB.json TX_HASH [TX_HASH ...] PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if command == "check-wvm-btc5-access" {
+        require(
+            args.next().is_none(),
+            "check-wvm-btc5-access takes no arguments",
+        )?;
+        return btc5_pilot_start::check_wvm_access();
+    }
     if matches!(
         command,
         "nex-check" | "nex-prepare" | "nex-order-status" | "open-orders"
@@ -1334,6 +1640,10 @@ pub fn run(args: Vec<String>) -> Result<String> {
     #[cfg(all(unix, feature = "auto-strategy"))]
     if let ("btc5-pilot-prepare", []) = (command, rest.as_slice()) {
         return btc5_pilot_start::prepare(dir);
+    }
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if let ("wvm-btc5-pilot-prepare", [profile]) = (command, rest.as_slice()) {
+        return btc5_pilot_start::prepare_wvm(dir, Path::new(profile));
     }
     #[cfg(all(unix, feature = "paper"))]
     if command == "paper-manager-input" {
@@ -1489,6 +1799,18 @@ pub fn run(args: Vec<String>) -> Result<String> {
         #[cfg(all(unix, feature = "auto-strategy"))]
         ("check-btc5-pilot", [config]) => {
             return service::serve(engine, Path::new(config), service::Mode::PilotCheck);
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("observe-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::PilotObserve);
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("serve-wvm-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::WvmPilot);
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("check-wvm-btc5-pilot", [config]) => {
+            return service::serve(engine, Path::new(config), service::Mode::WvmPilotCheck);
         }
         ("info", []) => {}
         ("journal-info" | "journal-rotate", []) => {

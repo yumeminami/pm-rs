@@ -9,12 +9,78 @@ use std::{
         mpsc::{self, SyncSender},
         Arc,
     },
+    time::{Duration, Instant},
 };
 
 pub(super) struct Log {
     output: SyncSender<(u64, Event)>,
     dropped: Arc<AtomicU64>,
     last_pair_hold_second: AtomicU64,
+    started: Instant,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Seen {
+    at: Instant,
+    unix_ms: Option<u64>,
+    mono_us: u64,
+    request_us: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+struct Applied {
+    seen: Seen,
+    source: &'static str,
+    request_seq: Option<u64>,
+    evidence_seq: u64,
+    decision_seq: u64,
+    apply_us: u64,
+}
+
+impl Seen {
+    fn applied(
+        self,
+        source: &'static str,
+        request_seq: Option<u64>,
+        evidence_seq: u64,
+        decision_seq: u64,
+    ) -> Applied {
+        Applied {
+            seen: self,
+            source,
+            request_seq,
+            evidence_seq,
+            decision_seq,
+            apply_us: micros(self.at.elapsed()),
+        }
+    }
+    fn fields(self) -> String {
+        format!(
+            "seen_ms={} | seen_mono_us={}",
+            optional(self.unix_ms),
+            self.mono_us
+        )
+    }
+}
+impl Applied {
+    fn fields(self) -> String {
+        format!(
+            "source={} | {} | request_us={} | apply_us={} | request_seq={} | evidence_seq={} | decision_seq={}",
+            self.source,
+            self.seen.fields(),
+            optional(self.seen.request_us),
+            self.apply_us,
+            optional(self.request_seq),
+            self.evidence_seq,
+            self.decision_seq,
+        )
+    }
+}
+fn micros(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
+}
+fn optional(value: Option<u64>) -> String {
+    value.map(|v| v.to_string()).unwrap_or_else(|| "-".into())
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +99,7 @@ enum Event {
     Window {
         start: u64,
         index: u64,
+        total: u64,
     },
     Hedge {
         start: u64,
@@ -44,6 +111,13 @@ enum Event {
         total_us: u64,
         reason: Option<&'static str>,
     },
+    WvmPrepared {
+        id: u64,
+        sign_us: u64,
+        pre_sign_hit: bool,
+        sync_us: u64,
+        wait_us: u64,
+    },
     Unsent {
         id: u64,
         market: u64,
@@ -52,9 +126,16 @@ enum Event {
         label: &'static str,
         row: OrderView,
         status: u16,
+        applied: Applied,
+    },
+    CancelCommitted {
+        row: OrderView,
+        seen: Seen,
+        request_seq: u64,
     },
     Match {
         row: OrderView,
+        applied: Applied,
     },
     Fill {
         row: OrderView,
@@ -62,6 +143,7 @@ enum Event {
         cost: i64,
         cash_fee: i64,
         share_fee: i64,
+        applied: Applied,
     },
 }
 impl Log {
@@ -96,7 +178,23 @@ impl Log {
             output,
             dropped,
             last_pair_hold_second: AtomicU64::new(u64::MAX),
+            started: Instant::now(),
         })
+    }
+    fn seen(&self, at: Instant, started: Option<Instant>) -> Seen {
+        self.seen_wall(
+            at,
+            started,
+            pm_venue::wall_time_ns().ok().map(|ns| ns / 1_000_000),
+        )
+    }
+    fn seen_wall(&self, at: Instant, started: Option<Instant>, unix_ms: Option<u64>) -> Seen {
+        Seen {
+            at,
+            unix_ms,
+            mono_us: micros(at.duration_since(self.started)),
+            request_us: started.map(|started| micros(at.duration_since(started))),
+        }
     }
     fn emit(&self, event: Event) {
         if let Ok(now) = transport::timestamp() {
@@ -108,8 +206,12 @@ impl Log {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
-    pub(super) fn window(&self, start: u64, index: u64) {
-        self.emit(Event::Window { start, index });
+    pub(super) fn window(&self, start: u64, index: u64, total: u64) {
+        self.emit(Event::Window {
+            start,
+            index,
+            total,
+        });
     }
     pub(super) fn hedge(&self, start: u64, reason: &'static str) {
         self.emit(Event::Hedge { start, reason });
@@ -160,6 +262,44 @@ fn pair_failure_reason(error: &Error) -> &'static str {
 }
 
 impl Engine {
+    pub(super) fn btc5_audit_seen(&self, at: Instant, started: Option<Instant>) -> Option<Seen> {
+        let log = self.btc5_pilot.as_ref()?.event_log.as_ref()?;
+        Some(log.seen(at, started))
+    }
+
+    pub(super) fn btc5_audit_seen_wall(
+        &self,
+        at: Instant,
+        started: Instant,
+        wall_ms: Option<u64>,
+    ) -> Option<Seen> {
+        let log = self.btc5_pilot.as_ref()?.event_log.as_ref()?;
+        Some(log.seen_wall(at, Some(started), wall_ms))
+    }
+
+    pub(super) fn btc5_log_wvm_prepared(
+        &self,
+        id: u64,
+        sign: Duration,
+        cached: bool,
+        sync: Duration,
+        wait: Duration,
+    ) {
+        if let Some(log) = self
+            .btc5_pilot
+            .as_ref()
+            .and_then(|pilot| pilot.event_log.as_ref())
+        {
+            log.emit(Event::WvmPrepared {
+                id,
+                sign_us: micros(sign),
+                pre_sign_hit: cached,
+                sync_us: micros(sync),
+                wait_us: micros(wait),
+            });
+        }
+    }
+
     pub(super) fn btc5_log_abandoned_plans(
         &self,
         record: &crate::automation::Record,
@@ -216,38 +356,63 @@ impl Engine {
             executed_micros: order.executed().gross,
         })
     }
-    pub(super) fn btc5_log_reply(&self, before: Option<OrderView>, reply: &Reply) {
+    pub(super) fn btc5_log_reply(
+        &self,
+        before: Option<OrderView>,
+        reply: &Reply,
+        seen: Seen,
+        reply_seq: u64,
+        decision_seq: u64,
+    ) {
         let Some(row) = self.btc5_log_order(reply.id) else {
             return;
         };
         let previous = before.map(|o| o.state);
-        let posting = reply.method == "POST";
         let Some(log) = self.btc5_pilot.as_ref().and_then(|p| p.event_log.as_ref()) else {
             return;
         };
-        if let Some(label) = order_label(previous, row.state, posting) {
+        let source = match reply.method.as_str() {
+            "POST" => "POST",
+            "GET" => "GET",
+            "DELETE" => "DELETE",
+            _ => "other_reply",
+        };
+        let request_seq = reply
+            .auth
+            .as_ref()
+            .map(|a| a.request.seq)
+            .filter(|seq| *seq > 0);
+        let applied = seen.applied(source, request_seq, reply_seq, decision_seq);
+        if let Some(label) = order_label(previous, row.state, source) {
             log.emit(Event::Order {
                 label,
                 row,
                 status: reply.status,
+                applied,
             });
         }
         if row.matched_micros > before.map_or(0, |order| order.matched_micros) {
-            log.emit(Event::Match { row });
+            log.emit(Event::Match { row, applied });
         }
     }
-    pub(super) fn btc5_log_cancel(&self, id: u64) {
+    pub(super) fn btc5_log_cancel(&self, id: u64, request_seq: u64) {
         if let Some(row) = self.btc5_log_order(id) {
             if let Some(log) = self.btc5_pilot.as_ref().and_then(|p| p.event_log.as_ref()) {
-                log.emit(Event::Order {
-                    label: "CANCEL",
+                log.emit(Event::CancelCommitted {
                     row,
-                    status: 0,
+                    seen: log.seen(Instant::now(), None),
+                    request_seq,
                 });
             }
         }
     }
-    pub(super) fn btc5_log_fill(&self, before: Option<OrderView>, decision: &ExecutionDecision) {
+    pub(super) fn btc5_log_fill(
+        &self,
+        before: Option<OrderView>,
+        decision: &ExecutionDecision,
+        seen: Seen,
+        decision_seq: u64,
+    ) {
         let Some(row) = self.btc5_log_order(decision.input.id) else {
             return;
         };
@@ -256,12 +421,18 @@ impl Engine {
             .saturating_sub(before.map_or(0, |o| o.executed_micros));
         if delta != 0 {
             if let Some(log) = self.btc5_pilot.as_ref().and_then(|p| p.event_log.as_ref()) {
+                let source = if decision.receipt {
+                    "receipt"
+                } else {
+                    "execution_import"
+                };
                 log.emit(Event::Fill {
                     row,
                     delta,
                     cost: decision.input.collateral_micros,
                     cash_fee: decision.input.cash_fee_micros,
                     share_fee: decision.input.share_fee_micros,
+                    applied: seen.applied(source, None, decision.evidence_seq, decision_seq),
                 });
             }
         }
@@ -270,9 +441,15 @@ impl Engine {
 fn order_label(
     previous: Option<OrderState>,
     current: OrderState,
-    posting: bool,
+    method: &str,
 ) -> Option<&'static str> {
     use OrderState::*;
+    if method == "DELETE" {
+        // DELETE reports the cancel attempt. The exact-order GET can still
+        // be required to confirm the order's terminal state.
+        return Some("CANCEL");
+    }
+    let posting = method == "POST";
     if previous == Some(current) && !posting {
         return None;
     }
@@ -287,9 +464,8 @@ fn order_label(
 impl Event {
     fn line(self) -> String {
         match self {
-            Self::Window { start, index } => format!(
-                "WINDOW  {index}/{} | {} – {}",
-                super::btc5_pilot_start::WINDOW_COUNT,
+            Self::Window { start, index, total } => format!(
+                "WINDOW  {index}/{total} | {} – {}",
                 local_time(start),
                 local_time(start.saturating_add(300))
             ),
@@ -319,49 +495,65 @@ impl Event {
                     print(stages.post_us), print(stages.http_us), print(stages.replies_us),
                 )
             }
+            Self::WvmPrepared { id, sign_us, pre_sign_hit, sync_us, wait_us } => {
+                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us}")
+            }
             Self::Unsent { id, market } => {
                 format!("UNSENT  #{id} | market={market} | local_plan_canceled")
             }
-            Self::Order { label, row, status } => {
+            Self::Order { label, row, status, applied } => {
                 let http = if status == 0 {
                     String::new()
                 } else {
                     format!(" | HTTP {status}")
                 };
                 format!(
-                    "{label:<7} {} | {} sh @ {}.{:02}¢ | {:?}{http}",
+                    "{label:<7} {} | {} sh @ {}.{:02}¢ | {:?}{http} | {}",
                     row.label(),
                     shares(row.quantity_micros),
                     row.price_pips / 100,
                     row.price_pips % 100,
-                    row.state
+                    row.state,
+                    applied.fields(),
                 )
             }
+            Self::CancelCommitted { row, seen, request_seq } => format!(
+                "CANCEL  {} | {} sh @ {}.{:02}¢ | {:?} | source=cancel_commit | {} | request_seq={request_seq}",
+                row.label(),
+                shares(row.quantity_micros),
+                row.price_pips / 100,
+                row.price_pips % 100,
+                row.state,
+                seen.fields(),
+            ),
             Self::Fill {
                 row,
                 delta,
                 cost,
                 cash_fee,
                 share_fee,
+                applied,
             } => {
                 if delta < 0 {
-                    format!("ADJUST  {} | {} sh", row.label(), shares(delta))
+                    format!("ADJUST  {} | {} sh | {}", row.label(), shares(delta), applied.fields())
                 } else {
                     format!(
-                        "FILL    {} | {} sh | cost ${} | fee ${} / {} sh",
+                        "FILL    {} | {} sh | cost ${} | fee ${} / {} sh | {}",
                         row.label(),
                         shares(delta),
                         shares(cost),
                         shares(cash_fee),
-                        shares(share_fee)
+                        shares(share_fee),
+                        applied.fields(),
                     )
                 }
             }
-            Self::Match { row } => format!(
-                "MATCH   {} | CLOB {} / {} sh",
+            Self::Match { row, applied } => format!(
+                "MATCH   {} | CLOB {} / {} sh | {}",
                 row.label(),
                 shares(row.matched_micros),
-                shares(row.quantity_micros)
+                shares(row.quantity_micros),
+                applied.fields(),
             ),
         }
     }
@@ -394,11 +586,15 @@ fn local_time(timestamp: u64) -> String {
 #[test]
 fn unchanged_polls_do_not_reprint_orders_and_unknown_posts_stay_pending() {
     use OrderState::*;
-    assert_eq!(order_label(Some(Live), Live, false), None);
-    assert_eq!(order_label(Some(Unknown), Ack, true), Some("ORDER"));
-    assert_eq!(order_label(Some(Unknown), Unknown, true), Some("PENDING"));
+    assert_eq!(order_label(Some(Live), Live, "GET"), None);
+    assert_eq!(order_label(Some(Unknown), Ack, "POST"), Some("ORDER"));
+    assert_eq!(order_label(Some(Unknown), Unknown, "POST"), Some("PENDING"));
     assert_eq!(
-        order_label(Some(CancelInFlight), Canceled, false),
+        order_label(Some(CancelInFlight), Canceled, "GET"),
+        Some("CANCEL")
+    );
+    assert_eq!(
+        order_label(Some(CancelInFlight), CancelInFlight, "DELETE"),
         Some("CANCEL")
     );
 }
@@ -430,4 +626,90 @@ fn pair_timing_leaves_unreached_stages_blank() {
 fn pair_timing_does_not_include_error_payloads() {
     let error = Error::Io(io::Error::other("untrusted path or response"));
     assert_eq!(pair_failure_reason(&error), "io");
+}
+
+#[cfg(test)]
+fn sample_order(id: u64, state: OrderState, leg: Leg) -> OrderView {
+    OrderView {
+        state,
+        id,
+        leg: Some(leg),
+        post_only: true,
+        price_pips: 4300,
+        quantity_micros: 10_000_000,
+        matched_micros: 2_000_000,
+        executed_micros: 0,
+    }
+}
+
+#[test]
+fn batch_lines_share_a_response_time_and_keep_individual_wal_sequences() {
+    let seen = Seen {
+        at: Instant::now(),
+        unix_ms: Some(1_796_639_501_123),
+        mono_us: 123_000,
+        request_us: Some(345_000),
+    };
+    let up = Event::Order {
+        label: "ORDER",
+        row: sample_order(17, OrderState::Ack, Leg::Up),
+        status: 200,
+        applied: seen.applied("POST", Some(18), 20, 21),
+    }
+    .line();
+    let down = Event::Order {
+        label: "PENDING",
+        row: sample_order(18, OrderState::Unknown, Leg::Down),
+        status: 0,
+        applied: seen.applied("POST", Some(19), 22, 23),
+    }
+    .line();
+    for line in [&up, &down] {
+        assert!(line.contains("source=POST | seen_ms=1796639501123 | seen_mono_us=123000"));
+        assert!(line.contains("request_us=345000"));
+    }
+    assert!(up.contains("#17 BUY UP MAKER"));
+    assert!(up.ends_with("request_seq=18 | evidence_seq=20 | decision_seq=21"));
+    assert!(down.contains("#18 BUY DOWN MAKER"));
+    assert!(down.ends_with("request_seq=19 | evidence_seq=22 | decision_seq=23"));
+}
+
+#[test]
+fn lifecycle_sources_distinguish_cancel_intent_lookup_match_and_receipt() {
+    let seen = Seen {
+        at: Instant::now(),
+        unix_ms: None,
+        mono_us: 123_000,
+        request_us: None,
+    };
+    let row = sample_order(17, OrderState::CancelInFlight, Leg::Up);
+    let cancel = Event::CancelCommitted {
+        row,
+        seen,
+        request_seq: 24,
+    }
+    .line();
+    let lookup_match = Event::Match {
+        row,
+        applied: seen.applied("GET", None, 27, 28),
+    }
+    .line();
+    let fill = Event::Fill {
+        row,
+        delta: 2_000_000,
+        cost: 860_000,
+        cash_fee: 0,
+        share_fee: 0,
+        applied: seen.applied("receipt", None, 29, 30),
+    }
+    .line();
+    assert!(cancel.contains("source=cancel_commit | seen_ms=- | seen_mono_us=123000"));
+    assert!(cancel.ends_with("request_seq=24"));
+    assert!(!cancel.contains("evidence_seq"));
+    assert!(lookup_match.starts_with("MATCH   #17"));
+    assert!(lookup_match.contains("source=GET"));
+    assert!(lookup_match.ends_with("request_seq=- | evidence_seq=27 | decision_seq=28"));
+    assert!(fill.starts_with("FILL    #17"));
+    assert!(fill.contains("source=receipt"));
+    assert!(fill.ends_with("request_seq=- | evidence_seq=29 | decision_seq=30"));
 }

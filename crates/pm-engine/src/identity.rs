@@ -241,6 +241,111 @@ pub fn prepare(
 #[cfg(feature = "auto-strategy")]
 pub(super) type SignedWire = (Vec<u8>, [u8; 32], [u8; 32]);
 
+#[cfg(all(unix, feature = "auto-strategy"))]
+pub(super) struct OrderSigner {
+    jobs: Option<std::sync::mpsc::SyncSender<(Input, bool)>>,
+    results: std::sync::mpsc::Receiver<(Input, SignedWire, bool)>,
+    ready: std::collections::VecDeque<(Input, SignedWire, bool)>,
+    worker: Option<std::thread::JoinHandle<()>>,
+    pub hits: u64,
+    pub ahead_hits: u64,
+    pub misses: u64,
+    last_warm_slot: Option<u64>,
+}
+
+#[cfg(all(unix, feature = "auto-strategy"))]
+impl OrderSigner {
+    pub fn start(identity: Identity, owner: String) -> Result<Self> {
+        use std::sync::mpsc;
+        let (jobs, work) = mpsc::sync_channel::<(Input, bool)>(4);
+        let (completed, results) = mpsc::sync_channel(4);
+        let worker = std::thread::Builder::new()
+            .name("pm-wvm-signer".into())
+            .spawn(move || {
+                let Ok(signer) = credential_signer() else {
+                    return;
+                };
+                if signer.address().ok() != Some(identity.signer) {
+                    return;
+                }
+                while let Ok((input, ahead)) = work.recv() {
+                    if let Ok(signed) =
+                        crate::wire::build_for_owner(&input, &identity, &signer, &owner)
+                    {
+                        // A slow consumer can fall back to normal signing.
+                        let _ = completed.try_send((input, signed, ahead));
+                    }
+                }
+            })?;
+        Ok(Self {
+            jobs: Some(jobs),
+            results,
+            ready: std::collections::VecDeque::new(),
+            worker: Some(worker),
+            hits: 0,
+            ahead_hits: 0,
+            misses: 0,
+            last_warm_slot: None,
+        })
+    }
+
+    pub fn queue(&self, input: Input, ahead: bool) {
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.try_send((input, ahead));
+        }
+    }
+
+    pub fn wants_next_slot(&mut self, now: u64) -> bool {
+        let slot = now / 1_000;
+        if self.last_warm_slot == Some(slot) {
+            return false;
+        }
+        self.last_warm_slot = Some(slot);
+        true
+    }
+
+    pub fn take(&mut self, input: &Input) -> Option<SignedWire> {
+        while let Ok(result) = self.results.try_recv() {
+            if self.ready.len() == 4 {
+                self.ready.pop_front();
+            }
+            self.ready.push_back(result);
+        }
+        self.ready
+            .retain(|(candidate, _, _)| candidate.id >= input.id);
+        let index = self
+            .ready
+            .iter()
+            .position(|(candidate, _, ahead)| candidate == input && *ahead)
+            .or_else(|| {
+                self.ready
+                    .iter()
+                    .position(|(candidate, _, _)| candidate == input)
+            });
+        if let Some((_, wire, ahead)) = index.and_then(|index| self.ready.remove(index)) {
+            self.ready.retain(|(candidate, _, _)| candidate != input);
+            self.hits = self.hits.saturating_add(1);
+            if ahead {
+                self.ahead_hits = self.ahead_hits.saturating_add(1);
+            }
+            Some(wire)
+        } else {
+            self.misses = self.misses.saturating_add(1);
+            None
+        }
+    }
+}
+
+#[cfg(all(unix, feature = "auto-strategy"))]
+impl Drop for OrderSigner {
+    fn drop(&mut self) {
+        self.jobs.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 #[cfg(feature = "auto-strategy")]
 pub(super) fn prepare_pair(
     [a, b]: [Input; 2],

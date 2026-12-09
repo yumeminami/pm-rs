@@ -156,6 +156,101 @@ fn raw(s: &mut BookTracker, text: String) {
 fn change(size: &str) -> Value {
     json!({"event_type":"price_change","market":format!("0x{}",hex::encode([3;32])),"timestamp":"1001","price_changes":[{"asset_id":"9999","price":"0.1","size":"5","side":"BUY"},{"asset_id":"1234","price":"0.42","size":size,"side":"BUY","best_bid":if size=="0" {"0"}else{"0.42"},"best_ask":"0.46"}]})
 }
+
+#[test]
+fn contiguous_same_timestamp_fragments_validate_only_the_complete_book() {
+    let mut tracker = state();
+    frame(&mut tracker, snapshot());
+    let mut first = change("8");
+    first["price_changes"][1]["price"] = json!("0.43");
+    first["price_changes"][1]["best_bid"] = json!("0.43");
+    first["price_changes"][1]["best_ask"] = json!("1");
+    let mut second = change("0");
+    second["price_changes"][1] = json!({"asset_id":"1234","price":"0.46","size":"0",
+        "side":"SELL","best_bid":"0.43","best_ask":"1"});
+    let events = [first, second].map(|message| message.to_string());
+    let events = [2_u64, 3].map(|sequence| StreamEvent::Frame {
+        generation: 1,
+        sequence,
+        received_ns: 1_001_000_000 + sequence,
+        text: events[(sequence - 2) as usize].clone(),
+    });
+    assert!(events[0].continues_price_change(&events[1]));
+    let mut ordinary = tracker.clone();
+    assert_eq!(
+        ordinary.apply_diagnosed(&events[0]).unwrap().1,
+        Some("stream best price mismatch")
+    );
+    let (facts, fault) = tracker.apply_change_group(&events).unwrap();
+    assert!(fault.is_none() && tracker.ready());
+    assert_eq!(facts.len(), 1);
+    let summary = tracker.summary().unwrap();
+    assert_eq!((summary.sequence, summary.book_sequence), (3, 3));
+    assert_eq!(summary.best_bid.unwrap().price_pips, 4300);
+    assert!(summary.best_ask.is_none());
+
+    let mut gap = state();
+    frame(&mut gap, snapshot());
+    let mut bad = events.clone();
+    if let StreamEvent::Frame { sequence, .. } = &mut bad[1] {
+        *sequence = 4;
+    }
+    assert!(gap.apply_change_group(&bad).is_err());
+    assert_eq!(gap.summary().unwrap().sequence, 1);
+
+    let mut wrong_hint = state();
+    frame(&mut wrong_hint, snapshot());
+    let mut bad = events.clone();
+    if let StreamEvent::Frame { text, .. } = &mut bad[1] {
+        let mut value: Value = serde_json::from_str(text).unwrap();
+        value["price_changes"][1]["best_bid"] = json!("0.40");
+        *text = value.to_string();
+    }
+    assert_eq!(
+        wrong_hint.apply_change_group(&bad).unwrap().1,
+        Some("stream best price mismatch")
+    );
+    assert!(!wrong_hint.ready());
+}
+
+#[test]
+fn a_newer_full_snapshot_supersedes_old_deltas_without_renewing_depth() {
+    let mut tracker = state();
+    let mut native = snapshot();
+    native["timestamp"] = json!("1010");
+    frame(&mut tracker, native);
+    let delta = |sequence, timestamp| {
+        let mut message = change("0");
+        message["timestamp"] = json!(timestamp);
+        StreamEvent::Frame {
+            generation: 1,
+            sequence,
+            received_ns: 1_015_000_000,
+            text: message.to_string(),
+        }
+    };
+    let older = delta(2, "1001");
+    let mut legacy = tracker.clone();
+    assert_eq!(
+        legacy.apply_diagnosed(&older).unwrap().1,
+        Some("depth timestamp regression")
+    );
+    let (facts, fault) = tracker.apply_change_group(&[older]).unwrap();
+    assert!(facts.is_empty() && fault.is_none() && tracker.ready());
+    let summary = tracker.summary().unwrap();
+    assert_eq!(
+        (
+            summary.sequence,
+            summary.book_sequence,
+            summary.book_timestamp_ms
+        ),
+        (2, 1, Some(1010))
+    );
+    assert!(summary.best_bid.is_some());
+    let (facts, fault) = tracker.apply_change_group(&[delta(3, "1010")]).unwrap();
+    assert_eq!(facts.len(), 1);
+    assert!(fault.is_none() && tracker.summary().unwrap().best_bid.is_none());
+}
 #[test]
 fn delta_preserves_escaped_fields_and_fences_a_mismatched_condition() {
     let mut plain = state();

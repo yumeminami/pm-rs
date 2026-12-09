@@ -407,8 +407,7 @@ impl Maintenance {
                     return Ok(None);
                 };
                 self.last_authorization = Some(instrument);
-                engine.tick_balances()?;
-                engine.tick_authorizations()?;
+                engine.tick_order_account()?;
                 if engine.account.balance_budget_for(instrument)?.is_none()
                     || (self.authorization_worker.is_some()
                         && engine

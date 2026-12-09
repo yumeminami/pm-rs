@@ -233,11 +233,17 @@ impl Engine {
             &self.stop,
         )?;
         let recording = Instant::now();
+        #[cfg(unix)]
+        let seen = self.btc5_audit_seen(recording, Some(posting));
         stages.post_us = Some(micros(recording.duration_since(posting)));
         stages.http_us = Some(micros(http_elapsed));
         stages.statuses = Some([replies[0].status, replies[1].status]);
         for (id, reply) in [up.id, down.id].into_iter().zip(replies) {
-            self.record_reply(transport::reply(id, reply))?;
+            self.record_reply_seen(
+                transport::reply(id, reply),
+                #[cfg(unix)]
+                seen,
+            )?;
         }
         self.check_runtime_clock()?;
         self.stop.check()?;

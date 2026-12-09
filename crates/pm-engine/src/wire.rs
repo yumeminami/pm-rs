@@ -352,6 +352,36 @@ pub fn classify_with_policy(
     }
     observation
 }
+
+#[cfg(feature = "auto-strategy")]
+pub(crate) fn wvm_post_rejection(seq: u64, reply: &Reply, order: &Order) -> Option<Observation> {
+    if reply.method != "POST"
+        || reply.status != 400
+        || order.state() != pm_oms::OrderState::Unknown
+        || order.matched() != 0
+        || order.executed().gross != 0
+    {
+        return None;
+    }
+    let evidence = reply.auth.as_ref()?;
+    let is_exact = |body: &[u8]| {
+        evidence.class == "object"
+            && evidence.response_len == body.len()
+            && evidence.response_sha256 == pm_codec::sha256(body)
+    };
+    let rejected = is_exact(br#"{"error":"Invalid order payload"}"#)
+        || (order.input.post_only
+            && is_exact(br#"{"error":"invalid post-only order: order crosses book"}"#));
+    rejected.then(|| Observation {
+        response_seq: seq,
+        id: reply.id,
+        state: "Rejected".into(),
+        matched: 0,
+        alarm: false,
+        definitive: true,
+    })
+}
+
 #[cfg(test)]
 pub fn classify(seq: u64, reply: &Reply, order: &Order) -> Observation {
     classify_with_policy(seq, reply, order, false)

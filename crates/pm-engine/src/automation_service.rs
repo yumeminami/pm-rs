@@ -52,6 +52,7 @@ pub(super) struct Feed {
     books: Vec<MarketStream>,
     retiring_books: Vec<MarketStream>,
     shared_btc5_books: bool,
+    wake: Option<std::thread::Thread>,
     clock: Clock,
     resets: Vec<Option<u64>>,
     recovery: BTreeSet<u64>,
@@ -87,11 +88,11 @@ enum ReferenceFeed {
     Binance(binance::Reader),
 }
 impl Config {
-    fn reference_identity(&self) -> Result<([u8; 32], Vec<ReferenceSymbol>)> {
+    fn reference_identity(&self, wvm: bool) -> Result<([u8; 32], Vec<ReferenceSymbol>)> {
         if self
             .cycle
             .as_ref()
-            .is_some_and(|c| c.dual_mm_btc5.is_some())
+            .is_some_and(|c| wvm || c.dual_mm_btc5.is_some())
         {
             require(
                 self.reference.is_none() && self.credentials_file.is_none(),
@@ -199,18 +200,107 @@ pub(super) fn compact_btc5_batch(
     let input = if frames.is_empty() {
         Source::Clock
     } else {
-        Source::Btc5Frames { frames }
+        Source::Btc5Frames {
+            frames: coalesce_price_changes(frames)?,
+        }
     };
     Ok((input, discarded))
+}
+
+fn coalesce_price_changes(frames: Vec<StreamInput>) -> Result<Vec<StreamInput>> {
+    let mut merged = Vec::with_capacity(frames.len());
+    let mut input = frames.into_iter().peekable();
+    while let Some(frame) = input.next() {
+        let StreamInput::MarketPairRecoverable {
+            first_source,
+            mut age_ms,
+            event,
+        } = frame
+        else {
+            merged.push(frame);
+            continue;
+        };
+        let mut continuation = Vec::new();
+        while let Some(StreamInput::MarketPairRecoverable {
+            first_source: next_source,
+            event: next,
+            ..
+        }) = input.peek()
+        {
+            if *next_source != first_source
+                || !continuation
+                    .last()
+                    .unwrap_or(&event)
+                    .continues_price_change(next)
+            {
+                break;
+            }
+            let Some(StreamInput::MarketPairRecoverable {
+                age_ms: next_age,
+                event: next,
+                ..
+            }) = input.next()
+            else {
+                return Err(Error::Invalid("BTC5 price change continuation"));
+            };
+            continuation.push(next);
+            age_ms = age_ms.max(next_age);
+        }
+        if continuation.is_empty() && !event.is_price_change() {
+            merged.push(StreamInput::MarketPairRecoverable {
+                first_source,
+                age_ms,
+                event,
+            });
+        } else {
+            continuation.insert(0, event);
+            merged.push(StreamInput::MarketPairChangeGroup {
+                first_source,
+                age_ms,
+                frames: continuation,
+            });
+        }
+    }
+    Ok(merged)
+}
+
+#[cfg(test)]
+#[test]
+fn coalescing_keeps_generation_source_and_timestamp_boundaries() {
+    let frame = |source, sequence, timestamp| {
+        StreamInput::MarketPairRecoverable {
+        first_source: source,
+        age_ms: sequence,
+        event: pm_feeds::StreamEvent::Frame {
+            generation: 1,
+            sequence,
+            received_ns: 1_000_000,
+            text: serde_json::json!({"event_type":"price_change","market":"0x1", "timestamp":timestamp}).to_string(),
+        },
+    }
+    };
+    let batch = vec![
+        frame(1, 1, "10"),
+        frame(1, 2, "10"),
+        frame(1, 3, "11"),
+        frame(3, 1, "11"),
+        frame(1, 4, "11"),
+    ];
+    let merged = coalesce_price_changes(batch).unwrap();
+    assert_eq!(merged.len(), 4);
+    assert!(matches!(merged.as_slice(), [
+        StreamInput::MarketPairChangeGroup { first_source:1, age_ms:2, frames },
+        StreamInput::MarketPairChangeGroup { first_source:1, .. },
+        StreamInput::MarketPairChangeGroup { first_source:3, .. },
+        StreamInput::MarketPairChangeGroup { first_source:1, .. },
+    ] if frames.len() == 2));
 }
 fn millis(duration: Duration) -> Result<u64> {
     u64::try_from(duration.as_millis()).map_err(|_| Error::Invalid("automation duration"))
 }
 impl Feed {
     pub(super) fn btc5_low_latency(&self) -> bool {
-        self.cycle
-            .as_ref()
-            .is_some_and(|c| c.config.dual_mm_btc5.is_some())
+        matches!(self.reference, ReferenceFeed::Binance(_))
     }
     pub(super) fn new(
         engine: &mut Engine,
@@ -218,9 +308,16 @@ impl Feed {
         base: &Path,
         uid: u32,
         providers: Option<[String; 2]>,
+        wake: Option<std::thread::Thread>,
     ) -> Result<Self> {
+        let wvm = engine
+            .account
+            .automation
+            .as_ref()
+            .is_some_and(|s| s.config.wvm_btc5());
         require(
             config.version == 1
+                && (!wvm || config.cycle.is_some())
                 && (if config.cycle.is_some() {
                     config.markets.is_empty()
                 } else {
@@ -230,11 +327,11 @@ impl Feed {
                     || config
                         .cycle
                         .as_ref()
-                        .is_some_and(|c| c.dual_mm_btc5.is_some()))
+                        .is_some_and(|c| wvm || c.dual_mm_btc5.is_some()))
                 && config.markets.len() <= 8,
             "automation stream configuration",
         )?;
-        let (reference_provider, symbols) = config.reference_identity()?;
+        let (reference_provider, symbols) = config.reference_identity(wvm)?;
         let clock = Clock::new(0)?;
         require(
             config.cycle.is_some()
@@ -263,7 +360,7 @@ impl Feed {
                     None,
                 )?,
                 resolution_worker: providers
-                    .filter(|_| c.dual_mm_btc5.is_some())
+                    .filter(|_| wvm || c.dual_mm_btc5.is_some())
                     .map(|providers| {
                         crate::strategy_runtime::lifecycle_worker::Worker::new(
                             &policy,
@@ -335,12 +432,10 @@ impl Feed {
                 &reference,
                 credentials(&base.join(file), uid)?,
             )?),
-            (None, None) => ReferenceFeed::Binance(binance::Reader::start()?),
+            (None, None) => ReferenceFeed::Binance(binance::Reader::start(wake.clone())?),
             _ => return Err(Error::Invalid("automation reference configuration")),
         };
-        let btc5 = cycle
-            .as_ref()
-            .is_some_and(|c| c.config.dual_mm_btc5.is_some());
+        let btc5 = matches!(reference, ReferenceFeed::Binance(_));
         let start_book = if btc5 {
             MarketStream::start_btc5
         } else {
@@ -367,6 +462,7 @@ impl Feed {
             books,
             retiring_books: Vec::new(),
             shared_btc5_books: config.shared_btc5_books,
+            wake,
             clock,
             recovery,
             last_dispatch: Instant::now(),
@@ -378,6 +474,7 @@ impl Feed {
     }
     fn advance_cycle(&mut self, engine: &mut Engine) -> Result<bool> {
         self.retiring_books.retain(|reader| !reader.stopped());
+        let btc5 = self.btc5_low_latency();
         let Some(cycle) = &mut self.cycle else {
             return Ok(false);
         };
@@ -417,7 +514,7 @@ impl Feed {
             engine.finish_clock_refresh(generation, read)?;
         }
         if cycle.clock_worker.is_none() && cycle.last_clock.elapsed() >= Duration::from_secs(10) {
-            if cycle.config.dual_mm_btc5.is_some() {
+            if btc5 {
                 let (generation, client) = engine.begin_clock_refresh()?;
                 let worker = std::thread::Builder::new()
                     .name("btc5-venue-clock".into())
@@ -504,7 +601,7 @@ impl Feed {
                 .as_ref()
                 .ok_or(Error::Invalid("automation cycle source"))?
                 .config;
-            let start_book = if config.dual_mm_btc5.is_some() {
+            let start_book = if btc5 {
                 MarketStream::start_btc5
             } else {
                 MarketStream::start
@@ -533,12 +630,13 @@ impl Feed {
                                 && down.leg == Leg::Down
                                 && up.book.condition == down.book.condition =>
                         {
-                            MarketStream::start_btc5_pair(
+                            MarketStream::start_btc5_pair_notifying(
                                 &config.source(up.book.condition),
                                 [
                                     pm_types::InstrumentId::new(up.book.instrument)?,
                                     pm_types::InstrumentId::new(down.book.instrument)?,
                                 ],
+                                self.wake.clone(),
                             )?
                         }
                         _ => return Err(Error::Invalid("automation reader pair binding")),
@@ -552,7 +650,7 @@ impl Feed {
             // wait on its network timeout, so do not do it on the BTC5 path.
             for mut reader in previous.into_iter().flatten() {
                 reader.request_stop();
-                if config.dual_mm_btc5.is_some() {
+                if btc5 {
                     self.retiring_books.push(reader);
                 }
             }
@@ -803,8 +901,7 @@ impl Feed {
         if self.cycle.is_some() && !self.btc5_low_latency() {
             engine.check_runtime_clock()?;
         }
-        engine.tick_balances()?;
-        engine.tick_authorizations()?;
+        engine.tick_order_account()?;
         engine.release_automation_cost(self.clock.now()?)?;
         if !(input_event && self.btc5_low_latency()) {
             engine.automation_event(self.clock.now()?, Source::Clock)?;
@@ -823,6 +920,8 @@ impl Feed {
             return Ok(());
         }
         let Some((id, cancel)) = engine.account.automation_action()? else {
+            #[cfg(unix)]
+            engine.prime_wvm_signatures();
             self.dispatch_reason = "no-eligible-action";
             return Ok(());
         };
@@ -925,7 +1024,7 @@ impl Feed {
                     && state
                         .cycle
                         .as_ref()
-                        .is_some_and(|cycle| cycle.policy.version == 3)
+                        .is_some_and(|cycle| cycle.policy.fixed_cent_grid())
             })
             .map(|state| {
                 Ok::<_, Error>(serde_json::json!({

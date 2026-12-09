@@ -24,6 +24,8 @@ mod parameter_tests;
 pub(in crate::engine) mod redemption_tests;
 #[path = "automation_stream_tests.rs"]
 mod stream_tests;
+#[path = "automation_wvm_tests.rs"]
+mod wvm_tests;
 
 fn config() -> Config {
     Config {

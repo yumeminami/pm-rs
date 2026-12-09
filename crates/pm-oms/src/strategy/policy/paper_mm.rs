@@ -10,6 +10,7 @@ use pm_types::Side;
 const PIP: i128 = 100_000_000;
 const CENT_SHARE: i64 = 10_000;
 const EXTRA_TAKER_FEE_PPT: i128 = 1_000_000;
+pub const WVM_START_MS: u64 = 30_000;
 
 fn taker_cost_ppt(price: i128, fee_rate_ppm: u32) -> Result<i128> {
     let fee = div(
@@ -42,6 +43,7 @@ pub enum PaperMmStrategy {
 #[derive(Clone, Copy, Debug)]
 pub struct PaperMmProfile {
     pub strategy: PaperMmStrategy,
+    pub wvm_start_ms: Option<u64>,
     pub delta_ppt: i64,
     pub min_maker_edge_ppt: i64,
     pub min_taker_edge_ppt: i64,
@@ -69,6 +71,15 @@ pub fn paper_mm_signal(
     portfolio: Portfolio<'_>,
     role: PaperRole,
 ) -> Result<Option<PaperAction>> {
+    paper_mm_signal_with_reason(lane, profile, portfolio, role).map(|(action, _)| action)
+}
+
+pub fn paper_mm_signal_with_reason(
+    lane: PaperMmLane,
+    profile: PaperMmProfile,
+    portfolio: Portfolio<'_>,
+    role: PaperRole,
+) -> Result<(Option<PaperAction>, &'static str)> {
     let context = lane.context;
     let limits = profile.limits;
     portfolio.check(limits)?;
@@ -78,6 +89,9 @@ pub fn paper_mm_signal(
         || profile.base_qty_micros <= 0
         || profile.initial_cash_micros < 0
         || lane.credits_micros < 0
+        || profile
+            .wvm_start_ms
+            .is_some_and(|start| start >= WVM_START_MS)
         || lane.fee_rate_ppm > 1_000_000
         || [
             profile.delta_ppt,
@@ -90,20 +104,23 @@ pub fn paper_mm_signal(
         return Err(Error::Range);
     }
     let wvm = profile.strategy == PaperMmStrategy::Wvm;
-    if lane.bbo_at_ms > context.now_ms
-        || context.now_ms.saturating_sub(lane.bbo_at_ms) > 2_000
-        || (wvm && !(30_000..=270_000).contains(&lane.elapsed_ms))
-        || (!wvm && lane.elapsed_ms >= 300_000)
-        || (role == PaperRole::Taker && (!wvm || lane.taker_taken))
-    {
-        return Ok(None);
+    if lane.bbo_at_ms > context.now_ms || context.now_ms.saturating_sub(lane.bbo_at_ms) > 2_000 {
+        return Ok((None, "stale_bbo"));
     }
-    let (Some(fair), Some(bid), Some(ask)) = (
-        context.fair_value()?,
-        lane.book.bid_pips,
-        lane.book.ask_pips,
-    ) else {
-        return Ok(None);
+    let start = profile.wvm_start_ms.unwrap_or(WVM_START_MS);
+    if (wvm && !(start..=270_000).contains(&lane.elapsed_ms))
+        || (!wvm && lane.elapsed_ms >= 300_000)
+    {
+        return Ok((None, "outside_quote_window"));
+    }
+    if role == PaperRole::Taker && (!wvm || lane.taker_taken) {
+        return Ok((None, "taker_unavailable"));
+    }
+    let Some(fair) = context.fair_value()? else {
+        return Ok((None, "fair_value_unavailable"));
+    };
+    let (Some(bid), Some(ask)) = (lane.book.bid_pips, lane.book.ask_pips) else {
+        return Ok((None, "incomplete_book"));
     };
     let proposed = if role == PaperRole::Maker {
         let local = portfolio.position(context.market)?;
@@ -125,17 +142,21 @@ pub fn paper_mm_signal(
         let tick = mul(lane.tick_pips.into(), PIP)?;
         let price = mul(div(capped, tick)?, lane.tick_pips.into())?;
         let unit = mul(price, PIP)?;
-        if price <= 0 || sub(fair, unit)? < i128::from(profile.min_maker_edge_ppt) {
-            return Ok(None);
+        if price <= 0 {
+            return Ok((None, "maker_price_below_tick"));
+        }
+        if sub(fair, unit)? < i128::from(profile.min_maker_edge_ppt) {
+            return Ok((None, "maker_edge"));
         }
         (price, unit, "maker_signal")
     } else {
         let price = i128::from(ask);
         let unit = taker_cost_ppt(price, lane.fee_rate_ppm)?;
-        if !ask.is_multiple_of(lane.tick_pips)
-            || sub(fair, unit)? < i128::from(profile.min_taker_edge_ppt)
-        {
-            return Ok(None);
+        if !ask.is_multiple_of(lane.tick_pips) {
+            return Ok((None, "taker_price_off_grid"));
+        }
+        if sub(fair, unit)? < i128::from(profile.min_taker_edge_ppt) {
+            return Ok((None, "taker_edge"));
         }
         (price, add(unit, EXTRA_TAKER_FEE_PPT)?, "taker_signal")
     };
@@ -168,16 +189,19 @@ pub fn paper_mm_signal(
     )?;
     let quantity = quantity.saturating_sub(quantity.checked_rem(CENT_SHARE).ok_or(Error::Range)?);
     if quantity < lane.minimum_micros {
-        return Ok(None);
+        return Ok((None, "size_below_minimum"));
     }
-    Ok(Some(PaperAction {
-        outcome: context.outcome,
-        side: Side::Buy,
-        price_pips: u32::try_from(proposed.0).map_err(|_| Error::Overflow)?,
-        size_micros: quantity,
-        role,
-        reason: proposed.2,
-    }))
+    Ok((
+        Some(PaperAction {
+            outcome: context.outcome,
+            side: Side::Buy,
+            price_pips: u32::try_from(proposed.0).map_err(|_| Error::Overflow)?,
+            size_micros: quantity,
+            role,
+            reason: proposed.2,
+        }),
+        "quote",
+    ))
 }
 
 #[cfg(test)]
@@ -191,6 +215,7 @@ mod tests {
         (
             PaperMmProfile {
                 strategy,
+                wvm_start_ms: None,
                 delta_ppt: 10_000_000_000,
                 min_maker_edge_ppt: 10_000_000_000,
                 min_taker_edge_ppt: 20_000_000_000,

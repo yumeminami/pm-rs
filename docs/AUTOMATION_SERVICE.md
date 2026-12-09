@@ -144,8 +144,13 @@ profit-only completion. An explicit bound permits a separate loss-reducing
 hedge, which does not count as locked profit.
 
 The owner consumes already queued book updates together, with the original
-per-feed ordering and no batching timer. Opening prices use two fresh books
-and the Binance reference. Both Maker legs reserve shared risk together and
+per-feed ordering and no batching timer. Contiguous price changes from the
+same connection, market, and venue timestamp are applied together before the
+final best prices are checked. Fragment boundaries and original sequence numbers
+are retained in the journal. A strictly older delta cannot refresh depth after
+a complete snapshot has replaced it. The pilot leaves its order prices on the
+cent grid when the venue temporarily uses a finer tenth-cent grid. Opening prices
+use two fresh books and the Binance reference. Both Maker legs reserve shared risk together and
 reach the CLOB in one `/orders` request, using two signed orders and one
 durable preparation commit. Each leg retains its own order hash, liability,
 and response. An unknown result keeps that leg funded for lookup by hash.
@@ -158,15 +163,120 @@ path before another order may use its reserve. The candidate still uses the
 existing placement gate in the generic service. The dedicated
 `serve-btc5-pilot` entry admits one frozen 12-window production run after the
 account, clock, exposure, and CLOB heartbeat checks pass. The
-`check-btc5-pilot` entry runs the read-only startup checks. A true local clock
+`check-btc5-pilot` entry runs the read-only account startup checks. It exposes
+only `info` on its control socket and skips strategy order dispatch. A pass
+confirms the fresh pilot journal's initial reconciliation, time and collateral
+qualification, and CLOB reads showing opening permission and zero working
+orders. `observe-btc5-pilot DIRECTORY CONFIG` uses the same read-only control
+and feed paths and stays paused across market windows. Sample `info` during
+each window to record both book lanes, reference input, and market-scoped
+reconciliation. Verify location eligibility and the previous account journal
+separately. A true local clock
 fault stops new orders and starts cancellation and reconciliation. Loopback
 validation covers the decision, signing, and batch response handling.
 Production response time and fill performance require real-window evidence.
 
+### WVM BTC5 execution candidate
+
+The authenticated owner accepts the `wvm-btc5-v1` strategy policy for a bounded
+BTC5 cycle. Its Binance and Polymarket feeds use the same ordered batch path as
+the BTC5 pilot. It evaluates the shared WVM signal on ledger positions, open
+purchase cost and outstanding reservations. The enrolled parameters are frozen.
+
+Maker uses independent post-only GTC orders. The Taker candidate uses a fixed
+share limit and caps size by displayed best-ask liquidity. It submits a
+marketable GTC and requests cancellation of an outstanding remainder. An
+exchange-reported partial match keeps funds reserved until order and execution
+evidence arrive. Paper retains its own modeled arrival time.
+
+The WVM pilot profile requires `window_count` (5–10), `total_cost_micros`,
+`window_loss_micros`, and `cumulative_loss_micros`. The frozen BTC5 rules use a
+17-share target, 20 shares of net exposure per market, 40 shares across markets,
+and a $100 per-market cost cap. During the pilot, the signed-order grid is one
+cent. The loss limits assume that working orders may fill independently.
+
+`wvm-btc5-pilot-prepare DIR PROFILE` reads account and market eligibility and
+writes the bootstrap configuration into a private empty directory. It uses the
+same environment credentials as the BTC5 pilot. It checks the venue's public
+region response and the CLOB account's open-position status separately.
+Polymarket documents Ireland as frontend close-only with API access. For
+Ireland, the account-level CLOB check must still allow opening orders.
+[Polymarket geographic restrictions](https://docs.polymarket.com/api-reference/geoblock)
+
+`check-wvm-btc5-access` runs the region, opening-status, exact open-orders and
+finalized balance reads without creating configuration or reading a risk profile.
+
+Run the existing `auto-cycle-init` with the generated strategy, sources,
+identity and CLOB configurations. `check-wvm-btc5-pilot DIR SERVICE` runs
+read-only venue checks and, on success, records a paused check result in the
+journal. Supply the generated `pm-signing-key` with systemd
+`LoadCredential` or a private `CREDENTIALS_DIRECTORY` for the wallet's
+read-only zero-amount authorization challenge. `serve-wvm-btc5-pilot DIR
+SERVICE` requires a future first window,
+verified reads and a healthy heartbeat before permitting placement. Use a
+durable systemd state directory for its run marker, as for Dual MM.
+`serve-btc5-pilot` still selects the frozen Dual MM variant.
+
+The WVM service stops placements when the scheduled run ends, a loss limit is
+breached or the operator requests cancellation. It then drains orders and
+continues accounting and resolution reads for traded windows. Restarting an
+interrupted run enters the drain path with placement disabled. The local
+fixtures cover frozen activation, independent fill risk, cancellation,
+duplicate receipts and journal resimulation.
+
 The BTC5 pilot journal output reports `UNSENT` for a committed local
-cancellation of an unsigned order. `CANCEL` covers submitted order state
-instead. The `PAIR` line includes the local ID pair, validation and submission
-timings, and a static reason or error class if the operation fails. Check
-`ORDER`, `PENDING` and the account journal for venue and reconciliation
-outcomes. Display lines are written asynchronously and can be dropped when
-their queue fills.
+cancellation of an unsigned order. The `PAIR` line includes the local ID pair,
+validation and submission timings, and a static reason or error class if the
+operation fails.
+
+Use the local order ID (`#…`) to join `PAIR` to the order state, `MATCH`, and
+`FILL` lines. `source=cancel_commit` marks the durable local cancel intent
+before sending. `source=POST`, `GET`, or `DELETE` identifies an applied CLOB
+reply. A DELETE reply can leave the order in `CancelInFlight` until an
+exact-order GET confirms the outcome. `MATCH` is the increase reported by the
+CLOB. `source=receipt` on a
+`FILL` or `ADJUST` identifies an accounting change derived from receipt proof.
+`request_seq` links to the prepared order or cancel request when present.
+`evidence_seq` and `decision_seq` identify the raw and derived journal frames.
+
+`seen_ms` is the local Unix time in milliseconds and `seen_mono_us` is
+monotonic microseconds since the display logger started. A batch POST shares
+one reply observation across both legs. `request_us` spans the synchronous
+venue call when measured. `apply_us` spans evidence handling, journal commits,
+and application to the account. On receipt lines it starts at proof import,
+after trade discovery and receipt acquisition. These fields measure local
+observations. Exchange matching time and receipt acquisition latency are
+outside these measurements. Display lines are written asynchronously and
+can be dropped when their queue fills.
+
+#### WVM latency candidate
+
+The WVM pilot wakes its account owner when paired book frames, Binance closed
+one-second candles, control work, or private worker results arrive. Binance
+uses one startup history seed and then WebSocket candles. CLOB market metadata
+and account proof refreshes remain independent read work. WVM groups the
+existing per-instrument balance and authorization aging records into one
+durable round, before processing new strategy input when possible. The live
+WVM owner also reuses the existing value-checked recovery encodings for
+unchanged account fields when calculating each journal digest.
+
+An order's Prepared bytes and cash hold are handed to a background journal
+worker. The owner publishes the resulting order only after the writer accepts
+the durable proof. Only then can its one-use permit go to the HTTP worker.
+The owner resumes consuming feed events while the HTTP request is outstanding.
+No second order request can overtake the outstanding request. The WVM order
+HTTP connection is reused when available, with its write guard replaced per
+request and no retry on ambiguous post-write failure. A private user stream
+only prioritizes authenticated order lookups. It does not book a fill or release
+funds, and REST recovery and receipt verification remain authoritative.
+
+WVM lifecycle policy version 6 uses a one-second signing slot. Older policy
+versions retain their existing signed timestamps, order salts and replay
+behavior. When there is no eligible action, the signer can prepare a bounded
+Maker candidate per outcome for the next slot. A candidate uses the current
+passive price ceiling and risk-sized quantity. Only an exact match with a later
+valid strategy input can consume the signature. The real strategy still
+selects the price, size, outcome and timing, and its normal risk checks apply.
+The request HMAC is built at submission. The runtime reports exact-match hits
+and how many came from next-slot candidates. The native `PREPARED` event includes
+signing/cache wait and background sync measurements.

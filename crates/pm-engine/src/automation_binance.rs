@@ -1,7 +1,8 @@
 //! Public reference reader. Its bounded deliveries carry no account authority.
 use crate::{automation::streams::Input, strategy_runtime::source_binding::Link, Error, Result};
-use pm_feeds::{BinanceHistory, BinancePoint, BinanceSymbol};
+use pm_feeds::{BinanceHistory, BinanceKlineStream, BinancePoint, BinanceSymbol};
 use std::{
+    cell::Cell,
     collections::VecDeque,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -11,7 +12,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub(super) struct Reader {
+struct PollReader {
     stop: Arc<AtomicBool>,
     last_close: Arc<AtomicU64>,
     pending: Arc<Mutex<Option<Input>>>,
@@ -33,7 +34,7 @@ fn points(history: &VecDeque<BinancePoint>) -> Vec<(u64, i64)> {
         .collect()
 }
 
-impl Reader {
+impl PollReader {
     pub(super) fn start() -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let last_close = Arc::new(AtomicU64::new(0));
@@ -95,12 +96,77 @@ impl Reader {
     }
 }
 
-impl Drop for Reader {
+impl Drop for PollReader {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(worker) = self.thread.take() {
             worker.thread().unpark();
             let _ = worker.join();
+        }
+    }
+}
+
+pub(super) struct Reader(Reference);
+
+enum Reference {
+    Poll(PollReader),
+    WebSocket {
+        stream: BinanceKlineStream,
+        delivered_close: Cell<u64>,
+    },
+}
+
+impl Reader {
+    pub(super) fn start(wake: Option<std::thread::Thread>) -> Result<Self> {
+        Ok(Self(match wake {
+            Some(wake) => Reference::WebSocket {
+                stream: BinanceKlineStream::start_notifying(wake)?,
+                delivered_close: Cell::new(0),
+            },
+            None => Reference::Poll(PollReader::start()?),
+        }))
+    }
+
+    pub(super) fn link(&self, now: u64) -> Link {
+        match &self.0 {
+            Reference::Poll(reader) => reader.link(now),
+            Reference::WebSocket { stream, .. } => {
+                let online = stream
+                    .with_fresh_history(BinanceSymbol::BtcUsdt, now, |_| ())
+                    .is_some();
+                Link {
+                    generation: 1,
+                    online,
+                    fault: (!online).then(|| "binance-close-stale".into()),
+                }
+            }
+        }
+    }
+
+    pub(super) fn take(&self) -> Result<Option<Input>> {
+        match &self.0 {
+            Reference::Poll(reader) => reader.take(),
+            Reference::WebSocket {
+                stream,
+                delivered_close,
+            } => {
+                let now = now_ms()?;
+                Ok(stream
+                    .with_fresh_history(BinanceSymbol::BtcUsdt, now, |history| {
+                        let newest = history.spot().back()?.at_ms;
+                        if newest <= delivered_close.get() {
+                            return None;
+                        }
+                        delivered_close.set(newest);
+                        Some(Input::BinanceBtc {
+                            generation: 1,
+                            received_ms: now,
+                            spot: points(history.spot()),
+                            twap: points(history.twap()),
+                        })
+                    })
+                    .flatten())
+            }
         }
     }
 }

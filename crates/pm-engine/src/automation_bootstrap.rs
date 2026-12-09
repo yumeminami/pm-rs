@@ -55,7 +55,7 @@ pub(crate) fn initialize(
     let stop = pm_journal::StopDirectory::for_journal(dir)?.fence()?;
     stop.check()?;
     let mut config: Strategy = serde_json::from_slice(&read_input(strategy)?)?;
-    config.check()?;
+    config.check_automation()?;
     require(
         config.markets.is_empty() && !config.optimistic,
         "cycle bootstrap requires empty strategy markets",
@@ -69,7 +69,7 @@ pub(crate) fn initialize(
         .cycle
         .as_ref()
         .ok_or(Error::Invalid("cycle bootstrap sources required"))?;
-    let (_, symbols) = source.reference_identity()?;
+    let (_, symbols) = source.reference_identity(config.wvm_btc5())?;
     let policy = c.policy_for_symbols(&symbols)?;
     let identity = crate::identity::Identity::from_json(&read_input(identity)?)?;
     let client = transport::client(clob)?;
@@ -100,7 +100,7 @@ pub(crate) fn initialize(
         config.markets.push(policy.market(&data)?);
         replies.push((reply, received_ms, Instant::now()));
     }
-    config.check()?;
+    config.check_automation()?;
     let portfolio = config
         .markets
         .iter()
@@ -214,6 +214,7 @@ mod tests {
             settlement_delay_ms: 1000,
             btc5_trial_start_s: Some(1_800),
             dual_mm_btc5: None,
+            wvm_btc5: None,
         };
         let before = 1_455_000;
         let discoverable = 1_500_000;

@@ -1,6 +1,7 @@
 //! Readable systemd diagnostics. The durable order journal remains authoritative.
-use super::{Event, Input, Market, Owner, Series};
+use super::{signals::MmDecision, Event, Input, Market, Owner, Series, Snapshot};
 use crate::Result;
+use pm_feeds::ManagerBook;
 use serde_json::Value;
 use std::{
     io::{self, Write},
@@ -10,7 +11,8 @@ use std::{
 pub(super) struct Log {
     output: Option<SyncSender<String>>,
     dropped: u64,
-    last_report_ms: u64,
+    btc_decision: Option<(u64, u64)>,
+    eth_decision: Option<(u64, u64)>,
 }
 
 impl Log {
@@ -33,12 +35,72 @@ impl Log {
         Ok(Self {
             output,
             dropped: 0,
-            last_report_ms: 0,
+            btc_decision: None,
+            eth_decision: None,
         })
     }
 
     pub(super) fn enabled(&self) -> bool {
         self.output.is_some()
+    }
+
+    pub(super) fn decision(
+        &mut self,
+        owner: &Owner,
+        at: u64,
+        market: (Series, u64),
+        snapshot: Option<&Snapshot>,
+        decision: &MmDecision,
+    ) {
+        let (series, window) = market;
+        let last = match series {
+            Series::Btc5 => &mut self.btc_decision,
+            Series::Eth5 => &mut self.eth_decision,
+        };
+        if last.is_some_and(|(start, stamp)| start == window && at.saturating_sub(stamp) < 5_000) {
+            return;
+        }
+        *last = Some((window, at));
+        let up = book_top(snapshot.and_then(|snapshot| snapshot.up.as_ref()));
+        let down = book_top(snapshot.and_then(|snapshot| snapshot.down.as_ref()));
+        let probability_cents = |ppt: Option<i64>| {
+            ppt.and_then(|value| value.unsigned_abs().checked_div(100_000_000))
+                .map_or_else(|| "-".into(), price_cents)
+        };
+        let fair = probability_cents(decision.fair.map(|value| value.probability_ppt));
+        let model = probability_cents(decision.model_ppt);
+        let reference = decision
+            .fair
+            .and_then(|fair| fair.reference_prices)
+            .map_or_else(
+                || "ref - | spot -".into(),
+                |(reference, spot)| format!("ref ${} | spot ${}", money(reference), money(spot)),
+            );
+        let result = if let Some(reason) = decision.hold {
+            format!("hold {reason}")
+        } else {
+            let lanes = |up: Option<&str>, down: Option<&str>| {
+                format!("Up {} / Down {}", up.unwrap_or("-"), down.unwrap_or("-"))
+            };
+            let maker = lanes(decision.maker_up, decision.maker_down);
+            if decision.taker_up.is_some() || decision.taker_down.is_some() {
+                format!(
+                    "Maker {maker} | Taker {}",
+                    lanes(decision.taker_up, decision.taker_down)
+                )
+            } else {
+                format!("Maker {maker}")
+            }
+        };
+        self.send(
+            owner,
+            at,
+            "DECISION",
+            &format!(
+                "{} | Bid/Ask Up {up} Down {down} | FV Up {fair} | Model Up {model} | {reference} | {result}",
+                window_name(series, window)
+            ),
+        );
     }
 
     fn send(&mut self, owner: &Owner, at: u64, event: &str, details: &str) {
@@ -182,10 +244,6 @@ impl Log {
     }
 
     pub(super) fn heartbeat(&mut self, owner: &Owner, at: u64, revision: Option<u64>, errors: u64) {
-        if at.saturating_sub(self.last_report_ms) < 30_000 {
-            return;
-        }
-        self.last_report_ms = at;
         let pending = owner
             .state
             .account
@@ -208,12 +266,30 @@ impl Log {
 }
 
 fn market_name(market: &Market) -> String {
-    let series = match market.series {
+    window_name(market.series, market.start_s)
+}
+
+fn window_name(series: Series, start_s: u64) -> String {
+    let series = match series {
         Series::Btc5 => "BTC5",
         Series::Eth5 => "ETH5",
     };
-    let (hour, min, _, _) = local_time(market.start_s.saturating_mul(1_000));
+    let (hour, min, _, _) = local_time(start_s.saturating_mul(1_000));
     format!("{series} {hour:02}:{min:02}")
+}
+
+fn price_cents(pips: u64) -> String {
+    format!("{}¢", compact(pips, 100, 2))
+}
+
+fn book_top(book: Option<&ManagerBook>) -> String {
+    let price =
+        |pips: Option<u32>| pips.map_or_else(|| "-".into(), |pips| price_cents(pips.into()));
+    format!(
+        "{}/{}",
+        price(book.and_then(|book| book.bid_pips)),
+        price(book.and_then(|book| book.ask_pips))
+    )
 }
 
 fn fixed(value: u64, divisor: u64, width: usize) -> String {

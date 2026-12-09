@@ -19,9 +19,17 @@ pub struct CycleConfig {
     #[serde(default)]
     pub btc5_fixed_cent_grid: bool,
     #[serde(default)]
+    pub wvm_safe_order_salt: bool,
+    #[serde(default)]
+    pub wvm_proven_post_rejections: bool,
+    #[serde(default)]
+    pub wvm_presign_slots: bool,
+    #[serde(default)]
     pub btc5_trial_start_s: Option<u64>,
     #[serde(default)]
     pub dual_mm_btc5: Option<super::lifecycle::DualMmBtc5>,
+    #[serde(default)]
+    pub wvm_btc5: Option<super::lifecycle::WvmBtc5>,
 }
 impl CycleConfig {
     pub fn source(&self, condition: [u8; 32]) -> StreamConfig {
@@ -33,19 +41,39 @@ impl CycleConfig {
         }
     }
     pub fn policy(&self, reference: &ReferenceConfig) -> Result<super::lifecycle::Policy> {
+        crate::require(
+            self.wvm_btc5.is_none(),
+            "WVM requires the authenticated owner",
+        )?;
         self.policy_for_symbols(&reference.symbols)
     }
     pub(crate) fn policy_for_symbols(
         &self,
         symbols: &[pm_feeds::ReferenceSymbol],
     ) -> Result<super::lifecycle::Policy> {
+        crate::require(
+            (!self.wvm_safe_order_salt || self.btc5_fixed_cent_grid)
+                && (!self.wvm_proven_post_rejections || self.wvm_safe_order_salt)
+                && (!self.wvm_presign_slots || self.wvm_proven_post_rejections),
+            "incompatible WVM order encoding configuration",
+        )?;
         pm_feeds::LifecycleClient::with_proxy(
             &self.gamma_origin,
             &self.data_origin,
             self.lifecycle_proxy.as_deref(),
         )?;
         let p = super::lifecycle::Policy {
-            version: if self.btc5_fixed_cent_grid { 3 } else { 2 },
+            version: if self.wvm_presign_slots {
+                super::lifecycle::WVM_PRESIGN_VERSION
+            } else if self.wvm_proven_post_rejections {
+                super::lifecycle::WVM_POST_REJECTION_VERSION
+            } else if self.wvm_safe_order_salt {
+                super::lifecycle::WVM_SAFE_SALT_VERSION
+            } else if self.btc5_fixed_cent_grid {
+                3
+            } else {
+                2
+            },
             symbols: symbols
                 .iter()
                 .map(|s| match s {
@@ -64,6 +92,7 @@ impl CycleConfig {
             settlement_delay_ms: self.settlement_delay_ms,
             btc5_trial_start_s: self.btc5_trial_start_s,
             dual_mm_btc5: self.dual_mm_btc5.clone(),
+            wvm_btc5: self.wvm_btc5.clone(),
         };
         p.check()?;
         Ok(p)
