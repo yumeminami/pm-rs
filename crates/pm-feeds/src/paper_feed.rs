@@ -560,6 +560,7 @@ fn serve_conn(hub: &Hub, stream: UnixStream) -> io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
     let mut stream = BufReader::new(stream);
     let mut line = Vec::new();
+    let mut response = Vec::new();
     loop {
         line.clear();
         stream
@@ -576,8 +577,10 @@ fn serve_conn(hub: &Hub, stream: UnixStream) -> io::Result<()> {
             },
             Err(_) => json!({"error": "Paper feed request"}),
         };
-        serde_json::to_writer(stream.get_mut(), &reply)?;
-        stream.get_mut().write_all(b"\n")?;
+        response.clear();
+        serde_json::to_writer(&mut response, &reply)?;
+        response.push(b'\n');
+        stream.get_mut().write_all(&response)?;
     }
 }
 
