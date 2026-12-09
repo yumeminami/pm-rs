@@ -64,6 +64,10 @@ columns use the last same-leg depth message in that journal batch when
 available. Queue time starts at local WebSocket receipt. Displayed quantities
 are aggregate shares at a level. Two snapshots cannot identify an individual
 resting order or its queue position.
+The 17:05–17:15 Beijing sample contains 16 prepared Maker orders. The
+t3.small host recorded 65.03% and 66.07% CPU steal in the ten-minute
+`sar -u ALL` intervals ending at 09:10 and 09:20 UTC. Compare host steal and
+the archive's market update rate alongside order timings across sessions.
 [December 9 order comparison](evidence/wvm-btc5-shadow-latency-20261209.csv)
 
 Send `SIGUSR1` to the active Shadow runner to request shutdown at the end
