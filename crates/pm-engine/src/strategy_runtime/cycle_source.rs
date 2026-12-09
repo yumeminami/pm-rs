@@ -21,6 +21,8 @@ pub struct CycleConfig {
     #[serde(default)]
     pub wvm_safe_order_salt: bool,
     #[serde(default)]
+    pub wvm_proven_post_rejections: bool,
+    #[serde(default)]
     pub btc5_trial_start_s: Option<u64>,
     #[serde(default)]
     pub dual_mm_btc5: Option<super::lifecycle::DualMmBtc5>,
@@ -48,8 +50,9 @@ impl CycleConfig {
         symbols: &[pm_feeds::ReferenceSymbol],
     ) -> Result<super::lifecycle::Policy> {
         crate::require(
-            !self.wvm_safe_order_salt || self.btc5_fixed_cent_grid,
-            "WVM safe order salt requires the fixed BTC5 order grid",
+            (!self.wvm_safe_order_salt || self.btc5_fixed_cent_grid)
+                && (!self.wvm_proven_post_rejections || self.wvm_safe_order_salt),
+            "incompatible WVM order encoding configuration",
         )?;
         pm_feeds::LifecycleClient::with_proxy(
             &self.gamma_origin,
@@ -57,10 +60,14 @@ impl CycleConfig {
             self.lifecycle_proxy.as_deref(),
         )?;
         let p = super::lifecycle::Policy {
-            version: match (self.wvm_safe_order_salt, self.btc5_fixed_cent_grid) {
-                (true, _) => super::lifecycle::WVM_SAFE_SALT_VERSION,
-                (false, true) => 3,
-                (false, false) => 2,
+            version: if self.wvm_proven_post_rejections {
+                super::lifecycle::WVM_POST_REJECTION_VERSION
+            } else if self.wvm_safe_order_salt {
+                super::lifecycle::WVM_SAFE_SALT_VERSION
+            } else if self.btc5_fixed_cent_grid {
+                3
+            } else {
+                2
             },
             symbols: symbols
                 .iter()

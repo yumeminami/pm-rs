@@ -56,7 +56,7 @@ fn ready_at(maker_edge_ppt: i64, suffix: &str, origin: &str) -> (Directory, Engi
 fn wvm_releases_only_an_exact_authenticated_post_rejection() {
     use crate::strategy_runtime::{
         config::Symbol,
-        lifecycle::{Policy, WvmBtc5, WVM_SAFE_SALT_VERSION},
+        lifecycle::{Policy, WvmBtc5, WVM_POST_REJECTION_VERSION, WVM_SAFE_SALT_VERSION},
     };
     use pm_oms::OrderState;
 
@@ -119,6 +119,18 @@ fn wvm_releases_only_an_exact_authenticated_post_rejection() {
         halted: false,
         last_fault: None,
     });
+    assert_eq!(classify(&engine.account, &reply).state, "Unknown");
+    let policy = &mut engine
+        .account
+        .automation
+        .as_mut()
+        .unwrap()
+        .cycle
+        .as_mut()
+        .unwrap()
+        .policy;
+    policy.version = WVM_POST_REJECTION_VERSION;
+    assert!((1 << 52..1 << 53).contains(&policy.order_salt(u64::MAX)));
     let rejected = classify(&engine.account, &reply);
     assert_eq!(rejected.state, "Rejected");
     assert!(rejected.definitive);

@@ -162,7 +162,8 @@ fn classify_order_reply(
     if account.automation.as_ref().is_some_and(|state| {
         state.config.wvm_btc5()
             && state.cycle.as_ref().is_some_and(|cycle| {
-                cycle.policy.version == crate::strategy_runtime::lifecycle::WVM_SAFE_SALT_VERSION
+                cycle.policy.version
+                    == crate::strategy_runtime::lifecycle::WVM_POST_REJECTION_VERSION
             })
     }) {
         // The persisted policy selects classification for both the live owner
