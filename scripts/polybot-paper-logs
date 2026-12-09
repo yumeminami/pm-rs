@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Read Rust Paper service messages as dated, optionally colored terminal rows."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+
+
+PROFILES = ("dual_mm", "wvm")
+BEIJING = timezone(timedelta(hours=8))
+HALF_DAY = timedelta(hours=12)
+COLORS = {
+    "WINDOW": "1;36",
+    "STATUS": "2;37",
+    "DECISION": "36",
+    "ORDER": "34",
+    "FILL": "1;32",
+    "PARTIAL": "32",
+    "DONE": "33",
+    "REJECT": "1;31",
+    "SETTLED": "1;35",
+}
+READABLE = re.compile(
+    r"^(?P<stamp>(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d\.\d{3}\+08:00)"
+    r"(?P<prefix> PAPER (?:dual_mm|wvm) +)(?P<action>[A-Z]+)(?P<details> +.*)$"
+)
+
+
+def timestamp(micros):
+    return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=micros)).astimezone(
+        BEIJING
+    )
+
+
+def painted(action, color):
+    code = COLORS.get(action)
+    return f"\x1b[{code}m{action}\x1b[0m" if color and code else action
+
+
+def readable(row, color):
+    message = row.get("MESSAGE") or ""
+    if isinstance(message, list):
+        message = bytes(message).decode(errors="replace")
+    received = timestamp(int(row["__REALTIME_TIMESTAMP"]))
+    plain = f"{received.isoformat(timespec='milliseconds')} {message}"
+
+    match = READABLE.fullmatch(message)
+    if match:
+        stamp = match["stamp"]
+        if "T" not in stamp:
+            event = datetime.fromisoformat(f"{received.date()}T{stamp}")
+            if event - received > HALF_DAY:
+                event -= 2 * HALF_DAY
+            elif received - event > HALF_DAY:
+                event += 2 * HALF_DAY
+            stamp = event.isoformat(timespec="milliseconds")
+        return f"{stamp}{match['prefix']}{painted(match['action'], color)}{match['details']}"
+
+    if not message.startswith("{"):
+        return plain
+    try:
+        data = json.loads(message)
+    except json.JSONDecodeError:
+        return plain
+    if not isinstance(data, dict) or data.get("profile") not in PROFILES:
+        return plain
+    at = timestamp(data["clock_ms"] * 1000) if isinstance(data.get("clock_ms"), int) else received
+    result = data.get("result", {})
+    status = result.get("status")
+    sequence = data.get("sequence", "-")
+    action = {
+        "market_registered": "WINDOW",
+        "pending": "ORDER",
+        "filled": "FILL",
+        "partial": "PARTIAL",
+        "settled": "SETTLED",
+    }.get(status, "STATUS" if data.get("heartbeat") else "DONE")
+    if action == "SETTLED":
+        net = result["net_pnl_micros"] / 1_000_000
+        payout = result["payout_micros"] / 1_000_000
+        details = f"net ${net:.2f} | payout ${payout:.2f}"
+    elif action == "STATUS":
+        details = f"feed rev {data.get('manager_revision', '-')} | feed errors {data.get('market_errors', '-')}"
+    else:
+        details = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    label = painted(action, color) + " " * (8 - len(action))
+    return f"{at.isoformat(timespec='milliseconds')} PAPER {data['profile']:<8} {label} {details} | seq {sequence}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("profile", choices=(*PROFILES, "both"), nargs="?", default="both")
+    parser.add_argument("-n", "--lines", type=int, default=80)
+    parser.add_argument("-f", "--follow", action="store_true")
+    parser.add_argument("--since")
+    parser.add_argument("--settlements", action="store_true")
+    parser.add_argument("--color", choices=("auto", "always", "never"), default="auto")
+    args = parser.parse_args()
+    color = args.color == "always" or (
+        args.color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        and os.environ.get("TERM") != "dumb"
+    )
+    cmd = ["journalctl", "--no-pager", "--output=json", "--lines", str(args.lines)]
+    for profile in PROFILES if args.profile == "both" else (args.profile,):
+        cmd.extend(("--unit", f"polybot-strategy@{profile}.service"))
+    if args.follow:
+        cmd.append("--follow")
+    if args.since:
+        cmd.extend(("--since", args.since))
+    if args.settlements:
+        cmd.extend(("--grep", r' SETTLED +|"status"\s*:\s*"settled"'))
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as child:
+        try:
+            for line in child.stdout:
+                print(readable(json.loads(line), color), flush=True)
+        except (BrokenPipeError, KeyboardInterrupt):
+            child.terminate()
+            return 0
+        return child.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

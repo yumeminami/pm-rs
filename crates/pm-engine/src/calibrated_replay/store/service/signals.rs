@@ -146,10 +146,17 @@ impl Rules {
 }
 
 #[derive(Default)]
+pub(super) struct MmObservation {
+    pub fair_ppt: Option<i64>,
+    pub hold: Option<&'static str>,
+}
+
+#[derive(Default)]
 pub(super) struct Cache {
     fair_values: BTreeMap<String, (i64, u64)>,
     btc_quotes: Vec<Reservation>,
     eth_quotes: Vec<Reservation>,
+    pub observation: MmObservation,
 }
 
 impl Cache {
@@ -233,6 +240,7 @@ pub(super) fn mm_actions(
         if at < window_start
             || !(start.unwrap_or(strategy::WVM_START_MS)..=270_000).contains(&elapsed)
         {
+            cache.observation.hold = Some("outside_quote_window");
             return Ok(Vec::new());
         }
         PaperMmStrategy::Wvm
@@ -240,6 +248,7 @@ pub(super) fn mm_actions(
         PaperMmStrategy::DualMm
     };
     if !snap.supports_twap60 || snap.market.start_s < 1_786_665_600 {
+        cache.observation.hold = Some("twap_unavailable");
         return Ok(Vec::new());
     }
     cache.fair_values.retain(|key, (_, time)| {
@@ -261,8 +270,10 @@ pub(super) fn mm_actions(
         }
     };
     let Some((fair, stamp)) = fair else {
+        cache.observation.hold = Some("fair_value_unavailable");
         return Ok(Vec::new());
     };
+    cache.observation.fair_ppt = Some(fair);
     let profile = PaperMmProfile {
         strategy: policy,
         wvm_start_ms: start,
@@ -689,9 +700,11 @@ pub(super) fn plan(
         .get(&snap.market.condition_id)
         .ok_or(Error::Invalid("paper decision window"))?;
     if matches!(settings.rules, Rules::Mm { .. }) {
+        cache.observation = MmObservation::default();
         if !workers.reference_ready(snap.market.series, at) {
             cache.fair_values.remove(&snap.market.condition_id);
             cache.clear_quotes(snap.market.series);
+            cache.observation.hold = Some("reference_unavailable");
             return Ok(Vec::new());
         }
         return mm_actions(state, snap, row, at, fee, settings, cache, || {

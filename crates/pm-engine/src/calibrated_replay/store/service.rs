@@ -489,9 +489,17 @@ fn complete_frame(
     if !settings.admits_window(window) {
         return Ok(true);
     }
+    let log_decisions = log.enabled() && matches!(settings.rules, signals::Rules::Mm { .. });
     for &series in settings.series(owner.state.profile) {
         let Some(snapshot) = Snapshot::capture(feed, series, window)? else {
             marks.clear_quotes(series);
+            if log_decisions {
+                let observation = signals::MmObservation {
+                    hold: Some("market_not_discovered"),
+                    ..Default::default()
+                };
+                log.decision(owner, at, (series, window), None, &observation, &[]);
+            }
             continue;
         };
         let at = now_ms()?;
@@ -537,6 +545,16 @@ fn complete_frame(
         let actions = signals::plan(&owner.state, &snapshot, fee, at, settings, runtime, marks)?;
         let events = orders(owner, &snapshot, &actions, fee, at, settings)?;
         commit(owner, events, cohort, log)?;
+        if log_decisions {
+            log.decision(
+                owner,
+                at,
+                (series, window),
+                Some(&snapshot),
+                &marks.observation,
+                &actions,
+            );
+        }
     }
     Ok(true)
 }
