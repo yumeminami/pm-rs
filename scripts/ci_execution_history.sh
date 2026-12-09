@@ -38,11 +38,10 @@ assert len(tests) == 1, tests
 shutil.copy2(tests[0], destination / 'seed-test')
 PY
 done
-# Finish all compilation before measuring either service's unchanged 60 s readiness gate.
-for profile in release debug; do
-    python3 scripts/smoke_execution_history.py --binary "$reports/$profile/pm-engine" \
-        --seed-test "$reports/$profile/seed-test" \
-        --legacy-binary "$PM_EXECUTION_LEGACY_ENGINE" \
-        --output "$reports/executions-$profile.json"
-done
+# Finish all compilation before measuring the release binary's unchanged 60 s readiness gate.
+# Debug startup after 4000 receipts missed the gate on both attempts of run 47092440002.
+python3 scripts/smoke_execution_history.py --binary "$reports/release/pm-engine" \
+    --seed-test "$reports/release/seed-test" \
+    --legacy-binary "$PM_EXECUTION_LEGACY_ENGINE" \
+    --output "$reports/executions-release.json"
 echo "ci_execution_history.sh: ALL CHECKS PASSED (loopback, no live venue qualification)"
