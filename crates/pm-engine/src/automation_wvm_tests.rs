@@ -319,10 +319,27 @@ fn wvm_dispatch_requires_fresh_executable_depth_after_a_delay() {
         .account
         .automation_sendable(&input, OPEN_MS + 300)
         .unwrap();
-    apply(&mut engine, 301, 1_000_000);
+    engine
+        .automation_event(
+            OPEN_MS + 1_500,
+            Source::Book {
+                market: 1,
+                leg: Leg::Down,
+                source_ms: OPEN_MS + 1_500,
+                bids: vec![(7500, 30_000_000)],
+                asks: vec![(7600, 30_000_000)],
+            },
+        )
+        .unwrap();
+    apply(&mut engine, 2_025, 30_000_000);
+    engine
+        .account
+        .automation_sendable(&input, OPEN_MS + 2_025)
+        .unwrap();
+    apply(&mut engine, 2_026, 1_000_000);
     assert!(engine
         .account
-        .automation_sendable(&input, OPEN_MS + 301)
+        .automation_sendable(&input, OPEN_MS + 2_026)
         .is_err());
     assert!(engine.account.execution.orders()[&1].terminal());
     assert_eq!(
