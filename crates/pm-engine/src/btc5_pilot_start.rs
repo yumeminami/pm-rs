@@ -9,7 +9,7 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
 };
 
-pub(super) const CLOB: &str = "https://clob.polymarket.com";
+const CLOB: &str = "https://clob.polymarket.com";
 const GAMMA: &str = "https://gamma-api.polymarket.com";
 const DATA: &str = "https://data-api.polymarket.com";
 const BOOKS: &str = "wss://ws-subscriptions-clob.polymarket.com/ws/market";

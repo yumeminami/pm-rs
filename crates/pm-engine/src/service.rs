@@ -634,8 +634,13 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         } else {
             btc5_pilot::Strategy::DualMm
         };
-        let mut pilot =
-            btc5_pilot::Pilot::arm(&engine.account, authenticated, strategy, mode.pilot_run())?;
+        let mut pilot = btc5_pilot::Pilot::arm(
+            &engine.account,
+            authenticated,
+            strategy,
+            mode.pilot_run(),
+            transport::timestamp()?,
+        )?;
         if pilot.needs_opening_checks() {
             let region = pm_venue::polymarket_api_region()?;
             authenticated.require_opening_enabled(transport::timestamp()?)?;

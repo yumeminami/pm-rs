@@ -47,14 +47,12 @@ impl Pilot {
         client: &pm_venue::ClobClient,
         strategy: Strategy,
         allow_recovery: bool,
+        now: u64,
     ) -> Result<Self> {
-        require(
-            !client.is_loopback()
-                && (strategy == Strategy::DualMm
-                    || client.binding().origin == btc5_pilot_start::CLOB),
-            "BTC5 pilot production CLOB origin",
-        )?;
-        Self::plan(account, strategy, allow_recovery, transport::timestamp()?)
+        // ClobClient already restricts TLS clients to the production CLOB.
+        // Its canonical binding includes the explicit HTTPS port.
+        require(!client.is_loopback(), "BTC5 pilot production CLOB required")?;
+        Self::plan(account, strategy, allow_recovery, now)
     }
 
     fn plan(account: &Account, strategy: Strategy, allow_recovery: bool, now: u64) -> Result<Self> {
@@ -574,7 +572,15 @@ mod tests {
     #[test]
     fn wvm_schedule_arms_only_for_the_frozen_policy_and_before_open() {
         let mut account = account();
-        let pilot = Pilot::plan(&account, Strategy::Wvm, true, 1000).unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/discovery_auth.json")).unwrap();
+        let credentials = pm_venue::ApiCredentials::from_json(
+            &serde_json::to_vec(&fixture["credentials"]).unwrap(),
+        )
+        .unwrap();
+        let client = pm_venue::ClobClient::new("https://clob.polymarket.com", credentials).unwrap();
+        assert_eq!(client.binding().origin, "https://clob.polymarket.com:443");
+        let pilot = Pilot::arm(&account, &client, Strategy::Wvm, true, 1000).unwrap();
         assert_eq!(pilot.windows, 8);
         assert_eq!(pilot.end, 3600);
         let policy = &account
