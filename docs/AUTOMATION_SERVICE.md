@@ -248,3 +248,35 @@ after trade discovery and receipt acquisition. These fields measure local
 observations. Exchange matching time and receipt acquisition latency are
 outside these measurements. Display lines are written asynchronously and
 can be dropped when their queue fills.
+
+#### WVM latency candidate
+
+The WVM pilot wakes its account owner when paired book frames, Binance closed
+one-second candles, control work, or private worker results arrive. Binance
+uses one startup history seed and then WebSocket candles. CLOB market metadata
+and account proof refreshes remain independent read work. WVM groups the
+existing per-instrument balance and authorization aging records into one
+durable round, before processing new strategy input when possible. The live
+WVM owner also reuses the existing value-checked recovery encodings for
+unchanged account fields when calculating each journal digest.
+
+An order's Prepared bytes and cash hold are handed to a background journal
+worker. The owner publishes the resulting order only after the writer accepts
+the durable proof. Only then can its one-use permit go to the HTTP worker.
+The owner resumes consuming feed events while the HTTP request is outstanding.
+No second order request can overtake the outstanding request. The WVM order
+HTTP connection is reused when available, with its write guard replaced per
+request and no retry on ambiguous post-write failure. A private user stream
+only prioritizes authenticated order lookups. It does not book a fill or release
+funds, and REST recovery and receipt verification remain authoritative.
+
+WVM lifecycle policy version 6 uses a one-second signing slot. Older policy
+versions retain their existing signed timestamps, order salts and replay
+behavior. When there is no eligible action, the signer can prepare a bounded
+Maker candidate per outcome for the next slot. A candidate uses the current
+passive price ceiling and risk-sized quantity. Only an exact match with a later
+valid strategy input can consume the signature. The real strategy still
+selects the price, size, outcome and timing, and its normal risk checks apply.
+The request HMAC is built at submission. The runtime reports exact-match hits
+and how many came from next-slot candidates. The native `PREPARED` event includes
+signing/cache wait and background sync measurements.

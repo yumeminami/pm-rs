@@ -290,7 +290,11 @@ impl Account {
             .cancel_requested = true;
         Ok(())
     }
-    fn strategy_place(&mut self, spec: &Spec) -> Result<()> {
+    pub(crate) fn strategy_order_terms(
+        &self,
+        spec: &Spec,
+        anticipated_slot: Option<u64>,
+    ) -> Result<(Input, [u8; 32], i64)> {
         let state = self.automation_state()?;
         let market = state.market(spec.market)?;
         let btc5 = self.btc5_trial().is_some();
@@ -391,11 +395,31 @@ impl Account {
             cap <= self.strategy_budget(spec.market, spec.leg)?,
             "automation unfunded order",
         )?;
-        let digest = pm_codec::sha256(&serde_json::to_vec(&(
-            "automation-order-v1",
-            state.namespace,
-            spec,
-        ))?);
+        let current_slot = state
+            .cycle
+            .as_ref()
+            .and_then(|cycle| cycle.policy.presign_timestamp(state.now));
+        require(
+            anticipated_slot.is_none()
+                || anticipated_slot == current_slot.and_then(|slot| slot.checked_add(1_000)),
+            "automation anticipated signing slot",
+        )?;
+        let slot = anticipated_slot.or(current_slot);
+        let digest = if let Some(slot) = slot {
+            let mut terms = spec.clone();
+            terms.ready_ms = slot;
+            pm_codec::sha256(&serde_json::to_vec(&(
+                "wvm-order-slot-v1",
+                state.namespace,
+                terms,
+            ))?)
+        } else {
+            pm_codec::sha256(&serde_json::to_vec(&(
+                "automation-order-v1",
+                state.namespace,
+                spec,
+            ))?)
+        };
         let salt = u64::from_le_bytes(
             digest
                 .get(..8)
@@ -447,7 +471,7 @@ impl Account {
                 0
             },
             salt,
-            timestamp_ms: state.now,
+            timestamp_ms: slot.unwrap_or(state.now),
             cash_fee_cap: if let Some(plan) = &budget {
                 plan.fee_cap
             } else {
@@ -462,6 +486,12 @@ impl Account {
         };
         let intent = input.intent()?;
         self.identity.positions()?.check_intent(intent)?;
+        Ok((input, digest, cap))
+    }
+
+    fn strategy_place(&mut self, spec: &Spec) -> Result<()> {
+        let (input, digest, cap) = self.strategy_order_terms(spec, None)?;
+        let intent = input.intent()?;
         let next_id = spec
             .id
             .checked_add(1)

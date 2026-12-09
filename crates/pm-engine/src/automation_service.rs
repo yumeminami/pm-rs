@@ -52,6 +52,7 @@ pub(super) struct Feed {
     books: Vec<MarketStream>,
     retiring_books: Vec<MarketStream>,
     shared_btc5_books: bool,
+    wake: Option<std::thread::Thread>,
     clock: Clock,
     resets: Vec<Option<u64>>,
     recovery: BTreeSet<u64>,
@@ -307,6 +308,7 @@ impl Feed {
         base: &Path,
         uid: u32,
         providers: Option<[String; 2]>,
+        wake: Option<std::thread::Thread>,
     ) -> Result<Self> {
         let wvm = engine
             .account
@@ -430,7 +432,7 @@ impl Feed {
                 &reference,
                 credentials(&base.join(file), uid)?,
             )?),
-            (None, None) => ReferenceFeed::Binance(binance::Reader::start()?),
+            (None, None) => ReferenceFeed::Binance(binance::Reader::start(wake.clone())?),
             _ => return Err(Error::Invalid("automation reference configuration")),
         };
         let btc5 = matches!(reference, ReferenceFeed::Binance(_));
@@ -460,6 +462,7 @@ impl Feed {
             books,
             retiring_books: Vec::new(),
             shared_btc5_books: config.shared_btc5_books,
+            wake,
             clock,
             recovery,
             last_dispatch: Instant::now(),
@@ -627,12 +630,13 @@ impl Feed {
                                 && down.leg == Leg::Down
                                 && up.book.condition == down.book.condition =>
                         {
-                            MarketStream::start_btc5_pair(
+                            MarketStream::start_btc5_pair_notifying(
                                 &config.source(up.book.condition),
                                 [
                                     pm_types::InstrumentId::new(up.book.instrument)?,
                                     pm_types::InstrumentId::new(down.book.instrument)?,
                                 ],
+                                self.wake.clone(),
                             )?
                         }
                         _ => return Err(Error::Invalid("automation reader pair binding")),
@@ -897,8 +901,7 @@ impl Feed {
         if self.cycle.is_some() && !self.btc5_low_latency() {
             engine.check_runtime_clock()?;
         }
-        engine.tick_balances()?;
-        engine.tick_authorizations()?;
+        engine.tick_order_account()?;
         engine.release_automation_cost(self.clock.now()?)?;
         if !(input_event && self.btc5_low_latency()) {
             engine.automation_event(self.clock.now()?, Source::Clock)?;
@@ -917,6 +920,8 @@ impl Feed {
             return Ok(());
         }
         let Some((id, cancel)) = engine.account.automation_action()? else {
+            #[cfg(unix)]
+            engine.prime_wvm_signatures();
             self.dispatch_reason = "no-eligible-action";
             return Ok(());
         };

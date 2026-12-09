@@ -130,6 +130,27 @@ impl Account {
         let Some(action) = self.wvm_action(market, value, role, leg, now, None)? else {
             return Ok(());
         };
+        let Some(spec) = self.wvm_spec(market, leg, kind, &action)? else {
+            return Ok(());
+        };
+        self.btc5_step(
+            steps,
+            market.id,
+            leg,
+            taker,
+            action.reason,
+            Op::Place { spec },
+        )
+    }
+
+    fn wvm_spec(
+        &self,
+        market: &Market,
+        leg: Leg,
+        kind: Kind,
+        action: &s::PaperAction,
+    ) -> Result<Option<Spec>> {
+        let state = self.automation_state()?;
         let mut spec = Spec {
             id: state.next_id,
             market: market.id,
@@ -137,7 +158,7 @@ impl Account {
             kind,
             price_pips: action.price_pips,
             qty_micros: action.size_micros,
-            ready_ms: now,
+            ready_ms: state.now,
             expires_ms: market
                 .quote_end_s
                 .checked_mul(1000)
@@ -147,17 +168,51 @@ impl Account {
         let unit = self.strategy_unit(&spec)?;
         spec.qty_micros = spec.qty_micros.min(wvm_risk::affordable(budget, unit)?);
         spec.qty_micros = spec.qty_micros.saturating_sub(spec.qty_micros % 10_000);
-        if spec.qty_micros < market.min_qty_micros {
-            return Ok(());
+        Ok((spec.qty_micros >= market.min_qty_micros).then_some(spec))
+    }
+
+    /// Pre-sign only a bounded next-slot Maker candidate per outcome. The
+    /// artificial value discovers the passive price ceiling, never a signal.
+    #[cfg(unix)]
+    pub(crate) fn wvm_presign_candidates(&self) -> Result<Vec<crate::model::Input>> {
+        let state = self.automation_state()?;
+        let Some(slot) = state
+            .cycle
+            .as_ref()
+            .and_then(|cycle| cycle.policy.presign_timestamp(state.now))
+            .and_then(|slot| slot.checked_add(1_000))
+        else {
+            return Ok(Vec::new());
+        };
+        let Some(market) = state.config.markets.iter().find(|market| {
+            market.quoting(state.now) && market.quoting(slot) && state.fresh(market.id)
+        }) else {
+            return Ok(Vec::new());
+        };
+        let mut candidates = Vec::with_capacity(2);
+        for leg in [Leg::Up, Leg::Down] {
+            if !self.cycle_window(market.id, leg, OrderType::Gtc) {
+                continue;
+            }
+            let value = Valuation {
+                market: market.id,
+                fair_value_ppt: Some(if leg == Leg::Up { 1_000_000_000_000 } else { 0 }),
+                reason: String::new(),
+                probability_ppt: None,
+                reference_micros: None,
+                spot_micros: None,
+                sigma_ppt: None,
+            };
+            if let Some(action) =
+                self.wvm_action(market, &value, s::PaperRole::Maker, leg, state.now, None)?
+            {
+                if let Some(spec) = self.wvm_spec(market, leg, Kind::Maker, &action)? {
+                    let (input, _, _) = self.strategy_order_terms(&spec, Some(slot))?;
+                    candidates.push(input);
+                }
+            }
         }
-        self.btc5_step(
-            steps,
-            market.id,
-            leg,
-            taker,
-            action.reason,
-            Op::Place { spec },
-        )
+        Ok(candidates)
     }
 
     pub(super) fn wvm_matches(

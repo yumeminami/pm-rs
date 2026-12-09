@@ -131,6 +131,21 @@ fn wvm_releases_only_an_exact_authenticated_post_rejection() {
         .policy;
     policy.version = WVM_POST_REJECTION_VERSION;
     assert!((1 << 52..1 << 53).contains(&policy.order_salt(u64::MAX)));
+    assert_eq!(policy.presign_timestamp(1_000_999), None);
+    assert_eq!(classify(&engine.account, &reply).state, "Rejected");
+    let policy = &mut engine
+        .account
+        .automation
+        .as_mut()
+        .unwrap()
+        .cycle
+        .as_mut()
+        .unwrap()
+        .policy;
+    policy.version = crate::strategy_runtime::lifecycle::WVM_PRESIGN_VERSION;
+    policy.check().unwrap();
+    assert_eq!(policy.presign_timestamp(1_000_999), Some(1_000_000));
+    assert_eq!(policy.presign_timestamp(1_001_000), Some(1_001_000));
     let rejected = classify(&engine.account, &reply);
     assert_eq!(rejected.state, "Rejected");
     assert!(rejected.definitive);

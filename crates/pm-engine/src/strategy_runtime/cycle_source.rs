@@ -23,6 +23,8 @@ pub struct CycleConfig {
     #[serde(default)]
     pub wvm_proven_post_rejections: bool,
     #[serde(default)]
+    pub wvm_presign_slots: bool,
+    #[serde(default)]
     pub btc5_trial_start_s: Option<u64>,
     #[serde(default)]
     pub dual_mm_btc5: Option<super::lifecycle::DualMmBtc5>,
@@ -51,7 +53,8 @@ impl CycleConfig {
     ) -> Result<super::lifecycle::Policy> {
         crate::require(
             (!self.wvm_safe_order_salt || self.btc5_fixed_cent_grid)
-                && (!self.wvm_proven_post_rejections || self.wvm_safe_order_salt),
+                && (!self.wvm_proven_post_rejections || self.wvm_safe_order_salt)
+                && (!self.wvm_presign_slots || self.wvm_proven_post_rejections),
             "incompatible WVM order encoding configuration",
         )?;
         pm_feeds::LifecycleClient::with_proxy(
@@ -60,7 +63,9 @@ impl CycleConfig {
             self.lifecycle_proxy.as_deref(),
         )?;
         let p = super::lifecycle::Policy {
-            version: if self.wvm_proven_post_rejections {
+            version: if self.wvm_presign_slots {
+                super::lifecycle::WVM_PRESIGN_VERSION
+            } else if self.wvm_proven_post_rejections {
                 super::lifecycle::WVM_POST_REJECTION_VERSION
             } else if self.wvm_safe_order_salt {
                 super::lifecycle::WVM_SAFE_SALT_VERSION

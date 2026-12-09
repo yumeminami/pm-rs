@@ -112,7 +112,12 @@ async fn respond(socket: &mut UnixStream, response: Response) -> io::Result<()> 
     .await
     .map_err(|_| invalid("control write timeout"))?
 }
-async fn connection(mut socket: UnixStream, uid: u32, sender: SyncSender<Work>) -> io::Result<()> {
+async fn connection(
+    mut socket: UnixStream,
+    uid: u32,
+    sender: SyncSender<Work>,
+    wake: Option<std::thread::Thread>,
+) -> io::Result<()> {
     let bytes = tokio::time::timeout(
         pm_ctl::FRAME_TIMEOUT,
         pm_ctl::read_frame(&mut socket, pm_ctl::REQUEST_LIMIT),
@@ -148,6 +153,9 @@ async fn connection(mut socket: UnixStream, uid: u32, sender: SyncSender<Work>) 
         )
         .await;
     }
+    if let Some(wake) = wake {
+        wake.unpark();
+    }
     let response = match tokio::time::timeout(pm_ctl::CLIENT_TIMEOUT, response).await {
         Ok(Ok(r)) => r,
         _ => Response::error(&request_id, "outcome-unknown-inspect-before-retry"),
@@ -159,6 +167,7 @@ async fn listen(
     stop: Arc<AtomicBool>,
     sender: SyncSender<Work>,
     ready: SyncSender<io::Result<u32>>,
+    wake: Option<std::thread::Thread>,
 ) {
     let setup = match pm_ctl::own_uid() {
         Ok(uid) => bind(&path, uid).await.map(|socket| (uid, socket)),
@@ -182,7 +191,7 @@ async fn listen(
                 if tasks.len() < pm_ctl::CLIENT_LIMIT
                     && socket.peer_cred().is_ok_and(|c| c.uid() == uid)
                 {
-                    tasks.spawn(connection(socket, uid, sender.clone()));
+                    tasks.spawn(connection(socket, uid, sender.clone(), wake.clone()));
                 }
             }
             Ok(Err(_)) => return,
@@ -196,6 +205,12 @@ async fn listen(
     .await;
 }
 pub fn start(path: &Path) -> io::Result<(Server, Receiver<Work>, u32)> {
+    start_notifying(path, None)
+}
+pub fn start_notifying(
+    path: &Path,
+    wake: Option<std::thread::Thread>,
+) -> io::Result<(Server, Receiver<Work>, u32)> {
     let stop = Arc::new(AtomicBool::new(false));
     let shared_stop = Arc::clone(&stop);
     let path = path.to_owned();
@@ -206,7 +221,7 @@ pub fn start(path: &Path) -> io::Result<(Server, Receiver<Work>, u32)> {
         .build()?;
     let join = std::thread::Builder::new()
         .name("pm-control".into())
-        .spawn(move || runtime.block_on(listen(path, shared_stop, sender, ready)))?;
+        .spawn(move || runtime.block_on(listen(path, shared_stop, sender, ready, wake)))?;
     let server = Server {
         stop,
         join: Some(join),

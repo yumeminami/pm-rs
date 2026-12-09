@@ -16,6 +16,7 @@ const BTC5_TRIAL_SECS: u64 = 3_600;
 const BTC5_ORDER_TICK_PIPS: u32 = 100;
 pub(crate) const WVM_SAFE_SALT_VERSION: u8 = 4;
 pub(crate) const WVM_POST_REJECTION_VERSION: u8 = 5;
+pub(crate) const WVM_PRESIGN_VERSION: u8 = 6;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DualMmBtc5 {
@@ -93,7 +94,7 @@ impl Policy {
             wvm.check()?;
         }
         require(
-            matches!(self.version, 1..=WVM_POST_REJECTION_VERSION)
+            matches!(self.version, 1..=WVM_PRESIGN_VERSION)
                 && (self.version != 3 || self.dual_mm_btc5.is_some() || self.wvm_btc5.is_some())
                 && (self.version < WVM_SAFE_SALT_VERSION || self.wvm_btc5.is_some())
                 && self.wvm_btc5.as_ref().is_none_or(|_| {
@@ -198,6 +199,11 @@ impl Policy {
         } else {
             salt
         }
+    }
+
+    #[cfg(feature = "auto-strategy")]
+    pub(crate) fn presign_timestamp(&self, now: u64) -> Option<u64> {
+        (self.version >= WVM_PRESIGN_VERSION).then(|| now.saturating_sub(now % 1_000))
     }
 
     pub(crate) fn accepts_depth_tick(&self, order_tick_pips: u32, venue_tick_pips: u32) -> bool {

@@ -121,6 +121,70 @@ fn bound_with_config(
     (dir, e)
 }
 
+#[test]
+fn wvm_next_slot_candidate_reuses_exact_order_bytes() {
+    use crate::strategy_runtime::{
+        lifecycle::{WvmBtc5, WVM_PRESIGN_VERSION},
+        Kind, Spec,
+    };
+    use pm_types::{Price, Qty};
+
+    let limits = WvmBtc5 {
+        window_count: 8,
+        total_cost_micros: 20_000_000,
+        window_loss_micros: 5_000_000,
+        cumulative_loss_micros: 10_000_000,
+    };
+    let mut policy = policy();
+    policy.version = WVM_PRESIGN_VERSION;
+    policy.btc5_trial_start_s = Some(900);
+    policy.quote_cutoff_s = 30;
+    policy.wvm_btc5 = Some(limits.clone());
+    let mut strategy = config();
+    strategy.policy = "wvm-btc5-v1".into();
+    strategy.parameter_ref = WvmBtc5::PARAMETER_REF.into();
+    strategy.params = limits.params();
+    let (_dir, mut engine) = bound_with_config(policy, strategy);
+    for leg in [Leg::Up, Leg::Down] {
+        engine
+            .automation_event(
+                1_000_045,
+                Source::Book {
+                    market: 1,
+                    leg,
+                    source_ms: 1_000_045,
+                    bids: vec![(4_900, 20_000_000)],
+                    asks: vec![(5_100, 20_000_000)],
+                },
+            )
+            .unwrap();
+    }
+    engine.automation_event(1_000_045, Source::Resume).unwrap();
+    let candidates = engine.account.wvm_presign_candidates().unwrap();
+    assert_eq!(candidates.len(), 2);
+    let candidate = candidates
+        .iter()
+        .find(|candidate| candidate.token == "1234")
+        .unwrap();
+    let mut actual = Spec {
+        id: candidate.id,
+        market: 1,
+        leg: Leg::Up,
+        kind: Kind::Maker,
+        price_pips: Price::from_decimal_str(&candidate.price).unwrap().pips(),
+        qty_micros: Qty::from_decimal_str(&candidate.size).unwrap().micros(),
+        ready_ms: 1_001_020,
+        expires_ms: 1_170_000,
+    };
+    engine.account.automation.as_mut().unwrap().now = actual.ready_ms;
+    let (input, _, _) = engine.account.strategy_order_terms(&actual, None).unwrap();
+    assert_eq!(&input, candidate);
+    actual.price_pips -= 100;
+    let (repriced, _, _) = engine.account.strategy_order_terms(&actual, None).unwrap();
+    assert_ne!(repriced.salt, candidate.salt);
+    assert_ne!(repriced, *candidate);
+}
+
 fn dual_mm_policy() -> Policy {
     let mut p = policy();
     p.btc5_trial_start_s = Some(900);

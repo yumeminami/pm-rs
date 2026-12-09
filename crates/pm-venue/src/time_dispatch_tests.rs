@@ -318,3 +318,68 @@ fn lease(provider: [u8; 32], valid_checks: usize) -> TimeLease {
         points: std::sync::Arc::new(std::sync::Mutex::new(points)),
     }
 }
+
+#[test]
+fn persistent_http_uses_one_connection_and_no_retry_after_ambiguous_close() {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let peer = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut reader = BufReader::new(stream);
+        for expected in ["/first", "/second", "/ambiguous"] {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line, format!("POST {expected} HTTP/1.1\r\n"));
+            loop {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                assert!(!line.is_empty());
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut body = [0; 2];
+            reader.read_exact(&mut body).unwrap();
+            assert_eq!(&body, b"{}");
+            if expected != "/ambiguous" {
+                reader
+                    .get_mut()
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                    .unwrap();
+            }
+        }
+        drop(reader);
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    });
+    let persistent = Persistent::new(endpoint).unwrap();
+    let request = |path| {
+        Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("host", "localhost")
+            .header("connection", "close")
+            .body(Full::new(Bytes::from_static(b"{}")))
+            .unwrap()
+    };
+    for path in ["/first", "/second"] {
+        assert_eq!(
+            persistent
+                .request(request(path), 64, None, None)
+                .unwrap()
+                .status,
+            200
+        );
+    }
+    assert!(persistent
+        .request(request("/ambiguous"), 64, None, None)
+        .is_err());
+    peer.join().unwrap();
+}

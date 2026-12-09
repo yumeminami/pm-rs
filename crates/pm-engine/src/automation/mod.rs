@@ -60,6 +60,15 @@ impl Account {
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
         self.plan_automation_before(event, self.automation_digest()?, None)
     }
+    #[cfg(unix)]
+    pub(crate) fn plan_automation_cached(
+        &self,
+        event: Event,
+        cache: &mut DigestCache,
+    ) -> Result<(Self, Record)> {
+        let before = cache.digest(self)?;
+        self.plan_automation_before(event, before, Some(cache))
+    }
     fn plan_automation_before(
         &self,
         event: Event,

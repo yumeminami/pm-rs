@@ -38,6 +38,34 @@ pub struct Committed {
     first_seq: u64,
     last_seq: u64,
 }
+/// The writer is fenced until the sole outstanding round returns durable.
+pub struct BackgroundCommit {
+    file: File,
+    bytes: Vec<u8>,
+    proof: Committed,
+    end: u64,
+}
+
+/// Only a successful write and sync can construct a durable background round.
+pub struct DurableRound {
+    proof: Committed,
+    end: u64,
+}
+
+impl BackgroundCommit {
+    pub fn persist(mut self) -> Result<DurableRound> {
+        let io_error = |error: io::Error| JournalError::Io(error.kind());
+        if self.file.write(&self.bytes).map_err(io_error)? != self.bytes.len() {
+            return Err(JournalError::Io(ErrorKind::WriteZero));
+        }
+        self.file.sync_data().map_err(io_error)?;
+        Ok(DurableRound {
+            proof: self.proof,
+            end: self.end,
+        })
+    }
+}
+
 impl Committed {
     pub fn first_seq(&self) -> u64 {
         self.first_seq
@@ -237,6 +265,51 @@ impl Writer {
         self.needs_sync |= !matches!(class, Class::Diagnostic);
         Ok(seq)
     }
+    /// Transfer one money round to an I/O worker. Until finish succeeds, the
+    /// original writer cannot append, rotate, or issue another send proof.
+    pub fn begin_background_commit(&mut self) -> Result<BackgroundCommit> {
+        self.synced_point()?;
+        if self.round.is_empty() || !self.needs_sync {
+            return Err(JournalError::WrongKind);
+        }
+        let invalid = || JournalError::Io(ErrorKind::InvalidData);
+        let bytes = u64::try_from(self.round.len()).map_err(|_| invalid())?;
+        let end = self.end.checked_add(bytes).ok_or_else(invalid)?;
+        let file = self
+            .file
+            .try_clone()
+            .map_err(|error| JournalError::Io(error.kind()))?;
+        self.poisoned = true;
+        self.needs_sync = false;
+        Ok(BackgroundCommit {
+            file,
+            bytes: std::mem::take(&mut self.round),
+            proof: Committed {
+                writer: self.id,
+                first_seq: self.synced_seq.saturating_add(1),
+                last_seq: self.last_seq,
+            },
+            end,
+        })
+    }
+
+    pub fn finish_background_commit(&mut self, durable: DurableRound) -> Result<Committed> {
+        if !self.poisoned
+            || !self.round.is_empty()
+            || durable.proof.writer != self.id
+            || durable.proof.first_seq != self.synced_seq.saturating_add(1)
+            || durable.proof.last_seq != self.last_seq
+            || durable.end <= self.end
+        {
+            return Err(JournalError::Poisoned);
+        }
+        self.end = durable.end;
+        self.synced.offset = durable.end;
+        self.synced_seq = self.last_seq;
+        self.poisoned = false;
+        Ok(durable.proof)
+    }
+
     pub fn commit(&mut self) -> Result<Option<Committed>> {
         self.synced_point()?;
         if self.round.is_empty() {
@@ -315,6 +388,44 @@ mod tests {
         assert_eq!(w.append(6, 0, 0, b""), Err(SeqExhausted));
         assert_eq!(w.last_seq, u64::MAX);
     }
+    #[test]
+    fn background_round_releases_one_permit_only_after_durable_proof() {
+        let (dir, mut writer) = common::fresh("background-proof");
+        let (prepared, reservation) = fixtures::prepared(1);
+        let mut outbox = writer.outbox::<PlaceOrder>();
+        let pending = writer
+            .append_prepared(0, 0, prepared, &reservation)
+            .unwrap();
+        let sequence = pending.seq();
+        outbox.queue(pending).unwrap();
+        let io = writer.begin_background_commit().unwrap();
+        assert_eq!(writer.synced_point(), Err(Poisoned));
+        assert_eq!(writer.append(6, 0, 0, b""), Err(Poisoned));
+        let durable = std::thread::spawn(move || io.persist().unwrap())
+            .join()
+            .unwrap();
+        let proof = writer.finish_background_commit(durable).unwrap();
+        assert_eq!(proof.last_seq(), sequence);
+        assert_eq!(outbox.release(&proof).unwrap().len(), 1);
+        assert_eq!(outbox.release(&proof).unwrap().len(), 0);
+        let point = writer.synced_point().unwrap();
+        drop(writer);
+        drop(Writer::open_live(&dir.0, 7, crate::LiveBound::Known(point)).unwrap());
+    }
+
+    #[test]
+    fn background_sync_failure_keeps_writer_fenced() {
+        let (_dir, mut writer) = common::fresh("background-poison");
+        writer.file = File::options().write(true).open("/dev/null").unwrap();
+        writer.append(6, 0, 0, b"round").unwrap();
+        assert!(matches!(
+            writer.begin_background_commit().unwrap().persist(),
+            Err(Io(_))
+        ));
+        assert_eq!(writer.synced_point(), Err(Poisoned));
+        assert!(matches!(writer.commit(), Err(Poisoned)));
+    }
+
     #[test]
     fn failed_io_poisons_writer() {
         for mode in [File::options().read(true), File::options().write(true)] {

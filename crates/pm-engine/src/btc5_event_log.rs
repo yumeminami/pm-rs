@@ -111,6 +111,13 @@ enum Event {
         total_us: u64,
         reason: Option<&'static str>,
     },
+    WvmPrepared {
+        id: u64,
+        sign_us: u64,
+        pre_sign_hit: bool,
+        sync_us: u64,
+        wait_us: u64,
+    },
     Unsent {
         id: u64,
         market: u64,
@@ -175,9 +182,16 @@ impl Log {
         })
     }
     fn seen(&self, at: Instant, started: Option<Instant>) -> Seen {
+        self.seen_wall(
+            at,
+            started,
+            pm_venue::wall_time_ns().ok().map(|ns| ns / 1_000_000),
+        )
+    }
+    fn seen_wall(&self, at: Instant, started: Option<Instant>, unix_ms: Option<u64>) -> Seen {
         Seen {
             at,
-            unix_ms: pm_venue::wall_time_ns().ok().map(|ns| ns / 1_000_000),
+            unix_ms,
             mono_us: micros(at.duration_since(self.started)),
             request_us: started.map(|started| micros(at.duration_since(started))),
         }
@@ -251,6 +265,39 @@ impl Engine {
     pub(super) fn btc5_audit_seen(&self, at: Instant, started: Option<Instant>) -> Option<Seen> {
         let log = self.btc5_pilot.as_ref()?.event_log.as_ref()?;
         Some(log.seen(at, started))
+    }
+
+    pub(super) fn btc5_audit_seen_wall(
+        &self,
+        at: Instant,
+        started: Instant,
+        wall_ms: Option<u64>,
+    ) -> Option<Seen> {
+        let log = self.btc5_pilot.as_ref()?.event_log.as_ref()?;
+        Some(log.seen_wall(at, Some(started), wall_ms))
+    }
+
+    pub(super) fn btc5_log_wvm_prepared(
+        &self,
+        id: u64,
+        sign: Duration,
+        cached: bool,
+        sync: Duration,
+        wait: Duration,
+    ) {
+        if let Some(log) = self
+            .btc5_pilot
+            .as_ref()
+            .and_then(|pilot| pilot.event_log.as_ref())
+        {
+            log.emit(Event::WvmPrepared {
+                id,
+                sign_us: micros(sign),
+                pre_sign_hit: cached,
+                sync_us: micros(sync),
+                wait_us: micros(wait),
+            });
+        }
     }
 
     pub(super) fn btc5_log_abandoned_plans(
@@ -447,6 +494,9 @@ impl Event {
                     print(stages.post_sign_checks_us), print(stages.journal_and_permits_us),
                     print(stages.post_us), print(stages.http_us), print(stages.replies_us),
                 )
+            }
+            Self::WvmPrepared { id, sign_us, pre_sign_hit, sync_us, wait_us } => {
+                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us}")
             }
             Self::Unsent { id, market } => {
                 format!("UNSENT  #{id} | market={market} | local_plan_canceled")

@@ -86,8 +86,23 @@ fn control(requests: &Receiver<Control>, generation: u64) -> std::result::Result
         Err(TryRecvError::Disconnected) => Err(()),
     }
 }
+struct Publisher {
+    events: SyncSender<Delivery>,
+    wake: Option<std::thread::Thread>,
+}
+
+impl Publisher {
+    fn try_send(&self, event: Delivery) -> std::result::Result<(), TrySendError<Delivery>> {
+        self.events.try_send(event)?;
+        if let Some(wake) = &self.wake {
+            wake.unpark();
+        }
+        Ok(())
+    }
+}
+
 async fn publish(
-    events: &SyncSender<Delivery>,
+    events: &Publisher,
     event: StreamEvent,
     requests: &Receiver<Control>,
     max_wait: Duration,
@@ -118,7 +133,7 @@ async fn publish(
 async fn receive(
     connection: &mut Connection,
     generation: u64,
-    events: &SyncSender<Delivery>,
+    events: &Publisher,
     requests: &Receiver<Control>,
     publication_wait: Duration,
 ) -> std::result::Result<(), &'static str> {
@@ -187,7 +202,7 @@ async fn run(
     endpoint: Endpoint,
     proxy: Option<Proxy>,
     subscription: String,
-    events: SyncSender<Delivery>,
+    events: Publisher,
     requests: Receiver<Control>,
     status: Arc<Mutex<ConnectionStatus>>,
     publication_wait: Duration,
@@ -279,31 +294,57 @@ async fn run(
 }
 impl MarketStream {
     pub fn start(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
-        Self::start_with_queue(config, &[instrument], QUEUE, Duration::ZERO)
+        Self::start_with_queue(config, &[instrument], QUEUE, Duration::ZERO, None)
     }
     /// Absorb a bounded BTC5 burst while the single account owner is syncing.
     /// Preserve receipt time and ordering. A sustained stall still fences the book.
     pub fn start_btc5(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
-        Self::start_with_queue(config, &[instrument], BTC5_QUEUE, BTC5_PUBLICATION_WAIT)
+        Self::start_with_queue(
+            config,
+            &[instrument],
+            BTC5_QUEUE,
+            BTC5_PUBLICATION_WAIT,
+            None,
+        )
     }
     /// Read both outcomes on a single connection. Deliveries share a generation
     /// and sequence and must be folded in order into both outcome trackers.
     pub fn start_btc5_pair(config: &StreamConfig, instruments: [InstrumentId; 2]) -> Result<Self> {
+        Self::start_btc5_pair_notifying(config, instruments, None)
+    }
+    pub fn start_btc5_pair_notifying(
+        config: &StreamConfig,
+        instruments: [InstrumentId; 2],
+        wake: Option<std::thread::Thread>,
+    ) -> Result<Self> {
         if instruments[0] == instruments[1] {
             return Err(Error::Field("duplicate stream instrument"));
         }
-        Self::start_with_queue(config, &instruments, BTC5_QUEUE * 2, BTC5_PUBLICATION_WAIT)
+        Self::start_with_queue(
+            config,
+            &instruments,
+            BTC5_QUEUE * 2,
+            BTC5_PUBLICATION_WAIT,
+            wake,
+        )
     }
     /// Recorder-only admission: the same 64-slot queue may wait up to 500 ms for
     /// consumption before disconnecting. Receipt clocks precede this wait.
     pub fn start_recording(config: &StreamConfig, instrument: InstrumentId) -> Result<Self> {
-        Self::start_with_queue(config, &[instrument], QUEUE, Duration::from_millis(500))
+        Self::start_with_queue(
+            config,
+            &[instrument],
+            QUEUE,
+            Duration::from_millis(500),
+            None,
+        )
     }
     fn start_with_queue(
         config: &StreamConfig,
         instruments: &[InstrumentId],
         capacity: usize,
         publication_wait: Duration,
+        wake: Option<std::thread::Thread>,
     ) -> Result<Self> {
         let assets = instruments
             .iter()
@@ -334,7 +375,7 @@ impl MarketStream {
                     endpoint,
                     proxy,
                     subscription,
-                    events,
+                    Publisher { events, wake },
                     control,
                     worker_status,
                     publication_wait,
@@ -533,6 +574,32 @@ mod tests {
         test_server.join().unwrap();
     }
     #[test]
+    fn enqueued_frame_wakes_the_parked_owner() {
+        let (started, waiting) = mpsc::sync_channel(1);
+        let (events, received) = mpsc::sync_channel::<Delivery>(1);
+        let owner = std::thread::spawn(move || {
+            started.send(std::thread::current()).unwrap();
+            std::thread::park_timeout(Duration::from_secs(1));
+            received.try_recv().unwrap().event
+        });
+        let events = Publisher {
+            events,
+            wake: Some(waiting.recv().unwrap()),
+        };
+        events
+            .try_send(Delivery {
+                event: StreamEvent::Connected { generation: 4 },
+                received: Instant::now(),
+            })
+            .ok()
+            .unwrap();
+        assert!(matches!(
+            owner.join().unwrap(),
+            StreamEvent::Connected { generation: 4 }
+        ));
+    }
+
+    #[test]
     fn btc5_queue_keeps_all_updates_in_a_burst_larger_than_the_legacy_queue() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -540,6 +607,7 @@ mod tests {
             .unwrap();
         runtime.block_on(async {
             let (events, received) = mpsc::sync_channel(BTC5_QUEUE);
+            let events = Publisher { events, wake: None };
             let (_control, requests) = mpsc::sync_channel(1);
             let sent = 192;
             for sequence in 1..=sent {
@@ -575,6 +643,7 @@ mod tests {
             .unwrap();
         runtime.block_on(async {
             let (events, received) = mpsc::sync_channel(1);
+            let events = Publisher { events, wake: None };
             let (commands, control) = mpsc::sync_channel(1);
             events
                 .try_send(Delivery {

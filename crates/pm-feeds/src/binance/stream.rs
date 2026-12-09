@@ -134,6 +134,7 @@ impl Series {
 struct Feed {
     series: Mutex<Vec<Series>>,
     stop: AtomicBool,
+    wake: Option<thread::Thread>,
 }
 
 async fn session(address: &spot_stream::Address, feed: &Feed, include_eth: bool) -> Result<()> {
@@ -174,6 +175,10 @@ async fn session(address: &spot_stream::Address, feed: &Feed, include_eth: bool)
                             .find(|row| row.history.symbol == symbol)
                             .ok_or(Error::Field("Binance WS subscription symbol"))?
                             .append(point)?;
+                        drop(series);
+                        if let Some(wake) = &feed.wake {
+                            wake.unpark();
+                        }
                         last_close = Instant::now();
                     }
                 }
@@ -194,6 +199,14 @@ pub struct BinanceKlineStream {
 
 impl BinanceKlineStream {
     pub fn start(include_eth: bool) -> Result<Self> {
+        Self::open(include_eth, None)
+    }
+
+    pub fn start_notifying(wake: thread::Thread) -> Result<Self> {
+        Self::open(false, Some(wake))
+    }
+
+    fn open(include_eth: bool, wake: Option<thread::Thread>) -> Result<Self> {
         let address = spot_stream::Address::new(ENDPOINT, ENDPOINT)?;
         let runtime = spot_stream::runtime()?;
         let mut series = vec![Series::new(BinanceSymbol::BtcUsdt)];
@@ -203,11 +216,30 @@ impl BinanceKlineStream {
         let feed = Arc::new(Feed {
             series: Mutex::new(series),
             stop: AtomicBool::new(false),
+            wake,
         });
         let worker_feed = feed.clone();
         let worker = thread::Builder::new()
             .name("paper-binance-ws".into())
             .spawn(move || {
+                if worker_feed.wake.is_some() {
+                    // Seed closed-candle history once. The session only publishes
+                    // after a valid WebSocket close in the active connection.
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .ok()
+                        .and_then(|t| u64::try_from(t.as_millis()).ok());
+                    if let Some(now) = now {
+                        let mut history = BinanceHistory::new(BinanceSymbol::BtcUsdt);
+                        if history.refresh(now).is_ok() {
+                            if let Ok(mut series) = worker_feed.series.lock() {
+                                if let Some(series) = series.first_mut() {
+                                    series.history = history;
+                                }
+                            }
+                        }
+                    }
+                }
                 let mut reconnect_ms = 250;
                 while !worker_feed.stop.load(Ordering::Relaxed) {
                     let start = Instant::now();
@@ -219,6 +251,9 @@ impl BinanceKlineStream {
                         row.received_this_session = false;
                     }
                     drop(state);
+                    if let Some(wake) = &worker_feed.wake {
+                        wake.unpark();
+                    }
                     if worker_feed.stop.load(Ordering::Relaxed) {
                         break;
                     }

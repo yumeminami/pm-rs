@@ -55,6 +55,18 @@ impl ApiCredentials {
     pub fn owner(&self) -> &str {
         &self.key
     }
+    /// Contains private credentials. Only send to the authenticated user WebSocket.
+    pub fn user_stream_subscription(&self) -> String {
+        serde_json::json!({
+            "type": "user", "markets": [],
+            "auth": {
+                "apiKey": self.key,
+                "secret": URL_SAFE.encode(&self.secret),
+                "passphrase": self.passphrase
+            }
+        })
+        .to_string()
+    }
     pub fn address(&self) -> [u8; 20] {
         self.address
     }

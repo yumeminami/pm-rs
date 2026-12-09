@@ -59,6 +59,12 @@ mod service;
 #[cfg(feature = "market-stream")]
 #[path = "stream_service.rs"]
 mod stream_service;
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "wvm_transport.rs"]
+mod wvm_transport;
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "wvm_wal.rs"]
+mod wvm_wal;
 
 #[cfg(test)]
 #[path = "replay_tests.rs"]
@@ -76,6 +82,14 @@ struct Engine {
     history: crate::history::Cache,
     #[cfg(all(unix, feature = "auto-strategy"))]
     btc5_pilot: Option<btc5_pilot::Pilot>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_transport: Option<wvm_transport::Worker>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_signer: Option<crate::identity::OrderSigner>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_wal: Option<wvm_wal::Worker>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_encodings: crate::automation::DigestCache,
     service_active: bool,
     stop: pm_journal::StopFence,
     directory: PathBuf,
@@ -163,7 +177,7 @@ fn classify_order_reply(
         state.config.wvm_btc5()
             && state.cycle.as_ref().is_some_and(|cycle| {
                 cycle.policy.version
-                    == crate::strategy_runtime::lifecycle::WVM_POST_REJECTION_VERSION
+                    >= crate::strategy_runtime::lifecycle::WVM_POST_REJECTION_VERSION
             })
     }) {
         // The persisted policy selects classification for both the live owner
@@ -274,6 +288,14 @@ impl Engine {
             history: crate::history::Cache::new(dir),
             #[cfg(all(unix, feature = "auto-strategy"))]
             btc5_pilot: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_transport: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_signer: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_wal: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_encodings: crate::automation::DigestCache::default(),
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -522,6 +544,14 @@ impl Engine {
             history,
             #[cfg(all(unix, feature = "auto-strategy"))]
             btc5_pilot: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_transport: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_signer: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_wal: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_encodings: crate::automation::DigestCache::default(),
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -967,8 +997,7 @@ impl Engine {
         if let Some(test) = test {
             self.check_clob_test_scope(transport, &input, instrument, test.cash_cap)?;
         }
-        self.tick_balances()?;
-        self.tick_authorizations()?;
+        self.tick_order_account()?;
         if test.is_none() {
             #[cfg(all(unix, feature = "auto-strategy"))]
             if _automatic {
@@ -1008,18 +1037,33 @@ impl Engine {
                 return Ok(());
             }
         }
-        let (body, hash, sig) = crate::identity::prepare(
-            input.clone(),
-            self.account.identity,
-            self.account.opening.version >= 3,
-            (self.account.opening.version >= 4).then(|| transport.owner().to_owned()),
-        )?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let signing_start = Instant::now();
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let prepared_wire = self
+            .wvm_signer
+            .as_mut()
+            .and_then(|signer| signer.take(&input));
+        #[cfg(not(all(unix, feature = "auto-strategy")))]
+        let prepared_wire: Option<(Vec<u8>, [u8; 32], [u8; 32])> = None;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let cached_signature = prepared_wire.is_some();
+        let (body, hash, sig) = match prepared_wire {
+            Some(wire) => wire,
+            None => crate::identity::prepare(
+                input.clone(),
+                self.account.identity,
+                self.account.opening.version >= 3,
+                (self.account.opening.version >= 4).then(|| transport.owner().to_owned()),
+            )?,
+        };
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let signing_elapsed = signing_start.elapsed();
         self.account.unique_hash(&hash)?;
         // Key loading/signing may have taken time. Recheck the explicit funds
         // clock immediately before reserving durably; a stale sample cannot
         // become a Prepared merely because signing began while it was fresh.
-        self.tick_balances()?;
-        self.tick_authorizations()?;
+        self.tick_order_account()?;
         self.check_runtime_clock()?;
         self.check_pilot_order_clock(_automatic)?;
         self.check_market_order(&input)?;
@@ -1063,6 +1107,49 @@ impl Engine {
             .queue(pending)
             .map_err(|_| Error::Invalid("outbox writer"))?;
         checkpoint("before-prepared-commit")?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if let Some(worker) = self.wvm_wal.as_mut() {
+            let clock = self
+                .time_lease
+                .clone()
+                .ok_or(Error::Invalid("WVM transport clock"))?;
+            let meta = self
+                .account
+                .cycle_metadata(
+                    instrument,
+                    crate::strategy_runtime::clock::Clock::new(0)?.now()?,
+                )?
+                .ok_or(Error::Invalid("WVM transport market metadata"))?;
+            let intent = input.intent()?;
+            let expected = pm_venue::ExpectedSignedOrder {
+                post_only: input.post_only,
+                buy_budget: intent.budget(),
+                order: wire::order(&input, &self.account.identity)?,
+                domain: self.account.identity.domain(),
+                authorizer: self.account.identity.signer,
+                wallet_signer: self.account.identity.wallet_signer,
+            };
+            let receipt = receipt.ok_or(Error::Invalid("missing WVM prepared receipt"))?;
+            worker.submit(
+                self.writer.begin_background_commit()?,
+                wvm_wal::Placement {
+                    input,
+                    hash,
+                    sequence: prepared_seq,
+                    receipt,
+                    outbox,
+                    expected,
+                    clock,
+                    market: pm_venue::MarketOrder {
+                        intent,
+                        metadata: meta,
+                    },
+                    sign: signing_elapsed,
+                    cached: cached_signature,
+                },
+            )?;
+            return Ok(());
+        }
         let committed = commit(&mut self.writer)?;
         self.account.prepared(input.clone(), hash)?;
         self.account
@@ -1203,6 +1290,22 @@ impl Engine {
             seen,
         )
     }
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    fn poll_wvm_order(&mut self, id: u64) -> Result<()> {
+        let Some(order) = self.account.execution.orders().get(&id) else {
+            return Err(Error::Invalid("unknown resident WVM order"));
+        };
+        if order.unsigned || (order.terminal() && !order.core().risk().needs_reconcile()) {
+            return Ok(());
+        }
+        let hash = order.hash;
+        let timestamp = self.authentication_timestamp()?;
+        self.wvm_transport
+            .as_mut()
+            .ok_or(Error::Invalid("WVM lookup worker"))?
+            .send(id, wvm_transport::Request::Lookup { hash, timestamp })
+    }
+
     fn recover(&mut self, transport: Transport<'_>) -> Result<()> {
         transport.validate(&self.account.opening)?;
         #[cfg(feature = "auto-strategy")]
@@ -1311,6 +1414,29 @@ impl Engine {
             .pop()
             .ok_or(Error::Invalid("missing cancel permit"))?;
         #[cfg(all(unix, feature = "auto-strategy"))]
+        if self.wvm_transport.is_some()
+            && !self
+                .account
+                .runtime
+                .as_ref()
+                .is_some_and(|state| state.cancel_all)
+        {
+            let timestamp = self.authentication_timestamp()?;
+            self.wvm_transport
+                .as_mut()
+                .ok_or(Error::Invalid("WVM cancel worker"))?
+                .send(
+                    id,
+                    wvm_transport::Request::Cancel {
+                        permit,
+                        binding: request,
+                        hash,
+                        timestamp,
+                    },
+                )?;
+            return Ok(true);
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
         let started = Instant::now();
         let reply = match transport {
             Transport::Mock(addr) => {
@@ -1355,6 +1481,70 @@ impl Engine {
         checkpoint("after-balance-commit")?;
         self.account.apply_balances(&record)
     }
+    fn tick_order_account(&mut self) -> Result<()> {
+        #[cfg(feature = "auto-strategy")]
+        if self
+            .account
+            .automation
+            .as_ref()
+            .is_some_and(|state| state.config.wvm_btc5())
+        {
+            return self.tick_wvm_account();
+        }
+        self.tick_balances()?;
+        self.tick_authorizations()
+    }
+
+    #[cfg(feature = "auto-strategy")]
+    fn tick_wvm_account(&mut self) -> Result<()> {
+        use crate::authorizations::Event as AuthorizationEvent;
+        let at = transport::timestamp()?;
+        let mut balances = Vec::new();
+        let mut authorizations = Vec::new();
+        for id in self.account.instrument_ids() {
+            let instrument = self.account.instrument(id)?;
+            if instrument
+                .balances
+                .as_ref()
+                .is_some_and(|value| value.state.snapshot().as_of != at)
+            {
+                balances.push(
+                    self.account
+                        .plan_balances_for(id, BalanceEvent::Tick { at })?,
+                );
+            }
+            if instrument
+                .authorizations
+                .as_ref()
+                .is_some_and(|value| value.as_of != at)
+            {
+                authorizations.push(
+                    self.account
+                        .plan_authorizations_for(id, AuthorizationEvent::Tick { at })?,
+                );
+            }
+        }
+        if balances.is_empty() && authorizations.is_empty() {
+            return Ok(());
+        }
+        // A Tick only ages its instrument's snapshot. Commit the independent
+        // records together, then publish them in the same order used by replay.
+        for record in &balances {
+            append(&mut self.writer, 13, record)?;
+        }
+        for record in &authorizations {
+            append(&mut self.writer, 13, record)?;
+        }
+        commit(&mut self.writer)?;
+        for record in &balances {
+            self.account.apply_balances(record)?;
+        }
+        for record in &authorizations {
+            self.account.apply_authorizations(record)?;
+        }
+        Ok(())
+    }
+
     fn tick_balances(&mut self) -> Result<()> {
         let at = transport::timestamp()?;
         let instruments: Vec<_> = self
