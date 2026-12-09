@@ -424,9 +424,13 @@ impl Cursor {
                             .state
                             .as_mut()
                             .ok_or(Error::Invalid("OKX Paper journal opening"))?;
-                        replay_batch(state, self.sequence, &record, |event, result, state| {
-                            self.projection.observe(event, result, state)
-                        })?;
+                        replay_batch(
+                            state,
+                            self.sequence,
+                            &record,
+                            None,
+                            |event, result, state| self.projection.observe(event, result, state),
+                        )?;
                         self.sequence = record.sequence;
                     }
                     _ => return Err(Error::Invalid("OKX Paper journal entry kind")),

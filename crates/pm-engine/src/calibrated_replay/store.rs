@@ -31,6 +31,7 @@ mod external_service;
 #[cfg(unix)]
 pub(crate) mod okx_replay;
 mod rebate;
+mod replay_digest;
 #[cfg(all(unix, feature = "strategy"))]
 mod service;
 #[cfg(test)]
@@ -142,7 +143,7 @@ impl Market {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Holding {
     shares_micros: i64,
@@ -280,7 +281,7 @@ struct Record {
     after: [u8; 32],
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, PartialEq, Eq)]
 struct Window {
     market: Market,
     up: Holding,
@@ -796,13 +797,22 @@ impl State {
     }
 
     fn view(&self) -> Result<Value> {
+        let mut result = self.view_without_windows()?;
+        result
+            .as_object_mut()
+            .ok_or(Error::Invalid("paper window state projection"))?
+            .insert("windows".into(), serde_json::to_value(&self.windows)?);
+        Ok(result)
+    }
+
+    fn view_without_windows(&self) -> Result<Value> {
         let pending: Vec<_> = self.account.orders().iter().filter(|(_, row)| !row.terminal()).map(|(id, row)| {
             json!({"id": id, "due_ms": row.simulator.due_ms(), "eligible": row.simulator.eligible(),
                 "matched_micros": row.matched()})
         }).collect();
         let mut result = json!({"profile":self.profile, "clock_ms":self.now_ms, "last_order_id":self.last_order_id,
             "cash_micros":self.account.book().settled_cash().micros(), "free_cash_micros":self.account.free_cash()?,
-            "realized_micros":self.realized_micros, "windows":self.windows, "pending":pending, "pending_prices":self.pending_prices});
+            "realized_micros":self.realized_micros, "pending":pending, "pending_prices":self.pending_prices});
         if let Some(evidence) = self.evidence.view()? {
             result
                 .as_object_mut()
@@ -906,6 +916,7 @@ impl Owner {
         let mut sequence = 0;
         let mut last_request = None;
         let mut latest = Vec::new();
+        let mut digest = replay_digest::Cache::default();
         for index in 0..writer.segment_count() {
             let bytes = writer.read_segment(index)?;
             let mut tail = bytes.as_slice();
@@ -937,7 +948,13 @@ impl Owner {
                         let state = state
                             .as_mut()
                             .ok_or(Error::Invalid("paper journal missing opening"))?;
-                        latest = replay_batch(state, sequence, &record, |_, _, _| Ok(()))?;
+                        latest = replay_batch(
+                            state,
+                            sequence,
+                            &record,
+                            Some(&mut digest),
+                            |_, _, _| Ok(()),
+                        )?;
                         sequence = record.sequence;
                         last_request = Some(record.request_sha256);
                         if let Some(write) = emit.as_deref_mut() {
@@ -1043,6 +1060,7 @@ fn replay_batch(
     state: &mut State,
     sequence: u64,
     record: &Record,
+    digest: Option<&mut replay_digest::Cache>,
     mut observe: impl FnMut(&Event, &Value, &State) -> Result<()>,
 ) -> Result<Vec<Value>> {
     require(
@@ -1058,8 +1076,12 @@ fn replay_batch(
             Ok(result)
         })
         .collect::<Result<Vec<_>>>()?;
+    let state_hash = match digest {
+        Some(cache) => cache.digest(state)?,
+        None => hash(&state.view()?)?,
+    };
     require(
-        hash(&results)? == record.result_sha256 && hash(&state.view()?)? == record.after,
+        hash(&results)? == record.result_sha256 && state_hash == record.after,
         "paper journal result or state mismatch",
     )?;
     Ok(results)
