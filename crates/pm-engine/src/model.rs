@@ -568,6 +568,7 @@ impl Account {
                 "Matched" => OrderState::Matched,
                 "Canceled" => OrderState::Canceled,
                 "CancelUnknown" => OrderState::CancelUnknown,
+                "Rejected" if observation.definitive => OrderState::Rejected,
                 _ => return Err(Error::Invalid("observation state")),
             }
         };

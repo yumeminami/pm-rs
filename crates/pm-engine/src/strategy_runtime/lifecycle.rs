@@ -15,6 +15,7 @@ pub const METADATA_AGE_MS: u64 = 30_000;
 const BTC5_TRIAL_SECS: u64 = 3_600;
 const BTC5_ORDER_TICK_PIPS: u32 = 100;
 pub(crate) const WVM_SAFE_SALT_VERSION: u8 = 4;
+pub(crate) const WVM_POST_REJECTION_VERSION: u8 = 5;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DualMmBtc5 {
@@ -92,9 +93,9 @@ impl Policy {
             wvm.check()?;
         }
         require(
-            matches!(self.version, 1..=WVM_SAFE_SALT_VERSION)
+            matches!(self.version, 1..=WVM_POST_REJECTION_VERSION)
                 && (self.version != 3 || self.dual_mm_btc5.is_some() || self.wvm_btc5.is_some())
-                && (self.version != WVM_SAFE_SALT_VERSION || self.wvm_btc5.is_some())
+                && (self.version < WVM_SAFE_SALT_VERSION || self.wvm_btc5.is_some())
                 && self.wvm_btc5.as_ref().is_none_or(|_| {
                     self.version >= 2
                         && self.dual_mm_btc5.is_none()
@@ -185,12 +186,12 @@ impl Policy {
 
 impl Policy {
     pub(crate) fn fixed_cent_grid(&self) -> bool {
-        matches!(self.version, 3 | WVM_SAFE_SALT_VERSION)
+        self.version >= 3
     }
 
     #[cfg(feature = "auto-strategy")]
     pub(crate) fn order_salt(&self, salt: u64) -> u64 {
-        if self.version == WVM_SAFE_SALT_VERSION {
+        if self.version >= WVM_SAFE_SALT_VERSION {
             // CLOB receives this as a JSON number. Keep it positive and exactly
             // representable by signed 64-bit and binary64 JSON decoders.
             (1 << 52) | (salt & ((1 << 52) - 1))

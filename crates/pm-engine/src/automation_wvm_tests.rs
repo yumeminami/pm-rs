@@ -53,6 +53,101 @@ fn ready_at(maker_edge_ppt: i64, suffix: &str, origin: &str) -> (Directory, Engi
 }
 
 #[test]
+fn wvm_releases_only_an_exact_authenticated_post_rejection() {
+    use crate::strategy_runtime::{
+        config::Symbol,
+        lifecycle::{Policy, WvmBtc5, WVM_POST_REJECTION_VERSION, WVM_SAFE_SALT_VERSION},
+    };
+    use pm_oms::OrderState;
+
+    let (_dir, mut engine) = ready_at(20_000_000_000, "post-rejection", "http://127.0.0.1:9");
+    let order_hash = history_tests::sign(&mut engine, 1);
+    let binding = engine.account.opening.clob.as_ref().unwrap();
+    let mut reply = Reply {
+        id: 1,
+        method: "POST".into(),
+        status: 400,
+        body: Vec::new(),
+        error: Some("authenticated response unavailable".into()),
+        auth: Some(pm_venue::ExchangeEvidence {
+            operation: pm_venue::Operation::Post,
+            order_hash,
+            provider: binding.provider().unwrap(),
+            owner_sha256: binding.owner_sha256,
+            timestamp: 1000,
+            request: engine.account.execution.orders()[&1]
+                .prepared_request
+                .clone()
+                .unwrap(),
+            response_sha256: [0; 32],
+            response_len: 0,
+            class: "object".into(),
+        }),
+    };
+    let set_response = |reply: &mut Reply, body: &[u8]| {
+        let auth = reply.auth.as_mut().unwrap();
+        auth.response_sha256 = pm_codec::sha256(body);
+        auth.response_len = body.len();
+    };
+    set_response(&mut reply, br#"{"error":"Invalid order payload"}"#);
+    transport::validate_reply(&engine.account, &reply).unwrap();
+    let classify = |account: &Account, reply: &Reply| {
+        classify_order_reply(account, 5, reply, &account.execution.orders()[&1])
+    };
+    assert_eq!(classify(&engine.account, &reply).state, "Unknown");
+
+    engine.account.automation.as_mut().unwrap().cycle = Some(crate::automation::cycle::Cycle {
+        policy: Policy {
+            version: WVM_SAFE_SALT_VERSION,
+            symbols: vec![Symbol::Btc],
+            gamma_origin: "http://127.0.0.1:7".into(),
+            data_origin: "http://127.0.0.1:8".into(),
+            book_provider: [8; 32],
+            quote_delay_s: 0,
+            quote_cutoff_s: 30,
+            settlement_delay_ms: 1000,
+            btc5_trial_start_s: Some(900),
+            dual_mm_btc5: None,
+            wvm_btc5: Some(WvmBtc5 {
+                window_count: 8,
+                total_cost_micros: 20_000_000,
+                window_loss_micros: 5_000_000,
+                cumulative_loss_micros: 10_000_000,
+            }),
+        },
+        markets: Default::default(),
+        halted: false,
+        last_fault: None,
+    });
+    assert_eq!(classify(&engine.account, &reply).state, "Unknown");
+    let policy = &mut engine
+        .account
+        .automation
+        .as_mut()
+        .unwrap()
+        .cycle
+        .as_mut()
+        .unwrap()
+        .policy;
+    policy.version = WVM_POST_REJECTION_VERSION;
+    assert!((1 << 52..1 << 53).contains(&policy.order_salt(u64::MAX)));
+    let rejected = classify(&engine.account, &reply);
+    assert_eq!(rejected.state, "Rejected");
+    assert!(rejected.definitive);
+    set_response(&mut reply, br#"{"error":"order is duplicated"}"#);
+    assert_eq!(classify(&engine.account, &reply).state, "Unknown");
+    set_response(
+        &mut reply,
+        br#"{"error":"invalid post-only order: order crosses book"}"#,
+    );
+    assert_eq!(classify(&engine.account, &reply).state, "Rejected");
+    engine.account.observe(&rejected).unwrap();
+    let order = &engine.account.execution.orders()[&1];
+    assert_eq!(order.state(), OrderState::Rejected);
+    assert_eq!(order.hold().unwrap(), Hold::Cash(Micros::new(0)));
+}
+
+#[test]
 fn wvm_recovers_a_lost_cancel_over_clob_without_resubmitting_the_buy() {
     use std::{
         io::{BufRead, BufReader, Write},
