@@ -105,7 +105,7 @@ impl Log {
 
     fn send(&mut self, owner: &Owner, at: u64, event: &str, details: &str) {
         let line = format!(
-            "{}+08:00 PAPER {:<8} {event:<8} {details}",
+            "{} PAPER {:<8} {event:<8} {details}",
             beijing_time(at),
             owner.state.profile.name()
         );
@@ -316,8 +316,25 @@ fn money(micros: i64) -> String {
 }
 
 fn beijing_time(at: u64) -> String {
-    let (hour, min, sec, ms) = local_time(at);
-    format!("{hour:02}:{min:02}:{sec:02}.{ms:03}")
+    let beijing_ns = (i128::from(at) + 28_800_000) * 1_000_000;
+    let Ok(local) = time::OffsetDateTime::from_unix_timestamp_nanos(beijing_ns) else {
+        return format!("unix_ms={at}");
+    };
+    format!(
+        "{}T{:02}:{:02}:{:02}.{:03}+08:00",
+        local.date(),
+        local.hour(),
+        local.minute(),
+        local.second(),
+        local.millisecond()
+    )
+}
+
+#[test]
+fn log_timestamp_includes_the_beijing_calendar_date() {
+    const MIDNIGHT: u64 = 1796745600000;
+    assert_eq!(beijing_time(MIDNIGHT - 1), "2026-12-08T23:59:59.999+08:00");
+    assert_eq!(beijing_time(MIDNIGHT), "2026-12-09T00:00:00.000+08:00");
 }
 
 fn local_time(at: u64) -> (u64, u64, u64, u64) {
