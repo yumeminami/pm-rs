@@ -151,6 +151,28 @@ fn admit_partial_gtc_matches(_account: &Account) -> bool {
     #[cfg(not(feature = "auto-strategy"))]
     false
 }
+
+fn classify_order_reply(
+    account: &Account,
+    seq: u64,
+    reply: &Reply,
+    order: &crate::model::Order,
+) -> Observation {
+    #[cfg(feature = "auto-strategy")]
+    if account.automation.as_ref().is_some_and(|state| {
+        state.config.wvm_btc5()
+            && state.cycle.as_ref().is_some_and(|cycle| {
+                cycle.policy.version == crate::strategy_runtime::lifecycle::WVM_SAFE_SALT_VERSION
+            })
+    }) {
+        // The persisted policy selects classification for both the live owner
+        // and replay. Earlier journals retain their original response decisions.
+        if let Some(rejection) = wire::wvm_post_rejection(seq, reply, order) {
+            return rejection;
+        }
+    }
+    wire::classify_with_policy(seq, reply, order, admit_partial_gtc_matches(account))
+}
 #[cfg(all(unix, feature = "auto-strategy"))]
 #[path = "btc5_event_log.rs"]
 mod btc5_event_log;
@@ -436,12 +458,7 @@ impl Engine {
                             .ok_or(Error::Invalid("unknown intent"))?;
                         require(
                             observed
-                                == wire::classify_with_policy(
-                                    observed.response_seq,
-                                    &reply,
-                                    order,
-                                    admit_partial_gtc_matches(a),
-                                ),
+                                == classify_order_reply(a, observed.response_seq, &reply, order),
                             "observation differs from evidence",
                         )?;
                         require(
@@ -564,8 +581,7 @@ impl Engine {
             .orders()
             .get(&reply.id)
             .ok_or(Error::Invalid("unknown intent"))?;
-        let observed =
-            wire::classify_with_policy(seq, reply, order, admit_partial_gtc_matches(&self.account));
+        let observed = classify_order_reply(&self.account, seq, reply, order);
         let kind = if self.account.opening.version == 1 && observed.matched > order.matched() {
             7
         } else {
