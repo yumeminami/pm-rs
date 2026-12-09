@@ -102,12 +102,20 @@ impl Address {
     }
 
     pub(crate) async fn subscribe(&self, requests: Vec<Value>) -> Result<ws::Connection> {
+        self.subscribe_with_proxy(requests, None).await
+    }
+
+    pub(crate) async fn subscribe_with_proxy(
+        &self,
+        requests: Vec<Value>,
+        proxy: Option<&crate::stream_proxy::Proxy>,
+    ) -> Result<ws::Connection> {
         let mut socket = ws::dial(
             &self.url,
             &self.host,
             self.port,
             self.tls,
-            None,
+            proxy,
             FRAME_LIMIT,
         )
         .await

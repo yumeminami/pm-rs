@@ -23,8 +23,10 @@ pub const ORDER_TYPE_HASH: Word = [
     0xcf, 0x13, 0xcc, 0x6a, 0xe4, 0x01, 0x4a, 0x70, 0x78, 0x93, 0x05, 0x54, 0x33, 0x81, 0x85, 0x89,
 ];
 
-/// Deployment parameters for the V2 exchange domain.
+/// Deployment parameters for the exchange domain.
 pub struct Domain {
+    /// CTF signing domain version.
+    pub version: u8,
     /// EIP-155 chain identifier.
     pub chain_id: u64,
     /// Address of the verifying exchange contract.
@@ -34,6 +36,7 @@ pub struct Domain {
 impl Default for Domain {
     fn default() -> Self {
         Self {
+            version: 2,
             chain_id: 137,
             exchange: [
                 0xe1, 0x11, 0x18, 0x00, 0x00, 0xd2, 0x66, 0x3c, 0x00, 0x91, 0xe4, 0xf4, 0x00, 0x23,
@@ -69,7 +72,7 @@ pub struct Order {
     pub builder: Word,
 }
 
-/// Compute the V2 order digest independently of the trader.
+/// Compute the order digest independently of the trader.
 pub fn digest(domain: &Domain, order: &Order) -> Result<Word> {
     use sha3::{Digest, Keccak256};
     fn padded<const N: usize>(bytes: &[u8; N]) -> Word {
@@ -86,13 +89,18 @@ pub fn digest(domain: &Domain, order: &Order) -> Result<Word> {
         }
         hash.finalize().into()
     }
+    let version = match domain.version {
+        2 => b"2",
+        3 => b"3",
+        _ => return Err(crate::Error::BadRequest),
+    };
     let separator = hash_words(&[
         Keccak256::digest(
             b"EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
         )
         .into(),
         Keccak256::digest(b"Polymarket CTF Exchange").into(),
-        Keccak256::digest(b"2").into(),
+        Keccak256::digest(version).into(),
         padded(&domain.chain_id.to_be_bytes()),
         padded(&domain.exchange),
     ]);
@@ -165,6 +173,7 @@ mod tests {
             };
             let typed_domain = v.field("typed_data")?.field("domain")?;
             let domain = Domain {
+                version: 2,
                 chain_id: typed_domain
                     .field("chainId")?
                     .number()?

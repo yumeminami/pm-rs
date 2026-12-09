@@ -25,6 +25,7 @@ pub(super) enum Strategy {
 
 pub(super) struct Pilot {
     strategy: Strategy,
+    shadow: bool,
     start: u64,
     end: u64,
     windows: u64,
@@ -36,6 +37,7 @@ pub(super) struct Pilot {
     failure: Option<&'static str>,
     next_drain_query: Instant,
     pub(super) event_log: Option<btc5_event_log::Log>,
+    pub(super) shadow_plans: BTreeMap<u64, u64>,
     last_window: Option<u64>,
     last_hedge_second: Option<u64>,
     last_hedge_reason: Option<&'static str>,
@@ -55,12 +57,40 @@ impl Pilot {
         Self::plan(account, strategy, allow_recovery, now)
     }
 
+    pub(super) fn arm_shadow(
+        account: &Account,
+        client: &pm_venue::ClobClient,
+        profile: &crate::wvm_strategy::Strategy,
+        now: u64,
+    ) -> Result<Self> {
+        require(
+            client.is_loopback() && account.opening.clob.as_ref() == Some(client.binding()),
+            "WVM shadow requires a separately enrolled loopback CLOB journal",
+        )?;
+        Self::plan_for(account, Strategy::Wvm, false, now, Some(profile))
+    }
+
+    pub(super) fn is_shadow(&self) -> bool {
+        self.shadow
+    }
+
     fn plan(account: &Account, strategy: Strategy, allow_recovery: bool, now: u64) -> Result<Self> {
+        Self::plan_for(account, strategy, allow_recovery, now, None)
+    }
+
+    fn plan_for(
+        account: &Account,
+        strategy: Strategy,
+        allow_recovery: bool,
+        now: u64,
+        shadow_profile: Option<&crate::wvm_strategy::Strategy>,
+    ) -> Result<Self> {
         use crate::strategy_runtime::lifecycle::WvmBtc5;
         let state = account.automation.as_ref().ok_or(Error::Invalid(HELD))?;
         let policy = &state.cycle.as_ref().ok_or(Error::Invalid(HELD))?.policy;
         let start = policy.btc5_trial_start_s.ok_or(Error::Invalid(HELD))?;
-        let only_checked = strategy == Strategy::Wvm
+        let only_checked = shadow_profile.is_none()
+            && strategy == Strategy::Wvm
             && account.runtime.as_ref().is_some_and(|r| {
                 r.action == Action::Shutdown
                     && r.request_id == WVM_CHECK_COMPLETE
@@ -90,13 +120,19 @@ impl Pilot {
             Strategy::Wvm => {
                 let limits = policy.wvm_btc5.as_ref().ok_or(Error::Invalid(HELD))?;
                 limits.check()?;
+                let parameters_match = if let Some(profile) = shadow_profile {
+                    state.config.parameter_ref == profile.shadow_reference()?
+                        && state.config.params == profile.execution_params(limits.total_cost_micros)
+                        && policy.quote_delay_s == 0
+                        && policy.quote_cutoff_s == 30
+                } else {
+                    state.config.parameter_ref == WvmBtc5::PARAMETER_REF
+                        && state.config.params == limits.params()
+                };
                 (
                     policy.trial_end().ok_or(Error::Invalid(HELD))?,
                     limits.window_count,
-                    state.config.wvm_btc5()
-                        && state.config.parameter_ref == WvmBtc5::PARAMETER_REF
-                        && state.config.params == limits.params()
-                        && state.parameters.is_none(),
+                    state.config.wvm_btc5() && parameters_match && state.parameters.is_none(),
                 )
             }
         };
@@ -107,10 +143,11 @@ impl Pilot {
                     i.protocol_version == 3 && i.chain_id == 137 && i.signature_type == 3
                 })
                 && ((fresh && now < start) || recovery_only),
-            "production BTC5 requires a frozen pilot journal and a future start",
+            "BTC5 requires a frozen pilot or shadow journal and a future start",
         )?;
         Ok(Self {
             strategy,
+            shadow: shadow_profile.is_some(),
             start,
             end,
             windows,
@@ -122,6 +159,7 @@ impl Pilot {
             failure: None,
             next_drain_query: Instant::now(),
             event_log: None,
+            shadow_plans: BTreeMap::new(),
             last_window: None,
             last_hedge_second: None,
             last_hedge_reason: None,
@@ -129,7 +167,7 @@ impl Pilot {
     }
 
     pub(super) fn needs_opening_checks(&self) -> bool {
-        self.strategy == Strategy::Wvm && !self.recovery_only
+        self.strategy == Strategy::Wvm && !self.recovery_only && !self.shadow
     }
 
     pub(super) fn allow_placement(&self) -> Result<()> {
@@ -254,7 +292,9 @@ impl Pilot {
             }
             client.require_opening_enabled(now)?;
             clob_test::check_empty_venue(Transport::Authenticated(client), now)?;
-            mark_started(&engine.directory)?;
+            if !self.shadow {
+                mark_started(&engine.directory)?;
+            }
             self.heartbeat = Some(Heartbeat::start(Arc::clone(client))?);
         }
         if !self.resumed && self.heartbeat.as_ref().is_some_and(Heartbeat::fresh) {
@@ -264,12 +304,16 @@ impl Pilot {
                     "WVM pilot missed the scheduled open",
                 )?;
             }
-            let parameter_ref = match self.strategy {
-                Strategy::DualMm => PARAMETER_REF,
-                Strategy::Wvm => crate::strategy_runtime::lifecycle::WvmBtc5::PARAMETER_REF,
-            };
-            engine.runtime_control(Action::Resume, uid, "btc5-pilot-resume", parameter_ref)?;
-            if std::env::var_os("NOTIFY_SOCKET").is_some() {
+            let parameter_ref = engine
+                .account
+                .automation
+                .as_ref()
+                .ok_or(Error::Invalid(HELD))?
+                .config
+                .parameter_ref
+                .clone();
+            engine.runtime_control(Action::Resume, uid, "btc5-pilot-resume", &parameter_ref)?;
+            if !self.shadow && std::env::var_os("NOTIFY_SOCKET").is_some() {
                 require(
                     std::process::Command::new("/usr/bin/systemd-notify")
                         .arg("--ready")
@@ -280,8 +324,11 @@ impl Pilot {
             }
             self.resumed = true;
             eprintln!(
-                "BTC5 ARMED | {} windows | start unix={} | end unix={}",
-                self.windows, self.start, self.end
+                "BTC5 ARMED | mode={} | {} windows | start unix={} | end unix={}",
+                if self.shadow { "shadow" } else { "live" },
+                self.windows,
+                self.start,
+                self.end
             );
         }
         require(
@@ -382,11 +429,20 @@ fn mark_started(journal: &Path) -> Result<()> {
 
 impl Engine {
     pub(super) fn automatic_placement_route(&self, transport: Transport<'_>) -> Result<()> {
+        if let Some(pilot) = self.btc5_pilot.as_ref().filter(|pilot| pilot.is_shadow()) {
+            require(
+                matches!(transport, Transport::Authenticated(client) if client.is_loopback()),
+                "WVM shadow cannot dispatch to a remote venue",
+            )?;
+            return pilot.allow_placement();
+        }
         if transport.placement_gate().is_ok() {
             return Ok(());
         }
-        let pilot = self.btc5_pilot.as_ref().ok_or(Error::Invalid(HELD))?;
-        pilot.allow_placement()
+        self.btc5_pilot
+            .as_ref()
+            .ok_or(Error::Invalid(HELD))?
+            .allow_placement()
     }
 }
 
@@ -602,6 +658,38 @@ mod tests {
             .config
             .params
             .maker_edge_ppt = 19_000_000_000;
+        assert!(Pilot::plan(&account, Strategy::Wvm, false, 1000).is_err());
+    }
+
+    #[test]
+    fn wvm_shadow_seals_the_profile_and_loopback_binding() {
+        let mut account = account();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../fixtures/discovery_auth.json")).unwrap();
+        let credentials = || {
+            pm_venue::ApiCredentials::from_json(
+                &serde_json::to_vec(&fixture["credentials"]).unwrap(),
+            )
+            .unwrap()
+        };
+        let local = pm_venue::ClobClient::new("http://127.0.0.1:9", credentials()).unwrap();
+        let remote =
+            pm_venue::ClobClient::new("https://clob.polymarket.com", credentials()).unwrap();
+        let profile = crate::wvm_strategy::Strategy {
+            base_qty_micros: 15_000_000,
+            ..Default::default()
+        };
+        account.opening.clob = Some(local.binding().clone());
+        let state = account.automation.as_mut().unwrap();
+        state.config.params = profile.execution_params(20_000_000);
+        state.config.parameter_ref = profile.shadow_reference().unwrap();
+
+        let shadow = Pilot::arm_shadow(&account, &local, &profile, 1000).unwrap();
+        assert!(shadow.is_shadow());
+        assert!(!shadow.needs_opening_checks());
+        assert!(Pilot::arm_shadow(&account, &remote, &profile, 1000).is_err());
+        assert!(Pilot::arm_shadow(&account, &local, &Default::default(), 1000).is_err());
+        assert!(Pilot::arm_shadow(&account, &local, &profile, START).is_err());
         assert!(Pilot::plan(&account, Strategy::Wvm, false, 1000).is_err());
     }
 

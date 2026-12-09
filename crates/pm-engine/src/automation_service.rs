@@ -41,6 +41,7 @@ pub(super) struct Config {
     version: u8,
     reference: Option<ReferenceConfig>,
     credentials_file: Option<String>,
+    reference_proxy: Option<String>,
     markets: Vec<Market>,
     #[serde(default)]
     cycle: Option<crate::strategy_runtime::cycle_source::CycleConfig>,
@@ -57,6 +58,7 @@ pub(super) struct Feed {
     resets: Vec<Option<u64>>,
     recovery: BTreeSet<u64>,
     last_dispatch: Instant,
+    last_shadow_hold: Option<(u64, &'static str)>,
     last_pair_timing: Option<pair_post::PairTiming>,
     last_book_batch: Option<BookBatch>,
     dispatch_reason: &'static str,
@@ -432,7 +434,10 @@ impl Feed {
                 &reference,
                 credentials(&base.join(file), uid)?,
             )?),
-            (None, None) => ReferenceFeed::Binance(binance::Reader::start(wake.clone())?),
+            (None, None) => ReferenceFeed::Binance(binance::Reader::start(
+                wake.clone(),
+                config.reference_proxy.as_deref(),
+            )?),
             _ => return Err(Error::Invalid("automation reference configuration")),
         };
         let btc5 = matches!(reference, ReferenceFeed::Binance(_));
@@ -466,6 +471,7 @@ impl Feed {
             clock,
             recovery,
             last_dispatch: Instant::now(),
+            last_shadow_hold: None,
             last_pair_timing: None,
             last_book_batch: None,
             dispatch_reason: "startup-paused",
@@ -881,6 +887,17 @@ impl Feed {
         }
         Ok(changed)
     }
+    fn dispatch_hold(&mut self, engine: &Engine, id: u64, reason: &'static str) {
+        self.dispatch_reason = reason;
+        if self.last_shadow_hold != Some((id, reason)) {
+            self.last_shadow_hold = Some((id, reason));
+            #[cfg(unix)]
+            engine.btc5_log_shadow_dispatch_hold(id, reason);
+            #[cfg(not(unix))]
+            let _ = engine;
+        }
+    }
+
     pub(super) fn dispatch(
         &mut self,
         engine: &mut Engine,
@@ -937,11 +954,11 @@ impl Feed {
             return Ok(());
         }
         if !maintenance_fresh {
-            self.dispatch_reason = "maintenance-scan-stale";
+            self.dispatch_hold(engine, id, "maintenance-scan-stale");
             return Ok(());
         }
         if engine.automatic_placement_route(route).is_err() {
-            self.dispatch_reason = "production-placement-held";
+            self.dispatch_hold(engine, id, "production-placement-held");
             return Ok(());
         }
         if engine.placement_hold
@@ -954,7 +971,7 @@ impl Feed {
                 .values()
                 .any(|o| o.state() == pm_oms::OrderState::UnknownHeld)
         {
-            self.dispatch_reason = "account-placement-held";
+            self.dispatch_hold(engine, id, "account-placement-held");
             return Ok(());
         }
         let input = engine
@@ -966,7 +983,7 @@ impl Feed {
             .input
             .clone();
         if engine.account.reserve(&input).is_err() {
-            self.dispatch_reason = "account-risk-or-policy-held";
+            self.dispatch_hold(engine, id, "account-risk-or-policy-held");
             return Ok(());
         }
         let source_state = sources(&engine.account)?;
@@ -997,7 +1014,7 @@ impl Feed {
             // These checks precede every Prepared append. Everything else stops;
             // a journal/invariant error must never be treated as transient readiness.
             Err(Error::Invalid(
-                "automation live links held"
+                reason @ ("automation live links held"
                 | "automation dispatch held"
                 | "automation dispatch stale book"
                 | "BTC5 hedge changed before dispatch"
@@ -1006,8 +1023,9 @@ impl Feed {
                 | "BTC5 venue clock held"
                 | "automation cycle metadata held"
                 | "automation cycle clock held"
-                | "automation cycle order held",
+                | "automation cycle order held"),
             )) => {
+                self.dispatch_hold(engine, id, reason);
                 self.dispatch_reason = "source-changed-before-prepared";
             }
             Err(e) => return Err(e),

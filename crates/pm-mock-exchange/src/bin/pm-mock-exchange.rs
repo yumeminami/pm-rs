@@ -38,6 +38,7 @@ fn config() -> Option<Config> {
             "--state" => state = Some(args.next()?.into()),
             "--log" => log = Some(args.next()?.into()),
             "--chain-id" => domain.chain_id = args.next()?.parse().ok()?,
+            "--signing-version" => domain.version = args.next()?.parse().ok()?,
             "--exchange" => domain.set_exchange(&args.next()?).ok()?,
             "--drop-reply" => knobs.drop_reply = true,
             "--hold-until" => knobs.hold_until = Some(args.next()?.into()),
@@ -58,7 +59,11 @@ fn config() -> Option<Config> {
             _ => return None,
         }
     }
-    if idle == 0 || read == 0 || (knobs.fill_during_cancel && knobs.fill_during_cancel_partial) {
+    if idle == 0
+        || read == 0
+        || !matches!(domain.version, 2 | 3)
+        || (knobs.fill_during_cancel && knobs.fill_during_cancel_partial)
+    {
         return None;
     }
     Some(Config {
@@ -189,7 +194,7 @@ fn run(mut c: Config) -> Result<()> {
 }
 fn main() -> ExitCode {
     let Some(c) = config() else {
-        eprintln!("Usage: pm-mock-exchange --bind 127.0.0.1:PORT --state PATH --log PATH [--init] [--idle-timeout-ms MS] [--read-timeout-ms MS] [--chain-id ID] [--exchange ADDRESS] [--drop-reply] [--hold-until PATH] [--list-lag SECS] [--s5c 404|null] [--s5d] [--get-null] [--fill-during-cancel | --fill-during-cancel-partial] [--invalid-status] [--user-scoped-404]");
+        eprintln!("Usage: pm-mock-exchange --bind 127.0.0.1:PORT --state PATH --log PATH [--init] [--idle-timeout-ms MS] [--read-timeout-ms MS] [--chain-id ID] [--signing-version 2|3] [--exchange ADDRESS] [--drop-reply] [--hold-until PATH] [--list-lag SECS] [--s5c 404|null] [--s5d] [--get-null] [--fill-during-cancel | --fill-during-cancel-partial] [--invalid-status] [--user-scoped-404]");
         return ExitCode::from(2);
     };
     match run(c) {

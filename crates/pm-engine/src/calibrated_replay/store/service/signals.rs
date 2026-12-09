@@ -28,6 +28,12 @@ pub(super) struct Risk {
 }
 
 impl Risk {
+    pub(super) fn apply_wvm_strategy(&mut self, strategy: &crate::wvm_strategy::Strategy) {
+        self.window_cost_micros = strategy.market_cost_micros;
+        self.window_net_micros = strategy.market_net_micros;
+        self.total_net_micros = Some(strategy.total_net_micros);
+    }
+
     pub(super) fn check(&self) -> Result<()> {
         require(
             self.initial_cash_micros > 0
@@ -68,6 +74,26 @@ pub(super) enum Rules {
 }
 
 impl Rules {
+    pub(super) fn with_wvm_strategy(
+        self,
+        strategy: &crate::wvm_strategy::Strategy,
+    ) -> Result<Self> {
+        let Self::Mm {
+            fair_refresh_ms, ..
+        } = self
+        else {
+            return Err(Error::Invalid("WVM strategy requires MM paper rules"));
+        };
+        Ok(Self::Mm {
+            base_qty_micros: strategy.base_qty_micros,
+            delta_ppt: strategy.delta_ppt,
+            shrink_ppt: strategy.shrink_ppt,
+            fair_refresh_ms,
+            min_maker_edge_ppt: strategy.maker_edge_ppt,
+            min_taker_edge_ppt: strategy.taker_edge_ppt,
+        })
+    }
+
     pub(super) fn check(&self, profile: Profile) -> Result<()> {
         require(
             matches!(
@@ -268,6 +294,7 @@ pub(super) fn mm_actions(
     let policy = if matches!(state.profile, Profile::Wvm) {
         if at < window_start
             || !(start.unwrap_or(strategy::WVM_START_MS)..=270_000).contains(&elapsed)
+            || (settings.frozen_btc5_strategy && elapsed == 270_000)
         {
             cache.decision.hold = Some("outside_quote_window");
             return Ok(Vec::new());
@@ -983,6 +1010,7 @@ mod tests {
             rebates: None,
             daily_realized: None,
             calibration_sequence: Some(0),
+            wvm_strategy: None,
         })
         .unwrap();
         for snapshot in snapshots {

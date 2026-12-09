@@ -137,7 +137,12 @@ struct Feed {
     wake: Option<thread::Thread>,
 }
 
-async fn session(address: &spot_stream::Address, feed: &Feed, include_eth: bool) -> Result<()> {
+async fn session(
+    address: &spot_stream::Address,
+    feed: &Feed,
+    include_eth: bool,
+    proxy: Option<&crate::stream_proxy::Proxy>,
+) -> Result<()> {
     let mut streams = vec!["btcusdt@kline_1s"];
     if include_eth {
         streams.push("ethusdt@kline_1s");
@@ -145,7 +150,7 @@ async fn session(address: &spot_stream::Address, feed: &Feed, include_eth: bool)
     let subscription = json!({"method":"SUBSCRIBE","params":streams,"id":1});
     let mut socket = tokio::time::timeout(
         Duration::from_secs(4),
-        address.subscribe(vec![subscription]),
+        address.subscribe_with_proxy(vec![subscription], proxy),
     )
     .await
     .map_err(|_| Error::Transport("Binance WS connect timeout"))??;
@@ -199,14 +204,26 @@ pub struct BinanceKlineStream {
 
 impl BinanceKlineStream {
     pub fn start(include_eth: bool) -> Result<Self> {
-        Self::open(include_eth, None)
+        Self::open(include_eth, None, None)
     }
 
     pub fn start_notifying(wake: thread::Thread) -> Result<Self> {
-        Self::open(false, Some(wake))
+        Self::open(false, Some(wake), None)
     }
 
-    fn open(include_eth: bool, wake: Option<thread::Thread>) -> Result<Self> {
+    pub fn start_notifying_with_proxy(wake: thread::Thread, proxy: &str) -> Result<Self> {
+        Self::open(
+            false,
+            Some(wake),
+            Some(crate::stream_proxy::Proxy::parse(proxy)?),
+        )
+    }
+
+    fn open(
+        include_eth: bool,
+        wake: Option<thread::Thread>,
+        proxy: Option<crate::stream_proxy::Proxy>,
+    ) -> Result<Self> {
         let address = spot_stream::Address::new(ENDPOINT, ENDPOINT)?;
         let runtime = spot_stream::runtime()?;
         let mut series = vec![Series::new(BinanceSymbol::BtcUsdt)];
@@ -243,7 +260,12 @@ impl BinanceKlineStream {
                 let mut reconnect_ms = 250;
                 while !worker_feed.stop.load(Ordering::Relaxed) {
                     let start = Instant::now();
-                    let result = runtime.block_on(session(&address, &worker_feed, include_eth));
+                    let result = runtime.block_on(session(
+                        &address,
+                        &worker_feed,
+                        include_eth,
+                        proxy.as_ref(),
+                    ));
                     let Ok(mut state) = worker_feed.series.lock() else {
                         break;
                     };

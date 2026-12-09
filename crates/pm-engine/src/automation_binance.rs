@@ -117,13 +117,17 @@ enum Reference {
 }
 
 impl Reader {
-    pub(super) fn start(wake: Option<std::thread::Thread>) -> Result<Self> {
-        Ok(Self(match wake {
-            Some(wake) => Reference::WebSocket {
-                stream: BinanceKlineStream::start_notifying(wake)?,
+    pub(super) fn start(wake: Option<std::thread::Thread>, proxy: Option<&str>) -> Result<Self> {
+        Ok(Self(match (wake, proxy) {
+            (Some(wake), proxy) => Reference::WebSocket {
+                stream: match proxy {
+                    Some(proxy) => BinanceKlineStream::start_notifying_with_proxy(wake, proxy)?,
+                    None => BinanceKlineStream::start_notifying(wake)?,
+                },
                 delivered_close: Cell::new(0),
             },
-            None => Reference::Poll(PollReader::start()?),
+            (None, None) => Reference::Poll(PollReader::start()?),
+            (None, Some(_)) => return Err(Error::Invalid("Binance proxy requires WebSocket mode")),
         }))
     }
 

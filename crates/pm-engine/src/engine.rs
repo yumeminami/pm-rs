@@ -1625,6 +1625,31 @@ pub fn run(args: Vec<String>) -> Result<String> {
         )?;
         return btc5_pilot_start::check_wvm_access();
     }
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if command == "wvm-btc5-shadow-strategy" {
+        let path = args
+            .next()
+            .ok_or(Error::Invalid("WVM shadow strategy path"))?;
+        let total_cost_micros = args
+            .next()
+            .and_then(|amount| amount.parse::<i64>().ok())
+            .filter(|amount| *amount > 0)
+            .ok_or(Error::Invalid("WVM shadow total cost"))?;
+        require(args.next().is_none(), "WVM shadow strategy arguments")?;
+        let profile: crate::wvm_strategy::Strategy =
+            serde_json::from_slice(&read_input(Path::new(path))?)?;
+        let config = crate::strategy_runtime::config::Config {
+            paired_version: 1,
+            policy: "wvm-btc5-v1".into(),
+            parameter_ref: profile.shadow_reference()?,
+            cash_micros: total_cost_micros,
+            optimistic: false,
+            markets: Vec::new(),
+            params: profile.execution_params(total_cost_micros),
+        };
+        config.check_automation()?;
+        return Ok(serde_json::to_string(&config)?);
+    }
     if matches!(
         command,
         "nex-check" | "nex-prepare" | "nex-order-status" | "open-orders"
@@ -1811,6 +1836,11 @@ pub fn run(args: Vec<String>) -> Result<String> {
         #[cfg(all(unix, feature = "auto-strategy"))]
         ("check-wvm-btc5-pilot", [config]) => {
             return service::serve(engine, Path::new(config), service::Mode::WvmPilotCheck);
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("serve-wvm-btc5-shadow", [config, strategy]) => {
+            let profile = serde_json::from_slice(&read_input(Path::new(strategy))?)?;
+            return service::serve(engine, Path::new(config), service::Mode::WvmShadow(profile));
         }
         ("info", []) => {}
         ("journal-info" | "journal-rotate", []) => {
