@@ -19,6 +19,12 @@ impl Account {
         Some(state.orders.get(&id)?.spec.ready_ms)
     }
 
+    #[cfg(unix)]
+    pub(crate) fn wvm_send_deadline(&self, id: u64) -> Option<u64> {
+        let spec = self.automation.as_ref()?.planned_spec(id)?;
+        Some(spec.ready_ms.saturating_add(250).min(spec.expires_ms))
+    }
+
     /// The single owner keeps this book fixed across the Prepared WAL barrier.
     #[cfg(unix)]
     pub(crate) fn wvm_prepared_depth(&self, id: u64) -> Option<(s::Book, i64)> {

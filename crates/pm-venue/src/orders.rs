@@ -151,8 +151,50 @@ pub struct BatchLeg<'a> {
     pub expected: &'a ExpectedSignedOrder,
     pub market: crate::MarketOrder,
 }
+/// One request's final local authorization, after connection setup and before Hyper accepts it.
+#[derive(Clone)]
+pub struct PostGate {
+    claimed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    write_attempted: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    refused_before_write: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    check: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+    revoked: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+impl PostGate {
+    pub fn new(check: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self {
+            check: std::sync::Arc::new(check),
+            claimed: Default::default(),
+            write_attempted: Default::default(),
+            refused_before_write: Default::default(),
+            revoked: Default::default(),
+        }
+    }
+    pub fn revoke(&self) {
+        self.revoked
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+    pub(crate) fn allow_write(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        if self.allows() {
+            self.write_attempted.store(true, Ordering::Release);
+            true
+        } else {
+            if !self.write_attempted.load(Ordering::Acquire) {
+                self.refused_before_write.store(true, Ordering::Release);
+            }
+            false
+        }
+    }
+    pub(crate) fn allows(&self) -> bool {
+        (self.check)() && !self.revoked.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+pub const LOCAL_POST_WITHHELD: &str = "order withheld before HTTP submission";
+
 #[derive(Clone, Copy, Default)]
 struct Dispatch<'a> {
+    post: Option<&'a PostGate>,
     clock: Option<&'a crate::TimeLease>,
     stop: Option<&'a pm_journal::StopFence>,
 }
@@ -199,6 +241,7 @@ impl ClobClient {
                 Vec::new(),
                 timestamp,
                 Dispatch {
+                    post: None,
                     clock: None,
                     stop: None,
                 },
@@ -226,6 +269,7 @@ impl ClobClient {
                 body,
                 timestamp,
                 Dispatch {
+                    post: None,
                     clock: None,
                     stop: None,
                 },
@@ -240,7 +284,7 @@ impl ClobClient {
         auth: PostAuthorization<'_>,
         timestamp: u64,
     ) -> Result<Exchange> {
-        self.post_inner(permit, seq, auth, timestamp, None)
+        self.post_inner(permit, seq, auth, timestamp, None, None)
     }
     pub fn post_with_clock(
         &self,
@@ -253,7 +297,7 @@ impl ClobClient {
             clock.provider() == self.endpoint.identity,
             "clock/order origin mismatch",
         )?;
-        self.post_inner(permit, seq, auth, clock.timestamp()?, Some(clock))
+        self.post_inner(permit, seq, auth, clock.timestamp()?, Some(clock), None)
     }
     pub fn post_with_market(
         &self,
@@ -263,17 +307,35 @@ impl ClobClient {
         clock: &crate::TimeLease,
         policy: crate::MarketOrder,
     ) -> Result<Exchange> {
+        self.post_with_market_gate(permit, seq, auth, clock, policy, None)
+    }
+    pub fn post_with_market_gate(
+        &self,
+        permit: SendPermit<PlaceOrder>,
+        seq: u64,
+        auth: PostAuthorization<'_>,
+        clock: &crate::TimeLease,
+        policy: crate::MarketOrder,
+        gate: Option<&PostGate>,
+    ) -> Result<Exchange> {
         require(
             clock.provider() == self.endpoint.identity,
             "clock/order origin mismatch",
         )?;
+        if let Some(gate) = gate {
+            require(
+                !gate.claimed.swap(true, std::sync::atomic::Ordering::AcqRel),
+                "reused POST gate",
+            )?;
+            require(gate.allows(), LOCAL_POST_WITHHELD)?;
+        }
         policy.check(auth.receipt, auth.expected, clock.bounds()?)?;
         let clock = clock.for_window(
             policy.metadata.start_ns,
             policy.metadata.end_ns,
             pm_oms::send_lead_ns(policy.intent.order_type()),
         )?;
-        self.post_inner(permit, seq, auth, clock.timestamp()?, Some(&clock))
+        self.post_inner(permit, seq, auth, clock.timestamp()?, Some(&clock), gate)
     }
     pub fn post_pair(
         &self,
@@ -338,6 +400,7 @@ impl ClobClient {
             payload,
             timestamp,
             Dispatch {
+                post: None,
                 clock: Some(&clock),
                 stop: Some(stop),
             },
@@ -386,6 +449,7 @@ impl ClobClient {
         auth: PostAuthorization<'_>,
         timestamp: u64,
         clock: Option<&crate::TimeLease>,
+        post: Option<&PostGate>,
     ) -> Result<Exchange> {
         let PostAuthorization {
             receipt,
@@ -402,6 +466,7 @@ impl ClobClient {
             bytes,
             timestamp,
             Dispatch {
+                post,
                 clock,
                 stop: Some(stop),
             },
@@ -508,17 +573,21 @@ impl ClobClient {
         timestamp: u64,
         dispatch: Dispatch<'_>,
     ) -> Result<Option<http::Reply>> {
-        let request =
+        let mut request =
             self.credentials
                 .request(&self.endpoint.authority, method, path, timestamp, body)?;
+        if let Some(post) = dispatch.post {
+            request.extensions_mut().insert(post.clone());
+        }
         if let Some(persistent) = self
             .persistent
             .as_ref()
             .filter(|_| path == "/order" || path.starts_with("/data/order/"))
         {
-            return Ok(persistent
-                .request(request, 262_144, dispatch.clock, dispatch.stop)
-                .ok());
+            return Self::http_outcome(
+                dispatch.post,
+                persistent.request(request, 262_144, dispatch.clock, dispatch.stop),
+            );
         }
         let tls = http::tls()?;
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -534,7 +603,22 @@ impl ClobClient {
             dispatch.stop,
         ));
         runtime.shutdown_background();
-        Ok(result.ok())
+        Self::http_outcome(dispatch.post, result)
+    }
+    pub(crate) fn http_outcome(
+        post: Option<&PostGate>,
+        result: Result<http::Reply>,
+    ) -> Result<Option<http::Reply>> {
+        if post.is_some_and(|p| {
+            p.refused_before_write
+                .load(std::sync::atomic::Ordering::Acquire)
+        }) {
+            return Err(Error::Field(LOCAL_POST_WITHHELD));
+        }
+        match result {
+            Err(Error::Field(LOCAL_POST_WITHHELD)) => Err(Error::Field(LOCAL_POST_WITHHELD)),
+            result => Ok(result.ok()),
+        }
     }
     fn project_exchange(
         &self,

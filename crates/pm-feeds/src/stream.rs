@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 #[path = "pair_reader.rs"]
 mod pair_reader;
-pub use pair_reader::PairReaderStats;
+pub use pair_reader::{PairBuyLease, PairReaderStats};
 
 const QUEUE: usize = 64;
 const BTC5_QUEUE: usize = 256;
@@ -28,6 +28,8 @@ const WAIT: Duration = Duration::from_millis(100);
 const NETWORK: Duration = Duration::from_secs(3);
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ConnectionStatus {
+    #[serde(skip)]
+    seen: u64,
     pub generation: u64,
     pub online: bool,
     pub fault: Option<String>,
@@ -78,6 +80,7 @@ fn update(
         return false;
     };
     *status = ConnectionStatus {
+        seen: 0,
         generation,
         online,
         fault: fault.map(str::to_owned),
@@ -92,13 +95,27 @@ fn control(requests: &Receiver<Control>, generation: u64) -> std::result::Result
     }
 }
 struct Publisher {
+    // Only WVM uses the ingress watermark for final send authorization.
+    head: Option<Arc<Mutex<ConnectionStatus>>>,
     events: SyncSender<Delivery>,
     wake: Option<std::thread::Thread>,
 }
 
 impl Publisher {
     fn try_send(&self, event: Delivery) -> std::result::Result<(), TrySendError<Delivery>> {
-        self.events.try_send(event)?;
+        if let (Some(head), StreamEvent::Frame { sequence, .. }) = (&self.head, &event.event) {
+            let Ok(mut link) = head.lock() else {
+                return Err(TrySendError::Disconnected(event));
+            };
+            link.seen = *sequence;
+            if let Err(err) = self.events.try_send(event) {
+                link.online = false;
+                link.fault = Some("stream-backpressure".into());
+                return Err(err);
+            }
+        } else {
+            self.events.try_send(event)?;
+        }
         if let Some(wake) = &self.wake {
             wake.unpark();
         }
@@ -368,6 +385,7 @@ impl MarketStream {
         let (requests, control) = mpsc::sync_channel(1);
         let status = Arc::new(Mutex::new(ConnectionStatus::default()));
         let worker_status = Arc::clone(&status);
+        let head = (instruments.len() == 2 && publication_wait.is_zero()).then(|| status.clone());
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .max_blocking_threads(1)
@@ -380,7 +398,7 @@ impl MarketStream {
                     endpoint,
                     proxy,
                     subscription,
-                    Publisher { events, wake },
+                    Publisher { events, wake, head },
                     control,
                     worker_status,
                     publication_wait,
@@ -502,6 +520,7 @@ mod tests {
     fn btc5_drain_releases_fenced_slots_but_preserves_a_new_sequence() {
         let (tx, events) = mpsc::sync_channel(BTC5_QUEUE * 2);
         let status = Arc::new(Mutex::new(ConnectionStatus {
+            seen: 0,
             generation: 1,
             online: false,
             fault: Some("stream-backpressure".into()),
@@ -609,6 +628,7 @@ mod tests {
             received.try_recv().unwrap().event
         });
         let events = Publisher {
+            head: None,
             events,
             wake: Some(waiting.recv().unwrap()),
         };
@@ -633,7 +653,11 @@ mod tests {
             .unwrap();
         runtime.block_on(async {
             let (events, received) = mpsc::sync_channel(BTC5_QUEUE);
-            let events = Publisher { events, wake: None };
+            let events = Publisher {
+                events,
+                wake: None,
+                head: None,
+            };
             let (_control, requests) = mpsc::sync_channel(1);
             let sent = 192;
             for sequence in 1..=sent {
@@ -669,7 +693,11 @@ mod tests {
             .unwrap();
         runtime.block_on(async {
             let (events, received) = mpsc::sync_channel(1);
-            let events = Publisher { events, wake: None };
+            let events = Publisher {
+                events,
+                wake: None,
+                head: None,
+            };
             let (commands, control) = mpsc::sync_channel(1);
             events
                 .try_send(Delivery {
@@ -721,6 +749,7 @@ mod tests {
             requests: Some(sender),
             events,
             status: Arc::new(Mutex::new(ConnectionStatus {
+                seen: 0,
                 generation: 2,
                 online: true,
                 fault: None,
@@ -736,5 +765,41 @@ mod tests {
         reader.status.lock().unwrap().online = false;
         reader.resnapshot(2).unwrap();
         assert!(matches!(commands.try_recv(), Err(TryRecvError::Empty)));
+    }
+}
+
+#[cfg(test)]
+mod wvm_ingress_tests {
+    use super::*;
+    #[test]
+    fn full_fifo_fences_before_the_consumer_reads_the_lost_delete() {
+        let head = Arc::new(Mutex::new(ConnectionStatus {
+            generation: 1,
+            online: true,
+            ..Default::default()
+        }));
+        let (tx, rx) = mpsc::sync_channel(1);
+        let ingress = Publisher {
+            events: tx,
+            wake: None,
+            head: Some(head.clone()),
+        };
+        let frame = |sequence, text: &str| Delivery {
+            received: Instant::now(),
+            event: StreamEvent::Frame {
+                generation: 1,
+                sequence,
+                received_ns: 1,
+                text: text.into(),
+            },
+        };
+        assert!(ingress.try_send(frame(1, "initial")).is_ok());
+        assert!(matches!(
+            ingress.try_send(frame(2, "delete best ask")),
+            Err(TrySendError::Full(_))
+        ));
+        let status = head.lock().unwrap();
+        assert!(!status.online && status.seen == 2);
+        assert!(rx.try_recv().is_ok());
     }
 }

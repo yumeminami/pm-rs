@@ -72,7 +72,7 @@ pub use paper_resolution::{paper_market_outcome, PaperMarketOutcome};
 pub use parse::parse_market;
 pub use reader::{MarketClient, MarketRead};
 #[cfg(feature = "market-stream")]
-pub use stream::{ConnectionStatus, Delivery, MarketStream, PairReaderStats};
+pub use stream::{ConnectionStatus, Delivery, MarketStream, PairBuyLease, PairReaderStats};
 
 #[derive(Debug)]
 pub enum Error {

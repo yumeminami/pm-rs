@@ -85,6 +85,19 @@ struct CycleFeed {
     cursor: usize,
     resolution_cursor: usize,
 }
+// The link vector starts with the reference followed by consecutive Up/Down pairs.
+fn wvm_order_links_ready(expected: &[Link], observed: &[Link], leg_offset: usize) -> bool {
+    let first = (leg_offset / 2) * 2;
+    let Some(down) = first.checked_add(2) else {
+        return false;
+    };
+    [0, down - 1, down].into_iter().all(|index| {
+        expected
+            .get(index)
+            .zip(observed.get(index))
+            .is_some_and(|(old, current)| current.online && current == old)
+    })
+}
 enum ReferenceFeed {
     Chainlink(ReferenceStream),
     Binance(binance::Reader),
@@ -1003,6 +1016,29 @@ impl Feed {
         } else {
             engine.account.automation_action()?
         };
+        #[cfg(unix)]
+        if wvm && !matches!(action, Some((_, true))) {
+            let now = self.clock.now()?;
+            if let Some(id) = engine
+                .account
+                .execution
+                .orders()
+                .iter()
+                .find_map(|(id, order)| {
+                    (order.unsigned
+                        && order.core().active()
+                        && engine
+                            .account
+                            .wvm_send_deadline(*id)
+                            .is_some_and(|deadline| now > deadline))
+                    .then_some(*id)
+                })
+            {
+                engine.withhold_wvm(id, false, now)?;
+                self.dispatch_reason = "wvm-plan-expired";
+                return Ok(());
+            }
+        }
         let Some((id, cancel)) = action else {
             #[cfg(unix)]
             engine.prime_wvm_signatures();
@@ -1070,13 +1106,84 @@ impl Feed {
                     .find(|(_, b)| b.binding.market == spec.market && b.binding.leg == spec.leg)
                     .map(|(offset, b)| (offset, spec.clone(), b.link.generation))
             });
+        #[cfg(unix)]
+        let post_gate = if engine.wvm_wal.is_some() {
+            let (offset, spec, generation) = latest_buy
+                .as_ref()
+                .ok_or(Error::Invalid("WVM missing target market"))?;
+            let now = self.clock.now()?;
+            let deadline = engine
+                .account
+                .wvm_send_deadline(id)
+                .ok_or(Error::Invalid("WVM send deadline"))?;
+            if now > deadline {
+                engine.withhold_wvm(id, false, now)?;
+                return Ok(());
+            }
+            let remaining = std::time::Duration::from_millis(deadline.saturating_sub(now));
+            let expires = Instant::now()
+                .checked_add(remaining)
+                .ok_or(Error::Invalid("WVM send deadline"))?;
+            let lease = self
+                .books
+                .get(offset / 2)
+                .filter(|_| self.shared_btc5_books)
+                .and_then(|r| {
+                    r.buy_lease(
+                        *generation,
+                        offset % 2,
+                        spec.price_pips,
+                        spec.qty_micros,
+                        spec.kind == crate::strategy_runtime::Kind::Maker,
+                    )
+                })
+                .ok_or(Error::Invalid("WVM missing paired reader"))?;
+            let ReferenceFeed::Binance(reference) = &self.reference else {
+                return Err(Error::Invalid("WVM missing Binance feed"));
+            };
+            let (reference, decided_close) = reference
+                .websocket()
+                .ok_or(Error::Invalid("WVM missing Binance websocket"))?;
+            Some(pm_venue::PostGate::new(move || {
+                let Ok(ns) = pm_venue::wall_time_ns() else {
+                    return false;
+                };
+                let now = ns / 1_000_000;
+                reference.with_fresh_history(pm_feeds::BinanceSymbol::BtcUsdt, now, |history| {
+                    history
+                        .spot()
+                        .back()
+                        .is_some_and(|p| p.at_ms == decided_close)
+                }) == Some(true)
+                    && lease.allows_current()
+                    && Instant::now() <= expires
+                    && now <= deadline
+            }))
+        } else {
+            None
+        };
+        #[cfg(not(unix))]
+        let post_gate = None;
         let gate = || {
             let now = self.clock.now()?;
+            #[cfg(unix)]
+            if wvm {
+                require(
+                    latest_buy.as_ref().is_some_and(|(_, spec, _)| {
+                        now <= spec.ready_ms.saturating_add(250).min(spec.expires_ms)
+                    }),
+                    "WVM intent expired",
+                )?;
+            }
             let observed = self.observed()?;
-            require(
-                observed == expected && observed.iter().all(|l| l.online),
-                "automation live links held",
-            )?;
+            let links_ready = if wvm {
+                latest_buy.as_ref().is_some_and(|(offset, _, _)| {
+                    wvm_order_links_ready(&expected, &observed, *offset)
+                })
+            } else {
+                observed == expected && observed.iter().all(|l| l.online)
+            };
+            require(links_ready, "automation live links held")?;
             if let Some((offset, spec, generation)) = &latest_buy {
                 if let Some(reader) = self
                     .books
@@ -1107,7 +1214,7 @@ impl Feed {
                 self.last_pair_timing = Some(timing);
             })
         } else {
-            engine.place_guarded(route, input, true, None, &gate)
+            engine.place_guarded(route, input, true, None, post_gate, &gate)
         };
         match result {
             Ok(()) => self.dispatch_reason = "placement-dispatched",
@@ -1118,6 +1225,7 @@ impl Feed {
                 | "automation dispatch held"
                 | "automation dispatch stale book"
                 | "WVM latest depth held"
+                | "WVM intent expired"
                 | "WVM dispatch stale depth"
                 | "WVM dispatch price or size changed"
                 | "WVM order changed before dispatch"
@@ -1176,5 +1284,32 @@ impl Feed {
             view["shadow_valuation"] = shadow;
         }
         Ok(view)
+    }
+}
+
+#[cfg(test)]
+mod wvm_dispatch_link_tests {
+    use super::*;
+    #[test]
+    fn warming_another_window_cannot_block_current_orders() {
+        let expected = vec![
+            Link {
+                online: true,
+                generation: 1,
+                fault: None
+            };
+            5
+        ];
+        let mut current = expected.clone();
+        current[1].online = false;
+        assert!(wvm_order_links_ready(&expected, &current, 2));
+        assert!(wvm_order_links_ready(&expected, &current, 3));
+        assert!(!wvm_order_links_ready(&expected, &current, 0));
+        current[4].generation = 2;
+        assert!(!wvm_order_links_ready(&expected, &current, 2));
+        current.clone_from(&expected);
+        current[0].online = false;
+        assert!(!wvm_order_links_ready(&expected, &current, 2));
+        assert!(!wvm_order_links_ready(&expected, &expected, 4));
     }
 }

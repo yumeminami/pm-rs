@@ -185,7 +185,6 @@ impl Fold {
             image(&self.books[0], self.receipts[0]),
             image(&self.books[1], self.receipts[1]),
         ];
-        self.stats.owner_samples = self.stats.owner_samples.saturating_add(1);
         self.changed = false;
         Some(PairDepth {
             generation,
@@ -195,14 +194,48 @@ impl Fold {
     }
 }
 
+#[derive(Default)]
+struct Publication {
+    latest: Option<Arc<PairDepth>>,
+    sampled: Option<(u64, u64)>,
+    applied: u64,
+    stats: PairReaderStats,
+}
+impl Publication {
+    fn update(&mut self, fold: &Fold, image: Option<Arc<PairDepth>>) {
+        let samples = self.stats.owner_samples;
+        self.stats = fold.stats.clone();
+        self.stats.owner_samples = samples;
+        self.applied = fold.books[0].cursor();
+        if !fold.available(fold.stats.generation) {
+            self.latest = None;
+        } else if image.is_some() {
+            self.latest = image;
+        }
+    }
+    fn sample(&mut self, generation: u64) -> Option<Arc<PairDepth>> {
+        let image = self.latest.as_ref()?;
+        let version = (image.generation, image.sequence);
+        if version.0 != generation || self.sampled == Some(version) {
+            return None;
+        }
+        self.sampled = Some(version);
+        self.stats.owner_samples = self.stats.owner_samples.saturating_add(1);
+        Some(image.clone())
+    }
+}
 pub(super) struct PairReader {
-    fold: Arc<Mutex<Fold>>,
+    view: Arc<Mutex<Publication>>,
     pub(super) worker: Option<JoinHandle<()>>,
 }
 
 impl PairReader {
     pub(super) fn available(&self, generation: u64) -> bool {
-        self.fold.lock().is_ok_and(|f| f.available(generation))
+        self.view.lock().is_ok_and(|p| {
+            p.latest
+                .as_ref()
+                .is_some_and(|v| v.generation == generation)
+        })
     }
     fn start(
         bindings: [BookBinding; 2],
@@ -212,8 +245,9 @@ impl PairReader {
         wake: Option<std::thread::Thread>,
         stop: Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<Self> {
-        let fold = Arc::new(Mutex::new(Fold::new(bindings)?));
-        let output = fold.clone();
+        let mut f = Fold::new(bindings)?;
+        let view = Arc::new(Mutex::new(Publication::default()));
+        let output = view.clone();
         let worker = std::thread::Builder::new()
             .name("pm-pair-depth".into())
             .spawn(move || {
@@ -221,8 +255,11 @@ impl PairReader {
                     let first = match raw.recv_timeout(WAIT) {
                         Ok(v) => v,
                         Err(RecvTimeoutError::Timeout) => {
-                            if let Ok(mut f) = output.lock() {
-                                f.check_deadline(&control);
+                            f.check_deadline(&control);
+                            if f.fenced {
+                                if let Ok(mut p) = output.lock() {
+                                    p.update(&f, None);
+                                }
                             }
                             continue;
                         }
@@ -238,9 +275,6 @@ impl PairReader {
                     if batch.is_empty() {
                         continue;
                     }
-                    let Ok(mut f) = output.lock() else {
-                        break;
-                    };
                     let now = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .map(|t| u64::try_from(t.as_millis()).unwrap_or(u64::MAX))
@@ -285,7 +319,10 @@ impl PairReader {
                         let _ = control.try_send(Control::Reset(link.generation));
                     }
                     f.check_deadline(&control);
-                    drop(f);
+                    let image = f.take(link.generation).map(Arc::new);
+                    let Ok(mut p) = output.lock() else { break };
+                    p.update(&f, image);
+                    drop(p);
                     if let Some(thread) = &wake {
                         thread.unpark();
                     }
@@ -293,7 +330,7 @@ impl PairReader {
             })
             .map_err(|_| Error::Transport("paired depth worker"))?;
         Ok(Self {
-            fold,
+            view,
             worker: Some(worker),
         })
     }
@@ -305,7 +342,12 @@ impl MarketStream {
         instruments: [InstrumentId; 2],
         wake: Option<std::thread::Thread>,
     ) -> Result<Self> {
-        let mut stream = Self::start_btc5_pair_notifying(config, instruments, None)?;
+        crate::require(
+            instruments[0] != instruments[1],
+            "duplicate stream instrument",
+        )?;
+        let mut stream =
+            Self::start_with_queue(config, &instruments, BTC5_QUEUE * 2, Duration::ZERO, None)?;
         let [a, b] = instruments;
         let mut bindings = [config.binding(a)?, config.binding(b)?];
         for binding in &mut bindings {
@@ -343,57 +385,121 @@ impl MarketStream {
         qty: i64,
         maker: bool,
     ) -> bool {
-        let Some((pair, _)) = &self.latest else {
-            return false;
-        };
-        let Ok(f) = pair.fold.lock() else {
-            return false;
-        };
-        if !f.available(generation) || leg >= 2 {
-            return false;
-        }
-        let Some((tracker, receipt)) = f.books.get(leg).zip(f.receipts.get(leg)) else {
-            return false;
-        };
-        let book = tracker.depth();
-        let source = book.timestamp_ms().unwrap_or(0);
-        let received = receipt / 1_000_000;
-        if source.max(received) > now
-            || now.saturating_sub(source.min(received)) > MAX_EXECUTABLE_DEPTH_AGE_MS
-        {
-            return false;
-        }
-        if maker {
-            book.best_ask().is_some_and(|(p, _)| price < p.pips())
-        } else {
-            book.asks()
-                .take_while(|(p, _)| p.pips() <= price)
-                .try_fold(0_i64, |sum, (_, q)| sum.checked_add(q.micros()))
-                .is_some_and(|available| qty > 0 && available >= qty)
-        }
+        self.buy_lease(generation, leg, price, qty, maker)
+            .is_some_and(|lease| lease.check(false, || Some(now)))
+    }
+
+    pub fn buy_lease(
+        &self,
+        generation: u64,
+        leg: usize,
+        price: u32,
+        qty: i64,
+        maker: bool,
+    ) -> Option<PairBuyLease> {
+        let (reader, stopped) = self.latest.as_ref()?;
+        Some(PairBuyLease {
+            view: reader.view.clone(),
+            head: self.status.clone(),
+            stopped: stopped.clone(),
+            generation,
+            leg,
+            price,
+            qty,
+            maker,
+        })
     }
 
     pub fn take_pair_depth(&self) -> Result<Option<PairDepth>> {
         let Some((pair, _)) = &self.latest else {
             return Ok(None);
         };
-        let link = self.status()?;
-        if !link.online {
-            return Ok(None);
-        }
-        let mut fold = pair
-            .fold
+        let mut p = pair
+            .view
             .lock()
-            .map_err(|_| Error::Transport("paired depth worker"))?;
-        Ok(fold.take(link.generation))
+            .map_err(|_| Error::Transport("paired depth publication"))?;
+        let head = self
+            .status
+            .lock()
+            .map_err(|_| Error::Transport("stream status"))?;
+        let image = head.online.then(|| p.sample(head.generation)).flatten();
+        drop(head);
+        drop(p);
+        Ok(image.map(Arc::unwrap_or_clone))
     }
 
     pub fn pair_counters(&self) -> Option<PairReaderStats> {
-        let f = self.latest.as_ref()?.0.fold.lock().ok()?;
+        let f = self.latest.as_ref()?.0.view.lock().ok()?;
         Some(f.stats.clone())
     }
 }
 
+/// Read-only capability bound to one market subscription and one order's terms.
+#[derive(Clone)]
+pub struct PairBuyLease {
+    view: Arc<Mutex<Publication>>,
+    head: Arc<Mutex<ConnectionStatus>>,
+    stopped: Arc<std::sync::atomic::AtomicBool>,
+    generation: u64,
+    leg: usize,
+    price: u32,
+    qty: i64,
+    maker: bool,
+}
+impl PairBuyLease {
+    pub fn allows_current(&self) -> bool {
+        self.check(true, || {
+            u64::try_from(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .ok()?
+                    .as_millis(),
+            )
+            .ok()
+        })
+    }
+    fn check(&self, require_head: bool, clock: impl FnOnce() -> Option<u64>) -> bool {
+        let Ok(p) = self.view.lock() else {
+            return false;
+        };
+        let Ok(head) = self.head.lock() else {
+            return false;
+        };
+        let Some(now) = clock() else {
+            return false;
+        };
+        let Some(view) = &p.latest else {
+            return false;
+        };
+        if self.stopped.load(std::sync::atomic::Ordering::Acquire)
+            || !head.online
+            || head.generation != self.generation
+            || view.generation != self.generation
+            || (require_head && head.seen != p.applied)
+        {
+            return false;
+        }
+        let Some(book) = view.legs.get(self.leg) else {
+            return false;
+        };
+        let source = book.source_ms;
+        let received = book.received_ns / 1_000_000;
+        if source.max(received) > now
+            || now.saturating_sub(source.min(received)) > MAX_EXECUTABLE_DEPTH_AGE_MS
+        {
+            return false;
+        }
+        if self.maker {
+            book.asks.first().is_some_and(|(p, _)| self.price < *p)
+        } else {
+            book.asks
+                .iter()
+                .take_while(|(p, _)| *p <= self.price)
+                .try_fold(0_i64, |sum, (_, q)| sum.checked_add(*q))
+                .is_some_and(|available| self.qty > 0 && available >= self.qty)
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,6 +598,7 @@ mod tests {
         let (wire, received) = mpsc::sync_channel(16);
         let (control, resets) = mpsc::sync_channel(1);
         let link = Arc::new(Mutex::new(ConnectionStatus {
+            seen: 0,
             generation: 1,
             online: true,
             fault: None,
@@ -527,13 +634,30 @@ mod tests {
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         }
+        let lease = PairBuyLease {
+            view: pair.view.clone(),
+            head: link.clone(),
+            stopped: stop.clone(),
+            generation: 1,
+            leg: 0,
+            price: 4600,
+            qty: 1,
+            maker: false,
+        };
+        link.lock().unwrap().seen = 2;
+        assert!(lease.allows_current());
+        link.lock().unwrap().seen = 3;
+        assert!(!lease.allows_current());
         send(frame(1, 4, "1234"));
         assert!(matches!(
             resets.recv_timeout(Duration::from_secs(2)),
             Ok(Control::Reset(1))
         ));
-        assert!(!pair.available(1));
-        assert!(pair.fold.lock().unwrap().take(1).is_none());
+        while pair.available(1) {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(pair.view.lock().unwrap().sample(1).is_none());
         link.lock().unwrap().generation = 2;
         send(StreamEvent::Connected { generation: 2 });
         send(frame(2, 1, "1234"));
@@ -552,8 +676,11 @@ mod tests {
             resets.recv_timeout(Duration::from_secs(2)),
             Ok(Control::Reset(2))
         ));
-        assert!(!pair.available(2));
-        assert_eq!(pair.fold.lock().unwrap().stats.backlog_resets, 1);
+        while pair.available(2) {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert_eq!(pair.view.lock().unwrap().stats.backlog_resets, 1);
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         drop(wire);
         pair.worker.take().unwrap().join().unwrap();

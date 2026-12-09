@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Audit a run_wvm_shadow.py log, including orders withdrawn after Prepared."""
+import argparse
+from collections import Counter
+import json
+from math import ceil
+from pathlib import Path
+import re
+
+
+def distribution(values):
+    ordered = sorted(values)
+    return {f"p{q}": ordered[ceil(len(ordered) * q / 100) - 1] if ordered else None
+            for q in (50, 95, 99, 100)}
+
+
+def audit(lines, expected_windows, minimum_prepared, p95_limit):
+    windows = []
+    events = {kind: {} for kind in ("PLAN", "PREPARED", "ORDER", "WITHHELD", "EXPIRED")}
+    duplicates = Counter()
+    arrivals = []
+    closing = None
+    drained = False
+    for line in lines:
+        if line.startswith("{"):
+            item = json.loads(line)
+            if item.get("event") == "shadow_venue_post":
+                arrivals.append(item["order_hash"])
+            if (item.get("runtime") or {}).get("action") == "shutdown":
+                closing = item
+        drained |= "BTC5 DRAINED | CLOB confirms zero open orders" in line
+        window = re.search(r"SHADOW WINDOW\s+(\d+)/(\d+)", line)
+        if window:
+            windows.append(tuple(map(int, window.groups())))
+        event = re.search(r"SHADOW (PLAN|PREPARED|ORDER)\s+#(\d+)", line)
+        local = re.search(r"WVM LOCAL_WITHHELD id=(\d+) prepared=(true|false)", line)
+        fields = dict(re.findall(r"(\w+)=([^\s|]+)", line))
+        if event:
+            kind, number = event.groups()
+            if kind == "ORDER" and fields.get("source") != "POST":
+                continue
+        elif local:
+            number, signed = local.groups()
+            kind = "WITHHELD" if signed == "true" else "EXPIRED"
+        else:
+            continue
+        order_id = int(number)
+        if order_id in events[kind]:
+            duplicates[kind] += 1
+        events[kind][order_id] = fields
+
+    planned, prepared, responses, withheld, expired = (set(events[k]) for k in events)
+    delays = distribution([int(e["decision_to_prepared_ms"]) for e in events["PREPARED"].values()])
+    holds = sum(o["held"] for o in closing["orders"]) if closing else None
+    checks = {
+        "complete_windows": windows == [(n + 1, expected_windows) for n in range(expected_windows)],
+        "sample_size": len(prepared) >= minimum_prepared,
+        "latency": delays["p95"] is not None and delays["p95"] <= p95_limit,
+        "identified_local_outcomes": (responses.isdisjoint(withheld) and
+            prepared == responses | withheld and expired.isdisjoint(prepared) and
+            (prepared | expired) <= planned and not duplicates),
+        "mock_accepted": (len(responses) == len(arrivals) == len(set(arrivals))
+            and all(arrivals)),
+        "closing_account": bool(closing and drained and holds == 0 and
+            closing["ledger_available_cash_micros"] == closing["cash_micros"] and
+            not closing["alarm"] and not closing["financial_pending"] and
+            not any(o["needs_reconcile"] for o in closing["orders"])),
+    }
+    per_window = {}
+    for order_id, plan in events["PLAN"].items():
+        opening = int(plan["decision_ms"]) // 300_000 * 300
+        window = per_window.setdefault(opening, Counter())
+        window["plans"] += 1
+        window["prepared"] += order_id in prepared
+        window["post_responses"] += order_id in responses
+        window["withheld_after_prepared"] += order_id in withheld
+        window["expired_before_prepared"] += order_id in expired
+        if plan.get("taker") == "true":
+            window["taker_plans"] += 1
+            window["taker_post_responses"] += order_id in responses
+    return {
+        "per_window_by_start_epoch": per_window,
+        "windows_started": [n for n, _ in windows], "plans": len(planned),
+        "expired_before_prepared": len(expired), "prepared": len(prepared),
+        "withheld_after_prepared": len(withheld), "post_responses": len(responses),
+        "mock_acceptances": len(arrivals), "duplicates": dict(duplicates),
+        "prepared_without_outcome": sorted(prepared - responses - withheld),
+        "decision_to_prepared_ms": delays, "closing_hold_micros": holds,
+        "checks": checks, "passed": all(checks.values()),
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--windows", type=int, default=8)
+    parser.add_argument("--minimum-prepared", type=int, default=100)
+    parser.add_argument("--p95-ms", type=int, default=50)
+    args = parser.parse_args()
+    with args.log.open() as source:
+        result = audit(source, args.windows, args.minimum_prepared, args.p95_ms)
+    print(json.dumps(result, indent=2))
+    raise SystemExit(0 if result["passed"] else 1)

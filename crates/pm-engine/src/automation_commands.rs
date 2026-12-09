@@ -37,6 +37,10 @@ impl Engine {
         }
         #[cfg(unix)]
         let journal_start = Instant::now();
+        #[cfg(unix)]
+        if let Some(worker) = &self.wvm_transport {
+            worker.recheck(&next);
+        }
         append(&mut self.writer, 13, &record)?;
         checkpoint("before-automation-commit")?;
         commit(&mut self.writer)?;

@@ -111,7 +111,7 @@ pub(super) struct Reader(Reference);
 enum Reference {
     Poll(PollReader),
     WebSocket {
-        stream: BinanceKlineStream,
+        stream: Arc<BinanceKlineStream>,
         delivered_close: Cell<u64>,
     },
 }
@@ -120,10 +120,10 @@ impl Reader {
     pub(super) fn start(wake: Option<std::thread::Thread>, proxy: Option<&str>) -> Result<Self> {
         Ok(Self(match (wake, proxy) {
             (Some(wake), proxy) => Reference::WebSocket {
-                stream: match proxy {
+                stream: Arc::new(match proxy {
                     Some(proxy) => BinanceKlineStream::start_notifying_with_proxy(wake, proxy)?,
                     None => BinanceKlineStream::start_notifying(wake)?,
-                },
+                }),
                 delivered_close: Cell::new(0),
             },
             (None, None) => Reference::Poll(PollReader::start()?),
@@ -131,6 +131,15 @@ impl Reader {
         }))
     }
 
+    pub(super) fn websocket(&self) -> Option<(Arc<BinanceKlineStream>, u64)> {
+        match &self.0 {
+            Reference::WebSocket {
+                stream,
+                delivered_close,
+            } => Some((stream.clone(), delivered_close.get())),
+            _ => None,
+        }
+    }
     pub(super) fn link(&self, now: u64) -> Link {
         match &self.0 {
             Reference::Poll(reader) => reader.link(now),

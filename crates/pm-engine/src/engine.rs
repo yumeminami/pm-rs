@@ -105,6 +105,8 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    LocalWithheld(wvm_transport::Withheld),
     #[cfg(feature = "auto-strategy")]
     History(Box<crate::history::Record>),
     #[cfg(feature = "auto-strategy")]
@@ -400,6 +402,8 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    #[cfg(all(unix, feature = "auto-strategy"))]
+                    ReconcileRecord::LocalWithheld(record) => record.apply(a)?,
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::RedemptionWork(record) => a.apply_redemption_work(&record)?,
                     ReconcileRecord::Redemption(record) => {
@@ -959,7 +963,7 @@ impl Engine {
         input: Input,
         _automatic: bool,
     ) -> Result<()> {
-        self.place_guarded(transport, input, _automatic, None, &|| Ok(()))
+        self.place_guarded(transport, input, _automatic, None, None, &|| Ok(()))
     }
     fn place_guarded(
         &mut self,
@@ -967,6 +971,7 @@ impl Engine {
         input: Input,
         _automatic: bool,
         test: Option<clob_test::ClobTest>,
+        _post_gate: Option<pm_venue::PostGate>,
         live_gate: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         #[cfg(all(unix, feature = "auto-strategy"))]
@@ -1085,6 +1090,10 @@ impl Engine {
             #[cfg(unix)]
             self.automatic_placement_route(transport)?;
         }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self.wvm_wal.is_some() {
+            require(_post_gate.is_some(), "WVM missing final send gate")?;
+        }
         live_gate()?;
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
@@ -1141,6 +1150,7 @@ impl Engine {
             worker.submit(
                 self.writer.begin_background_commit()?,
                 wvm_wal::Placement {
+                    gate: _post_gate.ok_or(Error::Invalid("WVM missing final send gate"))?,
                     input,
                     hash,
                     sequence: prepared_seq,
@@ -1925,6 +1935,7 @@ pub fn run(args: Vec<String>) -> Result<String> {
                     cash_cap: cap.parse().map_err(|_| Error::Invalid("test cash cap"))?,
                     submit: command == "place-clob-test",
                 }),
+                None,
                 &|| Ok(()),
             )?;
             if command == "check-clob-test" {

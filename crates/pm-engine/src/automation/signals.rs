@@ -195,6 +195,13 @@ pub struct State {
     pub(super) orders: BTreeMap<u64, Planned>,
 }
 impl State {
+    pub(crate) fn wvm_target_active(&self, id: u64) -> bool {
+        !self.paused
+            && self
+                .orders
+                .get(&id)
+                .is_some_and(|o| !o.cancel_requested && self.fresh(o.spec.market))
+    }
     pub(crate) fn planned_spec(&self, id: u64) -> Option<&Spec> {
         self.orders.get(&id).map(|order| &order.spec)
     }

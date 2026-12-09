@@ -896,6 +896,9 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         }
         #[cfg(feature = "auto-strategy")]
         let strategy_input = {
+            if let Some(worker) = &engine.wvm_transport {
+                worker.recheck(&engine.account);
+            }
             let result = strategy_feed
                 .as_mut()
                 .map_or(Ok(false), |feed| feed.advance(&mut engine));
@@ -945,6 +948,12 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 let recovered = strategy_feed.as_ref().is_none_or(|f| f.recovered());
                 #[cfg(not(feature = "auto-strategy"))]
                 let recovered = true;
+                #[cfg(feature = "auto-strategy")]
+                if matches!(work.request.action, Command::CancelAll) {
+                    if let Some(worker) = &engine.wvm_transport {
+                        worker.revoke();
+                    }
+                }
                 match engine.handle(
                     &mode,
                     route,

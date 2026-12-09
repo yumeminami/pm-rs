@@ -535,3 +535,46 @@ fn shared_wvm_profile_replays_the_live_maker_intent() {
         live.intent.signed_shares().micros()
     );
 }
+
+#[test]
+fn local_withheld_is_bound_to_one_order_and_survives_restart() {
+    for signed in [false, true] {
+        let suffix = if signed {
+            "withheld-signed"
+        } else {
+            "withheld-unsigned"
+        };
+        let (dir, mut engine) = ready_at(20_000_000_000, suffix, "http://127.0.0.1:9");
+        if signed {
+            history_tests::sign(&mut engine, 1);
+        }
+        let expiry = engine.account.wvm_send_deadline(1).unwrap();
+        if !signed {
+            assert!(engine.withhold_wvm(1, false, expiry).is_err());
+        }
+        let at_ms = expiry + 1;
+        assert!(engine.withhold_wvm(1, !signed, at_ms).is_err());
+        assert!(!engine.account.execution.orders()[&1].terminal());
+        engine.withhold_wvm(1, signed, at_ms).unwrap();
+        assert!(engine.withhold_wvm(1, signed, at_ms).is_err());
+        drop(engine);
+        let reopened = Engine::load_mode(&dir.0, true).unwrap();
+        let order = &reopened.account.execution.orders()[&1];
+        assert!(order.terminal() && !order.core().risk().needs_reconcile());
+        assert_eq!(order.hold().unwrap(), Hold::Cash(Micros::new(0)));
+    }
+}
+
+#[test]
+fn prepared_without_a_local_terminal_record_keeps_its_hold_after_restart() {
+    let (dir, mut engine) = ready_at(20_000_000_000, "withheld-crash", "http://127.0.0.1:9");
+    let hash = history_tests::sign(&mut engine, 1);
+    let hold = engine.account.execution.orders()[&1].hold().unwrap();
+    assert!(matches!(hold, Hold::Cash(value) if value.micros() > 0));
+    drop(engine);
+    let engine = Engine::load_mode(&dir.0, true).unwrap();
+    let order = &engine.account.execution.orders()[&1];
+    assert_eq!(order.hash, hash);
+    assert_eq!(order.hold().unwrap(), hold);
+    assert!(!order.unsigned && !order.terminal());
+}
