@@ -51,6 +51,8 @@ pub(super) struct Settings {
     readable_journal: bool,
     risk: signals::Risk,
     rules: signals::Rules,
+    #[serde(skip)]
+    frozen_btc5_strategy: bool,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -125,7 +127,9 @@ impl Settings {
     }
 
     fn series(&self, profile: Profile) -> &'static [Series] {
-        if self.wvm_btc5_trial_start.is_none() && matches!(profile, Profile::DualMm | Profile::Wvm)
+        if !self.frozen_btc5_strategy
+            && self.wvm_btc5_trial_start.is_none()
+            && matches!(profile, Profile::DualMm | Profile::Wvm)
         {
             &[Series::Btc5, Series::Eth5]
         } else {
@@ -565,8 +569,23 @@ fn complete_frame(
     Ok(true)
 }
 
+fn configure_strategy(owner: &Owner, settings: &mut Settings) -> Result<()> {
+    if let Some(strategy) = &owner.state.wvm_strategy {
+        require(
+            settings.mm_override_file.is_none() && settings.settlement_guard.is_some(),
+            "frozen WVM strategy requires settlement guard settings and no hot overrides",
+        )?;
+        settings.rules = settings.rules.with_wvm_strategy(strategy)?;
+        settings.risk.apply_wvm_strategy(strategy);
+        settings.btc_fee_rate_ppm = strategy.fee_rate_ppm;
+        settings.wvm_btc5_start_ms = Some(0);
+        settings.frozen_btc5_strategy = true;
+    }
+    settings.configure(owner.state.profile)
+}
+
 fn configure_owner(owner: &Owner, settings: &mut Settings) -> Result<()> {
-    settings.configure(owner.state.profile)?;
+    configure_strategy(owner, settings)?;
     if settings.wvm_btc5_trial_start.is_some() {
         require(
             owner.state.windows.values().all(|row| {
@@ -583,12 +602,15 @@ pub(super) fn check(dir: &Path, mut settings: Settings) -> Result<String> {
     configure_owner(&owner, &mut settings)?;
     MakerCohort::load(&settings.maker_samples)?;
     let revision = ManagerFeed::new(&settings.feed_socket).wait_for_update(None, 0)?;
-    Ok(json!({
+    let mut result = json!({
         "status": "ready", "mode": "paper", "profile": owner.state.profile.name(),
         "series": settings.series(owner.state.profile), "start_at_window": settings.start_at_window,
         "stop_at_window": settings.stop_at_window, "manager_revision": revision,
-    })
-    .to_string())
+    });
+    if let Some(hash) = &owner.state.strategy_sha256 {
+        result["wvm_strategy_sha256"] = json!(hash);
+    }
+    Ok(result.to_string())
 }
 
 pub(super) fn serve(dir: &Path, mut settings: Settings) -> Result<String> {

@@ -374,3 +374,106 @@ fn wvm_taker_waits_for_cancel_evidence_and_retains_the_unimported_match() {
     let replay = Engine::load_mode(&dir.0, true).unwrap();
     assert_eq!(replay.account.automation_digest().unwrap(), digest);
 }
+
+#[cfg(all(unix, feature = "paper"))]
+#[test]
+fn shared_wvm_profile_replays_the_live_maker_intent() {
+    use serde_json::json;
+
+    let (_live, engine) = ready_at(20_000_000_000, "paper-parity", "http://127.0.0.1:9");
+    let live = &engine.account.execution.orders()[&1];
+    let decision = &engine.account.automation.as_ref().unwrap().decisions;
+    let probability = decision.valuations[0].probability_ppt.unwrap();
+    let cash = engine.account.opening.cash;
+    let start_s = 1_796_284_200_u64;
+    let at = start_s * 1000;
+    let path = std::env::temp_dir().join(format!(
+        "wvm-paper-intent-parity-{}-{}",
+        std::process::id(),
+        pm_venue::wall_time_ns().unwrap()
+    ));
+    let root = Directory(path);
+    fs::create_dir(&root.0).unwrap();
+    let write = |name, value: Value| {
+        let file = root.0.join(name);
+        fs::write(&file, serde_json::to_vec(&value).unwrap()).unwrap();
+        file.to_string_lossy().into_owned()
+    };
+    let opening = write(
+        "opening.json",
+        json!({
+            "version":1,"profile":"wvm","cash_micros":cash,
+        }),
+    );
+    let params = write(
+        "strategy.json",
+        serde_json::to_value(crate::wvm_strategy::Strategy::default()).unwrap(),
+    );
+    let settings = write(
+        "settings.json",
+        json!({
+            "feed_socket":"/dev/null","maker_samples":"/dev/null",
+            "btc_fee_rate_ppm":50_000,"eth_fee_rate_ppm":50_000,
+            "risk":{"initial_cash_micros":cash,"window_cost_micros":100_000_000,
+                    "total_cost_micros":200_000_000,"window_net_micros":20_000_000,
+                    "total_net_micros":40_000_000},
+            "rules":{"kind":"mm","base_qty_micros":5_000_000,"delta_ppt":0,
+                     "shrink_ppt":0,"fair_refresh_ms":250,"min_maker_edge_ppt":0,
+                     "min_taker_edge_ppt":0},
+            "settlement_guard":{"window_loss_micros":100_000_000,
+                                "take_profit_micros":100_000_000},
+            "evidence_execution":{"arrival_ms":250,"maker_lifetime_ms":1_000,"cancel_ms":100},
+        }),
+    );
+    let side = |bid, ask| {
+        json!({
+            "bid_pips":bid,"ask_pips":ask,"bid_size_micros":30_000_000,
+            "ask_size_micros":30_000_000,"bbo_at_ms":at,"depth_at_ms":at,
+        })
+    };
+    let tape = write(
+        "tape.json",
+        json!({
+            "version":1,"cases":[{"id":"shared-input","at_ms":at,"markets":[{
+                "market":{"series":"BTC5","start_s":start_s,"slug":format!("btc-updown-5m-{start_s}"),
+                    "condition_id":format!("0x{:064x}",1),"up_token":"1234","down_token":"5678"},
+                "up":side(2400,2500),"down":side(7500,7600),"tick":100,"minimum":5_000_000,
+                "supports_twap60":true,"model_ppt":probability,
+            }]}],
+        }),
+    );
+    let journal = root.0.join("journal").to_string_lossy().into_owned();
+    let exported = root.0.join("events.jsonl");
+    let run = |command: &str, args: Vec<String>| {
+        let mut all = vec![command.into(), journal.clone()];
+        all.extend(args);
+        crate::engine::run(all).unwrap();
+    };
+    run("paper-calibrated-init", vec![opening, params]);
+    run("paper-calibrated-mm-replay", vec![settings, tape]);
+    run(
+        "paper-calibrated-export",
+        vec![exported.to_string_lossy().into_owned()],
+    );
+    let receipts = fs::read_to_string(exported).unwrap();
+    let mut orders = Vec::new();
+    for line in receipts.lines() {
+        let record = serde_json::from_str::<Value>(line).unwrap();
+        if let Some(events) = record["events"].as_array() {
+            orders.extend(
+                events
+                    .iter()
+                    .filter(|e| e["kind"] == "evidence_order")
+                    .cloned(),
+            );
+        }
+    }
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0]["order"]["role"], "maker");
+    assert_eq!(orders[0]["order"]["token"], live.input.token);
+    assert_eq!(orders[0]["order"]["price_pips"], live.intent.price().pips());
+    assert_eq!(
+        orders[0]["order"]["size_micros"],
+        live.intent.signed_shares().micros()
+    );
+}

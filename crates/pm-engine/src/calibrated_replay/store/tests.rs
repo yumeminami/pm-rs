@@ -26,7 +26,35 @@ fn opening() -> Opening {
         rebates: None,
         daily_realized: None,
         calibration_sequence: None,
+        wvm_strategy: None,
     }
+}
+
+#[test]
+fn frozen_wvm_strategy_recovers_its_hash_and_rejects_other_markets() {
+    let dir = Directory::new();
+    let strategy = crate::wvm_strategy::Strategy {
+        base_qty_micros: 15_000_000,
+        ..Default::default()
+    };
+    let opening = Opening {
+        profile: Profile::Wvm,
+        wvm_strategy: Some(strategy.clone()),
+        ..opening()
+    };
+    let owner = Owner::init(&dir.0, opening).unwrap();
+    drop(owner);
+    let mut owner = Owner::load(&dir.0).unwrap();
+    assert_eq!(owner.state.wvm_strategy, Some(strategy.clone()));
+    assert_eq!(
+        owner.state.view().unwrap()["wvm_strategy_sha256"],
+        strategy.hash().unwrap()
+    );
+    let mut eth = window();
+    eth.series = Series::Eth5;
+    eth.slug = "eth-updown-5m-300".into();
+    assert!(owner.state.market(eth).is_err());
+    assert!(owner.state.windows.is_empty());
 }
 
 fn window() -> Market {

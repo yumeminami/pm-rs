@@ -517,6 +517,7 @@ pub(super) fn serve(dir: &Path, settings: Settings) -> Result<String> {
                 rebates: None,
                 daily_realized: None,
                 calibration_sequence: None,
+                wvm_strategy: None,
             },
         )?
     };

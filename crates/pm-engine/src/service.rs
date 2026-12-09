@@ -23,6 +23,8 @@ pub(super) enum Mode {
     WvmPilot,
     #[cfg(all(unix, feature = "auto-strategy"))]
     WvmPilotCheck,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    WvmShadow(crate::wvm_strategy::Strategy),
 }
 impl Mode {
     fn read_only(&self) -> bool {
@@ -35,7 +37,12 @@ impl Mode {
 
     #[cfg(all(unix, feature = "auto-strategy"))]
     fn pilot_run(&self) -> bool {
-        matches!(self, Self::Pilot | Self::WvmPilot)
+        matches!(self, Self::Pilot | Self::WvmPilot | Self::WvmShadow(_))
+    }
+
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    fn wvm_dispatch(&self) -> bool {
+        matches!(self, Self::WvmPilot | Self::WvmShadow(_))
     }
 
     #[cfg(all(unix, feature = "auto-strategy"))]
@@ -172,6 +179,14 @@ impl Engine {
             .is_some_and(|pilot| pilot.event_log.is_some())
         {
             object.insert("btc5_native_order_events".into(), serde_json::json!(true));
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self
+            .btc5_pilot
+            .as_ref()
+            .is_some_and(btc5_pilot::Pilot::is_shadow)
+        {
+            object.insert("execution_mode".into(), serde_json::json!("shadow"));
         }
         Ok(info)
     }
@@ -659,8 +674,8 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
     let client = match &config.transport {
         Route::Clob { config } => {
             let client = transport::client(&base.join(config))?;
-            #[cfg(feature = "auto-strategy")]
-            let client = if matches!(mode, Mode::WvmPilot) {
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            let client = if mode.wvm_dispatch() {
                 client.with_persistent_transport()?
             } else {
                 client
@@ -688,13 +703,32 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         } else {
             btc5_pilot::Strategy::DualMm
         };
-        let mut pilot = btc5_pilot::Pilot::arm(
-            &engine.account,
-            authenticated,
-            strategy,
-            mode.pilot_run(),
-            transport::timestamp()?,
-        )?;
+        let now = transport::timestamp()?;
+        let mut pilot = if let Mode::WvmShadow(profile) = &mode {
+            let providers = &config
+                .maintenance
+                .as_ref()
+                .ok_or(Error::Invalid("WVM shadow maintenance"))?
+                .providers;
+            require(
+                providers.iter().all(|endpoint| {
+                    endpoint
+                        .strip_prefix("http://")
+                        .and_then(|address| address.split('/').next())
+                        .is_some_and(|address| network::address(address).is_ok())
+                }),
+                "WVM shadow requires two numeric loopback RPC endpoints",
+            )?;
+            btc5_pilot::Pilot::arm_shadow(&engine.account, authenticated, profile, now)?
+        } else {
+            btc5_pilot::Pilot::arm(
+                &engine.account,
+                authenticated,
+                strategy,
+                mode.pilot_run(),
+                now,
+            )?
+        };
         if pilot.needs_opening_checks() {
             let region = pm_venue::polymarket_api_region()?;
             authenticated.require_opening_enabled(transport::timestamp()?)?;
@@ -704,13 +738,15 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             );
         }
         if mode.pilot_run() {
-            pilot.event_log = Some(btc5_event_log::Log::start()?);
+            pilot.event_log = Some(btc5_event_log::Log::start(pilot.is_shadow())?);
         }
-        if matches!(mode, Mode::WvmPilot) {
-            user_orders = Some(pm_feeds::UserOrderStream::start(
-                zeroize::Zeroizing::new(authenticated.credentials().user_stream_subscription()),
-                std::thread::current(),
-            )?);
+        if mode.wvm_dispatch() {
+            if matches!(mode, Mode::WvmPilot) {
+                user_orders = Some(pm_feeds::UserOrderStream::start(
+                    zeroize::Zeroizing::new(authenticated.credentials().user_stream_subscription()),
+                    std::thread::current(),
+                )?);
+            }
             engine.wvm_transport = Some(wvm_transport::Worker::start(
                 authenticated.clone(),
                 std::thread::current(),
@@ -737,9 +773,10 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         !socket_parent.starts_with(engine.directory.canonicalize()?),
         "control socket must be outside journal directory",
     )?;
-    #[cfg(feature = "auto-strategy")]
-    let wake = matches!(mode, Mode::WvmPilot | Mode::WvmPilotCheck).then(std::thread::current);
-    #[cfg(not(feature = "auto-strategy"))]
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    let wake =
+        (mode.wvm_dispatch() || matches!(mode, Mode::WvmPilotCheck)).then(std::thread::current);
+    #[cfg(not(all(unix, feature = "auto-strategy")))]
     let wake: Option<std::thread::Thread> = None;
     let (_server, requests, uid) = if wake.is_some() {
         control_socket::start_notifying(&socket, wake.clone())?

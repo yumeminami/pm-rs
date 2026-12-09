@@ -1,0 +1,93 @@
+# WVM BTC5 shadow and replay
+
+WVM shadow reads the public Polymarket and Binance feeds. The Rust automation
+owner runs the regular WVM planner, funds and market checks, signing, durable
+order preparation, and order worker. A loopback V3 venue returns simulated
+acceptances and cancellations. Two loopback RPC endpoints supply paper balances
+and allowances. The runner uses the repository's V3 test signer and a new
+journal for every run. Market fills and P&L remain the responsibility of Paper
+and Replay.
+
+## Start a shadow session
+
+```sh
+cargo build --release --locked -p pm-engine -p pm-mock-exchange \
+  --features pm-engine/auto-strategy,pm-engine/paper,pm-engine/paired-paper
+python3 scripts/run_wvm_shadow.py \
+  --engine target/release/pm-engine --mock target/release/pm-mock-exchange \
+  --run-dir /tmp/wvm-shadow-btc5 --strategy examples/wvm-btc5-strategy.json
+```
+
+Use a new run directory. The runner defaults to five complete BTC5 windows and
+$100 of virtual cash. It chooses a future opening and starts subscription and
+verification before that opening. Where public feeds require a proxy, add
+`--feed-proxy http://127.0.0.1:PORT` with an explicit local CONNECT proxy. The
+proxy covers public market discovery, the Polymarket order book, and the Binance
+WebSocket. The sandbox CLOB and RPC endpoints stay on loopback.
+
+The owner checks the strategy hash against the automation journal and requires
+a loopback CLOB binding plus loopback balance and allowance endpoints. Every
+resume is scoped to the current shadow session. For a custom sandbox, generate
+the strategy input with `pm-engine wvm-btc5-shadow-strategy STRATEGY.json
+TOTAL_COST_MICROS` and supply it to the existing `auto-cycle-init`. The service
+entry point is `serve-wvm-btc5-shadow DIR SERVICE.json STRATEGY.json`.
+
+Use the strategy sequence and order ID in `BTC5 SHADOW PLAN` to join it to
+`HOLD`, `UNSENT`, `PREPARED`, `ORDER`, and `CANCEL`. The private journal
+stores decisions, exact reasons, and order evidence. `decision_to_prepared_ms`
+is a local interval and `request_us` for a shadow order includes the loopback
+exchange. Use the former for local execution tests and actual exchange samples
+for remote latency. An order with a valid local acknowledgement can still
+experience a real rejection or miss the liquidity.
+
+The 2026-12-09 16:15 Beijing acceptance session generated 37 intents. The
+loopback venue acknowledged 29 and confirmed their cancellation. The other
+eight became terminal locally before submission. The debug build measured
+22 ms median and 19–662 ms range from decision to durable preparation. The
+closed journal replay reproduced the persisted account summary byte for byte.
+
+## Use the same strategy in Paper and Replay
+
+```sh
+target/release/pm-engine paper-calibrated-init /tmp/wvm-paper OPENING.json \
+  examples/wvm-btc5-strategy.json
+target/release/pm-engine paper-calibrated-mm-replay /tmp/wvm-paper SETTINGS.json TAPE.json
+```
+
+Use a WVM opening and BTC5 snapshots. Paper saves the effective strategy in its
+opening and reports the same canonical SHA-256 as the shadow journal. The
+strategy supplies fair-value and price thresholds, size, window caps, and the
+total share cap. Keep the total dollars and the settlement guard in the account
+settings. For comparable tests, set the same account and guard values in both
+runs and start from the same holdings. The Paper settings retain their existing
+model cadence and fill timing. For a live stream use `paper-calibrated-serve`
+with a fresh journal and equivalent settings. To test another strategy version,
+initialize a new trial journal with the revised JSON.
+
+## Measure the book lead
+
+```sh
+python3 scripts/calibrate_polymarket_book_lead.py TRAIN.jsonl.gz
+python3 scripts/calibrate_polymarket_book_lead.py HOLDOUT.jsonl.gz \
+  --reference-book-lead-ns 150065170
+```
+
+The tool compares quote depletion with trade notifications within the same
+recording epoch, token, side, price, and quantity. A match must be unique in both
+directions within the configured search window. Positive values mean the
+recorder observed depletion first. The result reports the match fraction,
+receipt-time and exchange-time distributions, and coverage of a fixed cutoff
+on a held-out segment. Exact-size matches are a proxy for attributable
+depletions. Batched and ambiguous events remain outside the estimate.
+
+On the 2026-12-09 15:30–15:40 Beijing archive, 407 of 1,244 BTC5 trade messages
+matched. The receipt-time median was 3.65 ms and P95 was 150.07 ms. On
+15:40–15:50, 385 of 1,205 matched. The median was 4.77 ms and P95 was 76.66 ms.
+The cutoff chosen on the first segment covered 383 of the 385 held-out
+matches. The cutoff is a candidate for matching the two public feeds.
+Polymarket order arrival and queue allocation require separate evidence.
+
+See [evidence replay](STRATEGY_PORT.md#evidence-driven-execution-candidate) for
+the queue and partial-fill model. The current measurement is applied to the
+offline comparison report. Paper's production arrival delay and fill model
+keep their existing defaults.

@@ -195,6 +195,8 @@ struct Opening {
     daily_realized: Option<DailyRealized>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     calibration_sequence: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wvm_strategy: Option<crate::wvm_strategy::Strategy>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -322,6 +324,8 @@ struct State {
     daily_realized: Option<DailyRealized>,
     calibration_sequence: Option<u64>,
     evidence: execution_evidence::Matching,
+    wvm_strategy: Option<crate::wvm_strategy::Strategy>,
+    strategy_sha256: Option<String>,
 }
 
 fn add(a: u64, b: u64) -> Result<u64> {
@@ -342,6 +346,20 @@ impl State {
             open.version == 1 && open.positions.len() <= MAX_MARKETS,
             "paper opening schema",
         )?;
+        let strategy_sha256 = open
+            .wvm_strategy
+            .as_ref()
+            .map(crate::wvm_strategy::Strategy::hash)
+            .transpose()?;
+        if strategy_sha256.is_some() {
+            require(
+                matches!(open.profile, Profile::Wvm)
+                    && open.positions.iter().all(|row| {
+                        row.market.series == Series::Btc5 && row.market.external.is_none()
+                    }),
+                "WVM strategy requires a Polymarket BTC5 paper journal",
+            )?;
+        }
         let inventories: Vec<_> = open
             .positions
             .iter()
@@ -383,6 +401,8 @@ impl State {
             daily_realized: open.daily_realized,
             calibration_sequence: open.calibration_sequence,
             evidence: execution_evidence::Matching::default(),
+            wvm_strategy: open.wvm_strategy,
+            strategy_sha256,
         };
         for row in open.positions {
             state.index(row)?;
@@ -434,6 +454,11 @@ impl State {
     }
 
     fn market(&mut self, market: Market) -> Result<Value> {
+        require(
+            self.wvm_strategy.is_none()
+                || (market.series == Series::Btc5 && market.external.is_none()),
+            "frozen WVM strategy only covers Polymarket BTC5",
+        )?;
         market.validate(self.profile)?;
         if let Some(window) = self.windows.get(&market.condition_id) {
             require(window.market == market, "paper market identity conflict")?;
@@ -803,6 +828,12 @@ impl State {
         let mut result = json!({"profile":self.profile, "clock_ms":self.now_ms, "last_order_id":self.last_order_id,
             "cash_micros":self.account.book().settled_cash().micros(), "free_cash_micros":self.account.free_cash()?,
             "realized_micros":self.realized_micros, "windows":self.windows, "pending":pending, "pending_prices":self.pending_prices});
+        if let Some(hash) = &self.strategy_sha256 {
+            result
+                .as_object_mut()
+                .ok_or(Error::Invalid("paper strategy projection"))?
+                .insert("wvm_strategy_sha256".into(), json!(hash));
+        }
         if let Some(evidence) = self.evidence.view()? {
             result
                 .as_object_mut()
@@ -1161,6 +1192,12 @@ fn export(dir: &Path, path: &Path) -> Result<String> {
 pub(crate) fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
     match (command, args) {
         ("paper-calibrated-init", [opening]) => Owner::init(dir, read(Path::new(opening))?)?.view(),
+        ("paper-calibrated-init", [opening, strategy]) => {
+            let mut opening: Opening = read(Path::new(opening))?;
+            require(opening.wvm_strategy.is_none(), "paper strategy already specified in opening")?;
+            opening.wvm_strategy = Some(read(Path::new(strategy))?);
+            Owner::init(dir, opening)?.view()
+        }
         ("paper-calibrated-info", []) => Owner::load(dir)?.view(),
         ("paper-calibrated-export", [file]) => export(dir, Path::new(file)),
         #[cfg(all(unix, feature = "strategy"))]
@@ -1181,6 +1218,6 @@ pub(crate) fn run(command: &str, dir: &Path, args: &[&str]) -> Result<String> {
             owner.apply(request, cohort.as_ref())?;
             owner.view()
         }
-        _ => Err(Error::Invalid("paper-calibrated-init DIR OPENING.json | paper-calibrated-info DIR | paper-calibrated-export DIR FILE.jsonl | paper-calibrated-apply DIR BATCH.json [ORDERS.jsonl]")),
+        _ => Err(Error::Invalid("paper-calibrated-init DIR OPENING.json [STRATEGY.json] | paper-calibrated-info DIR | paper-calibrated-export DIR FILE.jsonl | paper-calibrated-apply DIR BATCH.json [ORDERS.jsonl]")),
     }
 }

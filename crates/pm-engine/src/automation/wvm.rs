@@ -13,6 +13,12 @@ use pm_oms::strategy as s;
 use pm_types::OrderType;
 
 impl Account {
+    #[cfg(unix)]
+    pub(crate) fn wvm_plan_at(&self, id: u64) -> Option<u64> {
+        let state = self.automation.as_ref()?;
+        Some(state.orders.get(&id)?.spec.ready_ms)
+    }
+
     fn wvm_opening_equity(&self, positions: &[s::Position]) -> Result<i64> {
         positions
             .iter()

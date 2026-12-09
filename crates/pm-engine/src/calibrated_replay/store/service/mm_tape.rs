@@ -145,7 +145,7 @@ pub(in super::super) fn replay_mm(
     mut settings: Settings,
     tape: &Path,
 ) -> Result<String> {
-    settings.configure(owner.state.profile)?;
+    super::configure_strategy(&owner, &mut settings)?;
     require(
         owner.sequence == 0 && matches!(owner.state.profile, Profile::DualMm | Profile::Wvm),
         "paper MM replay requires a fresh Dual MM or WVM journal",
@@ -173,7 +173,8 @@ pub(in super::super) fn replay_mm(
         let mut previous = None;
         for observation in &frame.markets {
             require(
-                observation.market.start_s == start
+                (!settings.frozen_btc5_strategy || observation.market.series == Series::Btc5)
+                    && observation.market.start_s == start
                     && previous != Some(Series::Eth5)
                     && previous != Some(observation.market.series),
                 "paper MM replay uses unique BTC5 then ETH5 observations",

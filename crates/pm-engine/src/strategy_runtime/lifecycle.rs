@@ -41,7 +41,7 @@ pub struct WvmBtc5 {
     pub cumulative_loss_micros: i64,
 }
 impl WvmBtc5 {
-    pub const PARAMETER_REF: &str = "wvm-btc5-paper-79a610e-v1";
+    pub const PARAMETER_REF: &str = crate::wvm_strategy::Strategy::BASELINE_REFERENCE;
 
     pub fn check(&self) -> Result<()> {
         require(
@@ -55,18 +55,7 @@ impl WvmBtc5 {
     }
 
     pub fn params(&self) -> super::config::Params {
-        super::config::Params {
-            shrink_ppt: 250_000_000_000,
-            delta_ppt: 5_000_000_000,
-            maker_edge_ppt: 20_000_000_000,
-            taker_edge_ppt: 15_000_000_000,
-            fee_rate_ppt: 50_000_000_000,
-            base_qty_micros: 17_000_000,
-            market_net_micros: 20_000_000,
-            market_cost_micros: 100_000_000,
-            total_net_micros: 40_000_000,
-            total_cost_micros: self.total_cost_micros,
-        }
+        crate::wvm_strategy::Strategy::default().execution_params(self.total_cost_micros)
     }
 }
 

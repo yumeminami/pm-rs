@@ -58,6 +58,8 @@ mod strategy_decision_cli;
 mod strategy_runtime;
 mod transport;
 mod wire;
+#[cfg(any(feature = "paper", feature = "paired-paper", feature = "auto-strategy"))]
+mod wvm_strategy;
 pub use engine::run;
 
 #[derive(Debug)]

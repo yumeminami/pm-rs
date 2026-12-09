@@ -94,7 +94,6 @@ pub(super) struct OrderView {
     matched_micros: i64,
     executed_micros: i64,
 }
-#[derive(Clone, Copy)]
 enum Event {
     Window {
         start: u64,
@@ -111,8 +110,24 @@ enum Event {
         total_us: u64,
         reason: Option<&'static str>,
     },
+    ShadowPlan {
+        id: u64,
+        market: u64,
+        decision_ms: u64,
+        strategy_sequence: u64,
+        leg: Leg,
+        taker: bool,
+        price_pips: u32,
+        quantity_micros: i64,
+    },
+    ShadowDispatchHold {
+        id: u64,
+        reason: &'static str,
+    },
     WvmPrepared {
         id: u64,
+        prepared_ms: Option<u64>,
+        decision_to_prepared_ms: Option<u64>,
         sign_us: u64,
         pre_sign_hit: bool,
         sync_us: u64,
@@ -121,6 +136,8 @@ enum Event {
     Unsent {
         id: u64,
         market: u64,
+        strategy_sequence: u64,
+        reason: String,
     },
     Order {
         label: &'static str,
@@ -147,7 +164,8 @@ enum Event {
     },
 }
 impl Log {
-    pub(super) fn start() -> Result<Self> {
+    pub(super) fn start(shadow: bool) -> Result<Self> {
+        let mode = if shadow { " SHADOW" } else { "" };
         let (output, incoming) = mpsc::sync_channel::<(u64, Event)>(256);
         let dropped = Arc::new(AtomicU64::new(0));
         let losses = Arc::clone(&dropped);
@@ -164,7 +182,7 @@ impl Log {
                     }
                     if writeln!(
                         stderr,
-                        "{}+08:00 BTC5 {}",
+                        "{}+08:00 BTC5{mode} {}",
                         local_time(timestamp),
                         event.line()
                     )
@@ -290,8 +308,14 @@ impl Engine {
             .as_ref()
             .and_then(|pilot| pilot.event_log.as_ref())
         {
+            let prepared_ms = pm_venue::wall_time_ns().ok().map(|ns| ns / 1_000_000);
+            let decision_ms = self.account.wvm_plan_at(id);
             log.emit(Event::WvmPrepared {
                 id,
+                prepared_ms,
+                decision_to_prepared_ms: prepared_ms
+                    .zip(decision_ms)
+                    .and_then(|(end, start)| end.checked_sub(start)),
                 sign_us: micros(sign),
                 pre_sign_hit: cached,
                 sync_us: micros(sync),
@@ -300,17 +324,47 @@ impl Engine {
         }
     }
 
+    pub(super) fn btc5_log_shadow_dispatch_hold(&self, id: u64, reason: &'static str) {
+        if let Some(log) = self
+            .btc5_pilot
+            .as_ref()
+            .filter(|pilot| pilot.is_shadow())
+            .and_then(|pilot| pilot.event_log.as_ref())
+        {
+            log.emit(Event::ShadowDispatchHold { id, reason });
+        }
+    }
+
     pub(super) fn btc5_log_abandoned_plans(
-        &self,
+        &mut self,
         record: &crate::automation::Record,
         next: &Account,
     ) {
-        let Some(log) = self.btc5_pilot.as_ref().and_then(|p| p.event_log.as_ref()) else {
+        let Some(pilot) = &mut self.btc5_pilot else {
+            return;
+        };
+        let Some(log) = &pilot.event_log else {
             return;
         };
         use crate::strategy_runtime::Op;
+        let shadow = pilot.is_shadow();
         for step in &record.decisions.steps {
             for operation in &step.operations {
+                if let Op::Place { spec } = operation {
+                    if shadow {
+                        pilot.shadow_plans.insert(spec.id, spec.market);
+                        log.emit(Event::ShadowPlan {
+                            id: spec.id,
+                            market: spec.market,
+                            decision_ms: record.event.at_ms,
+                            strategy_sequence: record.event.sequence,
+                            leg: step.leg,
+                            taker: step.taker,
+                            price_pips: spec.price_pips,
+                            quantity_micros: spec.qty_micros,
+                        });
+                    }
+                }
                 let Op::Cancel { id, .. } = *operation else {
                     continue;
                 };
@@ -324,13 +378,41 @@ impl Engine {
                         order.unsigned && order.state() == OrderState::Canceled
                     })
                 {
+                    pilot.shadow_plans.remove(&id);
                     log.emit(Event::Unsent {
                         id,
                         market: step.market,
+                        strategy_sequence: record.event.sequence,
+                        reason: step.reason.clone(),
                     });
                 }
             }
         }
+        // Input ingestion can cancel an unsigned intent before the planner emits
+        // any operations. Track only outstanding shadow plans, not order history.
+        pilot.shadow_plans.retain(|id, market| {
+            if let Some(order) = next.execution.orders().get(id) {
+                if !order.unsigned {
+                    return false;
+                }
+                if !order.terminal() {
+                    return true;
+                }
+            }
+            let reason = record
+                .decisions
+                .valuations
+                .iter()
+                .find(|value| value.market == *market && value.reason != "ready")
+                .map_or("closed_before_preparation", |value| value.reason.as_str());
+            log.emit(Event::Unsent {
+                id: *id,
+                market: *market,
+                strategy_sequence: record.event.sequence,
+                reason: reason.into(),
+            });
+            false
+        });
     }
 
     pub(super) fn btc5_log_order(&self, id: u64) -> Option<OrderView> {
@@ -495,11 +577,15 @@ impl Event {
                     print(stages.post_us), print(stages.http_us), print(stages.replies_us),
                 )
             }
-            Self::WvmPrepared { id, sign_us, pre_sign_hit, sync_us, wait_us } => {
-                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us}")
+            Self::ShadowPlan { id, market, decision_ms, strategy_sequence, leg, taker, price_pips, quantity_micros } => {
+                format!("PLAN #{id} | market={market} | {leg:?} | taker={taker} | price_pips={price_pips} | quantity_micros={quantity_micros} | decision_ms={decision_ms} | strategy_seq={strategy_sequence}")
             }
-            Self::Unsent { id, market } => {
-                format!("UNSENT  #{id} | market={market} | local_plan_canceled")
+            Self::ShadowDispatchHold { id, reason } => format!("HOLD #{id} | reason={reason}"),
+            Self::WvmPrepared { id, prepared_ms, decision_to_prepared_ms, sign_us, pre_sign_hit, sync_us, wait_us } => {
+                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us} | prepared_ms={} | decision_to_prepared_ms={}", optional(prepared_ms), optional(decision_to_prepared_ms))
+            }
+            Self::Unsent { id, market, strategy_sequence, reason } => {
+                format!("UNSENT  #{id} | market={market} | local_plan_canceled | reason={reason} | strategy_seq={strategy_sequence}")
             }
             Self::Order { label, row, status, applied } => {
                 let http = if status == 0 {

@@ -162,15 +162,30 @@ impl Account {
         if let Input::Start { policy } = input {
             policy.check()?;
             let state = self.automation_state()?;
+            let shadow = state
+                .config
+                .parameter_ref
+                .strip_prefix("wvm-shadow:")
+                .is_some_and(pm_ctl::valid_sha256)
+                && self
+                    .opening
+                    .clob
+                    .as_ref()
+                    .and_then(|binding| binding.origin.strip_prefix("http://"))
+                    .is_some_and(|address| crate::network::address(address).is_ok());
             require(
                 state.config.wvm_btc5() == policy.wvm_btc5.is_some()
                     && policy.wvm_btc5.as_ref().is_none_or(|pilot| {
                         policy.symbols.as_slice() == [Symbol::Btc]
-                            && state.config.params == pilot.params()
-                            && state.config.parameter_ref
-                                == crate::strategy_runtime::lifecycle::WvmBtc5::PARAMETER_REF
+                            && if shadow {
+                                state.config.params.total_cost_micros == pilot.total_cost_micros
+                            } else {
+                                state.config.params == pilot.params()
+                                    && state.config.parameter_ref
+                                        == crate::strategy_runtime::lifecycle::WvmBtc5::PARAMETER_REF
+                            }
                     }),
-                "WVM requires the frozen BTC5 pilot policy",
+                "WVM requires the frozen BTC5 pilot or isolated shadow policy",
             )?;
             require(
                 state.paused && self.runtime.as_ref().is_none_or(|r| r.paused),

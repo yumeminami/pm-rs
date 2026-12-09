@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "reference": "wvm-btc5-paper-79a610e-v1",
+  "shrink_ppt": 250000000000,
+  "delta_ppt": 5000000000,
+  "maker_edge_ppt": 20000000000,
+  "taker_edge_ppt": 15000000000,
+  "fee_rate_ppm": 50000,
+  "base_qty_micros": 17000000,
+  "market_net_micros": 20000000,
+  "market_cost_micros": 100000000,
+  "total_net_micros": 40000000
+}
