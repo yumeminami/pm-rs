@@ -130,7 +130,7 @@ pub(super) fn start(hub: Arc<Hub>, options: IoOptions<'_>) -> io::Result<()> {
                     &json!({
                         "pid": std::process::id(), "ts": status.now / 1_000,
                         "source": "rust-paper-feed", "revision": status.revision,
-                        "loaded": {}, "decisions": {}, "quarantined": [], "cl_feed": {},
+                        "loaded": {}, "decisions": {}, "quarantined": {}, "cl_feed": {},
                     }),
                 )?;
                 fs::rename(&temporary, &path)?;
