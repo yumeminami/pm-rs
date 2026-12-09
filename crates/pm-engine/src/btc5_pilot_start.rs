@@ -216,7 +216,7 @@ fn prepare_for(dir: &Path, wvm: Option<WvmBtc5>) -> Result<String> {
         })?;
         sources["cycle"] = json!({
             "gamma_origin":GAMMA,"data_origin":DATA,"market_endpoint":BOOKS,
-            "btc5_fixed_cent_grid":true,"quote_delay_s":0,"quote_cutoff_s":30,
+            "btc5_fixed_cent_grid":true,"wvm_safe_order_salt":true,"quote_delay_s":0,"quote_cutoff_s":30,
             "settlement_delay_ms":1000,"btc5_trial_start_s":start,"wvm_btc5":wvm
         });
         let end = start

@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 pub const METADATA_AGE_MS: u64 = 30_000;
 const BTC5_TRIAL_SECS: u64 = 3_600;
 const BTC5_ORDER_TICK_PIPS: u32 = 100;
+pub(crate) const WVM_SAFE_SALT_VERSION: u8 = 4;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DualMmBtc5 {
@@ -91,8 +92,9 @@ impl Policy {
             wvm.check()?;
         }
         require(
-            matches!(self.version, 1..=3)
+            matches!(self.version, 1..=WVM_SAFE_SALT_VERSION)
                 && (self.version != 3 || self.dual_mm_btc5.is_some() || self.wvm_btc5.is_some())
+                && (self.version != WVM_SAFE_SALT_VERSION || self.wvm_btc5.is_some())
                 && self.wvm_btc5.as_ref().is_none_or(|_| {
                     self.version >= 2
                         && self.dual_mm_btc5.is_none()
@@ -182,9 +184,24 @@ impl Policy {
 }
 
 impl Policy {
+    pub(crate) fn fixed_cent_grid(&self) -> bool {
+        matches!(self.version, 3 | WVM_SAFE_SALT_VERSION)
+    }
+
+    #[cfg(feature = "auto-strategy")]
+    pub(crate) fn order_salt(&self, salt: u64) -> u64 {
+        if self.version == WVM_SAFE_SALT_VERSION {
+            // CLOB receives this as a JSON number. Keep it positive and exactly
+            // representable by signed 64-bit and binary64 JSON decoders.
+            (1 << 52) | (salt & ((1 << 52) - 1))
+        } else {
+            salt
+        }
+    }
+
     pub(crate) fn accepts_depth_tick(&self, order_tick_pips: u32, venue_tick_pips: u32) -> bool {
         order_tick_pips == venue_tick_pips
-            || (self.version == 3
+            || (self.fixed_cent_grid()
                 && order_tick_pips == BTC5_ORDER_TICK_PIPS
                 && venue_tick_pips == 10)
     }
@@ -199,7 +216,7 @@ impl Policy {
             self.allows_market_start(start_s),
             "market outside BTC5 trial schedule",
         )?;
-        let tick_pips = if self.version == 3 {
+        let tick_pips = if self.fixed_cent_grid() {
             // Keep all order limits on the grid that is valid before and after
             // the venue switches between cent and tenth-of-a-cent prices.
             require(

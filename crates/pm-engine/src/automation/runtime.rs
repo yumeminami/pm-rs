@@ -403,6 +403,10 @@ impl Account {
                 .try_into()
                 .map_err(|_| Error::Invalid("automation salt width"))?,
         );
+        let salt = state
+            .cycle
+            .as_ref()
+            .map_or(salt, |cycle| cycle.policy.order_salt(salt));
         let input = Input {
             id: spec.id,
             token: if spec.leg == Leg::Up {
