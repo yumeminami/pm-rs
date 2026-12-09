@@ -738,6 +738,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             );
         }
         if mode.pilot_run() {
+            pilot.window_stop = btc5_pilot::window_stop::WindowStop::listen()?;
             pilot.event_log = Some(btc5_event_log::Log::start(pilot.is_shadow())?);
         }
         if mode.wvm_dispatch() {

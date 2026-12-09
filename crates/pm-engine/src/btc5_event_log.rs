@@ -115,6 +115,10 @@ enum Event {
         market: u64,
         decision_ms: u64,
         strategy_sequence: u64,
+        book: Option<pm_oms::strategy::Book>,
+        planning_us: u64,
+        plan_wal_us: u64,
+        published_ms: Option<u64>,
         leg: Leg,
         taker: bool,
         price_pips: u32,
@@ -130,6 +134,9 @@ enum Event {
         decision_to_prepared_ms: Option<u64>,
         sign_us: u64,
         pre_sign_hit: bool,
+        place_started_ms: Option<u64>,
+        first_checks_us: u64,
+        post_sign_to_wal_us: u64,
         sync_us: u64,
         wait_us: u64,
     },
@@ -298,7 +305,7 @@ impl Engine {
     pub(super) fn btc5_log_wvm_prepared(
         &self,
         id: u64,
-        sign: Duration,
+        stages: wvm_wal::PreparationTiming,
         cached: bool,
         sync: Duration,
         wait: Duration,
@@ -316,7 +323,10 @@ impl Engine {
                 decision_to_prepared_ms: prepared_ms
                     .zip(decision_ms)
                     .and_then(|(end, start)| end.checked_sub(start)),
-                sign_us: micros(sign),
+                sign_us: micros(stages.sign),
+                place_started_ms: stages.started_ms,
+                first_checks_us: micros(stages.first_checks),
+                post_sign_to_wal_us: micros(stages.post_sign_to_wal),
                 pre_sign_hit: cached,
                 sync_us: micros(sync),
                 wait_us: micros(wait),
@@ -339,6 +349,8 @@ impl Engine {
         &mut self,
         record: &crate::automation::Record,
         next: &Account,
+        planning: Duration,
+        plan_wal: Duration,
     ) {
         let Some(pilot) = &mut self.btc5_pilot else {
             return;
@@ -358,6 +370,13 @@ impl Engine {
                             market: spec.market,
                             decision_ms: record.event.at_ms,
                             strategy_sequence: record.event.sequence,
+                            book: next
+                                .automation
+                                .as_ref()
+                                .and_then(|state| state.observed_book(spec.market, step.leg)),
+                            planning_us: micros(planning),
+                            plan_wal_us: micros(plan_wal),
+                            published_ms: pm_venue::wall_time_ns().ok().map(|ns| ns / 1_000_000),
                             leg: step.leg,
                             taker: step.taker,
                             price_pips: spec.price_pips,
@@ -577,12 +596,13 @@ impl Event {
                     print(stages.post_us), print(stages.http_us), print(stages.replies_us),
                 )
             }
-            Self::ShadowPlan { id, market, decision_ms, strategy_sequence, leg, taker, price_pips, quantity_micros } => {
-                format!("PLAN #{id} | market={market} | {leg:?} | taker={taker} | price_pips={price_pips} | quantity_micros={quantity_micros} | decision_ms={decision_ms} | strategy_seq={strategy_sequence}")
+            Self::ShadowPlan { id, market, decision_ms, strategy_sequence, leg, taker, price_pips, quantity_micros, planning_us, plan_wal_us, published_ms, book } => {
+                let quote = book.unwrap_or_default();
+                format!("PLAN #{id} | market={market} | {leg:?} | taker={taker} | price_pips={price_pips} | quantity_micros={quantity_micros} | decision_ms={decision_ms} | strategy_seq={strategy_sequence} | planning_us={planning_us} | plan_wal_us={plan_wal_us} | published_ms={} | book_ms={} | bid_pips={} | ask_pips={} | bid_qty_micros={} | ask_qty_micros={}", optional(published_ms), optional(quote.depth_at_ms), optional(quote.bid_pips.map(u64::from)), optional(quote.ask_pips.map(u64::from)), optional(quote.bid_size_micros.and_then(|v| u64::try_from(v).ok())), optional(quote.ask_size_micros.and_then(|v| u64::try_from(v).ok())))
             }
             Self::ShadowDispatchHold { id, reason } => format!("HOLD #{id} | reason={reason}"),
-            Self::WvmPrepared { id, prepared_ms, decision_to_prepared_ms, sign_us, pre_sign_hit, sync_us, wait_us } => {
-                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us} | prepared_ms={} | decision_to_prepared_ms={}", optional(prepared_ms), optional(decision_to_prepared_ms))
+            Self::WvmPrepared { id, prepared_ms, decision_to_prepared_ms, sign_us, pre_sign_hit, sync_us, wait_us, place_started_ms, first_checks_us, post_sign_to_wal_us } => {
+                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us} | prepared_ms={} | decision_to_prepared_ms={} | place_started_ms={} | first_checks_us={first_checks_us} | post_sign_to_wal_us={post_sign_to_wal_us}", optional(prepared_ms), optional(decision_to_prepared_ms), optional(place_started_ms))
             }
             Self::Unsent { id, market, strategy_sequence, reason } => {
                 format!("UNSENT  #{id} | market={market} | local_plan_canceled | reason={reason} | strategy_seq={strategy_sequence}")

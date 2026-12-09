@@ -752,7 +752,21 @@ impl Feed {
             let mut oldest_ms = 0;
             // Drain already-queued frames fairly across outcomes. This does not
             // wait for another event or skip intermediate book updates.
-            'drain: for _ in 0..8 {
+            // In Shadow test the existing 32-frame budget with a single busy
+            // paired socket. The old eight passes could consume only 8 frames.
+            #[cfg(unix)]
+            let passes = if engine
+                .btc5_pilot
+                .as_ref()
+                .is_some_and(|pilot| pilot.is_shadow())
+            {
+                32
+            } else {
+                8
+            };
+            #[cfg(not(unix))]
+            let passes = 8;
+            'drain: for _ in 0..passes {
                 let mut progressed = false;
                 for (index, reader) in self.books.iter().enumerate() {
                     if drained == 32 {

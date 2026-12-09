@@ -9,6 +9,13 @@ type CommitResult = (
     Duration,
 );
 
+pub(super) struct PreparationTiming {
+    pub started_ms: Option<u64>,
+    pub first_checks: Duration,
+    pub sign: Duration,
+    pub post_sign_to_wal: Duration,
+}
+
 pub(super) struct Placement {
     pub input: Input,
     pub hash: [u8; 32],
@@ -18,7 +25,7 @@ pub(super) struct Placement {
     pub expected: pm_venue::ExpectedSignedOrder,
     pub clock: pm_venue::TimeLease,
     pub market: pm_venue::MarketOrder,
-    pub sign: std::time::Duration,
+    pub timing: PreparationTiming,
     pub cached: bool,
 }
 
@@ -124,7 +131,7 @@ impl Engine {
         checkpoint("after-prepared-commit")?;
         self.btc5_log_wvm_prepared(
             placement.input.id,
-            placement.sign,
+            placement.timing,
             placement.cached,
             sync,
             wait,

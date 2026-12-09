@@ -969,6 +969,14 @@ impl Engine {
         test: Option<clob_test::ClobTest>,
         live_gate: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let placement_started = Instant::now();
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let placement_wall_ms = self
+            .wvm_wal
+            .as_ref()
+            .and_then(|_| pm_venue::wall_time_ns().ok())
+            .map(|ns| ns / 1_000_000);
         live_gate()?;
         #[cfg(feature = "auto-strategy")]
         {
@@ -1058,7 +1066,7 @@ impl Engine {
             )?,
         };
         #[cfg(all(unix, feature = "auto-strategy"))]
-        let signing_elapsed = signing_start.elapsed();
+        let signed_at = Instant::now();
         self.account.unique_hash(&hash)?;
         // Key loading/signing may have taken time. Recheck the explicit funds
         // clock immediately before reserving durably; a stale sample cannot
@@ -1144,7 +1152,12 @@ impl Engine {
                         intent,
                         metadata: meta,
                     },
-                    sign: signing_elapsed,
+                    timing: wvm_wal::PreparationTiming {
+                        started_ms: placement_wall_ms,
+                        first_checks: signing_start - placement_started,
+                        sign: signed_at - signing_start,
+                        post_sign_to_wal: signed_at.elapsed(),
+                    },
                     cached: cached_signature,
                 },
             )?;

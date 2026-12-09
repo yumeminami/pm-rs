@@ -228,7 +228,19 @@ def main():
             engine, "serve-wvm-btc5-shadow", str(journal), str(service), str(strategy),
         ], env=env)
         stack.callback(terminate, shadow)
-        return shadow.wait()
+        # Keep the mock CLOB and RPC servers available while the Rust owner
+        # finishes the current window and reconciles outstanding orders.
+        def request_window_stop(_signum, _frame):
+            if shadow.poll() is None:
+                shadow.send_signal(signal.SIGUSR1)
+
+        previous = {sig: signal.signal(sig, request_window_stop)
+                    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGUSR1)}
+        try:
+            return shadow.wait()
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
 
 
 def interrupt(_signum, _frame):

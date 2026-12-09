@@ -8,6 +8,8 @@ use crate::automation::{Event, Input as Source};
 pub(in crate::engine) mod tests;
 impl Engine {
     pub(super) fn record_automation(&mut self, event: Event) -> Result<()> {
+        #[cfg(unix)]
+        let planning_start = Instant::now();
         self.history.check_market_admission(&self.account, &event)?;
         #[cfg(unix)]
         let (next, record) = if self.wvm_transport.is_some() {
@@ -33,12 +35,19 @@ impl Engine {
                 }
             }
         }
+        #[cfg(unix)]
+        let journal_start = Instant::now();
         append(&mut self.writer, 13, &record)?;
         checkpoint("before-automation-commit")?;
         commit(&mut self.writer)?;
         checkpoint("after-automation-commit")?;
         #[cfg(unix)]
-        self.btc5_log_abandoned_plans(&record, &next);
+        self.btc5_log_abandoned_plans(
+            &record,
+            &next,
+            journal_start - planning_start,
+            journal_start.elapsed(),
+        );
         self.account = next;
         Ok(())
     }

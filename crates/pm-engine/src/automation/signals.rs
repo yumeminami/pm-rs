@@ -302,6 +302,10 @@ impl State {
             .find(|m| m.id == id)
             .ok_or(Error::Invalid("automation market"))
     }
+    #[cfg(unix)]
+    pub(crate) fn observed_book(&self, id: u64, leg: Leg) -> Option<pm_oms::strategy::Book> {
+        self.book(id, leg).ok().map(Book::policy)
+    }
     pub(super) fn book(&self, id: u64, leg: Leg) -> Result<&Book> {
         self.books
             .get(&id)

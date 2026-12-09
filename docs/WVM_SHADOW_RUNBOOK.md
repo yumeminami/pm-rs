@@ -46,6 +46,33 @@ eight became terminal locally before submission. The debug build measured
 22 ms median and 19–662 ms range from decision to durable preparation. The
 closed journal replay reproduced the persisted account summary byte for byte.
 
+## Read execution timing and request a window stop
+
+Join the plan and preparation logs by order ID. The plan includes the strategy's own
+top levels, displayed quantities and source timestamp. Subtract `book_ms` from
+`decision_ms` for source age at decision. `planning_us` measures plan construction
+and signer enqueue. `plan_wal_us` covers serialization and the plan journal commit.
+Subtract `published_ms` from `place_started_ms` to see time spent before entering
+placement, including dispatch gates or outstanding work. Preparation reports
+`first_checks_us`, `signing_us`, `post_sign_to_wal_us` and `wal_wait_us`.
+The last interval includes `wal_io_us`. Local elapsed times use a monotonic
+clock. The named epoch timestamps use millisecond wall time.
+
+For the Ireland baseline, the independent archive uses the last received
+book frame at or before the start of each logged millisecond. The plan-event
+columns use the last same-leg depth message in that journal batch when
+available. Queue time starts at local WebSocket receipt. Displayed quantities
+are aggregate shares at a level. Two snapshots cannot identify an individual
+resting order or its queue position.
+[December 9 order comparison](evidence/wvm-btc5-shadow-latency-20261209.csv)
+
+Send `SIGUSR1` to the active Shadow runner to request shutdown at the end
+of the current five-minute window. For a systemd service, use `KillMode=mixed`
+and `TimeoutStopSec=infinity` so the loopback exchange remains available through
+reconciliation. The Rust pilot also handles SIGTERM and SIGINT. It continues
+the current window and uses its normal order drain at the boundary.
+The separate cancel-all and risk controls retain immediate effect.
+
 ## Use the same strategy in Paper and Replay
 
 ```sh

@@ -13,7 +13,7 @@ paper = ["market-stream"]
 strategy = []
 paired-paper = ["strategy"]
 paired-stream = ["paired-paper", "market-stream", "pm-feeds/reference-stream"]
-auto-strategy = ["strategy", "market-stream", "pm-feeds/reference-stream"]
+auto-strategy = ["tokio/signal", "strategy", "market-stream", "pm-feeds/reference-stream"]
 
 [dependencies]
 pm-ctl = { path = "../pm-ctl", version = "0.1.0" }
