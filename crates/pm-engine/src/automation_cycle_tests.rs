@@ -928,7 +928,70 @@ fn btc5_streamed_books_replay(stability: Option<u8>, wvm: bool) {
     assert_eq!(compact.after, original.after);
     assert_eq!(compact.decisions, original.decisions);
 
-    e.automation_event(now, shared).unwrap();
+    let persisted = if wvm {
+        let Source::Btc5Frames { frames } = &shared else {
+            unreachable!()
+        };
+        let books = e
+            .account
+            .automation
+            .as_ref()
+            .unwrap()
+            .cycle_books()
+            .unwrap();
+        let depth = pm_feeds::PairDepth {
+            generation: 1,
+            sequence: 5123,
+            legs: std::array::from_fn(|i| pm_feeds::DepthImage {
+                binding: books[i].book.clone(),
+                source_ms: now,
+                received_ns: now * 1_000_000,
+                tick_pips: Some(100),
+                bids: vec![(4000, 20_000_000)],
+                asks: vec![(6000, 20_000_000)],
+            }),
+        };
+        let batch = |depth| Source::Btc5Frames {
+            frames: vec![
+                frames[0].clone(),
+                Stream::WvmPairDepth {
+                    first_source: 1,
+                    depth: Box::new(depth),
+                },
+            ],
+        };
+        let checkpoint = batch(depth.clone());
+        let (_, sampled) = e
+            .account
+            .plan_automation(event(checkpoint.clone()))
+            .unwrap();
+        assert_eq!(sampled.decisions, split_plan.decisions);
+        let mut future = depth.clone();
+        future.legs[1].source_ms = now + 1;
+        let (fenced, _) = e.account.plan_automation(event(batch(future))).unwrap();
+        assert!(fenced.execution.orders().is_empty());
+        assert!(fenced
+            .automation
+            .as_ref()
+            .unwrap()
+            .sources
+            .as_ref()
+            .unwrap()
+            .books
+            .iter()
+            .all(|book| book.fenced));
+        let mut wrong = depth.clone();
+        wrong.legs.swap(0, 1);
+        assert!(e.account.plan_automation(event(batch(wrong))).is_err());
+        let mut obsolete = depth;
+        obsolete.generation = 2;
+        let (ignored, _) = e.account.plan_automation(event(batch(obsolete))).unwrap();
+        assert!(ignored.execution.orders().is_empty());
+        checkpoint
+    } else {
+        shared
+    };
+    e.automation_event(now, persisted).unwrap();
     assert_eq!(e.account.execution.orders().len(), 2);
     if wvm {
         assert!(e.account.execution.orders().values().all(|order| {

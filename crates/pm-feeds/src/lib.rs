@@ -6,6 +6,8 @@ mod ask_history;
 mod binance;
 mod book;
 mod book_parse;
+mod pair_depth;
+pub use pair_depth::{DepthImage, PairDepth};
 pub mod book_snapshot;
 pub mod gamma;
 mod http;
@@ -70,7 +72,7 @@ pub use paper_resolution::{paper_market_outcome, PaperMarketOutcome};
 pub use parse::parse_market;
 pub use reader::{MarketClient, MarketRead};
 #[cfg(feature = "market-stream")]
-pub use stream::{ConnectionStatus, Delivery, MarketStream};
+pub use stream::{ConnectionStatus, Delivery, MarketStream, PairReaderStats};
 
 #[derive(Debug)]
 pub enum Error {

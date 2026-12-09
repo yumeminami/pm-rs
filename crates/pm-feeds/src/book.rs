@@ -210,6 +210,29 @@ impl BookTracker {
     pub fn ready(&self) -> bool {
         self.connected && self.fault.is_none() && self.book.timestamp_ms().is_some()
     }
+    pub(crate) fn cursor(&self) -> u64 {
+        self.sequence
+    }
+
+    pub(crate) fn restore_depth(
+        &mut self,
+        depth: DepthBook,
+        generation: u64,
+        sequence: u64,
+        receipt: u64,
+        tick: Option<u32>,
+    ) {
+        self.invalidate("snapshot-required");
+        self.generation = generation;
+        self.sequence = sequence;
+        self.book_sequence = sequence;
+        self.received_ns = receipt;
+        self.last_snapshot_ms = depth.timestamp_ms();
+        self.book = depth;
+        self.connected = true;
+        self.fault = None;
+        self.tick_pips = tick;
+    }
     pub fn generation(&self) -> u64 {
         self.generation
     }

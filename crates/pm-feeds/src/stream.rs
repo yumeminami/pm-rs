@@ -17,6 +17,10 @@ use std::{
 };
 use tokio_tungstenite::tungstenite::Message;
 
+#[path = "pair_reader.rs"]
+mod pair_reader;
+pub use pair_reader::PairReaderStats;
+
 const QUEUE: usize = 64;
 const BTC5_QUEUE: usize = 256;
 const BTC5_PUBLICATION_WAIT: Duration = Duration::from_millis(50);
@@ -40,6 +44,7 @@ pub struct MarketStream {
     events: Receiver<Delivery>,
     status: Arc<Mutex<ConnectionStatus>>,
     join: Option<JoinHandle<()>>,
+    latest: Option<(pair_reader::PairReader, Arc<std::sync::atomic::AtomicBool>)>,
 }
 async fn connect(
     endpoint: &Endpoint,
@@ -388,13 +393,25 @@ impl MarketStream {
             events: receiver,
             status,
             join: Some(join),
+            latest: None,
         })
     }
     pub fn status(&self) -> Result<ConnectionStatus> {
-        self.status
+        let mut status = self
+            .status
             .lock()
             .map(|s| s.clone())
-            .map_err(|_| Error::Transport("stream status"))
+            .map_err(|_| Error::Transport("stream status"))?;
+        if status.online
+            && self
+                .latest
+                .as_ref()
+                .is_some_and(|(p, _)| !p.available(status.generation))
+        {
+            status.online = false;
+            status.fault = Some("paired-snapshot-required".into());
+        }
+        Ok(status)
     }
     pub fn take(&self) -> Result<Option<Delivery>> {
         match self.events.try_recv() {
@@ -443,7 +460,12 @@ impl MarketStream {
 }
 impl Drop for MarketStream {
     fn drop(&mut self) {
-        self.requests.take();
+        self.request_stop();
+        if let Some((pair, _)) = self.latest.as_mut() {
+            if let Some(worker) = pair.worker.take() {
+                let _ = worker.join();
+            }
+        }
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
@@ -452,6 +474,9 @@ impl Drop for MarketStream {
 impl MarketStream {
     /// Signal every reader in a retiring group before joining any one reader.
     pub fn request_stop(&mut self) {
+        if let Some((_, stop)) = &self.latest {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.requests.take();
     }
     pub fn stopped(&self) -> bool {
@@ -486,6 +511,7 @@ mod tests {
             events,
             status: status.clone(),
             join: None,
+            latest: None,
         };
         let send = |event| {
             tx.try_send(Delivery {
@@ -700,6 +726,7 @@ mod tests {
                 fault: None,
             })),
             join: None,
+            latest: None,
         };
         reader.resnapshot(1).unwrap();
         assert!(matches!(commands.try_recv(), Err(TryRecvError::Empty)));

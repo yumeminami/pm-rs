@@ -195,6 +195,9 @@ pub struct State {
     pub(super) orders: BTreeMap<u64, Planned>,
 }
 impl State {
+    pub(crate) fn planned_spec(&self, id: u64) -> Option<&Spec> {
+        self.orders.get(&id).map(|order| &order.spec)
+    }
     pub(super) fn native_btc5_cycle(&self) -> bool {
         self.cycle
             .as_ref()
@@ -482,6 +485,7 @@ impl Account {
                                 frame,
                                 super::streams::Input::BinanceBtc { .. }
                                     | super::streams::Input::Market { .. }
+                                    | super::streams::Input::WvmPairDepth { .. }
                                     | super::streams::Input::MarketPair { .. }
                                     | super::streams::Input::MarketPairRecoverable { .. }
                                     | super::streams::Input::MarketPairChangeGroup { .. }

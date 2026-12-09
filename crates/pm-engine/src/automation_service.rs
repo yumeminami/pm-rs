@@ -636,7 +636,17 @@ impl Feed {
                                 && down.leg == Leg::Down
                                 && up.book.condition == down.book.condition =>
                         {
-                            MarketStream::start_btc5_pair_notifying(
+                            let start = if engine
+                                .account
+                                .automation
+                                .as_ref()
+                                .is_some_and(|a| a.config.wvm_btc5())
+                            {
+                                MarketStream::start_wvm_pair
+                            } else {
+                                MarketStream::start_btc5_pair_notifying
+                            };
+                            start(
                                 &config.source(up.book.condition),
                                 [
                                     pm_types::InstrumentId::new(up.book.instrument)?,
@@ -750,6 +760,28 @@ impl Feed {
             let mut discarded = 0usize;
             let mut producer_fenced = 0usize;
             let mut oldest_ms = 0;
+            for (index, reader) in self.books.iter().enumerate() {
+                if let Some(depth) = reader.take_pair_depth()? {
+                    let now = self.clock.now()?;
+                    oldest_ms = oldest_ms.max(
+                        depth
+                            .legs
+                            .iter()
+                            .map(|leg| now.saturating_sub(leg.received_ns / 1_000_000))
+                            .max()
+                            .unwrap_or(0),
+                    );
+                    frames.push(StreamInput::WvmPairDepth {
+                        first_source: index.saturating_mul(self.book_width()).saturating_add(1),
+                        depth: Box::new(depth),
+                    });
+                    discarded = discarded.saturating_add(
+                        self.record_btc5_batch(engine, std::mem::take(&mut frames))?,
+                    );
+                    drained = drained.saturating_add(1);
+                    changed = true;
+                }
+            }
             // Drain already-queued frames fairly across outcomes. This does not
             // wait for another event or skip intermediate book updates.
             // A paired WVM feed can deliver the full 32-frame budget on one socket.
@@ -760,6 +792,9 @@ impl Feed {
             'drain: for _ in 0..passes {
                 let mut progressed = false;
                 for (index, reader) in self.books.iter().enumerate() {
+                    if reader.samples_pair() {
+                        continue;
+                    }
                     if drained == 32 {
                         break 'drain;
                     }
@@ -1022,13 +1057,46 @@ impl Feed {
         let expected = (0..source_state.books.len().saturating_add(1))
             .map(|i| source_state.link(i).cloned())
             .collect::<Result<Vec<_>>>()?;
+        let latest_buy = engine
+            .account
+            .automation
+            .as_ref()
+            .and_then(|state| state.planned_spec(id))
+            .and_then(|spec| {
+                source_state
+                    .books
+                    .iter()
+                    .enumerate()
+                    .find(|(_, b)| b.binding.market == spec.market && b.binding.leg == spec.leg)
+                    .map(|(offset, b)| (offset, spec.clone(), b.link.generation))
+            });
         let gate = || {
-            self.clock.now()?;
+            let now = self.clock.now()?;
             let observed = self.observed()?;
             require(
                 observed == expected && observed.iter().all(|l| l.online),
                 "automation live links held",
-            )
+            )?;
+            if let Some((offset, spec, generation)) = &latest_buy {
+                if let Some(reader) = self
+                    .books
+                    .get(offset / 2)
+                    .filter(|r| r.samples_pair() && self.shared_btc5_books)
+                {
+                    require(
+                        reader.pair_allows_buy(
+                            *generation,
+                            offset % 2,
+                            now,
+                            spec.price_pips,
+                            spec.qty_micros,
+                            spec.kind == crate::strategy_runtime::Kind::Maker,
+                        ),
+                        "WVM latest depth held",
+                    )?;
+                }
+            }
+            Ok(())
         };
         let result = if engine.account.is_btc5_pair_leg(id) {
             let Some(pair) = engine.account.btc5_pair_inputs(id)? else {
@@ -1049,6 +1117,7 @@ impl Feed {
                 reason @ ("automation live links held"
                 | "automation dispatch held"
                 | "automation dispatch stale book"
+                | "WVM latest depth held"
                 | "WVM dispatch stale depth"
                 | "WVM dispatch price or size changed"
                 | "WVM order changed before dispatch"
@@ -1100,6 +1169,7 @@ impl Feed {
             "startup_queries_remaining":self.recovery.len(),
             "dispatch_reason":self.dispatch_reason,"local_clock":self.clock.view(),"last_pair_timing":self.last_pair_timing,
             "last_book_batch":self.last_book_batch,
+            "latest_pair_readers":self.books.iter().filter_map(MarketStream::pair_counters).collect::<Vec<_>>(),
             "cycle":account.automation.as_ref().and_then(|s| s.cycle.as_ref()),
             "production_qualified":false});
         if let Some(shadow) = shadow {
