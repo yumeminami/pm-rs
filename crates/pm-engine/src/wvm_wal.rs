@@ -69,12 +69,13 @@ impl Worker {
             self.pending.is_none(),
             "WVM durable placement already pending",
         )?;
+        let submitted = Instant::now();
         self.jobs
             .as_ref()
             .ok_or(Error::Invalid("WVM journal worker closed"))?
             .try_send(job)
             .map_err(|_| Error::Invalid("WVM journal queue"))?;
-        self.pending = Some((placement, Instant::now()));
+        self.pending = Some((placement, submitted));
         Ok(())
     }
 
