@@ -9,17 +9,16 @@ use serde_json::Value;
 const OPEN_MS: u64 = 1_000_000;
 
 fn ready(maker_edge_ppt: i64) -> (Directory, Engine) {
+    ready_at(maker_edge_ppt, "default", "http://127.0.0.1:9")
+}
+
+fn ready_at(maker_edge_ppt: i64, suffix: &str, origin: &str) -> (Directory, Engine) {
     let dir = Directory(std::env::temp_dir().join(format!(
-        "pm-wvm-owner-{}-{maker_edge_ppt}",
+        "pm-wvm-owner-{}-{maker_edge_ppt}-{suffix}",
         std::process::id()
     )));
     let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
-    let mut engine = money::initial(
-        &dir.0,
-        &providers,
-        &["1234".into(), "5678".into()],
-        "http://127.0.0.1:9",
-    );
+    let mut engine = money::initial(&dir.0, &providers, &["1234".into(), "5678".into()], origin);
     let mut strategy = config();
     strategy.policy = "wvm-btc5-v1".into();
     strategy.params.base_qty_micros = 17_000_000;
@@ -51,6 +50,114 @@ fn ready(maker_edge_ppt: i64) -> (Directory, Engine) {
     }
     engine.automation_event(OPEN_MS, Source::Resume).unwrap();
     (dir, engine)
+}
+
+#[test]
+fn wvm_recovers_a_lost_cancel_over_clob_without_resubmitting_the_buy() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+        time::Duration,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (dir, mut engine) = ready_at(1_000_000_000_000, "lost-cancel", &origin);
+    let order_hash = history_tests::sign(&mut engine, 1);
+    let hash = format!("0x{}", hex::encode(order_hash));
+    let mut reported: Value =
+        serde_json::from_slice(&history_tests::cancel_reply(&engine, 1).body).unwrap();
+    reported["owner"] = "test-owner".into();
+    reported["status"] = "LIVE".into();
+    reported["size_matched"] = "6".into();
+    let live = reported.to_string();
+    reported["size_matched"] = "8".into();
+    let still_open = reported.to_string();
+    reported["status"] = "CANCELED".into();
+    let canceled = reported.to_string();
+    let cancel_body = serde_json::json!({"canceled":[hash],"not_canceled":{}}).to_string();
+    let lookup_path = format!("GET /data/order/{hash} HTTP/1.1");
+    let peer = std::thread::spawn(move || {
+        for (request, reply) in [
+            (lookup_path.as_str(), Some((200, live.as_str()))),
+            ("DELETE /order HTTP/1.1", None),
+            (lookup_path.as_str(), Some((404, "{}"))),
+            (lookup_path.as_str(), Some((200, still_open.as_str()))),
+            ("DELETE /order HTTP/1.1", Some((200, cancel_body.as_str()))),
+            (lookup_path.as_str(), Some((200, canceled.as_str()))),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line.trim_end(), request);
+            loop {
+                line.clear();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            if let Some((status, body)) = reply {
+                write!(
+                    stream, "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len(),
+                ).unwrap();
+            }
+        }
+    });
+    let address = format!("0x{}", hex::encode(engine.account.identity.signer));
+    let credentials = pm_venue::ApiCredentials::from_json(
+        &serde_json::to_vec(&serde_json::json!({
+            "api_key": "test-owner",
+            "api_secret": "c21va2UtdGVzdC1zZWNyZXQ=",
+            "passphrase": "smoke-test",
+            "address": address,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let client = pm_venue::ClobClient::new(&origin, credentials).unwrap();
+    let route = Transport::Authenticated(&client);
+    engine.lookup(route, 1).unwrap();
+    engine.automation_event(OPEN_MS + 1, Source::Clock).unwrap();
+    assert_eq!(engine.account.automation_action().unwrap(), Some((1, true)));
+    engine.cancel(route, 1).unwrap();
+    let order = &engine.account.execution.orders()[&1];
+    let hold = order.hold().unwrap();
+    assert_eq!(order.matched(), 6_000_000);
+    assert!(order.cancel_request.is_some());
+    assert_eq!(engine.account.automation_action().unwrap(), None);
+
+    drop(engine);
+    let mut engine = Engine::load_mode(&dir.0, true).unwrap();
+    assert_eq!(engine.account.automation_action().unwrap(), None);
+    engine.lookup(route, 1).unwrap();
+    let order = &engine.account.execution.orders()[&1];
+    assert_eq!(order.matched(), 8_000_000);
+    assert_eq!(order.hold().unwrap(), hold);
+    assert_eq!(engine.account.automation_action().unwrap(), Some((1, true)));
+    engine.cancel(route, 1).unwrap();
+    let order = &engine.account.execution.orders()[&1];
+    assert!(order.terminal());
+    assert_eq!(order.matched(), 8_000_000);
+    assert_ne!(order.hold().unwrap(), Hold::Cash(Micros::new(0)));
+    assert!(engine.account.financial_pending());
+    assert_eq!(engine.account.automation_action().unwrap(), None);
+    let digest = engine.account.automation_digest().unwrap();
+    drop(engine);
+    assert_eq!(
+        Engine::load_mode(&dir.0, true)
+            .unwrap()
+            .account
+            .automation_digest()
+            .unwrap(),
+        digest
+    );
+    peer.join().unwrap();
 }
 
 #[test]
