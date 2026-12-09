@@ -214,6 +214,7 @@ mod tests {
             settlement_delay_ms: 1000,
             btc5_trial_start_s: Some(1_800),
             dual_mm_btc5: None,
+            wvm_btc5: None,
         };
         let before = 1_455_000;
         let discoverable = 1_500_000;

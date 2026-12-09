@@ -206,18 +206,14 @@ impl Account {
                     .and_then(|v| v.checked_mul(100))
                     .ok_or(Error::Invalid("BTC5 hedge fee bound"))?
             } else if spec.kind == Kind::ShareTake {
-                // Fee is most expensive at 50¢ or the limit, whichever is lower.
-                // Preserve a separate fee ceiling even if price improvement lowers cash spend.
-                let fee_price = spec.price_pips.min(5000);
                 let rate = self.automation_state()?.config.params.fee_rate_ppt / 1_000_000;
-                let unit = s::paper_mm_unit_cost(
-                    fee_price,
+                super::wvm_risk::unit(
+                    spec.price_pips,
                     s::PaperRole::Taker,
                     u32::try_from(rate).map_err(|_| Error::Invalid("WVM taker fee rate"))?,
-                )
-                .map_err(|_| Error::Invalid("WVM taker fee"))?;
-                unit.checked_sub(i64::from(fee_price).saturating_mul(100_000_000))
-                    .ok_or(Error::Invalid("WVM taker fee overflow"))?
+                )?
+                .checked_sub(i64::from(spec.price_pips).saturating_mul(100_000_000))
+                .ok_or(Error::Invalid("WVM taker fee overflow"))?
             } else {
                 shared::fee_unit(
                     self.automation_state()?

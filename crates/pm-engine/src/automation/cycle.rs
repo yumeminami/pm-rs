@@ -163,11 +163,14 @@ impl Account {
             policy.check()?;
             let state = self.automation_state()?;
             require(
-                !state.config.wvm_btc5()
-                    || (policy.dual_mm_btc5.is_none()
-                        && policy.btc5_trial_start_s.is_some()
-                        && policy.symbols.as_slice() == [Symbol::Btc]),
-                "WVM requires bounded BTC5 cycle without Dual MM",
+                state.config.wvm_btc5() == policy.wvm_btc5.is_some()
+                    && policy.wvm_btc5.as_ref().is_none_or(|pilot| {
+                        policy.symbols.as_slice() == [Symbol::Btc]
+                            && state.config.params == pilot.params()
+                            && state.config.parameter_ref
+                                == crate::strategy_runtime::lifecycle::WvmBtc5::PARAMETER_REF
+                    }),
+                "WVM requires the frozen BTC5 pilot policy",
             )?;
             require(
                 state.paused && self.runtime.as_ref().is_none_or(|r| r.paused),

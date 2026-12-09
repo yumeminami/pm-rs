@@ -122,7 +122,7 @@ fn read_only_pilot_control_cannot_begin_a_cancel_job() {
     };
     let before = fs::read(engine.directory.join(SEGMENT)).unwrap();
     let route = Transport::Mock("127.0.0.1:1".parse().unwrap());
-    for mode in [Mode::PilotCheck, Mode::PilotObserve] {
+    for mode in [Mode::PilotCheck, Mode::PilotObserve, Mode::WvmPilotCheck] {
         work.request.action = Command::CancelAll;
         let (response, shutdown) = engine.handle(&mode, route, &work, true, true).unwrap();
         assert_eq!(response.code, "pilot-check-read-only");

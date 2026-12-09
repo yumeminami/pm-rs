@@ -22,6 +22,8 @@ pub struct CycleConfig {
     pub btc5_trial_start_s: Option<u64>,
     #[serde(default)]
     pub dual_mm_btc5: Option<super::lifecycle::DualMmBtc5>,
+    #[serde(default)]
+    pub wvm_btc5: Option<super::lifecycle::WvmBtc5>,
 }
 impl CycleConfig {
     pub fn source(&self, condition: [u8; 32]) -> StreamConfig {
@@ -33,6 +35,10 @@ impl CycleConfig {
         }
     }
     pub fn policy(&self, reference: &ReferenceConfig) -> Result<super::lifecycle::Policy> {
+        crate::require(
+            self.wvm_btc5.is_none(),
+            "WVM requires the authenticated owner",
+        )?;
         self.policy_for_symbols(&reference.symbols)
     }
     pub(crate) fn policy_for_symbols(
@@ -64,6 +70,7 @@ impl CycleConfig {
             settlement_delay_ms: self.settlement_delay_ms,
             btc5_trial_start_s: self.btc5_trial_start_s,
             dual_mm_btc5: self.dual_mm_btc5.clone(),
+            wvm_btc5: self.wvm_btc5.clone(),
         };
         p.check()?;
         Ok(p)

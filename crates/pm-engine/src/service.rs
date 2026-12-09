@@ -19,14 +19,28 @@ pub(super) enum Mode {
     PilotCheck,
     #[cfg(all(unix, feature = "auto-strategy"))]
     PilotObserve,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    WvmPilot,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    WvmPilotCheck,
 }
 impl Mode {
     fn read_only(&self) -> bool {
         match self {
             #[cfg(all(unix, feature = "auto-strategy"))]
-            Self::PilotCheck | Self::PilotObserve => true,
+            Self::PilotCheck | Self::PilotObserve | Self::WvmPilotCheck => true,
             _ => false,
         }
+    }
+
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    fn pilot_run(&self) -> bool {
+        matches!(self, Self::Pilot | Self::WvmPilot)
+    }
+
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    fn pilot_check(&self) -> bool {
+        matches!(self, Self::PilotCheck | Self::WvmPilotCheck)
     }
 }
 #[cfg(test)]
@@ -541,7 +555,7 @@ fn handle_feed_result<T: Default>(
     #[cfg(not(unix))]
     let _ = (engine, feed, uid, mode);
     #[cfg(unix)]
-    if matches!(mode, Mode::Pilot)
+    if mode.pilot_run()
         && result
             .as_ref()
             .err()
@@ -615,8 +629,22 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         let authenticated = client
             .as_ref()
             .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?;
-        let mut pilot = btc5_pilot::Pilot::arm(&engine.account, authenticated)?;
-        if matches!(mode, Mode::Pilot) {
+        let strategy = if matches!(mode, Mode::WvmPilot | Mode::WvmPilotCheck) {
+            btc5_pilot::Strategy::Wvm
+        } else {
+            btc5_pilot::Strategy::DualMm
+        };
+        let mut pilot =
+            btc5_pilot::Pilot::arm(&engine.account, authenticated, strategy, mode.pilot_run())?;
+        if pilot.needs_opening_checks() {
+            let region = pm_venue::polymarket_api_region()?;
+            authenticated.require_opening_enabled(transport::timestamp()?)?;
+            eprintln!(
+                "WVM opening checks passed {}",
+                serde_json::to_string(&region)?
+            );
+        }
+        if mode.pilot_run() {
             pilot.event_log = Some(btc5_event_log::Log::start()?);
         }
         engine.btc5_pilot = Some(pilot);
@@ -828,7 +856,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 && maintenance
                     .as_ref()
                     .is_some_and(|m| m.fresh(&engine.account));
-            if matches!(mode, Mode::PilotCheck) {
+            if mode.pilot_check() {
                 if pilot.check_readiness(&engine, ready)? {
                     let timestamp = engine
                         .time_lease
@@ -840,12 +868,20 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                         .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?
                         .require_opening_enabled(timestamp)?;
                     clob_test::check_empty_venue(route, timestamp)?;
+                    if matches!(mode, Mode::WvmPilotCheck) {
+                        engine.runtime_control(
+                            Action::Shutdown,
+                            uid,
+                            btc5_pilot::WVM_CHECK_COMPLETE,
+                            btc5_pilot::WVM_CHECK_COMPLETE,
+                        )?;
+                    }
                     return Ok(
                         serde_json::json!({"event":"btc5-pilot-readiness","passed":true})
                             .to_string(),
                     );
                 }
-            } else if matches!(mode, Mode::Pilot)
+            } else if mode.pilot_run()
                 && pilot.advance(
                     &mut engine,
                     client

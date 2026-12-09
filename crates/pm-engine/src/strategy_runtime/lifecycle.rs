@@ -31,6 +31,44 @@ pub struct DualMmBtc5 {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct WvmBtc5 {
+    pub window_count: u64,
+    pub total_cost_micros: i64,
+    pub window_loss_micros: i64,
+    pub cumulative_loss_micros: i64,
+}
+impl WvmBtc5 {
+    pub const PARAMETER_REF: &str = "wvm-btc5-paper-79a610e-v1";
+
+    pub fn check(&self) -> Result<()> {
+        require(
+            (5..=10).contains(&self.window_count)
+                && (1..=200_000_000).contains(&self.total_cost_micros)
+                && (1..=self.total_cost_micros).contains(&self.cumulative_loss_micros)
+                && (1..=self.cumulative_loss_micros.min(100_000_000))
+                    .contains(&self.window_loss_micros),
+            "WVM pilot window count or budget",
+        )
+    }
+
+    pub fn params(&self) -> super::config::Params {
+        super::config::Params {
+            shrink_ppt: 250_000_000_000,
+            delta_ppt: 5_000_000_000,
+            maker_edge_ppt: 20_000_000_000,
+            taker_edge_ppt: 15_000_000_000,
+            fee_rate_ppt: 50_000_000_000,
+            base_qty_micros: 17_000_000,
+            market_net_micros: 20_000_000,
+            market_cost_micros: 100_000_000,
+            total_net_micros: 40_000_000,
+            total_cost_micros: self.total_cost_micros,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Policy {
     pub version: u8,
     pub symbols: Vec<Symbol>,
@@ -44,12 +82,24 @@ pub struct Policy {
     pub btc5_trial_start_s: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dual_mm_btc5: Option<DualMmBtc5>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wvm_btc5: Option<WvmBtc5>,
 }
 impl Policy {
     pub fn check(&self) -> Result<()> {
+        if let Some(wvm) = &self.wvm_btc5 {
+            wvm.check()?;
+        }
         require(
             matches!(self.version, 1..=3)
-                && (self.version != 3 || self.dual_mm_btc5.is_some())
+                && (self.version != 3 || self.dual_mm_btc5.is_some() || self.wvm_btc5.is_some())
+                && self.wvm_btc5.as_ref().is_none_or(|_| {
+                    self.version >= 2
+                        && self.dual_mm_btc5.is_none()
+                        && self.btc5_trial_start_s.is_some()
+                        && self.quote_delay_s == 0
+                        && self.quote_cutoff_s == 30
+                })
                 && !self.symbols.is_empty()
                 && self.symbols.len() <= 2
                 && self.symbols.iter().collect::<BTreeSet<_>>().len() == self.symbols.len()
@@ -75,7 +125,7 @@ impl Policy {
                         && start > 0
                         && start.is_multiple_of(300)
                         && start
-                            .checked_add(BTC5_TRIAL_SECS)
+                            .checked_add(self.trial_seconds())
                             .and_then(|end| end.checked_mul(1_000_000_000))
                             .is_some()
                 }),
@@ -87,9 +137,19 @@ impl Policy {
             "paired cycle canonical origins",
         )
     }
+    fn trial_seconds(&self) -> u64 {
+        self.wvm_btc5
+            .as_ref()
+            .map_or(BTC5_TRIAL_SECS, |wvm| wvm.window_count.saturating_mul(300))
+    }
+    pub fn trial_end(&self) -> Option<u64> {
+        self.btc5_trial_start_s?.checked_add(self.trial_seconds())
+    }
     pub fn allows_market_start(&self, at: u64) -> bool {
-        self.btc5_trial_start_s
-            .is_none_or(|start| (start..start.saturating_add(BTC5_TRIAL_SECS)).contains(&at))
+        self.btc5_trial_start_s.is_none_or(|start| {
+            self.trial_end()
+                .is_some_and(|end| (start..end).contains(&at))
+        })
     }
     #[cfg(any(feature = "paired-paper", feature = "auto-strategy"))]
     pub fn resolution(&self, body: &[u8], market: &MarketData) -> Result<Option<Resolution>> {

@@ -1,5 +1,6 @@
 //! Production BTC5 startup preflight. This command only reads the venue/chain.
 use super::*;
+use crate::strategy_runtime::{config, lifecycle::WvmBtc5};
 use pm_feeds::{LifecycleClient, LifecycleRequest};
 use pm_types::InstrumentId;
 use serde_json::{json, Value};
@@ -8,7 +9,7 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
 };
 
-const CLOB: &str = "https://clob.polymarket.com";
+pub(super) const CLOB: &str = "https://clob.polymarket.com";
 const GAMMA: &str = "https://gamma-api.polymarket.com";
 const DATA: &str = "https://data-api.polymarket.com";
 const BOOKS: &str = "wss://ws-subscriptions-clob.polymarket.com/ws/market";
@@ -106,13 +107,40 @@ fn balance(
 }
 
 pub(super) fn prepare(dir: &Path) -> Result<String> {
-    let directory = fs::symlink_metadata(dir)?;
-    require(
-        directory.is_dir()
-            && directory.permissions().mode() & 0o077 == 0
-            && fs::read_dir(dir)?.next().is_none(),
-        "BTC5 preflight requires an empty private runtime directory",
-    )?;
+    prepare_for(dir, None)
+}
+
+pub(super) fn prepare_wvm(dir: &Path, profile: &Path) -> Result<String> {
+    let pilot: WvmBtc5 = serde_json::from_slice(&read_input(profile)?)?;
+    pilot.check()?;
+    let region = pm_venue::polymarket_api_region()?;
+    eprintln!(
+        "WVM public region check {}",
+        serde_json::to_string(&region)?
+    );
+    prepare_for(dir, Some(pilot))
+}
+
+pub(super) fn check_wvm_access() -> Result<String> {
+    let region = pm_venue::polymarket_api_region()?;
+    let access = read_access()?;
+    Ok(json!({
+        "region":region, "closed_only":false, "wallet_open_orders":0,
+        "funded_upcoming_market":true, "upcoming_market_start_s":access.start
+    })
+    .to_string())
+}
+
+struct Access {
+    key: zeroize::Zeroizing<String>,
+    api: zeroize::Zeroizing<Vec<u8>>,
+    identity: Value,
+    providers: [String; 2],
+    start: u64,
+    cash_micros: i64,
+}
+
+fn read_access() -> Result<Access> {
     let key = zeroize::Zeroizing::new(variable("PK")?);
     let signer = crate::identity::read_signer(&mut key.as_bytes())?;
     let maker = variable("BROWSER_ADDRESS")?;
@@ -140,16 +168,64 @@ pub(super) fn prepare(dir: &Path) -> Result<String> {
             && down.share_micros == 0,
         "BTC5 wallet cash changed, insufficient collateral, or the upcoming round already has inventory",
     )?;
-    let strategy = json!({"paired_version":1,"policy":"r4-local-fixed-v1","parameter_ref":PARAMETER_REF,
-        "cash_micros":up.cash_micros,"optimistic":false,"markets":[],"params":{
+    Ok(Access {
+        key,
+        api,
+        identity,
+        providers,
+        start,
+        cash_micros: up.cash_micros,
+    })
+}
+
+fn prepare_for(dir: &Path, wvm: Option<WvmBtc5>) -> Result<String> {
+    let directory = fs::symlink_metadata(dir)?;
+    require(
+        directory.is_dir()
+            && directory.permissions().mode() & 0o077 == 0
+            && fs::read_dir(dir)?.next().is_none(),
+        "BTC5 preflight requires an empty private runtime directory",
+    )?;
+    let Access {
+        key,
+        api,
+        identity,
+        providers,
+        start,
+        cash_micros,
+    } = read_access()?;
+    let mut strategy = json!({"paired_version":1,"policy":"r4-local-fixed-v1","parameter_ref":PARAMETER_REF,
+        "cash_micros":cash_micros,"optimistic":false,"markets":[],"params":{
             "shrink_ppt":750_000_000_000_u64,"delta_ppt":24_000_000_000_u64,"maker_edge_ppt":0,"taker_edge_ppt":0,
             "fee_rate_ppt":50_000_000_000_u64,"base_qty_micros":30_000_000,"market_net_micros":40_000_000,
             "market_cost_micros":BUDGET_MICROS,"total_net_micros":40_000_000,"total_cost_micros":BUDGET_MICROS}});
-    let sources = json!({"version":1,"markets":[],"shared_btc5_books":true,"cycle":{"gamma_origin":GAMMA,"data_origin":DATA,"market_endpoint":BOOKS,
+    let mut sources = json!({"version":1,"markets":[],"shared_btc5_books":true,"cycle":{"gamma_origin":GAMMA,"data_origin":DATA,"market_endpoint":BOOKS,
         "btc5_fixed_cent_grid":true,
         "quote_delay_s":0,"quote_cutoff_s":10,"settlement_delay_ms":1000,"btc5_trial_start_s":start,
         "dual_mm_btc5":{"window_loss_micros":WINDOW_LOSS_MICROS,"cumulative_loss_micros":BUDGET_MICROS,
             "take_profit_micros":TAKE_PROFIT_MICROS,"fee_rate_ppm":50_000,"admit_partial_gtc_matches":true}}});
+    let (end, window_count, total_cost_micros) = if let Some(wvm) = wvm {
+        strategy = serde_json::to_value(config::Config {
+            paired_version: 1,
+            policy: "wvm-btc5-v1".into(),
+            parameter_ref: WvmBtc5::PARAMETER_REF.into(),
+            cash_micros,
+            optimistic: false,
+            markets: Vec::new(),
+            params: wvm.params(),
+        })?;
+        sources["cycle"] = json!({
+            "gamma_origin":GAMMA,"data_origin":DATA,"market_endpoint":BOOKS,
+            "btc5_fixed_cent_grid":true,"quote_delay_s":0,"quote_cutoff_s":30,
+            "settlement_delay_ms":1000,"btc5_trial_start_s":start,"wvm_btc5":wvm
+        });
+        let end = start
+            .checked_add(wvm.window_count.saturating_mul(300))
+            .ok_or(Error::Invalid("WVM pilot end time"))?;
+        (end, wvm.window_count, wvm.total_cost_micros)
+    } else {
+        (pilot_end(start)?, WINDOW_COUNT, BUDGET_MICROS)
+    };
     let service = json!({"version":1,"socket":"control.sock","poll_ms":100,"transport":{"kind":"clob","config":"clob.json"},
         "maintenance":{"version":1,"providers":providers,"parallel_authorizations":true,"market_retirement":true,"balances_ms":25000,"balance_confirmation_ms":1200,"authorizations_ms":1200,"discovery_ms":8000,"receipt_ms":200},
         "strategy_sources":sources});
@@ -164,8 +240,8 @@ pub(super) fn prepare(dir: &Path) -> Result<String> {
     private_file(&dir.join("clob-api.json"), &api)?;
     private_file(&dir.join("pm-signing-key"), key.as_bytes())?;
     Ok(
-        json!({"btc5_preflight":"checked","start_s":start,"end_s":pilot_end(start)?,"window_count":WINDOW_COUNT,
-        "cash_micros":up.cash_micros,"pilot_budget_micros":BUDGET_MICROS,"wallet_open_orders":0})
+        json!({"btc5_preflight":"checked","start_s":start,"end_s":end,"window_count":window_count,
+        "cash_micros":cash_micros,"pilot_budget_micros":total_cost_micros,"wallet_open_orders":0})
         .to_string(),
     )
 }
