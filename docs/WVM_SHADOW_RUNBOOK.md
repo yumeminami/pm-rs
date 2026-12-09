@@ -55,6 +55,10 @@ and signer enqueue. `plan_wal_us` covers serialization and the plan journal comm
 Subtract `published_ms` from `place_started_ms` to see time spent before entering
 placement, including dispatch gates or outstanding work. Preparation reports
 `first_checks_us`, `signing_us`, `post_sign_to_wal_us` and `wal_wait_us`.
+At durable preparation, `checked_book_ms` and the checked bid/ask describe the
+last book applied by the owner. `asks_through_limit_micros` sums displayed
+ask shares up to the buy limit in millionths of a share. These fields do not
+observe updates still queued or the venue's book at arrival.
 The queue timer starts before handoff. Older builds sampled immediately after enqueue,
 so concurrent worker I/O could start slightly before their recorded wait. Local elapsed times use a monotonic
 clock. The named epoch timestamps use millisecond wall time.

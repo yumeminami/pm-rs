@@ -137,6 +137,7 @@ enum Event {
         place_started_ms: Option<u64>,
         first_checks_us: u64,
         post_sign_to_wal_us: u64,
+        checked_depth: Option<(pm_oms::strategy::Book, i64)>,
         sync_us: u64,
         wait_us: u64,
     },
@@ -327,6 +328,7 @@ impl Engine {
                 place_started_ms: stages.started_ms,
                 first_checks_us: micros(stages.first_checks),
                 post_sign_to_wal_us: micros(stages.post_sign_to_wal),
+                checked_depth: self.account.wvm_prepared_depth(id),
                 pre_sign_hit: cached,
                 sync_us: micros(sync),
                 wait_us: micros(wait),
@@ -601,8 +603,9 @@ impl Event {
                 format!("PLAN #{id} | market={market} | {leg:?} | taker={taker} | price_pips={price_pips} | quantity_micros={quantity_micros} | decision_ms={decision_ms} | strategy_seq={strategy_sequence} | planning_us={planning_us} | plan_wal_us={plan_wal_us} | published_ms={} | book_ms={} | bid_pips={} | ask_pips={} | bid_qty_micros={} | ask_qty_micros={}", optional(published_ms), optional(quote.depth_at_ms), optional(quote.bid_pips.map(u64::from)), optional(quote.ask_pips.map(u64::from)), optional(quote.bid_size_micros.and_then(|v| u64::try_from(v).ok())), optional(quote.ask_size_micros.and_then(|v| u64::try_from(v).ok())))
             }
             Self::ShadowDispatchHold { id, reason } => format!("HOLD #{id} | reason={reason}"),
-            Self::WvmPrepared { id, prepared_ms, decision_to_prepared_ms, sign_us, pre_sign_hit, sync_us, wait_us, place_started_ms, first_checks_us, post_sign_to_wal_us } => {
-                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us} | prepared_ms={} | decision_to_prepared_ms={} | place_started_ms={} | first_checks_us={first_checks_us} | post_sign_to_wal_us={post_sign_to_wal_us}", optional(prepared_ms), optional(decision_to_prepared_ms), optional(place_started_ms))
+            Self::WvmPrepared { id, prepared_ms, decision_to_prepared_ms, sign_us, pre_sign_hit, sync_us, wait_us, place_started_ms, first_checks_us, post_sign_to_wal_us, checked_depth } => {
+                let (book, buy_depth) = checked_depth.map_or((None, None), |(book, qty)| (Some(book), u64::try_from(qty).ok()));
+                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us} | prepared_ms={} | decision_to_prepared_ms={} | place_started_ms={} | first_checks_us={first_checks_us} | post_sign_to_wal_us={post_sign_to_wal_us} | checked_book_ms={} | checked_bid_pips={} | checked_ask_pips={} | asks_through_limit_micros={}", optional(prepared_ms), optional(decision_to_prepared_ms), optional(place_started_ms), optional(book.and_then(|b| b.depth_at_ms)), optional(book.and_then(|b| b.bid_pips).map(u64::from)), optional(book.and_then(|b| b.ask_pips).map(u64::from)), optional(buy_depth))
             }
             Self::Unsent { id, market, strategy_sequence, reason } => {
                 format!("UNSENT  #{id} | market={market} | local_plan_canceled | reason={reason} | strategy_seq={strategy_sequence}")

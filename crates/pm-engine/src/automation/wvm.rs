@@ -19,6 +19,20 @@ impl Account {
         Some(state.orders.get(&id)?.spec.ready_ms)
     }
 
+    /// The single owner keeps this book fixed across the Prepared WAL barrier.
+    #[cfg(unix)]
+    pub(crate) fn wvm_prepared_depth(&self, id: u64) -> Option<(s::Book, i64)> {
+        let state = self.automation.as_ref()?;
+        let plan = &state.orders.get(&id)?.spec;
+        let book = state.book(plan.market, plan.leg).ok()?;
+        let executable_buy = book
+            .asks
+            .iter()
+            .take_while(|(price, _)| *price <= plan.price_pips)
+            .try_fold(0i64, |sum, (_, shares)| sum.checked_add(*shares))?;
+        Some((book.policy(), executable_buy))
+    }
+
     fn wvm_opening_equity(&self, positions: &[s::Position]) -> Result<i64> {
         positions
             .iter()
