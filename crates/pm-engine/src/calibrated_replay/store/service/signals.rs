@@ -212,6 +212,25 @@ fn guard_unit_cost(price: u32, role: PaperRole, fee: u32) -> Result<i64> {
         .map_err(|_| Error::Invalid("Paper settlement guard order cost"))
 }
 
+const WVM_BTC5_REDUCE_ONLY_FROM_MS: u64 = 180_000;
+
+fn remaining_gap(window: &Window, market: u64, outcome: Outcome, reserves: &[Reservation]) -> i64 {
+    let (own, opposite) = match outcome {
+        Outcome::Up => (window.up, window.down),
+        Outcome::Down => (window.down, window.up),
+    };
+    // A resting buy can fill before the new buy. Use confirmed shares on the
+    // opposite side and reserve every still-open buy on the candidate side.
+    reserves
+        .iter()
+        .filter(|r| r.market == market && r.outcome == outcome)
+        .fold(
+            opposite.shares_micros.saturating_sub(own.shares_micros),
+            |gap, r| gap.saturating_sub(r.remaining_micros),
+        )
+        .max(0)
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Bundled stream snapshot with an explicit portfolio"
@@ -241,9 +260,15 @@ pub(super) fn mm_actions(
     let series = snap.market.series;
     cache.clear_quotes(series);
     cache.decision = MmDecision::default();
-    let elapsed = at.saturating_sub(window.market.start_ms()?);
+    let window_start = window.market.start_ms()?;
+    let elapsed = at.saturating_sub(window_start);
+    let start = settings
+        .wvm_btc5_start_ms
+        .filter(|_| series == Series::Btc5);
     let policy = if matches!(state.profile, Profile::Wvm) {
-        if !(30_000..=270_000).contains(&elapsed) {
+        if at < window_start
+            || !(start.unwrap_or(strategy::WVM_START_MS)..=270_000).contains(&elapsed)
+        {
             cache.decision.hold = Some("outside_quote_window");
             return Ok(Vec::new());
         }
@@ -316,6 +341,7 @@ pub(super) fn mm_actions(
     cache.decision.fair = Some(fair);
     let profile = PaperMmProfile {
         strategy: policy,
+        wvm_start_ms: start,
         delta_ppt,
         min_maker_edge_ppt,
         min_taker_edge_ppt,
@@ -332,6 +358,10 @@ pub(super) fn mm_actions(
         },
     };
     let market = candidate_id(window);
+    let reduce_only = settings.wvm_btc5_late_reduce_only
+        && policy == PaperMmStrategy::Wvm
+        && series == Series::Btc5
+        && elapsed >= WVM_BTC5_REDUCE_ONLY_FROM_MS;
     let mut occupied = Vec::new();
     let mut reserve_id = state.last_order_id;
     let mut reserves = Vec::new();
@@ -503,6 +533,11 @@ pub(super) fn mm_actions(
                     )
                     .map_err(|_| Error::Invalid("Paper settlement guard payout"))?;
                     action.size_micros = action.size_micros.min(room);
+                    if reduce_only {
+                        action.size_micros = action
+                            .size_micros
+                            .min(remaining_gap(window, market, outcome, &reserves));
+                    }
                     if role == PaperRole::Taker {
                         let visible = if super::fresh_depth(quote, at) {
                             quote.ask_size_micros.unwrap_or_default()
@@ -1241,6 +1276,275 @@ mod tests {
         assert!(guarded
             .iter()
             .all(|a| a.outcome == Outcome::Down && order_cost(*a, 50_000).unwrap() <= 1_190_000));
+    }
+
+    #[test]
+    fn early_wvm_btc5_allows_guarded_maker_and_taker_from_window_start() {
+        let start = START * 1000;
+        let mut btc = snapshot(Series::Btc5, 4600, 4700);
+        let mut eth = snapshot(Series::Eth5, 4600, 4700);
+        for snap in [&mut btc, &mut eth] {
+            for book in [&mut snap.up, &mut snap.down].into_iter().flatten() {
+                book.bbo_at_ms = start - 1;
+                book.depth_at_ms = Some(start - 1);
+                book.ask_size_micros = Some(100_000_000);
+            }
+        }
+        let state = state(Profile::Wvm, &[&btc, &eth]);
+        let mut settings = settings(46_000_000_000);
+        settings.wvm_btc5_start_ms = Some(0);
+        assert!(settings.configure(Profile::Wvm).is_err());
+        settings.settlement_guard = Some(super::super::SettlementGuard {
+            window_loss_micros: 7_500_000,
+            take_profit_micros: 15_000_000,
+        });
+        assert!(settings.configure(Profile::DualMm).is_err());
+        settings.configure(Profile::Wvm).unwrap();
+        let plan = |snap: &Snapshot, at, settings: &Settings| {
+            mm_actions(
+                &state,
+                snap,
+                &state.windows[&snap.market.condition_id],
+                at,
+                50_000,
+                settings,
+                &mut Cache::default(),
+                None,
+                || Some(950_000_000_000),
+            )
+            .unwrap()
+        };
+        assert!(plan(&btc, start - 1, &settings).is_empty());
+        assert!(plan(&eth, start, &settings).is_empty());
+        let actions = plan(&btc, start, &settings);
+        assert!(!actions.is_empty());
+        assert!(actions.iter().all(|a| {
+            a.role == PaperRole::Maker && order_cost(*a, 50_000).unwrap() <= 7_500_000
+        }));
+        if let Rules::Mm {
+            ref mut min_maker_edge_ppt,
+            ..
+        } = settings.rules
+        {
+            *min_maker_edge_ppt = 900_000_000_000;
+        }
+        let actions = plan(&btc, start, &settings);
+        assert!(!actions.is_empty());
+        assert!(actions.iter().all(|a| {
+            a.role == PaperRole::Taker && order_cost(*a, 50_000).unwrap() <= 7_500_000
+        }));
+        settings.wvm_btc5_start_ms = None;
+        assert!(plan(&btc, start, &settings).is_empty());
+    }
+
+    #[test]
+    fn wvm_btc5_buy_signing_preserves_the_share_limit_only_for_limits_that_can_rest() {
+        let mut btc = snapshot(Series::Btc5, 4600, 4700);
+        let up = btc.up.as_mut().unwrap();
+        up.depth_at_ms = Some(AT);
+        up.ask_size_micros = Some(100_000_000);
+        let state = state(Profile::Wvm, &[&btc]);
+        let mut settings = settings(5_000_000_000);
+        settings.wvm_btc5_start_ms = Some(0);
+        settings.taker_arrival_ms = Some(750);
+        settings.rules = Rules::Mm {
+            base_qty_micros: 17_000_000,
+            delta_ppt: 5_000_000_000,
+            shrink_ppt: 250_000_000_000,
+            fair_refresh_ms: 0,
+            min_maker_edge_ppt: 20_000_000_000,
+            min_taker_edge_ppt: 15_000_000_000,
+        };
+        settings.settlement_guard = Some(super::super::SettlementGuard {
+            window_loss_micros: i64::MAX,
+            take_profit_micros: i64::MAX,
+        });
+        settings.configure(Profile::Wvm).unwrap();
+        let plan = |settings: &Settings| {
+            mm_actions(
+                &state,
+                &btc,
+                &state.windows[&btc.market.condition_id],
+                AT,
+                50_000,
+                settings,
+                &mut Cache::default(),
+                None,
+                || Some(950_000_000_000),
+            )
+            .unwrap()
+        };
+        let maker = plan(&settings)
+            .into_iter()
+            .find(|action| action.outcome == Outcome::Up && action.role == PaperRole::Maker)
+            .unwrap();
+        assert!(maker.price_pips < 4700);
+
+        // Force the Maker gate closed to exercise the Taker branch on the same book.
+        if let Rules::Mm {
+            ref mut min_maker_edge_ppt,
+            ..
+        } = settings.rules
+        {
+            *min_maker_edge_ppt = 900_000_000_000;
+        }
+        let taker = plan(&settings)
+            .into_iter()
+            .find(|action| action.outcome == Outcome::Up && action.role == PaperRole::Taker)
+            .unwrap();
+        assert_eq!(taker.price_pips, 4700);
+        assert_eq!(taker.size_micros, 17_000_000);
+
+        let signer = crate::wire::signer().unwrap();
+        let address = format!("0x{}", hex::encode(signer.address().unwrap()));
+        let identity = crate::identity::Identity::from_json(
+            &serde_json::to_vec(&serde_json::json!({
+                "protocol_version": 3,
+                "chain_id": 137,
+                "exchange": pm_venue::EXCHANGE_V3,
+                "signature_type": 0,
+                "maker": address,
+                "signer": address
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let sign = |input: &crate::model::Input| {
+            crate::wire::build_for_owner(input, &identity, &signer, "offline-fixture")
+        };
+        let mut input = crate::model::Input {
+            post_only: true,
+            buy_budget: None,
+            id: 1,
+            token: btc.market.up_token.clone(),
+            side: "BUY".into(),
+            price: format!("0.{:04}", maker.price_pips),
+            size: format!(
+                "{}.{:06}",
+                maker.size_micros / 1_000_000,
+                maker.size_micros % 1_000_000
+            ),
+            order_type: "GTC".into(),
+            expiration: 0,
+            salt: 1,
+            timestamp_ms: AT,
+            cash_fee_cap: 0,
+            share_fee_cap: 0,
+        };
+        let (body, _, _) = sign(&input).unwrap();
+        let maker_wire: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(maker_wire["postOnly"], true);
+        assert_eq!(
+            maker_wire["order"]["takerAmount"],
+            maker.size_micros.to_string()
+        );
+
+        input.id = 2;
+        input.salt = 2;
+        input.post_only = false;
+        input.price = "0.47".into();
+        input.size = "17".into();
+        for kind in ["FAK", "FOK"] {
+            input.order_type = kind.into();
+            let error = sign(&input).unwrap_err();
+            assert!(error
+                .to_string()
+                .contains("requires collateral-budget accounting"));
+        }
+
+        input.order_type = "GTC".into();
+        let (body, _, _) = sign(&input).unwrap();
+        let crossing_wire: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(crossing_wire["postOnly"], false);
+        assert_eq!(crossing_wire["order"]["makerAmount"], "7990000");
+        assert_eq!(crossing_wire["order"]["takerAmount"], "17000000");
+
+        input.order_type = "FAK".into();
+        input.size.clear();
+        input.buy_budget = Some(crate::model::BuyBudgetInput {
+            version: 1,
+            cash: "7.99".into(),
+            tick: "0.01".into(),
+        });
+        sign(&input).unwrap();
+        let budget = input.intent().unwrap().budget().unwrap();
+        assert_eq!(budget.minimum_shares().micros(), taker.size_micros);
+        let improved_price_pips = 3900;
+        let improved_shares =
+            budget.cash().micros().checked_mul(10_000).unwrap() / improved_price_pips;
+        assert!(improved_shares > settings.risk.window_net_micros);
+    }
+
+    #[test]
+    fn late_wvm_btc5_limits_new_orders_to_the_confirmed_gap() {
+        let mut btc = snapshot(Series::Btc5, 4000, 4100);
+        let mut eth = snapshot(Series::Eth5, 4000, 4100);
+        let late = START * 1000 + WVM_BTC5_REDUCE_ONLY_FROM_MS;
+        for snap in [&mut btc, &mut eth] {
+            for book in [&mut snap.up, &mut snap.down].into_iter().flatten() {
+                book.bbo_at_ms = late - 1;
+                book.depth_at_ms = Some(late - 1);
+                book.ask_size_micros = Some(500_000_000);
+            }
+        }
+        let mut state = state(Profile::Wvm, &[&btc, &eth]);
+        for row in state.windows.values_mut() {
+            row.up.shares_micros = 12_000_000;
+            row.up.cost_micros = 5_600_000;
+            row.down.shares_micros = 5_000_000;
+            row.down.cost_micros = 2_500_000;
+        }
+        let mut settings = settings(46_000_000_000);
+        settings.wvm_btc5_late_reduce_only = true;
+        assert!(settings.configure(Profile::Wvm).is_err());
+        settings.settlement_guard = Some(super::super::SettlementGuard {
+            window_loss_micros: 7_500_000,
+            take_profit_micros: 15_000_000,
+        });
+        assert!(settings.configure(Profile::DualMm).is_err());
+        settings.configure(Profile::Wvm).unwrap();
+        let plan = |state: &State, snap: &Snapshot, at| {
+            mm_actions(
+                state,
+                snap,
+                &state.windows[&snap.market.condition_id],
+                at,
+                50_000,
+                &settings,
+                &mut Cache::default(),
+                None,
+                || Some(10_000_000_000),
+            )
+            .unwrap()
+        };
+        assert!(plan(&state, &btc, late - 1)
+            .iter()
+            .any(|a| a.outcome == Outcome::Up));
+        assert!(plan(&state, &eth, late)
+            .iter()
+            .any(|a| a.outcome == Outcome::Up));
+        let late_plan = plan(&state, &btc, late);
+        assert_eq!(late_plan.len(), 1);
+        assert_eq!(late_plan[0].outcome, Outcome::Down);
+        assert_eq!(late_plan[0].size_micros, 7_000_000);
+
+        let window = state.windows.get_mut(&btc.market.condition_id).unwrap();
+        let market = candidate_id(window);
+        let pending = Reservation {
+            id: 1,
+            market,
+            outcome: Outcome::Down,
+            remaining_micros: 3_000_000,
+            unit_cost_ppt: 600_000_000_000,
+            cancel_ready_ms: None,
+        };
+        assert_eq!(
+            remaining_gap(window, market, Outcome::Down, &[pending]),
+            4_000_000
+        );
+        assert_eq!(remaining_gap(window, market, Outcome::Up, &[pending]), 0);
+        window.down.shares_micros = window.up.shares_micros;
+        assert!(plan(&state, &btc, late).is_empty());
     }
 
     #[test]
