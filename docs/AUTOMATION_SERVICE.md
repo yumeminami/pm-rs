@@ -176,6 +176,26 @@ fault stops new orders and starts cancellation and reconciliation. Loopback
 validation covers the decision, signing, and batch response handling.
 Production response time and fill performance require real-window evidence.
 
+### WVM BTC5 execution candidate
+
+The authenticated owner accepts the `wvm-btc5-v1` strategy policy for a bounded
+BTC5 cycle. Its Binance and Polymarket feeds use the same ordered batch path as
+the BTC5 pilot. It evaluates the shared WVM signal on ledger positions, open
+purchase cost and outstanding reservations. The enrolled parameters are frozen.
+
+Maker uses independent post-only GTC orders. The Taker candidate uses a fixed
+share limit and caps size by displayed best-ask liquidity. It submits a
+marketable GTC and requests cancellation of an outstanding remainder. An
+exchange-reported partial match keeps funds reserved until order and execution
+evidence arrive. Paper retains its own modeled arrival time.
+
+The existing `serve-btc5-pilot` startup only activates the frozen Dual MM
+configuration. WVM uses the existing fixture dispatch gate during local tests.
+A separate production startup must verify location eligibility, account balance
+and risk limits, then pass the controlled BTC5 canary. The owner tests exercise
+the WVM path through recorded feed updates, reservations, partial fills,
+cancellation and journal resimulation.
+
 The BTC5 pilot journal output reports `UNSENT` for a committed local
 cancellation of an unsigned order. The `PAIR` line includes the local ID pair,
 validation and submission timings, and a static reason or error class if the

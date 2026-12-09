@@ -139,12 +139,14 @@ fn commit(writer: &mut Writer) -> Result<pm_journal::Committed> {
 fn admit_partial_gtc_matches(_account: &Account) -> bool {
     #[cfg(feature = "auto-strategy")]
     {
-        _account
-            .automation
-            .as_ref()
-            .and_then(|state| state.cycle.as_ref())
-            .and_then(|cycle| cycle.policy.dual_mm_btc5.as_ref())
-            .is_some_and(|policy| policy.admit_partial_gtc_matches)
+        _account.automation.as_ref().is_some_and(|state| {
+            state.config.wvm_btc5()
+                || state
+                    .cycle
+                    .as_ref()
+                    .and_then(|cycle| cycle.policy.dual_mm_btc5.as_ref())
+                    .is_some_and(|policy| policy.admit_partial_gtc_matches)
+        })
     }
     #[cfg(not(feature = "auto-strategy"))]
     false

@@ -77,8 +77,13 @@ fn bound() -> (super::super::super::tests::Directory, Engine) {
     bound_with(policy())
 }
 fn bound_with(policy: Policy) -> (super::super::super::tests::Directory, Engine) {
+    bound_with_config(policy, config())
+}
+fn bound_with_config(
+    policy: Policy,
+    mut c: Config,
+) -> (super::super::super::tests::Directory, Engine) {
     let (dir, mut e) = super::super::super::tests::portfolio::ready();
-    let mut c = config();
     c.markets[0].start_s = 900;
     c.markets[0].quote_start_s = 900;
     c.markets[0].quote_end_s = 1180;
@@ -240,7 +245,12 @@ fn dual_mm_does_not_reopen_after_a_profitable_pair_below_take_profit() {
 
 #[test]
 fn dual_mm_binance_and_both_book_frames_are_folded_before_paired_admission() {
-    dual_mm_streamed_books_replay(None);
+    btc5_streamed_books_replay(None, false);
+}
+
+#[test]
+fn wvm_consumes_the_native_btc5_batch_and_replays_independent_maker_orders() {
+    btc5_streamed_books_replay(None, true);
 }
 
 #[test]
@@ -399,7 +409,7 @@ fn btc5_fixed_cent_grid_survives_public_tick_transitions_and_replays() {
 
 #[test]
 fn optional_hedge_history_is_recorded_replayed_and_cleared_with_its_book() {
-    dual_mm_streamed_books_replay(Some(4));
+    btc5_streamed_books_replay(Some(4), false);
 }
 
 fn assert_btc5_snapshot_recovers_in_generation(
@@ -529,19 +539,26 @@ fn assert_btc5_snapshot_recovers_in_generation(
     assert!(!sources.books[1].needs_resnapshot(at + 150));
 }
 
-fn dual_mm_streamed_books_replay(stability: Option<u8>) {
+fn btc5_streamed_books_replay(stability: Option<u8>, wvm: bool) {
     use crate::{
         automation::streams::Input as Stream,
         runtime_control::{self, Action, State},
         strategy_runtime::source_binding::{binance_btc_provider, Bindings, Link},
     };
     let mut policy = dual_mm_policy();
-    policy
-        .dual_mm_btc5
-        .as_mut()
-        .unwrap()
-        .hedge_stability_depth_multiple = stability;
-    let (dir, mut e) = bound_with(policy);
+    let mut strategy = config();
+    if wvm {
+        policy.dual_mm_btc5 = None;
+        strategy.policy = "wvm-btc5-v1".into();
+        strategy.params.fee_rate_ppt = 50_000_000_000;
+    } else {
+        policy
+            .dual_mm_btc5
+            .as_mut()
+            .unwrap()
+            .hedge_stability_depth_multiple = stability;
+    }
+    let (dir, mut e) = bound_with_config(policy, strategy);
     for (action, id) in [
         (Action::Start, "fixture-start"),
         (Action::Resume, "fixture-resume"),
@@ -838,7 +855,7 @@ fn dual_mm_streamed_books_replay(stability: Option<u8>) {
 
     e.automation_event(now, shared).unwrap();
     assert_eq!(e.account.execution.orders().len(), 2);
-    assert!(e.account.btc5_pair_inputs(1).unwrap().is_some());
+    assert_eq!(e.account.btc5_pair_inputs(1).unwrap().is_some(), !wvm);
     let encoded = serde_json::to_value(e.account.automation.as_ref().unwrap()).unwrap();
     assert!([0, 1].into_iter().all(|side| {
         encoded["books"]["1"][side].get("hedge_asks").is_some() == stability.is_some()

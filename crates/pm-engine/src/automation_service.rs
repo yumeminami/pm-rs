@@ -87,11 +87,11 @@ enum ReferenceFeed {
     Binance(binance::Reader),
 }
 impl Config {
-    fn reference_identity(&self) -> Result<([u8; 32], Vec<ReferenceSymbol>)> {
+    fn reference_identity(&self, wvm: bool) -> Result<([u8; 32], Vec<ReferenceSymbol>)> {
         if self
             .cycle
             .as_ref()
-            .is_some_and(|c| c.dual_mm_btc5.is_some())
+            .is_some_and(|c| wvm || c.dual_mm_btc5.is_some())
         {
             require(
                 self.reference.is_none() && self.credentials_file.is_none(),
@@ -299,9 +299,7 @@ fn millis(duration: Duration) -> Result<u64> {
 }
 impl Feed {
     pub(super) fn btc5_low_latency(&self) -> bool {
-        self.cycle
-            .as_ref()
-            .is_some_and(|c| c.config.dual_mm_btc5.is_some())
+        matches!(self.reference, ReferenceFeed::Binance(_))
     }
     pub(super) fn new(
         engine: &mut Engine,
@@ -310,8 +308,14 @@ impl Feed {
         uid: u32,
         providers: Option<[String; 2]>,
     ) -> Result<Self> {
+        let wvm = engine
+            .account
+            .automation
+            .as_ref()
+            .is_some_and(|s| s.config.wvm_btc5());
         require(
             config.version == 1
+                && (!wvm || config.cycle.is_some())
                 && (if config.cycle.is_some() {
                     config.markets.is_empty()
                 } else {
@@ -321,11 +325,11 @@ impl Feed {
                     || config
                         .cycle
                         .as_ref()
-                        .is_some_and(|c| c.dual_mm_btc5.is_some()))
+                        .is_some_and(|c| wvm || c.dual_mm_btc5.is_some()))
                 && config.markets.len() <= 8,
             "automation stream configuration",
         )?;
-        let (reference_provider, symbols) = config.reference_identity()?;
+        let (reference_provider, symbols) = config.reference_identity(wvm)?;
         let clock = Clock::new(0)?;
         require(
             config.cycle.is_some()
@@ -354,7 +358,7 @@ impl Feed {
                     None,
                 )?,
                 resolution_worker: providers
-                    .filter(|_| c.dual_mm_btc5.is_some())
+                    .filter(|_| wvm || c.dual_mm_btc5.is_some())
                     .map(|providers| {
                         crate::strategy_runtime::lifecycle_worker::Worker::new(
                             &policy,
@@ -429,9 +433,7 @@ impl Feed {
             (None, None) => ReferenceFeed::Binance(binance::Reader::start()?),
             _ => return Err(Error::Invalid("automation reference configuration")),
         };
-        let btc5 = cycle
-            .as_ref()
-            .is_some_and(|c| c.config.dual_mm_btc5.is_some());
+        let btc5 = matches!(reference, ReferenceFeed::Binance(_));
         let start_book = if btc5 {
             MarketStream::start_btc5
         } else {
@@ -469,6 +471,7 @@ impl Feed {
     }
     fn advance_cycle(&mut self, engine: &mut Engine) -> Result<bool> {
         self.retiring_books.retain(|reader| !reader.stopped());
+        let btc5 = self.btc5_low_latency();
         let Some(cycle) = &mut self.cycle else {
             return Ok(false);
         };
@@ -508,7 +511,7 @@ impl Feed {
             engine.finish_clock_refresh(generation, read)?;
         }
         if cycle.clock_worker.is_none() && cycle.last_clock.elapsed() >= Duration::from_secs(10) {
-            if cycle.config.dual_mm_btc5.is_some() {
+            if btc5 {
                 let (generation, client) = engine.begin_clock_refresh()?;
                 let worker = std::thread::Builder::new()
                     .name("btc5-venue-clock".into())
@@ -595,7 +598,7 @@ impl Feed {
                 .as_ref()
                 .ok_or(Error::Invalid("automation cycle source"))?
                 .config;
-            let start_book = if config.dual_mm_btc5.is_some() {
+            let start_book = if btc5 {
                 MarketStream::start_btc5
             } else {
                 MarketStream::start
@@ -643,7 +646,7 @@ impl Feed {
             // wait on its network timeout, so do not do it on the BTC5 path.
             for mut reader in previous.into_iter().flatten() {
                 reader.request_stop();
-                if config.dual_mm_btc5.is_some() {
+                if btc5 {
                     self.retiring_books.push(reader);
                 }
             }

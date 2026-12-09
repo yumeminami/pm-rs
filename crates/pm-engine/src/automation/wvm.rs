@@ -1,0 +1,248 @@
+//! WVM signal policy on the authenticated owner's positions and working orders.
+use super::runtime::cash;
+use crate::{
+    model::Account,
+    strategy_runtime::{
+        config::{Leg, Market},
+        Decisions, Kind, Op, Runtime, Spec, Step, Valuation,
+    },
+    Error, Result,
+};
+use pm_oms::strategy as s;
+use pm_types::OrderType;
+
+impl Account {
+    pub(super) fn decide_wvm_btc5(&mut self) -> Result<Decisions> {
+        let valuations = self.valuations()?;
+        let mut steps = Vec::new();
+        for value in &valuations {
+            let market = self.automation_state()?.market(value.market)?.clone();
+            // Match the Paper policy's risk reservation order across lanes.
+            for role in [s::PaperRole::Maker, s::PaperRole::Taker] {
+                for leg in [Leg::Up, Leg::Down] {
+                    self.plan_wvm_lane(&market, value, role, leg, &mut steps)?;
+                }
+            }
+        }
+        Ok(Decisions { valuations, steps })
+    }
+
+    fn plan_wvm_lane(
+        &mut self,
+        market: &Market,
+        value: &Valuation,
+        role: s::PaperRole,
+        leg: Leg,
+        steps: &mut Vec<Step>,
+    ) -> Result<()> {
+        let state = self.automation_state()?;
+        let now = state.now;
+        let taker = role == s::PaperRole::Taker;
+        let kind = if taker { Kind::ShareTake } else { Kind::Maker };
+        for (id, plan) in &state.orders {
+            if plan.spec.market != market.id || plan.spec.leg != leg || plan.spec.kind != kind {
+                continue;
+            }
+            let order = self
+                .execution
+                .orders()
+                .get(id)
+                .ok_or(Error::Invalid("WVM owned order"))?;
+            if !order.core().active() && cash(order)? == 0 {
+                continue;
+            }
+            if plan.cancel_requested || !order.core().active() {
+                return Ok(());
+            }
+            let remaining = plan.spec.qty_micros.saturating_sub(order.executed().gross);
+            // An active marketable GTC can rest after a partial or zero immediate fill.
+            // Request cancellation after submission. Keep its hold until reconciliation.
+            if (!taker || order.unsigned)
+                && self.wvm_matches(&plan.spec, value, now, *id, remaining)?
+            {
+                return Ok(());
+            }
+            let op = Op::Cancel {
+                id: *id,
+                ready_ms: now
+                    .checked_add(s::LATENCY_MS)
+                    .ok_or(Error::Invalid("WVM cancel time"))?,
+            };
+            return self.btc5_step(steps, market.id, leg, taker, "wvm_cancel_and_reconcile", op);
+        }
+
+        if self.execution.orders().len() >= 512
+            || !self.cycle_window(market.id, leg, OrderType::Gtc)
+        {
+            return Ok(());
+        }
+        let Some(action) = self.wvm_action(market, value, role, leg, now, None)? else {
+            return Ok(());
+        };
+        let mut spec = Spec {
+            id: state.next_id,
+            market: market.id,
+            leg,
+            kind,
+            price_pips: action.price_pips,
+            qty_micros: action.size_micros,
+            ready_ms: now,
+            expires_ms: market
+                .quote_end_s
+                .checked_mul(1000)
+                .ok_or(Error::Invalid("WVM expiry"))?,
+        };
+        let budget = self.strategy_budget(market.id, leg)?;
+        let unit = self.strategy_unit(&spec)?;
+        let affordable = i128::from(budget)
+            .saturating_mul(1_000_000_000_000)
+            .checked_div(i128::from(unit))
+            .ok_or(Error::Invalid("WVM affordable size"))?;
+        spec.qty_micros = spec
+            .qty_micros
+            .min(i64::try_from(affordable).unwrap_or(i64::MAX));
+        spec.qty_micros = spec.qty_micros.saturating_sub(spec.qty_micros % 10_000);
+        if spec.qty_micros < market.min_qty_micros {
+            return Ok(());
+        }
+        self.btc5_step(
+            steps,
+            market.id,
+            leg,
+            taker,
+            action.reason,
+            Op::Place { spec },
+        )
+    }
+
+    pub(super) fn wvm_matches(
+        &self,
+        spec: &Spec,
+        value: &Valuation,
+        now: u64,
+        id: u64,
+        remaining: i64,
+    ) -> Result<bool> {
+        let market = self.automation_state()?.market(spec.market)?;
+        let role = if spec.kind == Kind::Maker {
+            s::PaperRole::Maker
+        } else {
+            s::PaperRole::Taker
+        };
+        Ok(self
+            .wvm_action(market, value, role, spec.leg, now, Some(id))?
+            .is_some_and(|action| {
+                action.price_pips == spec.price_pips && action.size_micros >= remaining
+            }))
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Explicit market lane and reservation context"
+    )]
+    fn wvm_action(
+        &self,
+        market: &Market,
+        value: &Valuation,
+        role: s::PaperRole,
+        leg: Leg,
+        now: u64,
+        exclude: Option<u64>,
+    ) -> Result<Option<s::PaperAction>> {
+        let state = self.automation_state()?;
+        let start = market
+            .start_s
+            .checked_mul(1000)
+            .ok_or(Error::Invalid("WVM round start"))?;
+        if now < start
+            || !market.quoting(now)
+            || !state.fresh(market.id)
+            || state.paused
+            || self.alarm
+            || self.financial_pending()
+            || value.fair_value_ppt.is_none()
+        {
+            return Ok(None);
+        }
+        let full_book = state.book(market.id, leg)?;
+        let Some(book_at) = full_book.at else {
+            return Ok(None);
+        };
+        let book = full_book.policy();
+        let mut taker_taken = false;
+        if role == s::PaperRole::Taker {
+            for (id, order) in &state.orders {
+                if order.spec.market == market.id
+                    && order.spec.leg == leg
+                    && order.spec.kind == Kind::ShareTake
+                    && Some(*id) != exclude
+                {
+                    let order = self
+                        .execution
+                        .orders()
+                        .get(id)
+                        .ok_or(Error::Invalid("WVM taker identity"))?;
+                    taker_taken |= order.executed().gross > 0 || order.executed().reversed > 0;
+                }
+            }
+        }
+        let params = state.params_for_market(market.id)?;
+        let positions = self.strategy_positions()?;
+        let reservations = self
+            .strategy_reservations()?
+            .into_iter()
+            .filter(|r| Some(r.id) != exclude)
+            .collect::<Vec<_>>();
+        let unspent_and_invested_cash = positions
+            .iter()
+            .try_fold(
+                self.execution.book().settled_cash().micros(),
+                |cash, position| cash.checked_add(position.cost_micros),
+            )
+            .ok_or(Error::Invalid("WVM equity overflow"))?;
+        let profile = s::PaperMmProfile {
+            strategy: s::PaperMmStrategy::Wvm,
+            wvm_start_ms: Some(0),
+            delta_ppt: params.delta_ppt,
+            min_maker_edge_ppt: params.maker_edge_ppt,
+            min_taker_edge_ppt: params.taker_edge_ppt,
+            base_qty_micros: params.base_qty_micros,
+            initial_cash_micros: unspent_and_invested_cash.max(0),
+            limits: params.limits(),
+        };
+        let lane = s::PaperMmLane {
+            context: s::Context {
+                market: market.id,
+                outcome: leg.outcome(),
+                now_ms: now,
+                fair_value_ppt: value.fair_value_ppt,
+                fair_value_at_ms: state.now,
+            },
+            book,
+            bbo_at_ms: book_at.min(full_book.received_ms.unwrap_or(book_at)),
+            tick_pips: market.tick_pips,
+            minimum_micros: market.min_qty_micros,
+            fee_rate_ppm: u32::try_from(params.fee_rate_ppt / 1_000_000)
+                .map_err(|_| Error::Invalid("WVM fee rate"))?,
+            credits_micros: 0,
+            elapsed_ms: now.saturating_sub(start),
+            taker_taken,
+        };
+        let portfolio = s::Portfolio {
+            positions: &positions,
+            reservations: &reservations,
+            realized_micros: 0,
+        };
+        let action = s::paper_mm_signal(lane, profile, portfolio, role)
+            .map_err(|_| Error::Invalid("WVM signal inputs"))?;
+        Ok(action.and_then(|mut action| {
+            if role == s::PaperRole::Taker {
+                let visible = book.ask_size_micros.unwrap_or(0);
+                action.size_micros = action
+                    .size_micros
+                    .min(visible.saturating_sub(visible % 10_000));
+            }
+            (action.size_micros >= market.min_qty_micros).then_some(action)
+        }))
+    }
+}

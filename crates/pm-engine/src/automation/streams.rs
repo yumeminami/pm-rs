@@ -267,7 +267,7 @@ impl State {
             bindings.check_mode(&self.config, self.cycle.is_some())?;
             if let Some(cycle) = &self.cycle {
                 require(
-                    (cycle.policy.dual_mm_btc5.is_some())
+                    self.native_btc5_cycle()
                         == (bindings.reference_provider
                             == crate::strategy_runtime::source_binding::binance_btc_provider()),
                     "BTC5 reference provider binding",
@@ -465,9 +465,7 @@ impl State {
                     BookDelivery::Pair
                 };
                 require(
-                    self.cycle
-                        .as_ref()
-                        .is_some_and(|cycle| cycle.policy.dual_mm_btc5.is_some()),
+                    self.native_btc5_cycle(),
                     "automation shared market requires BTC5",
                 )?;
                 let second = first_source
@@ -484,7 +482,7 @@ impl State {
                 frames,
             } => {
                 require(
-                    self.cycle.as_ref().is_some_and(|cycle| cycle.policy.dual_mm_btc5.is_some())
+                    self.native_btc5_cycle()
                         && (1..=32).contains(&frames.len())
                         && frames.iter().all(StreamEvent::is_price_change)
                         && frames.windows(2).all(|pair| {
