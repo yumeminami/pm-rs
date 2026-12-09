@@ -14,6 +14,8 @@ use crate::{
 use pm_journal::{Cancel, LiveBound, Prepared, Target, Writer};
 use pm_types::{CancelOrder, PlaceOrder};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+#[cfg(all(unix, feature = "auto-strategy"))]
+use std::time::Instant;
 use std::{
     collections::BTreeMap,
     fs,
@@ -522,8 +524,12 @@ impl Engine {
         pending.sort_by_key(|(seq, _)| *seq);
         for (seq, evidence) in pending {
             match evidence {
-                PendingEvidence::Http(reply) => engine.record_observation(seq, &reply)?,
-                PendingEvidence::Execution(raw) => engine.record_execution(seq, &raw)?,
+                PendingEvidence::Http(reply) => {
+                    engine.record_observation(seq, &reply)?;
+                }
+                PendingEvidence::Execution(raw) => {
+                    engine.record_execution(seq, &raw)?;
+                }
             }
         }
         let unfinished: Vec<_> = engine
@@ -544,12 +550,12 @@ impl Engine {
         Ok(engine)
     }
 
-    fn record_observation(&mut self, seq: u64, reply: &Reply) -> Result<()> {
+    fn record_observation(&mut self, seq: u64, reply: &Reply) -> Result<u64> {
         self.with_order(reply.id, |engine| {
             engine.record_observation_resident(seq, reply)
         })
     }
-    fn record_observation_resident(&mut self, seq: u64, reply: &Reply) -> Result<()> {
+    fn record_observation_resident(&mut self, seq: u64, reply: &Reply) -> Result<u64> {
         let order = self
             .account
             .execution
@@ -563,18 +569,41 @@ impl Engine {
         } else {
             5
         };
-        append(&mut self.writer, kind, &observed)?;
+        let decision_seq = append(&mut self.writer, kind, &observed)?;
         commit(&mut self.writer)?;
         if kind == 7 {
             checkpoint("after-trade-commit")?;
         }
         checkpoint("after-observation-commit")?;
-        self.account.observe(&observed)
+        self.account.observe(&observed)?;
+        Ok(decision_seq)
     }
+    #[cfg(test)]
     fn record_reply(&mut self, reply: Reply) -> Result<()> {
-        self.with_order(reply.id, |engine| engine.record_reply_resident(reply))
+        self.record_reply_seen(
+            reply,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            None,
+        )
     }
-    fn record_reply_resident(&mut self, reply: Reply) -> Result<()> {
+    fn record_reply_seen(
+        &mut self,
+        reply: Reply,
+        #[cfg(all(unix, feature = "auto-strategy"))] seen: Option<btc5_event_log::Seen>,
+    ) -> Result<()> {
+        self.with_order(reply.id, |engine| {
+            engine.record_reply_resident(
+                reply,
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                seen,
+            )
+        })
+    }
+    fn record_reply_resident(
+        &mut self,
+        reply: Reply,
+        #[cfg(all(unix, feature = "auto-strategy"))] seen: Option<btc5_event_log::Seen>,
+    ) -> Result<()> {
         #[cfg(all(unix, feature = "auto-strategy"))]
         let prior = self.btc5_log_order(reply.id);
         transport::validate_reply(&self.account, &reply)?;
@@ -582,28 +611,34 @@ impl Engine {
         let seq = append(&mut self.writer, 4, &reply)?;
         commit(&mut self.writer)?;
         checkpoint("after-response-commit")?;
-        self.record_observation(seq, &reply)?;
+        let _decision_seq = self.record_observation(seq, &reply)?;
         #[cfg(all(unix, feature = "auto-strategy"))]
-        self.btc5_log_reply(prior, &reply);
+        if let Some(seen) = seen {
+            self.btc5_log_reply(prior, &reply, seen, seq, _decision_seq);
+        }
         Ok(())
     }
-    fn record_execution(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
+    fn record_execution(
+        &mut self,
+        seq: u64,
+        raw: &RawExecution,
+    ) -> Result<(ExecutionDecision, u64)> {
         self.with_order(raw.input()?.id, |engine| {
             engine.with_execution(raw, |engine| engine.record_execution_resident(seq, raw))
         })
     }
-    fn record_execution_resident(&mut self, seq: u64, raw: &RawExecution) -> Result<()> {
+    fn record_execution_resident(
+        &mut self,
+        seq: u64,
+        raw: &RawExecution,
+    ) -> Result<(ExecutionDecision, u64)> {
         let decision = self.account.plan_execution(seq, raw)?;
-        #[cfg(all(unix, feature = "auto-strategy"))]
-        let prior = self.btc5_log_order(decision.input.id);
-        append(&mut self.writer, 7, &decision)?;
+        let decision_seq = append(&mut self.writer, 7, &decision)?;
         commit(&mut self.writer)?;
         checkpoint("after-trade-commit")?;
         checkpoint("after-execution-commit")?;
         self.account.apply_execution_evidence(&decision, raw)?;
-        #[cfg(all(unix, feature = "auto-strategy"))]
-        self.btc5_log_fill(prior, &decision);
-        Ok(())
+        Ok((decision, decision_seq))
     }
     fn import_execution(&mut self, path: &Path) -> Result<()> {
         let raw = RawExecution::new(read_input(path)?)?;
@@ -615,7 +650,12 @@ impl Engine {
         })
     }
     fn import_raw_execution_resident(&mut self, raw: &RawExecution) -> Result<()> {
-        self.account.plan_execution(0, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let seen = self.btc5_audit_seen(Instant::now(), None);
+        let _planned = self.account.plan_execution(0, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let prior = seen.and_then(|_| self.btc5_log_order(_planned.input.id));
+        drop(_planned);
         require(
             payload(raw)?.len() <= 950_000,
             "execution evidence record bound",
@@ -624,7 +664,12 @@ impl Engine {
         let seq = append(&mut self.writer, 13, raw)?;
         commit(&mut self.writer)?;
         checkpoint("after-execution-evidence-commit")?;
-        self.record_execution(seq, raw)
+        let (_decision, _decision_seq) = self.record_execution(seq, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if let Some(seen) = seen {
+            self.btc5_log_fill(prior, &_decision, seen, _decision_seq);
+        }
+        Ok(())
     }
     fn settle(&mut self, id: u64, tx: &str, config: &Path) -> Result<()> {
         self.with_order(id, |engine| engine.settle_resident(id, tx, config))
@@ -1014,10 +1059,26 @@ impl Engine {
             .map_err(|_| Error::Invalid("outbox proof"))?;
         require(permits.len() == 1, "place permit count")?;
         let permit = permits.pop().ok_or(Error::Invalid("missing permit"))?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let seen;
         let reply = match transport {
             Transport::Mock(addr) => {
                 let (_, _, _, bytes) = permit.into_request();
-                network::request_guarded(addr, "POST", "/order", input.id, bytes, Some(&self.stop))?
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                let started = Instant::now();
+                let reply = network::request_guarded(
+                    addr,
+                    "POST",
+                    "/order",
+                    input.id,
+                    bytes,
+                    Some(&self.stop),
+                )?;
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                {
+                    seen = self.btc5_audit_seen(Instant::now(), Some(started));
+                }
+                reply
             }
             Transport::Authenticated(client) => {
                 let expected = pm_venue::ExpectedSignedOrder {
@@ -1052,6 +1113,8 @@ impl Engine {
                         crate::strategy_runtime::clock::Clock::new(0)?.now()?,
                     )?
                 };
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                let started = Instant::now();
                 let result = if let Some(metadata) = metadata {
                     let clock = self
                         .time_lease
@@ -1073,6 +1136,10 @@ impl Engine {
                     require(self.account.clock.is_none(), "missing runtime clock lease")?;
                     client.post(permit, prepared_seq, auth, transport::timestamp()?)
                 };
+                #[cfg(all(unix, feature = "auto-strategy"))]
+                {
+                    seen = self.btc5_audit_seen(Instant::now(), Some(started));
+                }
                 self.check_runtime_clock()?;
                 let exchange = match result {
                     Ok(exchange) => exchange,
@@ -1084,7 +1151,11 @@ impl Engine {
                 transport::reply(input.id, exchange)
             }
         };
-        self.record_reply(reply)?;
+        self.record_reply_seen(
+            reply,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            seen,
+        )?;
         self.stop.check().map_err(Error::Stop)
     }
     fn lookup(&mut self, transport: Transport<'_>, id: u64) -> Result<()> {
@@ -1101,7 +1172,17 @@ impl Engine {
         if order.unsigned || (order.terminal() && !order.core().risk().needs_reconcile()) {
             return Ok(());
         }
-        self.record_reply(transport.get(id, order.hash, self.authentication_timestamp()?)?)
+        let timestamp = self.authentication_timestamp()?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let started = Instant::now();
+        let reply = transport.get(id, order.hash, timestamp)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let seen = self.btc5_audit_seen(Instant::now(), Some(started));
+        self.record_reply_seen(
+            reply,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            seen,
+        )
     }
     fn recover(&mut self, transport: Transport<'_>) -> Result<()> {
         transport.validate(&self.account.opening)?;
@@ -1202,7 +1283,7 @@ impl Engine {
         order.transition(pm_oms::OrderEvent::CancelCommitted)?;
         checkpoint("after-cancel-commit")?;
         #[cfg(all(unix, feature = "auto-strategy"))]
-        self.btc5_log_cancel(id);
+        self.btc5_log_cancel(id, request.seq);
         let mut permits = outbox
             .release(&committed)
             .map_err(|_| Error::Invalid("cancel proof"))?;
@@ -1210,6 +1291,8 @@ impl Engine {
         let permit = permits
             .pop()
             .ok_or(Error::Invalid("missing cancel permit"))?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let started = Instant::now();
         let reply = match transport {
             Transport::Mock(addr) => {
                 let (_, _, _, bytes) = permit.into_request();
@@ -1220,7 +1303,13 @@ impl Engine {
                 client.cancel(permit, &request, hash, self.authentication_timestamp()?)?,
             ),
         };
-        self.record_reply(reply)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let seen = self.btc5_audit_seen(Instant::now(), Some(started));
+        self.record_reply_seen(
+            reply,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            seen,
+        )?;
         Ok(true)
     }
     fn control(&mut self, control: Control) -> Result<()> {

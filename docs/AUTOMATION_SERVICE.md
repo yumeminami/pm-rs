@@ -177,9 +177,26 @@ validation covers the decision, signing, and batch response handling.
 Production response time and fill performance require real-window evidence.
 
 The BTC5 pilot journal output reports `UNSENT` for a committed local
-cancellation of an unsigned order. `CANCEL` covers submitted order state
-instead. The `PAIR` line includes the local ID pair, validation and submission
-timings, and a static reason or error class if the operation fails. Check
-`ORDER`, `PENDING` and the account journal for venue and reconciliation
-outcomes. Display lines are written asynchronously and can be dropped when
-their queue fills.
+cancellation of an unsigned order. The `PAIR` line includes the local ID pair,
+validation and submission timings, and a static reason or error class if the
+operation fails.
+
+Use the local order ID (`#…`) to join `PAIR` to the order state, `MATCH`, and
+`FILL` lines. `source=cancel_commit` marks the durable local cancel intent
+before sending. `source=POST`, `GET`, or `DELETE` identifies an applied CLOB
+reply. A DELETE reply can leave the order in `CancelInFlight` until an
+exact-order GET confirms the outcome. `MATCH` is the increase reported by the
+CLOB. `source=receipt` on a
+`FILL` or `ADJUST` identifies an accounting change derived from receipt proof.
+`request_seq` links to the prepared order or cancel request when present.
+`evidence_seq` and `decision_seq` identify the raw and derived journal frames.
+
+`seen_ms` is the local Unix time in milliseconds and `seen_mono_us` is
+monotonic microseconds since the display logger started. A batch POST shares
+one reply observation across both legs. `request_us` spans the synchronous
+venue call when measured. `apply_us` spans evidence handling, journal commits,
+and application to the account. On receipt lines it starts at proof import,
+after trade discovery and receipt acquisition. These fields measure local
+observations. Exchange matching time and receipt acquisition latency are
+outside these measurements. Display lines are written asynchronously and
+can be dropped when their queue fills.
