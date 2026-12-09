@@ -88,6 +88,27 @@ impl Account {
                 "BTC5 hedge changed before dispatch",
             )?;
         } else if state.config.wvm_btc5() {
+            let book = state.book(plan.spec.market, plan.spec.leg)?;
+            let book_ms = book
+                .at
+                .zip(book.received_ms.or(book.at))
+                .map(|(source, receipt)| source.min(receipt));
+            require(
+                book_ms.is_some_and(|at| at <= now && now - at <= 250),
+                "WVM dispatch stale depth",
+            )?;
+            let executable = if plan.spec.kind == Kind::Maker {
+                book.asks
+                    .first()
+                    .is_some_and(|(ask, _)| plan.spec.price_pips < *ask)
+            } else {
+                book.asks
+                    .iter()
+                    .take_while(|(ask, _)| *ask <= plan.spec.price_pips)
+                    .try_fold(0_i64, |qty, (_, level)| qty.checked_add(*level))
+                    .is_some_and(|qty| qty >= plan.spec.qty_micros)
+            };
+            require(executable, "WVM dispatch price or size changed")?;
             let value = state
                 .decisions
                 .valuations
@@ -127,12 +148,14 @@ impl Account {
         Ok(None)
     }
     pub fn automation_action(&self) -> Result<Option<(u64, bool)>> {
+        self.automation_action_at(self.automation_state()?.now)
+    }
+    pub(crate) fn automation_action_at(&self, now: u64) -> Result<Option<(u64, bool)>> {
         if let Some(id) = self.automation_cancellation()? {
             return Ok(Some((id, true)));
         }
-        let state = self.automation_state()?;
         for (id, order) in self.execution.orders() {
-            if self.automation_sendable(&order.input, state.now).is_ok() {
+            if self.automation_sendable(&order.input, now).is_ok() {
                 return Ok(Some((*id, false)));
             }
         }

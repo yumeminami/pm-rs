@@ -752,18 +752,9 @@ impl Feed {
             let mut oldest_ms = 0;
             // Drain already-queued frames fairly across outcomes. This does not
             // wait for another event or skip intermediate book updates.
-            // In Shadow test the existing 32-frame budget with a single busy
-            // paired socket. The old eight passes could consume only 8 frames.
+            // A paired WVM feed can deliver the full 32-frame budget on one socket.
             #[cfg(unix)]
-            let passes = if engine
-                .btc5_pilot
-                .as_ref()
-                .is_some_and(|pilot| pilot.is_shadow())
-            {
-                32
-            } else {
-                8
-            };
+            let passes = if engine.wvm_wal.is_some() { 32 } else { 8 };
             #[cfg(not(unix))]
             let passes = 8;
             'drain: for _ in 0..passes {
@@ -950,7 +941,34 @@ impl Feed {
             self.dispatch_reason = "startup-recovery-pending";
             return Ok(());
         }
-        let Some((id, cancel)) = engine.account.automation_action()? else {
+        // WVM selects using the same wall clock as placement. Otherwise an
+        // old Check can block selection until another order refreshes it.
+        #[cfg(unix)]
+        let wvm = engine.wvm_wal.is_some();
+        #[cfg(not(unix))]
+        let wvm = false;
+        let action = if wvm {
+            let now = self.clock.now()?;
+            if engine
+                .account
+                .clock
+                .as_ref()
+                .is_some_and(|clock| now.saturating_sub(clock.as_of_ns / 1_000_000) >= 1_500)
+                && engine
+                    .account
+                    .execution
+                    .orders()
+                    .values()
+                    .any(|order| order.unsigned && order.core().active())
+                && engine.account.automation_cancellation()?.is_none()
+            {
+                engine.check_runtime_clock()?;
+            }
+            engine.account.automation_action_at(self.clock.now()?)?
+        } else {
+            engine.account.automation_action()?
+        };
+        let Some((id, cancel)) = action else {
             #[cfg(unix)]
             engine.prime_wvm_signatures();
             self.dispatch_reason = "no-eligible-action";
@@ -1031,6 +1049,9 @@ impl Feed {
                 reason @ ("automation live links held"
                 | "automation dispatch held"
                 | "automation dispatch stale book"
+                | "WVM dispatch stale depth"
+                | "WVM dispatch price or size changed"
+                | "WVM order changed before dispatch"
                 | "BTC5 hedge changed before dispatch"
                 | "BTC5 Maker crosses current book"
                 | "BTC5 pilot placement held"

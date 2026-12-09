@@ -291,6 +291,47 @@ fn open_wvm_maker_reserves_exactly_its_fixed_share_amount_and_replays() {
 }
 
 #[test]
+fn wvm_dispatch_requires_fresh_executable_depth_after_a_delay() {
+    let (_dir, mut engine) = ready_at(1_000_000_000_000, "dispatch-depth", "http://127.0.0.1:9");
+    let input = engine.account.execution.orders()[&1].input.clone();
+    assert!(!input.post_only);
+    engine.account.automation_sendable(&input, OPEN_MS).unwrap();
+    assert!(matches!(
+        engine.account.automation_sendable(&input, OPEN_MS + 251),
+        Err(Error::Invalid("WVM dispatch stale depth"))
+    ));
+    let apply = |engine: &mut Engine, offset, qty| {
+        engine
+            .automation_event(
+                OPEN_MS + offset,
+                Source::Book {
+                    market: 1,
+                    leg: Leg::Up,
+                    source_ms: OPEN_MS + offset,
+                    bids: vec![(2400, 30_000_000)],
+                    asks: vec![(2500, qty)],
+                },
+            )
+            .unwrap();
+    };
+    apply(&mut engine, 300, 30_000_000);
+    engine
+        .account
+        .automation_sendable(&input, OPEN_MS + 300)
+        .unwrap();
+    apply(&mut engine, 301, 1_000_000);
+    assert!(engine
+        .account
+        .automation_sendable(&input, OPEN_MS + 301)
+        .is_err());
+    assert!(engine.account.execution.orders()[&1].terminal());
+    assert_eq!(
+        engine.account.execution.orders()[&1].hold().unwrap(),
+        Hold::Cash(Micros::new(0))
+    );
+}
+
+#[test]
 fn wvm_taker_waits_for_cancel_evidence_and_retains_the_unimported_match() {
     // Raise the fixture's Maker threshold to reach the Taker with a flat position.
     let (dir, mut engine) = ready(1_000_000_000_000);

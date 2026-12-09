@@ -81,6 +81,7 @@ def loopback_handler(mock_port, cash):
             self.wfile.write(body)
 
         def dispatch(self):
+            received_ns = time.time_ns()
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 <= length <= 65_536:
                 self.respond({"error": "request size"}, 400)
@@ -111,7 +112,11 @@ def loopback_handler(mock_port, cash):
                 try:
                     connection.request(self.command, path, body, {"POLY-API-KEY": API_KEY})
                     reply = connection.getresponse()
-                    self.respond(reply.read(), reply.status, encode=False)
+                    response = reply.read()
+                    if self.command == "POST" and path == "/order" and reply.status == 200:
+                        print(json.dumps({"event": "shadow_venue_post", "received_ns": received_ns,
+                                          "order_hash": json.loads(response).get("orderID")}), flush=True)
+                    self.respond(response, reply.status, encode=False)
                 except OSError:
                     self.respond({"error": "shadow venue unavailable"}, 502)
                 finally:
@@ -132,11 +137,17 @@ def main():
     parser.add_argument("--strategy", type=Path, default=ROOT / "examples/wvm-btc5-strategy.json")
     parser.add_argument("--windows", type=int, choices=range(5, 11), default=5)
     parser.add_argument("--cash-micros", type=int, default=100_000_000)
+    parser.add_argument("--window-loss-micros", type=int)
+    parser.add_argument("--cumulative-loss-micros", type=int)
     parser.add_argument("--start-s", type=int)
     parser.add_argument("--feed-proxy", help="Explicit numeric-loopback HTTP CONNECT proxy for public feeds")
     args = parser.parse_args()
     if not 5_000_000 <= args.cash_micros <= 200_000_000:
         parser.error("shadow cash must be $5 to $200")
+    cumulative_loss = args.cash_micros if args.cumulative_loss_micros is None else args.cumulative_loss_micros
+    window_loss = min(cumulative_loss, 100_000_000) if args.window_loss_micros is None else args.window_loss_micros
+    if not 0 < window_loss <= min(cumulative_loss, 100_000_000) or cumulative_loss > args.cash_micros:
+        parser.error("loss limits must satisfy 0 < window <= cumulative <= cash and window <= $100")
     now = int(time.time())
     start = args.start_s or ((now + 85) // 300 + 1) * 300
     if start % 300 or not now + 60 <= start <= now + 600:
@@ -190,8 +201,8 @@ def main():
                 "quote_delay_s": 0, "quote_cutoff_s": 30, "settlement_delay_ms": 1000,
                 "btc5_trial_start_s": start,
                 "wvm_btc5": {"window_count": args.windows, "total_cost_micros": args.cash_micros,
-                             "window_loss_micros": min(args.cash_micros, 100_000_000),
-                             "cumulative_loss_micros": args.cash_micros},
+                             "window_loss_micros": window_loss,
+                             "cumulative_loss_micros": cumulative_loss},
             },
         }
         if args.feed_proxy:
