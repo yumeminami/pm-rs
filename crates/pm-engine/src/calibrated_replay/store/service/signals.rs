@@ -1077,6 +1077,143 @@ mod tests {
     }
 
     #[test]
+    fn wvm_btc5_buy_signing_preserves_the_share_limit_only_for_limits_that_can_rest() {
+        let mut btc = snapshot(Series::Btc5, 4600, 4700);
+        let up = btc.up.as_mut().unwrap();
+        up.depth_at_ms = Some(AT);
+        up.ask_size_micros = Some(100_000_000);
+        let state = state(Profile::Wvm, &[&btc]);
+        let mut settings = settings(5_000_000_000);
+        settings.wvm_btc5_start_ms = Some(0);
+        settings.taker_arrival_ms = Some(750);
+        settings.rules = Rules::Mm {
+            base_qty_micros: 17_000_000,
+            delta_ppt: 5_000_000_000,
+            shrink_ppt: 250_000_000_000,
+            fair_refresh_ms: 0,
+            min_maker_edge_ppt: 20_000_000_000,
+            min_taker_edge_ppt: 15_000_000_000,
+        };
+        settings.settlement_guard = Some(super::super::SettlementGuard {
+            window_loss_micros: i64::MAX,
+            take_profit_micros: i64::MAX,
+        });
+        settings.configure(Profile::Wvm).unwrap();
+        let plan = |settings: &Settings| {
+            mm_actions(
+                &state,
+                &btc,
+                &state.windows[&btc.market.condition_id],
+                AT,
+                50_000,
+                settings,
+                &mut Cache::default(),
+                || Some(950_000_000_000),
+            )
+            .unwrap()
+        };
+        let maker = plan(&settings)
+            .into_iter()
+            .find(|action| action.outcome == Outcome::Up && action.role == PaperRole::Maker)
+            .unwrap();
+        assert!(maker.price_pips < 4700);
+
+        // Force the Maker gate closed to exercise the Taker branch on the same book.
+        if let Rules::Mm {
+            ref mut min_maker_edge_ppt,
+            ..
+        } = settings.rules
+        {
+            *min_maker_edge_ppt = 900_000_000_000;
+        }
+        let taker = plan(&settings)
+            .into_iter()
+            .find(|action| action.outcome == Outcome::Up && action.role == PaperRole::Taker)
+            .unwrap();
+        assert_eq!(taker.price_pips, 4700);
+        assert_eq!(taker.size_micros, 17_000_000);
+
+        let signer = crate::wire::signer().unwrap();
+        let address = format!("0x{}", hex::encode(signer.address().unwrap()));
+        let identity = crate::identity::Identity::from_json(
+            &serde_json::to_vec(&serde_json::json!({
+                "protocol_version": 3,
+                "chain_id": 137,
+                "exchange": pm_venue::EXCHANGE_V3,
+                "signature_type": 0,
+                "maker": address,
+                "signer": address
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let sign = |input: &crate::model::Input| {
+            crate::wire::build_for_owner(input, &identity, &signer, "offline-fixture")
+        };
+        let mut input = crate::model::Input {
+            post_only: true,
+            buy_budget: None,
+            id: 1,
+            token: btc.market.up_token.clone(),
+            side: "BUY".into(),
+            price: format!("0.{:04}", maker.price_pips),
+            size: format!(
+                "{}.{:06}",
+                maker.size_micros / 1_000_000,
+                maker.size_micros % 1_000_000
+            ),
+            order_type: "GTC".into(),
+            expiration: 0,
+            salt: 1,
+            timestamp_ms: AT,
+            cash_fee_cap: 0,
+            share_fee_cap: 0,
+        };
+        let (body, _, _) = sign(&input).unwrap();
+        let maker_wire: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(maker_wire["postOnly"], true);
+        assert_eq!(
+            maker_wire["order"]["takerAmount"],
+            maker.size_micros.to_string()
+        );
+
+        input.id = 2;
+        input.salt = 2;
+        input.post_only = false;
+        input.price = "0.47".into();
+        input.size = "17".into();
+        for kind in ["FAK", "FOK"] {
+            input.order_type = kind.into();
+            let error = sign(&input).unwrap_err();
+            assert!(error
+                .to_string()
+                .contains("requires collateral-budget accounting"));
+        }
+
+        input.order_type = "GTC".into();
+        let (body, _, _) = sign(&input).unwrap();
+        let crossing_wire: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(crossing_wire["postOnly"], false);
+        assert_eq!(crossing_wire["order"]["makerAmount"], "7990000");
+        assert_eq!(crossing_wire["order"]["takerAmount"], "17000000");
+
+        input.order_type = "FAK".into();
+        input.size.clear();
+        input.buy_budget = Some(crate::model::BuyBudgetInput {
+            version: 1,
+            cash: "7.99".into(),
+            tick: "0.01".into(),
+        });
+        sign(&input).unwrap();
+        let budget = input.intent().unwrap().budget().unwrap();
+        assert_eq!(budget.minimum_shares().micros(), taker.size_micros);
+        let improved_price_pips = 3900;
+        let improved_shares =
+            budget.cash().micros().checked_mul(10_000).unwrap() / improved_price_pips;
+        assert!(improved_shares > settings.risk.window_net_micros);
+    }
+
+    #[test]
     fn late_wvm_btc5_limits_new_orders_to_the_confirmed_gap() {
         let mut btc = snapshot(Series::Btc5, 4000, 4100);
         let mut eth = snapshot(Series::Eth5, 4000, 4100);
