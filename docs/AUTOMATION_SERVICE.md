@@ -209,7 +209,10 @@ finalized balance reads without creating configuration or reading a risk profile
 Run the existing `auto-cycle-init` with the generated strategy, sources,
 identity and CLOB configurations. `check-wvm-btc5-pilot DIR SERVICE` runs
 read-only venue checks and, on success, records a paused check result in the
-journal. `serve-wvm-btc5-pilot DIR SERVICE` requires a future first window,
+journal. Supply the generated `pm-signing-key` with systemd
+`LoadCredential` or a private `CREDENTIALS_DIRECTORY` for the wallet's
+read-only zero-amount authorization challenge. `serve-wvm-btc5-pilot DIR
+SERVICE` requires a future first window,
 verified reads and a healthy heartbeat before permitting placement. Use a
 durable systemd state directory for its run marker, as for Dual MM.
 `serve-btc5-pilot` still selects the frozen Dual MM variant.
