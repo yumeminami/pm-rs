@@ -1019,7 +1019,7 @@ impl Feed {
                     && state
                         .cycle
                         .as_ref()
-                        .is_some_and(|cycle| cycle.policy.version == 3)
+                        .is_some_and(|cycle| cycle.policy.fixed_cent_grid())
             })
             .map(|state| {
                 Ok::<_, Error>(serde_json::json!({

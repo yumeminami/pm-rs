@@ -19,6 +19,8 @@ pub struct CycleConfig {
     #[serde(default)]
     pub btc5_fixed_cent_grid: bool,
     #[serde(default)]
+    pub wvm_safe_order_salt: bool,
+    #[serde(default)]
     pub btc5_trial_start_s: Option<u64>,
     #[serde(default)]
     pub dual_mm_btc5: Option<super::lifecycle::DualMmBtc5>,
@@ -45,13 +47,21 @@ impl CycleConfig {
         &self,
         symbols: &[pm_feeds::ReferenceSymbol],
     ) -> Result<super::lifecycle::Policy> {
+        crate::require(
+            !self.wvm_safe_order_salt || self.btc5_fixed_cent_grid,
+            "WVM safe order salt requires the fixed BTC5 order grid",
+        )?;
         pm_feeds::LifecycleClient::with_proxy(
             &self.gamma_origin,
             &self.data_origin,
             self.lifecycle_proxy.as_deref(),
         )?;
         let p = super::lifecycle::Policy {
-            version: if self.btc5_fixed_cent_grid { 3 } else { 2 },
+            version: match (self.wvm_safe_order_salt, self.btc5_fixed_cent_grid) {
+                (true, _) => super::lifecycle::WVM_SAFE_SALT_VERSION,
+                (false, true) => 3,
+                (false, false) => 2,
+            },
             symbols: symbols
                 .iter()
                 .map(|s| match s {

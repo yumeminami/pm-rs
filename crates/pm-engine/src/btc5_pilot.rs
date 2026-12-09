@@ -606,6 +606,48 @@ mod tests {
     }
 
     #[test]
+    fn wvm_bounds_order_salt_for_new_journals_and_retains_legacy_hash_inputs() {
+        use crate::strategy_runtime::{
+            cycle_source::CycleConfig, lifecycle::WVM_SAFE_SALT_VERSION,
+        };
+        let mut source = serde_json::json!({
+            "gamma_origin": "http://127.0.0.1:7",
+            "data_origin": "http://127.0.0.1:8",
+            "market_endpoint": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+            "btc5_fixed_cent_grid": true,
+            "btc5_trial_start_s": START,
+            "quote_delay_s": 0,
+            "quote_cutoff_s": 30,
+            "settlement_delay_ms": 1000,
+            "wvm_btc5": {
+                "window_count": 8, "total_cost_micros": 20_000_000,
+                "window_loss_micros": 5_000_000, "cumulative_loss_micros": 10_000_000,
+            },
+        });
+        let policy = |value| {
+            serde_json::from_value::<CycleConfig>(value)
+                .unwrap()
+                .policy_for_symbols(&[pm_feeds::ReferenceSymbol::Btc])
+                .unwrap()
+        };
+        let legacy = policy(source.clone());
+        source["wvm_safe_order_salt"] = true.into();
+        let updated = policy(source);
+        assert_eq!(legacy.version, 3);
+        assert_eq!(updated.version, WVM_SAFE_SALT_VERSION);
+        assert!(updated.accepts_depth_tick(100, 10));
+
+        for raw in [0, 1 << 52, u64::MAX, 15_857_599_051_949_719_004] {
+            assert_eq!(legacy.order_salt(raw), raw);
+            let salt = updated.order_salt(raw);
+            assert!((1 << 52..1 << 53).contains(&salt));
+            let wire = serde_json::json!({ "salt": salt });
+            assert_eq!(wire["salt"].as_i64(), i64::try_from(salt).ok());
+            assert_eq!(wire["salt"].as_f64().unwrap() as u64, salt);
+        }
+    }
+
+    #[test]
     fn a_completed_read_check_can_arm_but_an_interrupted_run_only_recovers() {
         let mut account = account();
         account.runtime = Some(crate::runtime_control::State {
