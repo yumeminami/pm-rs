@@ -75,6 +75,29 @@ t3.small host recorded 65.03% and 66.07% CPU steal in the ten-minute
 the archive's market update rate alongside order timings across sessions.
 [December 9 order comparison](evidence/wvm-btc5-shadow-latency-20261209.csv)
 
+In the Ireland 19:35–19:40 Beijing trial, the owner drained up to 32
+frames per paired reader pass cycle, within its existing total budget.
+It prepared 426 of 485 plans. All prepared orders were Maker. Seven Taker
+plans ended locally. The complete window recorded the following distributions.
+
+| Local measurement, milliseconds | Median | P95 | Maximum |
+|---|---:|---:|---:|
+| Book source age at decision for a prepared order | 11 | 106 | 643 |
+| Decision to durable preparation | 24 | 43 | 2025 |
+| Plan construction including signer enqueue | 9.143 | 15.925 | 105.052 |
+| Plan journal append and commit | 3.447 | 4.541 | 31.104 |
+| Published plan to placement entry | 1 | 4 | 2007 |
+| Checks before signing | 3.459 | 4.477 | 60.651 |
+| Signing or cached retrieval | 0.003 | 0.008 | 0.660 |
+| Post-sign checks through journal worker handoff | 3.398 | 4.263 | 26.424 |
+| Prepared journal wait as logged by the trial build | 3.068 | 3.832 | 28.775 |
+
+P95 uses the nearest rank. Order 18 accounted for the two-second dispatch
+tail. The owner continued processing 277 market batches including its plan
+batch plus one cycle event across that interval. The encompassing 19:30–19:40
+host sample had 3.46% steal. Workload and host contention differed from the
+17:05 session. The order timings end before venue transmission.
+
 Send `SIGUSR1` to the active Shadow runner to request shutdown at the end
 of the current five-minute window. For a systemd service, use `KillMode=mixed`
 and `TimeoutStopSec=infinity` so the loopback exchange remains available through
