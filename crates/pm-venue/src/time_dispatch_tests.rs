@@ -453,3 +453,76 @@ fn market_revoked_after_enqueue_sends_zero_bytes_on_new_and_reused_http_connecti
         peer.join().unwrap();
     }
 }
+
+#[test]
+fn classify_pre_http_disconnect_and_accepted_post_with_lost_reply() {
+    // TLS peer closes during handshake, or HTTP peer reads the entire order
+    // then drops the reply. Both requests end in an actual transport error.
+    for persistent in [false, true] {
+        for before_http in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let scheme = if before_http { "https" } else { "http" };
+            let endpoint =
+                Endpoint::parse(&format!("{scheme}://{}", listener.local_addr().unwrap())).unwrap();
+            let peer = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                if before_http {
+                    let mut byte = [0];
+                    stream.read_exact(&mut byte).unwrap();
+                    assert_eq!(byte[0], 0x16); // TLS handshake
+                } else {
+                    use std::io::{BufRead, BufReader};
+                    let mut r = BufReader::new(stream);
+                    let mut line = String::new();
+                    r.read_line(&mut line).unwrap();
+                    assert!(line.starts_with("POST /order "));
+                    loop {
+                        line.clear();
+                        assert_ne!(r.read_line(&mut line).unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                    }
+                    let mut body = [0; 2];
+                    r.read_exact(&mut body).unwrap();
+                    assert_eq!(&body, b"{}");
+                }
+            });
+            let gate = crate::PostGate::new(|| true);
+            let mut post = Request::builder()
+                .method("POST")
+                .uri("/order")
+                .header("host", "localhost")
+                .body(Full::new(Bytes::from_static(b"{}")))
+                .unwrap();
+            post.extensions_mut().insert(gate.clone());
+            let result = if persistent {
+                Persistent::new(endpoint)
+                    .unwrap()
+                    .request(post, 64, None, None)
+            } else {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(request(&endpoint, &tls().unwrap(), post, 64))
+            };
+            peer.join().unwrap();
+            assert!(result.is_err());
+            let outcome = crate::ClobClient::http_outcome(Some(&gate), result);
+            if before_http {
+                assert!(matches!(
+                    outcome,
+                    Err(Error::Field(crate::LOCAL_POST_WITHHELD))
+                ));
+                assert!(!gate.allow_write());
+            } else {
+                assert!(outcome.unwrap().is_none());
+                assert!(gate.first_write_ms().is_some());
+            }
+        }
+    }
+}

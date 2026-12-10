@@ -381,6 +381,24 @@ Join `MAKER_RECHECK` to the order ID. The log reports the age when the
 extra check began and whether the refreshed strategy still selected it.
 An eligible result can still be withheld by a subsequent send check.
 
+### Recovering a guarded POST after a transport error
+
+For a locally prepared WVM order the HTTP driver and the error handler
+share one first-write decision. A transport error before the first attempted
+HTTP write seals the request against subsequent writes. The account owner
+then journals a local withdrawal bound to the order and its Prepared receipt
+before releasing the reservation. A write attempt is recorded even when its
+wall-clock timestamp is unavailable. Once a write has been attempted, a
+lost response keeps the reservation until reconciliation by order hash. A
+crash before the local withdrawal is committed also keeps the reservation.
+
+In the 16:40 Beijing Shadow window on December 10, order 316 reserved $1.53.
+The old journal recorded a transport-class POST result with an empty response
+and no durable pre-write withdrawal. The mock's complete snapshot held 62
+orders, matching all 62 successful POST receipts, and excluded order 316.
+The original journal continues to replay its Unknown order. An empty open-order
+list or a subsequent 404 alone cannot resolve an ambiguous live POST.
+
 ### December 10 decision deadline sweep
 
 The 16:00, 16:10 and 16:25 Beijing BTC5 windows recorded 1,358 plans

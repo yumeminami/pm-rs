@@ -137,3 +137,48 @@ mod tests {
             });
     }
 }
+
+#[cfg(test)]
+#[test]
+fn transport_completion_can_seal_a_driver_waiting_to_write() {
+    use std::sync::Barrier;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let entered = Arc::new(Barrier::new(2));
+    let resume = Arc::new(Barrier::new(2));
+    let gate = crate::PostGate::new({
+        let entered = entered.clone();
+        let resume = resume.clone();
+        move || {
+            entered.wait();
+            resume.wait();
+            true
+        }
+    });
+    let driver_gate = gate.clone();
+    let driver = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let (socket, mut peer) = tokio::io::duplex(16);
+                let mut stream =
+                    HttpSendStream::new(socket, Arc::new(Mutex::new(Some(driver_gate))));
+                assert!(stream.write_all(b"POST").await.is_err());
+                drop(stream);
+                let mut received = Vec::new();
+                peer.read_to_end(&mut received).await.unwrap();
+                assert!(received.is_empty());
+            });
+    });
+    entered.wait();
+    let outcome =
+        crate::ClobClient::http_outcome(Some(&gate), Err(crate::Error::Transport("deadline")));
+    resume.wait();
+    driver.join().unwrap();
+    assert!(matches!(
+        outcome,
+        Err(crate::Error::Field(crate::LOCAL_POST_WITHHELD))
+    ));
+    assert!(gate.first_write_ms().is_none());
+}

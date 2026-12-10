@@ -151,12 +151,18 @@ pub struct BatchLeg<'a> {
     pub expected: &'a ExpectedSignedOrder,
     pub market: crate::MarketOrder,
 }
+/// One irreversible choice for this request, shared by the HTTP driver and
+/// the caller handling a timeout or connection failure.
+enum FirstWrite {
+    SealedUnsent,
+    Attempted(Option<u64>),
+}
+
 /// One request's final local authorization, after connection setup and before Hyper accepts it.
 #[derive(Clone)]
 pub struct PostGate {
     claimed: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    write_attempted: std::sync::Arc<std::sync::OnceLock<Option<u64>>>,
-    refused_before_write: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    first_write: std::sync::Arc<std::sync::OnceLock<FirstWrite>>,
     check: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
     revoked: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -165,8 +171,7 @@ impl PostGate {
         Self {
             check: std::sync::Arc::new(check),
             claimed: Default::default(),
-            write_attempted: Default::default(),
-            refused_before_write: Default::default(),
+            first_write: Default::default(),
             revoked: Default::default(),
         }
     }
@@ -175,20 +180,28 @@ impl PostGate {
             .store(true, std::sync::atomic::Ordering::Release);
     }
     pub fn first_write_ms(&self) -> Option<u64> {
-        self.write_attempted.get().copied().flatten()
+        match self.first_write.get() {
+            Some(FirstWrite::Attempted(ms)) => *ms,
+            _ => None,
+        }
+    }
+    fn seal_if_unsent(&self) -> bool {
+        matches!(
+            self.first_write.get_or_init(|| FirstWrite::SealedUnsent),
+            FirstWrite::SealedUnsent
+        )
     }
     pub(crate) fn allow_write(&self) -> bool {
-        use std::sync::atomic::Ordering;
-        if self.allows() {
-            self.write_attempted
-                .get_or_init(|| crate::wall_time_ns().ok().map(|ns| ns / 1_000_000));
-            true
-        } else {
-            if self.write_attempted.get().is_none() {
-                self.refused_before_write.store(true, Ordering::Release);
-            }
-            false
+        if !self.allows() {
+            self.seal_if_unsent();
+            return false;
         }
+        matches!(
+            self.first_write.get_or_init(|| {
+                FirstWrite::Attempted(crate::wall_time_ns().ok().map(|ns| ns / 1_000_000))
+            }),
+            FirstWrite::Attempted(_)
+        )
     }
     pub(crate) fn allows(&self) -> bool {
         (self.check)() && !self.revoked.load(std::sync::atomic::Ordering::Acquire)
@@ -613,15 +626,14 @@ impl ClobClient {
         post: Option<&PostGate>,
         result: Result<http::Reply>,
     ) -> Result<Option<http::Reply>> {
-        if post.is_some_and(|p| {
-            p.refused_before_write
-                .load(std::sync::atomic::Ordering::Acquire)
-        }) {
-            return Err(Error::Field(LOCAL_POST_WITHHELD));
-        }
         match result {
-            Err(Error::Field(LOCAL_POST_WITHHELD)) => Err(Error::Field(LOCAL_POST_WITHHELD)),
-            result => Ok(result.ok()),
+            Ok(reply) => Ok(Some(reply)),
+            // Sealing and the driver's first write compete for the same cell.
+            // A late driver cannot write after this returns a local withdrawal.
+            Err(_) if post.is_some_and(PostGate::seal_if_unsent) => {
+                Err(Error::Field(LOCAL_POST_WITHHELD))
+            }
+            Err(_) => Ok(None),
         }
     }
     fn project_exchange(
