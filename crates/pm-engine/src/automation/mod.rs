@@ -20,6 +20,18 @@ use crate::{
 pub use costs::Release as CostRelease;
 pub(crate) use digest_cache::DigestCache;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PlanningTiming {
+    pub before_digest: Duration,
+    pub snapshot: Duration,
+    pub ingest: Duration,
+    pub policy: Duration,
+    pub validation: Duration,
+    pub after_digest: Duration,
+}
+
 pub use signals::{Event, Input, State};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -58,25 +70,39 @@ impl Account {
     }
 
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
-        self.plan_automation_before(event, self.automation_digest()?, None)
+        self.plan_automation_before(event, self.automation_digest()?, None, |_| {})
     }
     #[cfg(unix)]
     pub(crate) fn plan_automation_cached(
         &self,
         event: Event,
         cache: &mut DigestCache,
-    ) -> Result<(Self, Record)> {
+    ) -> Result<(Self, Record, PlanningTiming)> {
+        let start = std::time::Instant::now();
         let before = cache.digest(self)?;
-        self.plan_automation_before(event, before, Some(cache))
+        let mut last = std::time::Instant::now();
+        let mut timing = PlanningTiming {
+            before_digest: last - start,
+            ..PlanningTiming::default()
+        };
+        let (next, record) = self.plan_automation_before(event, before, Some(cache), |field| {
+            let end = std::time::Instant::now();
+            *field(&mut timing) = end - last;
+            last = end;
+        })?;
+        Ok((next, record, timing))
     }
     fn plan_automation_before(
         &self,
         event: Event,
         before: [u8; 32],
         cache: Option<&mut DigestCache>,
+        mut mark: impl FnMut(fn(&mut PlanningTiming) -> &mut Duration),
     ) -> Result<(Self, Record)> {
         let mut next = self.automation_snapshot()?;
+        mark(|t| &mut t.snapshot);
         next.ingest_automation(&event)?;
+        mark(|t| &mut t.ingest);
         let decisions = if next.automation_state()?.config.wvm_btc5() {
             next.decide_wvm_btc5()?
         } else if next.btc5_trial().is_some() {
@@ -84,8 +110,10 @@ impl Account {
         } else {
             strategy_runtime::decide(&mut next)?
         };
+        mark(|t| &mut t.policy);
         next.validate_automation_decisions(&decisions)?;
         next.automation_mut()?.decisions = decisions.clone();
+        mark(|t| &mut t.validation);
         let record = Record {
             automation_version: 1,
             event,
@@ -93,6 +121,7 @@ impl Account {
             before,
             after: digest_cache::digest(&next, cache)?,
         };
+        mark(|t| &mut t.after_digest);
         Ok((next, record))
     }
     /// Uncached test oracle; recovery reuses only value-checked tuple encodings.
@@ -130,7 +159,7 @@ impl Account {
         )?;
         if resimulate {
             let (next, expected) =
-                self.plan_automation_before(record.event.clone(), before, cache)?;
+                self.plan_automation_before(record.event.clone(), before, cache, |_| {})?;
             require(
                 expected == *record,
                 "automation policy resimulation differs",

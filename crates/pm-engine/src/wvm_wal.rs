@@ -6,7 +6,8 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::time::Duration;
 type CommitResult = (
     std::result::Result<DurableRound, pm_journal::JournalError>,
-    Duration,
+    Instant,
+    Instant,
 );
 
 pub(super) struct PreparationTiming {
@@ -14,8 +15,15 @@ pub(super) struct PreparationTiming {
     pub first_checks: Duration,
     pub sign: Duration,
     pub post_sign_to_wal: Duration,
+    pub post_sign_checks: Duration,
+    pub final_gate: Duration,
 }
 
+pub(super) struct WalTiming {
+    pub queue: Duration,
+    pub io: Duration,
+    pub pickup: Duration,
+}
 pub(super) struct Placement {
     pub input: Input,
     pub hash: [u8; 32],
@@ -47,7 +55,10 @@ impl Worker {
                 while let Ok(job) = work.recv() {
                     let started = Instant::now();
                     let durable = job.persist();
-                    if completed.try_send((durable, started.elapsed())).is_err() {
+                    if completed
+                        .try_send((durable, started, Instant::now()))
+                        .is_err()
+                    {
                         break;
                     }
                     wake.unpark();
@@ -80,14 +91,22 @@ impl Worker {
         Ok(())
     }
 
-    fn take(&mut self) -> Result<Option<(DurableRound, Placement, Duration, Duration)>> {
+    fn take(&mut self) -> Result<Option<(DurableRound, Placement, WalTiming)>> {
         match self.results.try_recv() {
-            Ok((result, sync)) => {
+            Ok((result, started, persisted)) => {
                 let (placement, submitted) = self
                     .pending
                     .take()
                     .ok_or(Error::Invalid("WVM journal result without placement"))?;
-                Ok(Some((result?, placement, sync, submitted.elapsed())))
+                Ok(Some((
+                    result?,
+                    placement,
+                    WalTiming {
+                        queue: started - submitted,
+                        io: persisted - started,
+                        pickup: persisted.elapsed(),
+                    },
+                )))
             }
             Err(TryRecvError::Empty) => Ok(None),
             Err(TryRecvError::Disconnected) => Err(Error::Invalid("WVM journal worker stopped")),
@@ -110,7 +129,7 @@ impl Engine {
     }
 
     pub(super) fn complete_wvm_wal(&mut self) -> Result<bool> {
-        let Some((round, mut placement, sync, wait)) = self
+        let Some((round, mut placement, timing)) = self
             .wvm_wal
             .as_mut()
             .map(Worker::take)
@@ -119,6 +138,7 @@ impl Engine {
         else {
             return Ok(false);
         };
+        let apply_start = Instant::now();
         let proof = self.writer.finish_background_commit(round)?;
         self.account
             .prepared(placement.input.clone(), placement.hash)?;
@@ -135,8 +155,8 @@ impl Engine {
             placement.input.id,
             placement.timing,
             placement.cached,
-            sync,
-            wait,
+            timing,
+            apply_start.elapsed(),
         );
         let mut permits = placement
             .outbox

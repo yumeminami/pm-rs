@@ -253,3 +253,62 @@ A new depth while the client catches up can withhold an otherwise eligible
 order. Disconnects and failed checks hold placements. Compare the withheld
 and expired plan rates, sampled book age and dispatch tails along with total
 CPU before enabling a live account.
+
+### Timing the WVM placement path
+
+Join each Shadow `PLAN` and `PREPARED` by order ID within a single run.
+`decision_to_prepared_ms` ends when the owner accepts the durable journal proof
+and applies the order. HTTP submission and venue acknowledgements follow this point.
+The audit command below reports the distribution for every measured stage, and
+identifies the largest stage **on each individual order** in the slowest 5%.
+It also reports plans that expired before preparation separately.
+
+```sh
+python3 scripts/audit_wvm_shadow_dispatch.py shadow.log
+```
+
+| Span | Included measurements |
+|---|---|
+| Decision timestamp to plan publication | `planning_us` includes predecessor digest, account snapshot, input ingestion, policy, validation and successor digest. `plan_wal_us` includes worker recheck, record append and synchronous plan commit. |
+| Publication to placement entry | Difference between `place_started_ms` and `published_ms`. Includes elapsed scheduling time. |
+| Placement before signature | `first_checks_us` covers admission, account, market and reservation checks. |
+| Signature | `signing_us` and `presign_hit` distinguish lookup from fresh signing. |
+| Signature to submission to the journal worker | `post_sign_checks_us`, `final_gate_us`, `record_setup_us` cover repeat checks, final placement check, and preparing the journal records and transport context. |
+| Asynchronous order commit | `wal_wait_us` contains `wal_queue_us`, `wal_io_us` (write and data sync), and `wal_pickup_us` (worker completion to owner pickup). `durable_apply_us` then measures owner-side proof acceptance and order-state application. |
+
+The inner spans use a monotonic clock. They include time when the thread is
+descheduled. Percentiles of individual spans do not add to an end-to-end percentile.
+The time spent printing the human-readable line is outside the measurement.
+
+### Replaying Taker arrival latency
+
+Export every Taker plan, including withheld and expired plans, from a closed
+Shadow run. The exporter checks its price, quantity, side and decision time
+against the recorded strategy decision and takes the leg's fair value from
+that decision. Use the market's final Gamma outcome only for settlement P&L.
+
+```sh
+python3 scripts/export_wvm_taker_signals.py shadow.log run/journal > plans.json
+python3 scripts/replay_wvm_taker_latency.py --plans plans.json --markets markets.json \
+  --fee-ppm 50000 --csv fills.csv --delays 5 25 50 100 250 750 -- book-*.gz
+```
+
+Supply the fee rate used in that run. Key `markets.json` by window opening epoch;
+each entry contains `condition`, outcome-token mapping `tokens`, and `winner`
+(`Up`, `Down`, or null). Begin the recorder archive before the first window's
+opening subscription. By default each delay starts at the last local receipt in the
+input batch that produced the signal. For plans without a supported receipt, use
+`--anchor decision` to measure from the recorded decision time separately.
+The delay is total time to the hypothetical venue arrival. To test a send delay,
+add the assumed outbound transit time. The recorder and engine must share a clock.
+
+Prices, target quantities and decision-time fair values stay fixed across delays.
+The replay walks only recorded asks at or below the order limit, counts partial
+depth and applies the strategy's price-dependent Taker fee at every level.
+A disconnect or recording gap invalidates the book until a new snapshot.
+The traded leg's venue and receipt timestamps must both be within 250 ms of
+the cutoff, and the reconstructed best levels must agree with advertised levels.
+CSV rows mark missing observations. CLI totals use the same observable plans
+at every requested delay. Each plan is an independent opportunity; portfolio
+feedback, additional liquidity competition, and actual executions require
+separate evidence.

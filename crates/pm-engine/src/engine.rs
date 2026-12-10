@@ -1094,7 +1094,11 @@ impl Engine {
         if self.wvm_wal.is_some() {
             require(_post_gate.is_some(), "WVM missing final send gate")?;
         }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let rechecked_at = Instant::now();
         live_gate()?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let final_gate_at = Instant::now();
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;
@@ -1167,6 +1171,8 @@ impl Engine {
                         first_checks: signing_start - placement_started,
                         sign: signed_at - signing_start,
                         post_sign_to_wal: signed_at.elapsed(),
+                        post_sign_checks: rechecked_at - signed_at,
+                        final_gate: final_gate_at - rechecked_at,
                     },
                     cached: cached_signature,
                 },

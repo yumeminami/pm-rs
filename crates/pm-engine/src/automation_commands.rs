@@ -12,11 +12,12 @@ impl Engine {
         let planning_start = Instant::now();
         self.history.check_market_admission(&self.account, &event)?;
         #[cfg(unix)]
-        let (next, record) = if self.wvm_transport.is_some() {
+        let (next, record, phases) = if self.wvm_transport.is_some() {
             self.account
                 .plan_automation_cached(event, &mut self.wvm_encodings)?
         } else {
-            self.account.plan_automation(event)?
+            let (next, record) = self.account.plan_automation(event)?;
+            (next, record, Default::default())
         };
         #[cfg(not(unix))]
         let (next, record) = self.account.plan_automation(event)?;
@@ -41,16 +42,28 @@ impl Engine {
         if let Some(worker) = &self.wvm_transport {
             worker.recheck(&next);
         }
+        #[cfg(unix)]
+        let append_start = Instant::now();
         append(&mut self.writer, 13, &record)?;
         checkpoint("before-automation-commit")?;
+        #[cfg(unix)]
+        let commit_start = Instant::now();
         commit(&mut self.writer)?;
+        #[cfg(unix)]
+        let committed = Instant::now();
         checkpoint("after-automation-commit")?;
         #[cfg(unix)]
         self.btc5_log_abandoned_plans(
             &record,
             &next,
             journal_start - planning_start,
-            journal_start.elapsed(),
+            btc5_event_log::PlanJournalTiming {
+                phases,
+                recheck: append_start - journal_start,
+                append: commit_start - append_start,
+                commit: committed - commit_start,
+                total: journal_start.elapsed(),
+            },
         );
         self.account = next;
         Ok(())

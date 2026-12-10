@@ -39,6 +39,40 @@ def placement_waits(plans, prepared):
             for name, samples in groups.items()}
 
 
+def preparation_stages(plans, prepared):
+    """Join by order. WAL wait includes WAL I/O. Publication includes planning and plan WAL."""
+    rows = []
+    for order_id, result in prepared.items():
+        plan = plans.get(order_id, {})
+        values = {k: int(v) for k, v in (plan | result).items() if v.isdigit()}
+        if 'decision_to_prepared_ms' not in values:
+            continue
+        for stage, end, start in [('decision_to_publish_us', 'published_ms', 'decision_ms'),
+                                  ('publish_to_place_us', 'place_started_ms', 'published_ms')]:
+            if end in values and start in values and values[end] >= values[start]:
+                values[stage] = 1000 * (values[end] - values[start])
+        rows.append(values)
+    spans = ['decision_to_publish_us', 'planning_us', 'before_digest_us', 'snapshot_us', 'ingest_us', 'policy_us', 'validate_us',
+             'after_digest_us', 'plan_wal_us', 'plan_recheck_us', 'plan_append_us',
+             'plan_commit_us', 'publish_to_place_us', 'first_checks_us', 'signing_us', 'post_sign_to_wal_us',
+             'post_sign_checks_us', 'final_gate_us', 'record_setup_us', 'wal_wait_us', 'wal_queue_us',
+             'wal_io_us', 'wal_pickup_us', 'durable_apply_us']
+    def summarize(selected):
+        result = {}
+        for stage in spans:
+            samples = [r[stage] for r in selected if stage in r]
+            if samples:
+                result[stage] = dict(n=len(samples), **distribution(samples))
+        return result
+    cutoff = distribution([r['decision_to_prepared_ms'] for r in rows])['p95']
+    tail = [r for r in rows if r['decision_to_prepared_ms'] >= cutoff]
+    major = ['decision_to_publish_us', 'publish_to_place_us', 'first_checks_us', 'signing_us',
+             'post_sign_to_wal_us', 'wal_wait_us']
+    dominant = Counter(max(major, key=r.get) for r in tail if all(k in r for k in major))
+    return dict(all=summarize(rows), slow_tail=summarize(tail), slow_cutoff_ms=cutoff,
+                slow_count=len(tail), slow_largest_stage=dict(dominant))
+
+
 def audit(lines, expected_windows, minimum_prepared, p95_limit):
     windows = []
     events = {kind: {} for kind in ("PLAN", "PREPARED", "ORDER", "WITHHELD", "EXPIRED")}
@@ -110,6 +144,7 @@ def audit(lines, expected_windows, minimum_prepared, p95_limit):
         "withheld_after_prepared": len(withheld), "post_responses": len(responses),
         "mock_acceptances": len(arrivals), "duplicates": dict(duplicates),
         "prepared_without_outcome": sorted(prepared - responses - withheld),
+        "preparation_stages_us": preparation_stages(events["PLAN"], events["PREPARED"]),
         "published_to_place_ms": placement_waits(events["PLAN"], events["PREPARED"]),
         "decision_to_prepared_ms": delays, "closing_hold_micros": holds,
         "checks": checks, "passed": all(checks.values()),
