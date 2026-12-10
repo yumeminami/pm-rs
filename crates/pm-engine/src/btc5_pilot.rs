@@ -225,6 +225,7 @@ impl Pilot {
         client: &Arc<pm_venue::ClobClient>,
         uid: u32,
         ready: bool,
+        feed: Option<&mut super::automation_service::Feed>,
     ) -> Result<bool> {
         let now = transport::timestamp()?;
         let heartbeat_failed = self.heartbeat.as_ref().is_some_and(Heartbeat::failed);
@@ -290,7 +291,10 @@ impl Pilot {
                     .is_none_or(|last| bytes.saturating_sub(last) >= 32 * 1024 * 1024)
                 {
                     engine.finish_wvm_audits()?;
-                    super::live_checkpoint::save_at_rest(engine)?;
+                    match feed {
+                        Some(feed) => feed.save_drain_checkpoint(engine)?,
+                        None => super::live_checkpoint::save_at_rest(engine)?,
+                    }
                     self.drain_checkpoint_bytes = Some(bytes);
                 }
             }

@@ -703,6 +703,11 @@ impl Feed {
         }
         Ok(changed)
     }
+    pub(super) fn save_drain_checkpoint(&mut self, engine: &mut Engine) -> Result<()> {
+        self.clock
+            .during_checkpoint(|| super::live_checkpoint::save_at_rest(engine))
+    }
+
     pub(super) fn recovered(&self) -> bool {
         self.recovery.is_empty()
     }

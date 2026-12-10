@@ -316,6 +316,10 @@ with terminal orders and no pending transport, order WAL writes or plan audits.
 The snapshot retains balances, holdings, reconciliation state and archived
 evidence. Snapshot encoding and disk sync run after quoting has stopped.
 
+The drained owner continues sampling its existing local strategy clock while
+publishing the checkpoint, including during disk sync. A real clock step or a
+stalled clock sampler still fails validation.
+
 On restart the reader checks the journal prefix, its checkpoint commitment,
 the executable and the snapshot, then applies the suffix. Missing, damaged or
 incompatible checkpoints fall back to full WAL replay. A crash before the first

@@ -1329,6 +1329,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                         .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?,
                     uid,
                     ready,
+                    strategy_feed.as_mut(),
                 )?
             {
                 break;
