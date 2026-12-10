@@ -132,8 +132,8 @@ fn wvm_next_slot_candidate_reuses_exact_order_bytes() {
     let limits = WvmBtc5 {
         window_count: 8,
         total_cost_micros: 20_000_000,
-        window_loss_micros: 5_000_000,
-        cumulative_loss_micros: 10_000_000,
+        window_loss_micros: Some(5_000_000),
+        cumulative_loss_micros: Some(10_000_000),
     };
     let mut policy = policy();
     policy.version = WVM_PRESIGN_VERSION;
@@ -617,8 +617,8 @@ fn btc5_streamed_books_replay(stability: Option<u8>, wvm: bool) {
         let trial = WvmBtc5 {
             window_count: 8,
             total_cost_micros: 50_000_000,
-            window_loss_micros: 2_000_000,
-            cumulative_loss_micros: 20_000_000,
+            window_loss_micros: Some(2_000_000),
+            cumulative_loss_micros: Some(20_000_000),
         };
         policy.dual_mm_btc5 = None;
         policy.quote_cutoff_s = 30;

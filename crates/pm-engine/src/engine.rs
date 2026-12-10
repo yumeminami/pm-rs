@@ -1938,6 +1938,8 @@ pub fn run(args: Vec<String>) -> Result<String> {
             let profile = serde_json::from_slice(&read_input(Path::new(strategy))?)?;
             return service::serve(engine, Path::new(config), service::Mode::WvmShadow(profile));
         }
+        #[cfg(feature = "auto-strategy")]
+        ("wvm-custody-audit", []) => return Ok(engine.account.wvm_custody_report()?.to_string()),
         ("info", []) => {}
         ("journal-info" | "journal-rotate", []) => {
             if command == "journal-rotate" {

@@ -47,6 +47,10 @@ pub(super) fn room(
     market: u64,
     outcome: Outcome,
 ) -> Result<i64> {
+    let (window, cumulative) = guard
+        .window_loss_micros
+        .zip(guard.cumulative_loss_micros)
+        .ok_or(Error::Invalid("WVM pilot loss limits"))?;
     let losses = losses(portfolio)?;
     let current = losses
         .iter()
@@ -56,15 +60,14 @@ pub(super) fn room(
         .iter()
         .filter(|l| l.market != market)
         .fold(0_i64, |sum, l| sum.saturating_add(l.worst().max(0)));
-    let portfolio_room = guard
-        .cumulative_loss_micros
+    let portfolio_room = cumulative
         .saturating_add(portfolio.realized_micros)
         .saturating_sub(other_loss);
     // Unrealized profits cannot fund risk in another window.
     if portfolio_room < 0 {
         return Ok(0);
     }
-    let cap = guard.window_loss_micros.min(portfolio_room);
+    let cap = window.min(portfolio_room);
     if current.worst() > cap {
         return Ok(0);
     }
@@ -76,14 +79,16 @@ pub(super) fn room(
 }
 
 pub(super) fn tripped(portfolio: Portfolio<'_>, guard: &WvmBtc5) -> Result<bool> {
+    let (window, cumulative) = guard
+        .window_loss_micros
+        .zip(guard.cumulative_loss_micros)
+        .ok_or(Error::Invalid("WVM pilot loss limits"))?;
     let losses = losses(portfolio)?;
-    let budget = guard
-        .cumulative_loss_micros
-        .saturating_add(portfolio.realized_micros);
+    let budget = cumulative.saturating_add(portfolio.realized_micros);
     let loss = losses
         .iter()
         .fold(0_i64, |sum, l| sum.saturating_add(l.worst().max(0)));
-    Ok(budget <= 0 || loss > budget || losses.iter().any(|l| l.worst() > guard.window_loss_micros))
+    Ok(budget <= 0 || loss > budget || losses.iter().any(|l| l.worst() > window))
 }
 
 pub(super) fn unit(price: u32, role: PaperRole, fee_ppm: u32) -> Result<i64> {
@@ -112,8 +117,8 @@ fn simultaneous_orders_do_not_assume_the_opposite_leg_fills() {
     let guard = WvmBtc5 {
         window_count: 8,
         total_cost_micros: 50_000_000,
-        window_loss_micros: 7_500_000,
-        cumulative_loss_micros: 10_000_000,
+        window_loss_micros: Some(7_500_000),
+        cumulative_loss_micros: Some(10_000_000),
     };
     let positions = [
         s::Position {

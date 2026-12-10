@@ -73,6 +73,9 @@ impl Account {
         else {
             return Ok(false);
         };
+        if guard.paper_aligned() {
+            return Ok(false);
+        }
         let positions = self.strategy_positions()?;
         let reservations = self.strategy_reservations()?;
         wvm_risk::tripped(
@@ -151,12 +154,15 @@ impl Account {
                     acquisition,
                 },
             );
-            positions.push(s::Position {
-                market: market.id,
-                up_micros: holdings[0].0,
-                down_micros: holdings[1].0,
-                cost_micros: self.remaining_automation_cost(&tokens, acquisition)?,
-            });
+            positions.push(self.wvm_risk_position(
+                market,
+                s::Position {
+                    market: market.id,
+                    up_micros: holdings[0].0,
+                    down_micros: holdings[1].0,
+                    cost_micros: self.remaining_automation_cost(&tokens, acquisition)?,
+                },
+            )?);
         }
         self.automation_mut()?.wvm_costs = costs;
         #[cfg(test)]
@@ -535,6 +541,7 @@ impl Account {
             .cycle
             .as_ref()
             .and_then(|c| c.policy.wvm_btc5.as_ref())
+            .filter(|guard| !guard.paper_aligned())
         {
             let holding_risk = s::Portfolio {
                 realized_micros: unspent_and_invested_cash.saturating_sub(self.opening.cash),

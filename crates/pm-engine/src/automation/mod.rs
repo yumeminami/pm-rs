@@ -12,6 +12,7 @@ pub mod streams;
 mod wvm;
 pub(crate) mod wvm_plan;
 mod wvm_risk;
+mod wvm_settlement;
 use crate::{
     model::Account,
     require,

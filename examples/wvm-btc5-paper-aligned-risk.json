@@ -1,0 +1,6 @@
+{
+  "window_count": 8,
+  "total_cost_micros": 200000000,
+  "window_loss_micros": null,
+  "cumulative_loss_micros": null
+}

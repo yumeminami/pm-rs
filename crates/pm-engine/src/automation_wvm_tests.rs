@@ -111,8 +111,8 @@ fn wvm_releases_only_an_exact_authenticated_post_rejection() {
             wvm_btc5: Some(WvmBtc5 {
                 window_count: 8,
                 total_cost_micros: 20_000_000,
-                window_loss_micros: 5_000_000,
-                cumulative_loss_micros: 10_000_000,
+                window_loss_micros: Some(5_000_000),
+                cumulative_loss_micros: Some(10_000_000),
             }),
         },
         markets: Default::default(),
@@ -831,13 +831,13 @@ fn single_window_validation_uses_the_same_budget_checks() {
     let mut risk = WvmBtc5 {
         window_count: 1,
         total_cost_micros: 20_000_000,
-        window_loss_micros: 5_000_000,
-        cumulative_loss_micros: 5_000_000,
+        window_loss_micros: Some(5_000_000),
+        cumulative_loss_micros: Some(5_000_000),
     };
     assert!(risk.check().is_ok());
-    risk.window_loss_micros += 1;
+    risk.window_loss_micros = Some(5_000_001);
     assert!(risk.check().is_err());
-    risk.window_loss_micros -= 1;
+    risk.window_loss_micros = Some(5_000_000);
     for count in [0, 2, 3, 4, 11] {
         risk.window_count = count;
         assert!(risk.check().is_err());
@@ -880,4 +880,37 @@ fn null_lookup_keeps_the_last_exact_match_until_a_definitive_live_read() {
         assert_eq!(order.last_match_seq, expected);
         assert_eq!(order.verify_match, expected.is_some());
     }
+}
+
+#[test]
+fn paper_aligned_pilot_requires_explicit_loss_policy_and_retains_paper_caps() {
+    use crate::strategy_runtime::lifecycle::WvmBtc5;
+    let json: Value = serde_json::from_str(include_str!(
+        "../../../examples/wvm-btc5-paper-aligned-risk.json"
+    ))
+    .unwrap();
+    let read = |v: Value| serde_json::from_value::<WvmBtc5>(v);
+    let policy = read(json.clone()).unwrap();
+    policy.check().unwrap();
+    assert!(policy.paper_aligned());
+    let p = policy.params();
+    assert_eq!(
+        (p.market_cost_micros, p.total_cost_micros),
+        (100_000_000, 200_000_000)
+    );
+    assert_eq!(
+        (p.base_qty_micros, p.market_net_micros, p.total_net_micros),
+        (17_000_000, 20_000_000, 40_000_000)
+    );
+    for key in ["window_loss_micros", "cumulative_loss_micros"] {
+        let mut missing = json.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(read(missing).is_err());
+        let mut partial = json.clone();
+        partial[key] = 5_000_000.into();
+        assert!(read(partial).unwrap().check().is_err());
+    }
+    let mut wrong_cap = json;
+    wrong_cap["total_cost_micros"] = 20_000_000.into();
+    assert!(read(wrong_cap).unwrap().check().is_err());
 }
