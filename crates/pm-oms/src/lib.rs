@@ -22,6 +22,10 @@ pub use market::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum OrderState {
     Unknown,
     UnknownHeld,

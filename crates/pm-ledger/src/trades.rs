@@ -34,3 +34,23 @@ impl ExecutionKey {
         })
     }
 }
+
+#[cfg(feature = "account-checkpoint")]
+impl serde::Serialize for ExecutionKey {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let id = self
+            .trade_id()
+            .map_err(|_| serde::ser::Error::custom("invalid execution id"))?;
+        (self.order.get(), id).serialize(serializer)
+    }
+}
+
+#[cfg(feature = "account-checkpoint")]
+impl<'de> serde::Deserialize<'de> for ExecutionKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (order, id) = <(u64, alloc::vec::Vec<u8>)>::deserialize(deserializer)?;
+        IntentId::new(order)
+            .and_then(|order| Self::new(order, &id))
+            .map_err(|_| serde::de::Error::custom("invalid execution key"))
+    }
+}

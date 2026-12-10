@@ -8,11 +8,19 @@ use pm_venue::{BalanceBinding, BalanceBlock, BalanceEvidence, BalanceOutcome, Ba
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Anchor {
     pub height: u64,
     pub hash: [u8; 32],
 }
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Tracking {
     pub binding: BalanceBinding,
     pub state: State,

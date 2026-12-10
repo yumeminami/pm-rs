@@ -11,6 +11,10 @@ pub use portfolio::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum Settlement {
     Provisional,
     Final,
@@ -47,6 +51,10 @@ impl From<TypesError> for SettlementError {
 /// Exact gross exchange amounts and explicit fees, all in integer micro-units.
 /// Fee amounts must be known, including an explicitly evidenced zero.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Execution {
     cash: i64,
     shares: i64,
@@ -140,6 +148,10 @@ impl Execution {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 struct Asset {
     settled: i64,
     debit: i64,
@@ -263,6 +275,10 @@ impl SettlementLedger {
 /// The identity owner must reject changed economic terms for an existing key.
 /// Observing this stored trade repeatedly never books it twice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Trade {
     execution: Execution,
     state: Option<Settlement>,

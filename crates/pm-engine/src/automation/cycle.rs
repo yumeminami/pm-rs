@@ -42,6 +42,7 @@ pub struct Tracked {
     pub fault: Option<String>,
 }
 #[derive(Clone, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 pub struct Cycle {
     pub policy: Policy,
     pub markets: BTreeMap<u64, Tracked>,

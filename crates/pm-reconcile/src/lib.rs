@@ -8,6 +8,10 @@ pub const FRESH_SECONDS: u64 = 120;
 pub const PAUSE_SECONDS: u64 = 600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Amounts {
     pub cash: i64,
     pub shares: i64,
@@ -19,6 +23,10 @@ impl Amounts {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Reading {
     pub height: u64,
     pub hash: [u8; 32],
@@ -28,6 +36,10 @@ pub struct Reading {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub enum Fault {
     Unavailable,
     Disagree,
@@ -46,6 +58,10 @@ pub enum Gate {
 
 /// Snapshot is read-only output. Only State's transitions can change the gate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Snapshot {
     pub started_at: u64,
     pub as_of: u64,
@@ -59,6 +75,10 @@ pub struct Snapshot {
     pub fault: Option<Fault>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct State(Snapshot);
 impl State {
     pub fn new(now: u64) -> Self {

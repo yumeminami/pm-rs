@@ -52,6 +52,9 @@ impl Account {
 #[derive(Default)]
 pub(crate) struct Recovery(VecDeque<Audit>);
 impl Recovery {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     pub(crate) fn plan(
         &mut self,
         account: &mut Account,

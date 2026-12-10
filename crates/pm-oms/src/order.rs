@@ -9,6 +9,10 @@ use pm_types::{Qty, TypesError};
 type Result<T> = core::result::Result<T, TypesError>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Order {
     state: OrderState,
     risk: OrderRisk,

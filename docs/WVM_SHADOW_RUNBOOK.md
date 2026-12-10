@@ -477,3 +477,27 @@ CSV rows mark missing observations. CLI totals use the same observable plans
 at every requested delay. Each plan is an independent opportunity; portfolio
 feedback, additional liquidity competition, and actual executions require
 separate evidence.
+
+### Restarting the Rust live owner
+
+On a clean WVM pilot shutdown the owner drains the plan auditor and writes a
+private account checkpoint under `JOURNAL/backup/wvm-account-v1.cbor`. It skips
+publication while there are active orders, pending network or WAL operations,
+a journal placement hold, or an incomplete replay boundary. An existing,
+stopped WVM journal can be checkpointed once with
+`pm-engine live-checkpoint JOURNAL` using the executable that will reopen it.
+
+The owner still locks and verifies the full segment chain. It matches the
+executable, the journal prefix and the CBOR bytes to the SHA-256 commitment
+recorded in that journal. It then restores the account and retired evidence
+index and applies every later record normally. It obtains new session resources
+on startup. `pm-engine auto-resimulate JOURNAL` always rechecks every recorded
+plan from the opening balance. A missing, damaged or incompatible cache triggers
+the same full-history startup used before checkpoints.
+
+The first startup of a historical journal and the first startup after a binary
+change can still take a full replay. A crash before the first clean shutdown
+has the same cost. The new kind-13 checkpoint commitment requires a reader that
+recognizes it, even when the cache is removed. Use a checkpoint-aware reader for
+any journal that has published a commitment. Preserve the original journal for
+offline comparisons when testing a release on a copy.

@@ -7,6 +7,7 @@ use pm_types::InstrumentId;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Default, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 pub(crate) struct Totals {
     pub enabled: bool,
     pub groups: u64,

@@ -103,6 +103,19 @@ fn metadata(account: &Account, id: u64) -> Result<Option<serde_json::Value>> {
         .map(Option::flatten)
 }
 impl Cache {
+    pub(crate) fn checkpoint_capsules(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<crate::history_store::CheckpointCapsule>> {
+        self.check()?;
+        self.store.checkpoint_capsules(limit)
+    }
+    pub(crate) fn install_capsules(
+        &mut self,
+        capsules: Vec<crate::history_store::CheckpointCapsule>,
+    ) -> Result<()> {
+        self.store.install_capsules(capsules)
+    }
     pub fn new(path: &Path) -> Self {
         Self {
             store: Store::authenticated(path),
