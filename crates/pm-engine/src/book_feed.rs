@@ -26,6 +26,10 @@ pub struct Record {
     pub decision: View,
 }
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Tracking {
     pub session: u64,
     pub book: BookTracker,

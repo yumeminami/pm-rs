@@ -1331,5 +1331,15 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
     }
     #[cfg(all(unix, feature = "auto-strategy"))]
     engine.finish_wvm_audits()?;
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if matches!(mode, Mode::WvmPilot) {
+        match super::live_checkpoint::publish(&mut engine) {
+            Err(error @ (Error::Journal(_) | Error::Segments(_) | Error::Open(_))) => {
+                return Err(error)
+            }
+            Err(error) => eprintln!("live recovery checkpoint unavailable: {error}"),
+            Ok(()) => (),
+        }
+    }
     engine.account.summary(engine.placement_hold)
 }

@@ -8,12 +8,17 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Default, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 struct Asset {
     shares: i64,
     buy_cost: i64,
     sold: bool,
 }
 #[derive(Clone, Default)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub(crate) struct Totals {
     pub count: u64,
     digest: [u8; 32],

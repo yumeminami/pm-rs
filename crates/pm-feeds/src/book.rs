@@ -136,6 +136,10 @@ pub struct BookSummary {
     pub last_trade_pips: Option<u32>,
 }
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct BookTracker {
     pub(crate) trade_fees: Vec<Option<u32>>,
     pub binding: BookBinding,

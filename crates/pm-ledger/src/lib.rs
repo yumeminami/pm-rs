@@ -20,6 +20,10 @@ pub use settlement::{
 pub use trades::ExecutionKey;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Ledger {
     cash: Micros,
     inventory: Option<Qty>,

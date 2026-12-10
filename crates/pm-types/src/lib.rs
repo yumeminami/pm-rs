@@ -40,6 +40,10 @@ pub enum CancelOrder {}
 macro_rules! value {
     ($name:ident, $inner:ty, $getter:ident) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+        #[cfg_attr(
+            feature = "account-checkpoint",
+            derive(serde::Serialize, serde::Deserialize)
+        )]
         pub struct $name($inner);
         impl $name {
             pub fn $getter(self) -> $inner {
@@ -145,11 +149,19 @@ impl OrderKey {
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum Side {
     Buy,
     Sell,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum OrderType {
     Gtd,
     Fak,
@@ -162,6 +174,10 @@ impl OrderType {
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Intent {
     id: IntentId,
     instrument: InstrumentId,
@@ -172,6 +188,10 @@ pub struct Intent {
     expiration: UnixSeconds,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum OrderAmount {
     Shares(Qty),
     BuyBudget(BuyBudget),

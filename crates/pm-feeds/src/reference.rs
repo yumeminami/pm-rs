@@ -160,6 +160,10 @@ impl ReferenceFrame {
     }
 }
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct ReferenceTracker {
     symbols: BTreeSet<ReferenceSymbol>,
     authenticated: bool,

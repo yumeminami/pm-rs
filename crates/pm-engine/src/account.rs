@@ -31,6 +31,10 @@ pub trait Context {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Record<Data> {
     core: Order,
     data: Data,
@@ -113,6 +117,10 @@ impl<Data: Context> Record<Data> {
 }
 
 #[derive(Clone, Default)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 struct HistoricalHolds {
     enabled: bool,
     orders: u64,
@@ -180,6 +188,10 @@ impl Projection {
 }
 
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct ExecutionAccount<Data> {
     ledger: PortfolioBook,
     orders: BTreeMap<u64, Record<Data>>,

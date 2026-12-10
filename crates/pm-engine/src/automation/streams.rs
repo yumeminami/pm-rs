@@ -66,14 +66,15 @@ pub enum Input {
     },
 }
 #[derive(Clone, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 pub struct MarketValidationFailure {
     at_ms: u64,
     generation: u64,
-    reason: &'static str,
+    reason: String,
     queue_age_ms: u64,
     receive_ms: Option<u64>,
     future_event_ms: Option<u64>,
-    parser_fault: Option<&'static str>,
+    parser_fault: Option<String>,
 }
 
 const SNAPSHOT_RECOVERY_MS: u64 = 150;
@@ -87,12 +88,15 @@ enum BookDelivery {
 }
 
 #[derive(Clone, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 struct SnapshotRecovery {
     at_ms: u64,
     oldest_snapshot_ms: Option<u64>,
 }
 
 #[derive(Clone)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
+#[derive(serde::Serialize)]
 pub struct SourceBook {
     pub binding: PairedBinding,
     pub tracker: BookTracker,
@@ -112,6 +116,7 @@ impl SourceBook {
     }
 }
 #[derive(Clone)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 pub struct Sources {
     pub session: u64,
     pub bindings: Bindings,
@@ -123,6 +128,18 @@ pub struct Sources {
 }
 impl Serialize for Sources {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        if !serializer.is_human_readable() {
+            use serde::ser::SerializeStruct;
+            let mut s = serializer.serialize_struct("Sources", 7)?;
+            s.serialize_field("session", &self.session)?;
+            s.serialize_field("bindings", &self.bindings)?;
+            s.serialize_field("reference", &self.reference)?;
+            s.serialize_field("reference_link", &self.reference_link)?;
+            s.serialize_field("reference_sequence", &self.reference_sequence)?;
+            s.serialize_field("reference_fenced", &self.reference_fenced)?;
+            s.serialize_field("books", &self.books)?;
+            return s.end();
+        }
         self.view()
             .map_err(serde::ser::Error::custom)?
             .serialize(serializer)
@@ -492,7 +509,8 @@ impl State {
                                     "future-depth"
                                 } else {
                                     "market-tick-mismatch"
-                                },
+                                }
+                                .into(),
                                 queue_age_ms: self.now.saturating_sub(received),
                                 receive_ms: Some(received),
                                 future_event_ms: future,
@@ -750,14 +768,14 @@ impl State {
                 b.last_validation_failure = Some(MarketValidationFailure {
                     at_ms: self.now,
                     generation: event.generation(),
-                    reason,
+                    reason: reason.into(),
                     queue_age_ms: age_ms,
                     receive_ms: match event {
                         StreamEvent::Frame { received_ns, .. } => Some(received_ns / 1_000_000),
                         _ => None,
                     },
                     future_event_ms,
-                    parser_fault,
+                    parser_fault: parser_fault.map(str::to_owned),
                 });
             }
             if recoverable {

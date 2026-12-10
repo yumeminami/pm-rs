@@ -496,3 +496,61 @@ impl Drop for Store {
 #[cfg(test)]
 #[path = "archive_store/tests.rs"]
 mod tests;
+
+#[cfg(feature = "auto-strategy")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct CheckpointCapsule {
+    keys: Vec<Hash>,
+    value: Vec<u8>,
+}
+#[cfg(feature = "auto-strategy")]
+impl Store {
+    pub(crate) fn checkpoint_capsules(&self, limit: usize) -> Result<Vec<CheckpointCapsule>> {
+        self.check()?;
+        let mut by_value: BTreeMap<Hash, Vec<Hash>> = BTreeMap::new();
+        let mut size = 0usize;
+        for index in 0..self.buckets.len() {
+            let bucket = self.bucket(index)?;
+            let mut latest = BTreeMap::new();
+            for entry in bucket.chunks_exact(64) {
+                let key: Hash = entry[..32]
+                    .try_into()
+                    .map_err(|_| Error::Invalid("archive checkpoint key"))?;
+                let value: Hash = entry[32..]
+                    .try_into()
+                    .map_err(|_| Error::Invalid("archive checkpoint value"))?;
+                latest.insert(key, value);
+            }
+            for (key, hash) in latest {
+                size = size.saturating_add(32);
+                require(size <= limit, "archive checkpoint limit")?;
+                by_value.entry(hash).or_default().push(key);
+            }
+        }
+        by_value
+            .into_iter()
+            .map(|(hash, keys)| {
+                let root = self
+                    .root
+                    .as_ref()
+                    .ok_or(Error::Invalid("archive checkpoint root"))?;
+                let value = read(&value_path(root, hash), VALUE_LIMIT)?;
+                size = size.saturating_add(value.len());
+                require(
+                    size <= limit && sha256(&value) == hash,
+                    "archive checkpoint capsule integrity",
+                )?;
+                Ok(CheckpointCapsule { keys, value })
+            })
+            .collect()
+    }
+    pub(crate) fn install_capsules(&mut self, capsules: Vec<CheckpointCapsule>) -> Result<()> {
+        for capsule in capsules {
+            for keys in capsule.keys.chunks(KEY_LIMIT) {
+                let prepared = self.prepare(keys, capsule.value.clone())?;
+                self.publish(prepared)?;
+            }
+        }
+        Ok(())
+    }
+}
