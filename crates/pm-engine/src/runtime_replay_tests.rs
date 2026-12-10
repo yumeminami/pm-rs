@@ -120,6 +120,10 @@ fn read_only_pilot_control_cannot_begin_a_cancel_job() {
         deadline: Instant::now() + Duration::from_secs(10),
         reply,
     };
+    assert!(current_cancel_all(&engine.account, &work));
+    work.request.session = 0;
+    assert!(!current_cancel_all(&engine.account, &work));
+    work.request.session = 1;
     let before = fs::read(engine.directory.join(SEGMENT)).unwrap();
     let route = Transport::Mock("127.0.0.1:1".parse().unwrap());
     for mode in [Mode::PilotCheck, Mode::PilotObserve, Mode::WvmPilotCheck] {

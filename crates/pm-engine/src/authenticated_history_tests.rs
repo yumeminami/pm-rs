@@ -8,7 +8,10 @@ mod executions;
 #[path = "authenticated_history_page_tests.rs"]
 mod pages;
 
-pub(super) fn sign(e: &mut Engine, id: u64) -> [u8; 32] {
+pub(super) fn buffer_signed(
+    e: &mut Engine,
+    id: u64,
+) -> (Input, [u8; 32], u64, pm_journal::PreparedReceipt) {
     let input = e.account.execution.orders()[&id].input.clone();
     let reservation = e.account.reserve(&input).unwrap();
     let (body, hash, sig) = wire::build_for_owner(
@@ -34,6 +37,11 @@ pub(super) fn sign(e: &mut Engine, id: u64) -> [u8; 32] {
         .append_private_prepared(0, 0, prepared, &reservation)
         .unwrap()
         .seq();
+    (input, hash, seq, receipt)
+}
+
+pub(super) fn sign(e: &mut Engine, id: u64) -> [u8; 32] {
+    let (input, hash, seq, receipt) = buffer_signed(e, id);
     commit(&mut e.writer).unwrap();
     e.account.prepared(input, hash).unwrap();
     e.account.execution.order_mut(&id).unwrap().prepared_request =

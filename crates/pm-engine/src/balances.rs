@@ -477,14 +477,7 @@ impl Account {
         instrument: InstrumentId,
         excluded: Option<u64>,
     ) -> Result<(i64, i64)> {
-        let asset = self.instrument(instrument)?;
-        require(
-            self.opening.version != 6
-                || (asset.balances.is_some() && asset.authorizations.is_some()),
-            "portfolio qualification not bound",
-        )?;
-        require(self.market_ready_for(instrument)?, "market metadata held")?;
-        require(self.clock_ready(), "exchange clock held")?;
+        self.check_spendable_gates(instrument)?;
         if self.instrument(instrument)?.authorizations.is_some() {
             let funds = self
                 .authorization_budget_excluding(instrument, excluded)?
@@ -498,5 +491,15 @@ impl Account {
             .balance_budget_excluding(instrument, excluded)?
             .ok_or(Error::Invalid("balance gate holds new orders"))?;
         Ok((funds.cash, funds.shares))
+    }
+    pub(crate) fn check_spendable_gates(&self, instrument: InstrumentId) -> Result<()> {
+        let asset = self.instrument(instrument)?;
+        require(
+            self.opening.version != 6
+                || (asset.balances.is_some() && asset.authorizations.is_some()),
+            "portfolio qualification not bound",
+        )?;
+        require(self.market_ready_for(instrument)?, "market metadata held")?;
+        require(self.clock_ready(), "exchange clock held")
     }
 }

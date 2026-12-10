@@ -94,6 +94,11 @@ pub struct Record {
     pub clock: Event,
     decision: Tracking,
 }
+impl Record {
+    pub(crate) fn qualified_check(&self) -> bool {
+        matches!(self.clock, Event::Check { .. }) && self.decision.ready()
+    }
+}
 impl Account {
     pub fn clock_ready(&self) -> bool {
         self.clock.as_ref().is_none_or(Tracking::ready)

@@ -38,6 +38,13 @@ impl Account {
     }
     pub(crate) fn automation_open_cost(&self, instruments: &[InstrumentId]) -> Result<i64> {
         let cost = self.automation_acquisition_cost(instruments)?;
+        self.remaining_automation_cost(instruments, cost)
+    }
+    pub(super) fn remaining_automation_cost(
+        &self,
+        instruments: &[InstrumentId],
+        cost: i64,
+    ) -> Result<i64> {
         let released = self
             .automation_state()?
             .cost_releases

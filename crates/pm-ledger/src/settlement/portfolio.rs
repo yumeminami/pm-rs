@@ -111,6 +111,7 @@ impl ExecutionChange {
 #[derive(Clone)]
 pub struct PortfolioBook {
     execution_revision: u64,
+    inventory_revisions: BTreeMap<InstrumentId, u64>,
     cash: Asset,
     inventories: BTreeMap<InstrumentId, Asset>,
     trades: BTreeMap<ExecutionKey, PortfolioTrade>,
@@ -143,6 +144,7 @@ impl PortfolioBook {
         }
         Ok(Self {
             execution_revision: 0,
+            inventory_revisions: BTreeMap::new(),
             cash,
             inventories,
             trades: BTreeMap::new(),
@@ -213,6 +215,14 @@ impl PortfolioBook {
                 .ok_or(PortfolioError::UnknownInstrument)?,
         })
     }
+    /// Version of economic fills/reversals for this resident instrument.
+    /// Duplicate status and unrelated instrument updates leave it unchanged.
+    pub fn inventory_revision(&self, instrument: InstrumentId) -> u64 {
+        self.inventory_revisions
+            .get(&instrument)
+            .copied()
+            .unwrap_or(0)
+    }
     pub fn instruments(&self) -> impl Iterator<Item = InstrumentId> + '_ {
         self.inventories.keys().copied()
     }
@@ -279,6 +289,7 @@ impl PortfolioBook {
         }
         for &id in instruments {
             self.inventories.remove(&id);
+            self.inventory_revisions.remove(&id);
             self.redemptions.remove(&id);
         }
         Ok(rows)
@@ -419,6 +430,7 @@ impl PortfolioBook {
         }
         for &id in instruments {
             self.inventories.remove(&id);
+            self.inventory_revisions.remove(&id);
             self.redemptions.remove(&id);
         }
         for (key, _) in &trades {
@@ -581,11 +593,12 @@ impl PortfolioBook {
         let before = row.trade.state();
         let mut ledger = self.ledger(instrument)?;
         let effect = row.trade.observe(&mut ledger, reported, evidence)?;
+        let revision = self
+            .execution_revision
+            .checked_add(1)
+            .ok_or(TypesError::Overflow)?;
         Ok(ExecutionChange {
-            revision: self
-                .execution_revision
-                .checked_add(1)
-                .ok_or(TypesError::Overflow)?,
+            revision,
             order: key.order(),
             before,
             row,
@@ -635,6 +648,13 @@ impl PortfolioBook {
         evidence: Evidence,
     ) -> Result<ExecutionChange> {
         let change = self.prepare(instrument, key, execution, reported, evidence)?;
+        if matches!(
+            (change.before, change.state()),
+            (None, Some(Settlement::Provisional | Settlement::Final))
+                | (Some(Settlement::Provisional), Some(Settlement::Reversed))
+        ) {
+            self.inventory_revisions.insert(instrument, change.revision);
+        }
         self.execution_revision = change.revision;
         self.cash = change.ledger.cash;
         if let Some((_, shares)) = &mut self.historical_inventory {

@@ -89,7 +89,11 @@ struct Engine {
     #[cfg(all(unix, feature = "auto-strategy"))]
     wvm_wal: Option<wvm_wal::Worker>,
     #[cfg(all(unix, feature = "auto-strategy"))]
-    wvm_encodings: crate::automation::DigestCache,
+    wvm_auditor: Option<crate::automation::wvm_plan::Auditor>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_user_watermark: Option<pm_feeds::UserOrderWatermark>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_replan: bool,
     service_active: bool,
     stop: pm_journal::StopFence,
     directory: PathBuf,
@@ -105,10 +109,16 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    LocalWithheld(wvm_transport::Withheld),
     #[cfg(feature = "auto-strategy")]
     History(Box<crate::history::Record>),
     #[cfg(feature = "auto-strategy")]
     Automation(Box<crate::automation::Record>),
+    #[cfg(feature = "auto-strategy")]
+    WvmPlan(Box<crate::automation::wvm_plan::Plan>),
+    #[cfg(feature = "auto-strategy")]
+    WvmAudit(crate::automation::wvm_plan::Audit),
     #[cfg(feature = "market-stream")]
     BookFeed(Box<crate::book_feed::Record>),
     Market(Box<crate::markets::Record>),
@@ -295,7 +305,11 @@ impl Engine {
             #[cfg(all(unix, feature = "auto-strategy"))]
             wvm_wal: None,
             #[cfg(all(unix, feature = "auto-strategy"))]
-            wvm_encodings: crate::automation::DigestCache::default(),
+            wvm_auditor: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_user_watermark: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_replan: false,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -322,6 +336,8 @@ impl Engine {
         let mut history = crate::history::Cache::new(dir);
         #[cfg(feature = "auto-strategy")]
         let mut automation_predecessor = None;
+        #[cfg(feature = "auto-strategy")]
+        let mut wvm_recovery = crate::automation::wvm_plan::Recovery::default();
         #[cfg(feature = "auto-strategy")]
         let mut automation_encodings = crate::automation::DigestCache::default();
         while let Some(frame) = reader.next_record().map_err(|error| match error {
@@ -400,6 +416,8 @@ impl Engine {
                     responses.insert(frame.header.seq, reply);
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
+                    #[cfg(all(unix, feature = "auto-strategy"))]
+                    ReconcileRecord::LocalWithheld(record) => record.apply(a)?,
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::RedemptionWork(record) => a.apply_redemption_work(&record)?,
                     ReconcileRecord::Redemption(record) => {
@@ -416,6 +434,13 @@ impl Engine {
                     }
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::History(record) => history.replay(a, &record)?,
+                    #[cfg(feature = "auto-strategy")]
+                    ReconcileRecord::WvmPlan(record) => {
+                        history.check_market_admission(a, &record.event)?;
+                        wvm_recovery.plan(a, *record, &mut automation_encodings)?;
+                    }
+                    #[cfg(feature = "auto-strategy")]
+                    ReconcileRecord::WvmAudit(audit) => wvm_recovery.verify(&audit)?,
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::Automation(record) => {
                         history.check_market_admission(a, &record.event)?;
@@ -532,6 +557,7 @@ impl Engine {
                         #[cfg(feature = "auto-strategy")]
                         if record.after.action == crate::runtime_control::Action::Start {
                             a.redemption_balances.clear();
+                            wvm_recovery = Default::default();
                         }
                     }
                 },
@@ -551,7 +577,11 @@ impl Engine {
             #[cfg(all(unix, feature = "auto-strategy"))]
             wvm_wal: None,
             #[cfg(all(unix, feature = "auto-strategy"))]
-            wvm_encodings: crate::automation::DigestCache::default(),
+            wvm_auditor: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_user_watermark: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_replan: false,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -686,7 +716,29 @@ impl Engine {
         commit(&mut self.writer)?;
         checkpoint("after-trade-commit")?;
         checkpoint("after-execution-commit")?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let previous = self
+            .account
+            .execution
+            .orders()
+            .get(&decision.input.id)
+            .map(|o| o.executed());
         self.account.apply_execution_evidence(&decision, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self.wvm_auditor.is_some()
+            && previous
+                != self
+                    .account
+                    .execution
+                    .orders()
+                    .get(&decision.input.id)
+                    .map(|o| o.executed())
+        {
+            self.wvm_replan = true;
+            if let Some(worker) = &self.wvm_transport {
+                worker.recheck(&self.account);
+            }
+        }
         Ok((decision, decision_seq))
     }
     fn import_execution(&mut self, path: &Path) -> Result<()> {
@@ -959,7 +1011,7 @@ impl Engine {
         input: Input,
         _automatic: bool,
     ) -> Result<()> {
-        self.place_guarded(transport, input, _automatic, None, &|| Ok(()))
+        self.place_guarded(transport, input, _automatic, None, None, &|| Ok(()))
     }
     fn place_guarded(
         &mut self,
@@ -967,8 +1019,17 @@ impl Engine {
         input: Input,
         _automatic: bool,
         test: Option<clob_test::ClobTest>,
+        _post_gate: Option<pm_venue::PostGate>,
         live_gate: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let placement_started = Instant::now();
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let placement_wall_ms = self
+            .wvm_wal
+            .as_ref()
+            .and_then(|_| pm_venue::wall_time_ns().ok())
+            .map(|ns| ns / 1_000_000);
         live_gate()?;
         #[cfg(feature = "auto-strategy")]
         {
@@ -1058,13 +1119,13 @@ impl Engine {
             )?,
         };
         #[cfg(all(unix, feature = "auto-strategy"))]
-        let signing_elapsed = signing_start.elapsed();
+        let signed_at = Instant::now();
         self.account.unique_hash(&hash)?;
         // Key loading/signing may have taken time. Recheck the explicit funds
         // clock immediately before reserving durably; a stale sample cannot
         // become a Prepared merely because signing began while it was fresh.
         self.tick_order_account()?;
-        self.check_runtime_clock()?;
+        self.check_order_clock_point(_automatic)?;
         self.check_pilot_order_clock(_automatic)?;
         self.check_market_order(&input)?;
         let current_reservation = self.account.reserve(&input)?;
@@ -1077,7 +1138,15 @@ impl Engine {
             #[cfg(unix)]
             self.automatic_placement_route(transport)?;
         }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self.wvm_wal.is_some() {
+            require(_post_gate.is_some(), "WVM missing final send gate")?;
+        }
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let rechecked_at = Instant::now();
         live_gate()?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let final_gate_at = Instant::now();
         let mut outbox = self.writer.outbox::<PlaceOrder>();
         append(&mut self.writer, 1, &input)?;
         append(&mut self.writer, 2, &input.id)?;
@@ -1133,6 +1202,7 @@ impl Engine {
             worker.submit(
                 self.writer.begin_background_commit()?,
                 wvm_wal::Placement {
+                    gate: _post_gate.ok_or(Error::Invalid("WVM missing final send gate"))?,
                     input,
                     hash,
                     sequence: prepared_seq,
@@ -1144,7 +1214,14 @@ impl Engine {
                         intent,
                         metadata: meta,
                     },
-                    sign: signing_elapsed,
+                    timing: wvm_wal::PreparationTiming {
+                        started_ms: placement_wall_ms,
+                        first_checks: signing_start - placement_started,
+                        sign: signed_at - signing_start,
+                        post_sign_to_wal: signed_at.elapsed(),
+                        post_sign_checks: rechecked_at - signed_at,
+                        final_gate: final_gate_at - rechecked_at,
+                    },
                     cached: cached_signature,
                 },
             )?;
@@ -1912,6 +1989,7 @@ pub fn run(args: Vec<String>) -> Result<String> {
                     cash_cap: cap.parse().map_err(|_| Error::Invalid("test cash cap"))?,
                     submit: command == "place-clob-test",
                 }),
+                None,
                 &|| Ok(()),
             )?;
             if command == "check-clob-test" {

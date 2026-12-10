@@ -383,3 +383,73 @@ fn persistent_http_uses_one_connection_and_no_retry_after_ambiguous_close() {
         .is_err());
     peer.join().unwrap();
 }
+
+#[test]
+fn market_revoked_after_enqueue_sends_zero_bytes_on_new_and_reused_http_connections() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for reuse in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint =
+            Endpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let peer = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut reader = BufReader::new(stream);
+            if reuse {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert!(line.starts_with("GET /warm "));
+                loop {
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    assert!(!line.is_empty());
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                reader
+                    .get_mut()
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                    .unwrap();
+            }
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes).unwrap();
+            assert!(bytes.is_empty());
+        });
+        let gate = crate::PostGate::new({
+            let checks = AtomicUsize::new(0);
+            move || checks.fetch_add(1, Ordering::SeqCst) == 0
+        });
+        let mut post = Request::builder()
+            .method("POST")
+            .uri("/order")
+            .header("host", "localhost")
+            .body(Full::new(Bytes::from_static(b"{}")))
+            .unwrap();
+        post.extensions_mut().insert(gate.clone());
+        let result = if reuse {
+            let client = Persistent::new(endpoint).unwrap();
+            let warm = Request::builder()
+                .uri("/warm")
+                .header("host", "localhost")
+                .body(Full::new(Bytes::new()))
+                .unwrap();
+            assert_eq!(client.request(warm, 64, None, None).unwrap().status, 200);
+            client.request(post, 64, None, None)
+        } else {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(request(&endpoint, &tls().unwrap(), post, 64))
+        };
+        assert!(matches!(
+            crate::ClobClient::http_outcome(Some(&gate), result),
+            Err(Error::Field(crate::LOCAL_POST_WITHHELD))
+        ));
+        peer.join().unwrap();
+    }
+}

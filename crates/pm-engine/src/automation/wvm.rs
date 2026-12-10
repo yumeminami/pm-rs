@@ -12,11 +12,45 @@ use crate::{
 use pm_oms::strategy as s;
 use pm_types::OrderType;
 
+#[derive(Clone)]
+pub(super) struct CachedCost {
+    tokens: [pm_types::InstrumentId; 2],
+    revisions: [u64; 2],
+    acquisition: i64,
+}
 impl Account {
     #[cfg(unix)]
     pub(crate) fn wvm_plan_at(&self, id: u64) -> Option<u64> {
         let state = self.automation.as_ref()?;
         Some(state.orders.get(&id)?.spec.ready_ms)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn wvm_maker_recheck_age(&self, id: u64, now: u64) -> Option<u64> {
+        const MAKER_RECHECK_MS: u64 = 20;
+        let spec = self.automation.as_ref()?.planned_spec(id)?;
+        let age = now.checked_sub(spec.ready_ms)?;
+        (spec.kind == Kind::Maker && age > MAKER_RECHECK_MS).then_some(age)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn wvm_send_deadline(&self, id: u64) -> Option<u64> {
+        let spec = self.automation.as_ref()?.planned_spec(id)?;
+        Some(spec.ready_ms.saturating_add(250).min(spec.expires_ms))
+    }
+
+    /// The single owner keeps this book fixed across the Prepared WAL barrier.
+    #[cfg(unix)]
+    pub(crate) fn wvm_prepared_depth(&self, id: u64) -> Option<(s::Book, i64)> {
+        let state = self.automation.as_ref()?;
+        let plan = &state.orders.get(&id)?.spec;
+        let book = state.book(plan.market, plan.leg).ok()?;
+        let executable_buy = book
+            .asks
+            .iter()
+            .take_while(|(price, _)| *price <= plan.price_pips)
+            .try_fold(0i64, |sum, (_, shares)| sum.checked_add(*shares))?;
+        Some((book.policy(), executable_buy))
     }
 
     fn wvm_opening_equity(&self, positions: &[s::Position]) -> Result<i64> {
@@ -70,14 +104,153 @@ impl Account {
     }
 
     pub(super) fn decide_wvm_btc5(&mut self) -> Result<Decisions> {
+        self.decide_wvm_versioned(false)
+    }
+
+    pub(crate) fn wvm_position_current(&self, id: u64) -> Result<bool> {
+        let state = self.automation_state()?;
+        let plan = state
+            .orders
+            .get(&id)
+            .ok_or(Error::Invalid("missing WVM plan"))?;
+        let Some(previous) = plan.position_at_plan else {
+            return Ok(true);
+        };
+        Ok(previous == self.wvm_market_position(state.market(plan.spec.market)?)?)
+    }
+
+    fn wvm_market_position(&self, market: &Market) -> Result<[(i64, u64); 2]> {
+        let inventory = |leg| -> Result<(i64, u64)> {
+            let instrument = market.token(leg)?;
+            let book = self.execution.book();
+            Ok((
+                book.ledger(instrument)?.inventory()?.micros(),
+                book.inventory_revision(instrument),
+            ))
+        };
+        Ok([inventory(Leg::Up)?, inventory(Leg::Down)?])
+    }
+
+    fn wvm_positions(&mut self) -> Result<Vec<s::Position>> {
+        let mut costs = std::collections::BTreeMap::new();
+        let state = self.automation_state()?;
+        let mut positions = Vec::with_capacity(state.config.markets.len());
+        for market in &state.config.markets {
+            let tokens = [market.token(Leg::Up)?, market.token(Leg::Down)?];
+            let holdings = self.wvm_market_position(market)?;
+            let revisions = holdings.map(|(_, revision)| revision);
+            let acquisition = match state.wvm_costs.get(&market.id) {
+                Some(row) if row.tokens == tokens && row.revisions == revisions => row.acquisition,
+                _ => self.automation_acquisition_cost(&tokens)?,
+            };
+            costs.insert(
+                market.id,
+                CachedCost {
+                    tokens,
+                    revisions,
+                    acquisition,
+                },
+            );
+            positions.push(s::Position {
+                market: market.id,
+                up_micros: holdings[0].0,
+                down_micros: holdings[1].0,
+                cost_micros: self.remaining_automation_cost(&tokens, acquisition)?,
+            });
+        }
+        self.automation_mut()?.wvm_costs = costs;
+        #[cfg(test)]
+        crate::require(
+            positions == self.strategy_positions()?,
+            "cached WVM positions differ",
+        )?;
+        Ok(positions)
+    }
+
+    pub(super) fn decide_wvm_versioned(&mut self, versioned: bool) -> Result<Decisions> {
         let valuations = self.valuations()?;
+        // Position and acquisition cost are fixed throughout a single-owner
+        // decision. Reservations change after each operation and stay current.
+        let positions = versioned.then(|| self.wvm_positions()).transpose()?;
+        let positions = positions.as_deref();
         let mut steps = Vec::new();
         for value in &valuations {
             let market = self.automation_state()?.market(value.market)?.clone();
+            let position = if versioned {
+                Some(self.wvm_market_position(&market)?)
+            } else {
+                None
+            };
+            let mut retry_origins = Vec::new();
+            if versioned {
+                let stale: Vec<_> = self
+                    .automation_state()?
+                    .orders
+                    .iter()
+                    .filter_map(|(id, plan)| {
+                        (plan.spec.market == market.id
+                            && plan.position_at_plan != position
+                            && self
+                                .execution
+                                .orders()
+                                .get(id)
+                                .is_some_and(|o| o.unsigned && o.core().active()))
+                        .then_some((
+                            *id,
+                            plan.spec.leg,
+                            plan.spec.kind,
+                            plan.spec.price_pips,
+                            plan.opportunity_ms,
+                        ))
+                    })
+                    .collect();
+                for (id, leg, kind, price, origin) in stale {
+                    let taker = kind == Kind::ShareTake;
+                    retry_origins.push((leg, kind, price, origin));
+                    let ready_ms = self
+                        .automation_state()?
+                        .now
+                        .checked_add(s::LATENCY_MS)
+                        .ok_or(Error::Invalid("WVM cancel time"))?;
+                    self.btc5_step(
+                        &mut steps,
+                        market.id,
+                        leg,
+                        taker,
+                        "wvm_position_changed",
+                        Op::Cancel { id, ready_ms },
+                    )?;
+                }
+            }
             // Match the Paper policy's risk reservation order across lanes.
             for role in [s::PaperRole::Maker, s::PaperRole::Taker] {
                 for leg in [Leg::Up, Leg::Down] {
-                    self.plan_wvm_lane(&market, value, role, leg, &mut steps)?;
+                    let start = steps.len();
+                    self.plan_wvm_lane(&market, value, role, leg, positions, &mut steps)?;
+                    if versioned {
+                        for op in steps.iter().skip(start).flat_map(|step| &step.operations) {
+                            if let Op::Place { spec } = op {
+                                let book = self.automation_state()?.book(market.id, leg)?;
+                                let opportunity = retry_origins
+                                    .iter()
+                                    .find_map(|(side, kind, price, origin)| {
+                                        (*side == leg
+                                            && *kind == spec.kind
+                                            && *price == spec.price_pips)
+                                            .then_some(*origin)
+                                            .flatten()
+                                    })
+                                    .or(book.received_ms);
+                                let plan = self
+                                    .automation_mut()?
+                                    .orders
+                                    .get_mut(&spec.id)
+                                    .ok_or(Error::Invalid("missing new WVM plan"))?;
+                                plan.position_at_plan = position;
+                                plan.opportunity_ms = opportunity;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -90,6 +263,7 @@ impl Account {
         value: &Valuation,
         role: s::PaperRole,
         leg: Leg,
+        positions: Option<&[s::Position]>,
         steps: &mut Vec<Step>,
     ) -> Result<()> {
         let state = self.automation_state()?;
@@ -115,7 +289,7 @@ impl Account {
             // An active marketable GTC can rest after a partial or zero immediate fill.
             // Request cancellation after submission. Keep its hold until reconciliation.
             if (!taker || order.unsigned)
-                && self.wvm_matches(&plan.spec, value, now, *id, remaining)?
+                && self.wvm_matches(&plan.spec, value, now, *id, remaining, positions)?
             {
                 return Ok(());
             }
@@ -133,10 +307,10 @@ impl Account {
         {
             return Ok(());
         }
-        let Some(action) = self.wvm_action(market, value, role, leg, now, None)? else {
+        let Some(action) = self.wvm_action(market, value, role, leg, now, None, positions)? else {
             return Ok(());
         };
-        let Some(spec) = self.wvm_spec(market, leg, kind, &action)? else {
+        let Some(spec) = self.wvm_spec(market, leg, kind, &action, positions)? else {
             return Ok(());
         };
         self.btc5_step(
@@ -155,6 +329,7 @@ impl Account {
         leg: Leg,
         kind: Kind,
         action: &s::PaperAction,
+        positions: Option<&[s::Position]>,
     ) -> Result<Option<Spec>> {
         let state = self.automation_state()?;
         let mut spec = Spec {
@@ -170,7 +345,7 @@ impl Account {
                 .checked_mul(1000)
                 .ok_or(Error::Invalid("WVM expiry"))?,
         };
-        let budget = self.strategy_budget(market.id, leg)?;
+        let budget = self.strategy_budget_with_positions(market.id, leg, positions)?;
         let unit = self.strategy_unit(&spec)?;
         spec.qty_micros = spec.qty_micros.min(wvm_risk::affordable(budget, unit)?);
         spec.qty_micros = spec.qty_micros.saturating_sub(spec.qty_micros % 10_000);
@@ -209,10 +384,16 @@ impl Account {
                 spot_micros: None,
                 sigma_ppt: None,
             };
-            if let Some(action) =
-                self.wvm_action(market, &value, s::PaperRole::Maker, leg, state.now, None)?
-            {
-                if let Some(spec) = self.wvm_spec(market, leg, Kind::Maker, &action)? {
+            if let Some(action) = self.wvm_action(
+                market,
+                &value,
+                s::PaperRole::Maker,
+                leg,
+                state.now,
+                None,
+                None,
+            )? {
+                if let Some(spec) = self.wvm_spec(market, leg, Kind::Maker, &action, None)? {
                     let (input, _, _) = self.strategy_order_terms(&spec, Some(slot))?;
                     candidates.push(input);
                 }
@@ -228,6 +409,7 @@ impl Account {
         now: u64,
         id: u64,
         remaining: i64,
+        positions: Option<&[s::Position]>,
     ) -> Result<bool> {
         let market = self.automation_state()?.market(spec.market)?;
         let role = if spec.kind == Kind::Maker {
@@ -236,7 +418,7 @@ impl Account {
             s::PaperRole::Taker
         };
         Ok(self
-            .wvm_action(market, value, role, spec.leg, now, Some(id))?
+            .wvm_action(market, value, role, spec.leg, now, Some(id), positions)?
             .is_some_and(|action| {
                 action.price_pips == spec.price_pips && action.size_micros >= remaining
             }))
@@ -254,6 +436,7 @@ impl Account {
         leg: Leg,
         now: u64,
         exclude: Option<u64>,
+        positions: Option<&[s::Position]>,
     ) -> Result<Option<s::PaperAction>> {
         let state = self.automation_state()?;
         let start = market
@@ -293,13 +476,20 @@ impl Account {
             }
         }
         let params = state.params_for_market(market.id)?;
-        let positions = self.strategy_positions()?;
+        let fresh;
+        let positions = match positions {
+            Some(p) => p,
+            None => {
+                fresh = self.strategy_positions()?;
+                &fresh
+            }
+        };
         let reservations = self
             .strategy_reservations()?
             .into_iter()
             .filter(|r| Some(r.id) != exclude)
             .collect::<Vec<_>>();
-        let unspent_and_invested_cash = self.wvm_opening_equity(&positions)?;
+        let unspent_and_invested_cash = self.wvm_opening_equity(positions)?;
         let profile = s::PaperMmProfile {
             strategy: s::PaperMmStrategy::Wvm,
             wvm_start_ms: Some(0),
@@ -329,7 +519,7 @@ impl Account {
             taker_taken,
         };
         let portfolio = s::Portfolio {
-            positions: &positions,
+            positions,
             reservations: &reservations,
             realized_micros: 0,
         };

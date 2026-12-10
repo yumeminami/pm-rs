@@ -28,7 +28,7 @@ mod time_reader;
 mod wallet_signer;
 pub use orders::{
     BatchLeg, ClobBinding, ClobClient, Exchange, ExchangeEvidence, ExpectedSignedOrder, Operation,
-    PostAuthorization, RequestBinding,
+    PostAuthorization, PostGate, RequestBinding, LOCAL_POST_WITHHELD,
 };
 pub use time::{wall_time_ns, TimeBinding, TimeFault, TimeLease, TimeObservation, TimePoint};
 pub use time_reader::{TimeClient, TimeRead};

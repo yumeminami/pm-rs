@@ -10,6 +10,7 @@ mod signals;
 mod snapshot;
 pub mod streams;
 mod wvm;
+pub(crate) mod wvm_plan;
 mod wvm_risk;
 use crate::{
     model::Account,
@@ -20,6 +21,18 @@ use crate::{
 pub use costs::Release as CostRelease;
 pub(crate) use digest_cache::DigestCache;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PlanningTiming {
+    pub before_digest: Duration,
+    pub snapshot: Duration,
+    pub ingest: Duration,
+    pub policy: Duration,
+    pub validation: Duration,
+    pub after_digest: Duration,
+}
+
 pub use signals::{Event, Input, State};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -57,35 +70,22 @@ impl Account {
         Ok(())
     }
 
-    pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
-        self.plan_automation_before(event, self.automation_digest()?, None)
-    }
     #[cfg(unix)]
-    pub(crate) fn plan_automation_cached(
-        &self,
-        event: Event,
-        cache: &mut DigestCache,
-    ) -> Result<(Self, Record)> {
-        let before = cache.digest(self)?;
-        self.plan_automation_before(event, before, Some(cache))
+    pub(crate) fn preview_wvm_quotes(&mut self, event: &Event) -> Result<Decisions> {
+        self.ingest_automation(event)?;
+        self.decide_wvm_btc5()
+    }
+    pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
+        self.plan_automation_before(event, self.automation_digest()?, None, |_| {})
     }
     fn plan_automation_before(
         &self,
         event: Event,
         before: [u8; 32],
         cache: Option<&mut DigestCache>,
+        mut mark: impl FnMut(fn(&mut PlanningTiming) -> &mut Duration),
     ) -> Result<(Self, Record)> {
-        let mut next = self.automation_snapshot()?;
-        next.ingest_automation(&event)?;
-        let decisions = if next.automation_state()?.config.wvm_btc5() {
-            next.decide_wvm_btc5()?
-        } else if next.btc5_trial().is_some() {
-            next.decide_dual_mm_btc5()?
-        } else {
-            strategy_runtime::decide(&mut next)?
-        };
-        next.validate_automation_decisions(&decisions)?;
-        next.automation_mut()?.decisions = decisions.clone();
+        let (next, decisions) = self.plan_transition(&event, false, &mut mark)?;
         let record = Record {
             automation_version: 1,
             event,
@@ -93,7 +93,31 @@ impl Account {
             before,
             after: digest_cache::digest(&next, cache)?,
         };
+        mark(|t| &mut t.after_digest);
         Ok((next, record))
+    }
+    fn plan_transition(
+        &self,
+        event: &Event,
+        versioned: bool,
+        mut mark: impl FnMut(fn(&mut PlanningTiming) -> &mut Duration),
+    ) -> Result<(Self, Decisions)> {
+        let mut next = self.automation_snapshot()?;
+        mark(|t| &mut t.snapshot);
+        next.ingest_automation(event)?;
+        mark(|t| &mut t.ingest);
+        let decisions = if next.automation_state()?.config.wvm_btc5() {
+            next.decide_wvm_versioned(versioned)?
+        } else if next.btc5_trial().is_some() {
+            next.decide_dual_mm_btc5()?
+        } else {
+            strategy_runtime::decide(&mut next)?
+        };
+        mark(|t| &mut t.policy);
+        next.validate_automation_decisions(&decisions)?;
+        next.automation_mut()?.decisions = decisions.clone();
+        mark(|t| &mut t.validation);
+        Ok((next, decisions))
     }
     /// Uncached test oracle; recovery reuses only value-checked tuple encodings.
     #[cfg(test)]
@@ -130,7 +154,7 @@ impl Account {
         )?;
         if resimulate {
             let (next, expected) =
-                self.plan_automation_before(record.event.clone(), before, cache)?;
+                self.plan_automation_before(record.event.clone(), before, cache, |_| {})?;
             require(
                 expected == *record,
                 "automation policy resimulation differs",

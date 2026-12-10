@@ -88,6 +88,31 @@ impl Account {
                 "BTC5 hedge changed before dispatch",
             )?;
         } else if state.config.wvm_btc5() {
+            require(
+                self.wvm_position_current(input.id)?,
+                "WVM position changed since plan",
+            )?;
+            let book = state.book(plan.spec.market, plan.spec.leg)?;
+            let book_ms = book
+                .at
+                .zip(book.received_ms.or(book.at))
+                .map(|(source, receipt)| source.min(receipt));
+            require(
+                book_ms.is_some_and(|at| at <= now && now - at <= 250),
+                "WVM dispatch stale depth",
+            )?;
+            let executable = if plan.spec.kind == Kind::Maker {
+                book.asks
+                    .first()
+                    .is_some_and(|(ask, _)| plan.spec.price_pips < *ask)
+            } else {
+                book.asks
+                    .iter()
+                    .take_while(|(ask, _)| *ask <= plan.spec.price_pips)
+                    .try_fold(0_i64, |qty, (_, level)| qty.checked_add(*level))
+                    .is_some_and(|qty| qty >= plan.spec.qty_micros)
+            };
+            require(executable, "WVM dispatch price or size changed")?;
             let value = state
                 .decisions
                 .valuations
@@ -95,7 +120,7 @@ impl Account {
                 .find(|value| value.market == plan.spec.market)
                 .ok_or(Error::Invalid("WVM dispatch valuation"))?;
             require(
-                self.wvm_matches(&plan.spec, value, now, input.id, plan.spec.qty_micros)?,
+                self.wvm_matches(&plan.spec, value, now, input.id, plan.spec.qty_micros, None)?,
                 "WVM order changed before dispatch",
             )?;
         } else if self.btc5_trial().is_some() {
@@ -127,12 +152,17 @@ impl Account {
         Ok(None)
     }
     pub fn automation_action(&self) -> Result<Option<(u64, bool)>> {
+        self.automation_action_at(self.automation_state()?.now)
+    }
+    pub(crate) fn automation_action_at(&self, now: u64) -> Result<Option<(u64, bool)>> {
         if let Some(id) = self.automation_cancellation()? {
             return Ok(Some((id, true)));
         }
-        let state = self.automation_state()?;
         for (id, order) in self.execution.orders() {
-            if self.automation_sendable(&order.input, state.now).is_ok() {
+            if order.unsigned
+                && order.core().active()
+                && self.automation_sendable(&order.input, now).is_ok()
+            {
                 return Ok(Some((*id, false)));
             }
         }
@@ -225,6 +255,14 @@ impl Account {
         )
     }
     pub(super) fn strategy_budget(&self, market: u64, leg: Leg) -> Result<i64> {
+        self.strategy_budget_with_positions(market, leg, None)
+    }
+    pub(super) fn strategy_budget_with_positions(
+        &self,
+        market: u64,
+        leg: Leg,
+        positions: Option<&[s::Position]>,
+    ) -> Result<i64> {
         let state = self.automation_state()?;
         let instrument = state.market(market)?.token(leg)?;
         let params = state.params_for_market(market)?;
@@ -241,7 +279,14 @@ impl Account {
         let free = self
             .authorization_budget_for(instrument)?
             .map_or(0, |b| b.cash);
-        let positions = self.strategy_positions()?;
+        let fresh;
+        let positions = match positions {
+            Some(p) => p,
+            None => {
+                fresh = self.strategy_positions()?;
+                &fresh
+            }
+        };
         let local = positions
             .iter()
             .find(|p| p.market == market)
@@ -522,6 +567,8 @@ impl Account {
             Planned {
                 spec: spec.clone(),
                 cancel_requested: false,
+                position_at_plan: None,
+                opportunity_ms: None,
             },
         );
         state.next_id = next_id;

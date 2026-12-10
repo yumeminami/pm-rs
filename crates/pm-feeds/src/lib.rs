@@ -6,6 +6,8 @@ mod ask_history;
 mod binance;
 mod book;
 mod book_parse;
+mod pair_depth;
+pub use pair_depth::{DepthImage, PairDepth};
 pub mod book_snapshot;
 pub mod gamma;
 mod http;
@@ -16,6 +18,8 @@ mod manager;
 mod manager_watch;
 mod market;
 pub mod outcome_venues;
+#[cfg(all(unix, feature = "market-stream"))]
+pub mod paper_feed;
 mod paper_resolution;
 mod parse;
 #[cfg(feature = "market-stream")]
@@ -33,7 +37,7 @@ mod reference_stream;
 #[cfg(feature = "reference-stream")]
 mod user_orders;
 #[cfg(feature = "reference-stream")]
-pub use user_orders::{UserOrderHint, UserOrderStream};
+pub use user_orders::{UserOrderHint, UserOrderStream, UserOrderWatermark};
 
 pub use reference::{
     reference_micros, ReferenceChannel, ReferenceFact, ReferenceFault, ReferenceFrame,
@@ -70,7 +74,7 @@ pub use paper_resolution::{paper_market_outcome, PaperMarketOutcome};
 pub use parse::parse_market;
 pub use reader::{MarketClient, MarketRead};
 #[cfg(feature = "market-stream")]
-pub use stream::{ConnectionStatus, Delivery, MarketStream};
+pub use stream::{ConnectionStatus, Delivery, MarketStream, PairBuyLease, PairReaderStats};
 
 #[derive(Debug)]
 pub enum Error {

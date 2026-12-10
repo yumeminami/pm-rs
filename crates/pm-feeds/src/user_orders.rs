@@ -5,8 +5,7 @@ use serde_json::Value;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, SyncSender},
-        Arc,
+        Arc, Mutex,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -17,6 +16,7 @@ use zeroize::Zeroizing;
 const HOST: &str = "ws-subscriptions-clob.polymarket.com";
 const URL: &str = "wss://ws-subscriptions-clob.polymarket.com/ws/user";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserOrderHint {
     Refresh,
     Order([u8; 32]),
@@ -24,7 +24,7 @@ pub enum UserOrderHint {
 
 pub struct UserOrderStream {
     stop: Arc<AtomicBool>,
-    hints: Receiver<UserOrderHint>,
+    hints: Arc<Mailbox>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -34,7 +34,7 @@ fn hash(value: &Value) -> Option<[u8; 32]> {
     Some(result)
 }
 
-fn order_hints(text: &str) -> Vec<[u8; 32]> {
+fn order_hints(text: &str) -> Vec<UserOrderHint> {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return Vec::new();
     };
@@ -42,7 +42,10 @@ fn order_hints(text: &str) -> Vec<[u8; 32]> {
     let entries = value
         .as_array()
         .map_or(std::slice::from_ref(&value), Vec::as_slice);
-    for event in entries.iter().take(64) {
+    if entries.len() > 64 {
+        return vec![UserOrderHint::Refresh];
+    }
+    for event in entries {
         let (event_type, event) = if event.get("topic").and_then(Value::as_str) == Some("user") {
             (
                 event.get("type").and_then(Value::as_str),
@@ -56,32 +59,85 @@ fn order_hints(text: &str) -> Vec<[u8; 32]> {
             Some("trade") => {
                 hints.extend(event.get("taker_order_id").and_then(hash));
                 if let Some(rows) = event.get("maker_orders").and_then(Value::as_array) {
+                    if rows.len() > 64 {
+                        return vec![UserOrderHint::Refresh];
+                    }
                     hints.extend(
                         rows.iter()
-                            .take(64)
                             .filter_map(|order| order.get("order_id").and_then(hash)),
                     );
                 }
             }
             _ => {}
         }
-        if hints.len() >= 64 {
-            hints.truncate(64);
-            break;
+        if hints.len() > 64 {
+            return vec![UserOrderHint::Refresh];
         }
     }
-    hints
+    hints.into_iter().map(UserOrderHint::Order).collect()
 }
 
-fn publish(hints: &SyncSender<UserOrderHint>, wake: &thread::Thread, hint: UserOrderHint) {
-    if hints.try_send(hint).is_ok() {
-        wake.unpark();
+// Keep the publication and the owner's watermark under one lock. Overflow
+// requires a full account refresh; it can never silently lose a fill hint.
+#[derive(Default)]
+struct Hints {
+    revision: u64,
+    refresh: u64,
+    recent: std::collections::VecDeque<(u64, [u8; 32])>,
+}
+#[derive(Default)]
+struct Mailbox(Mutex<Hints>);
+
+impl Mailbox {
+    fn publish(&self, hint: UserOrderHint) {
+        let mut h = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        h.revision = h.revision.saturating_add(1);
+        let revision = h.revision;
+        match hint {
+            UserOrderHint::Refresh => {
+                h.refresh = revision;
+                h.recent.clear();
+            }
+            UserOrderHint::Order(hash) => {
+                if h.recent.len() == 64 {
+                    if let Some((lost, _)) = h.recent.pop_front() {
+                        h.refresh = h.refresh.max(lost);
+                    }
+                }
+                h.recent.push_back((revision, hash));
+            }
+        }
     }
+    fn current(&self, since: u64, owned: &[[u8; 32]]) -> bool {
+        let h = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        h.revision != u64::MAX
+            && h.refresh <= since
+            && !h
+                .recent
+                .iter()
+                .rev()
+                .take_while(|(seq, _)| *seq > since)
+                .any(|(_, hash)| owned.contains(hash))
+    }
+}
+#[derive(Clone)]
+pub struct UserOrderWatermark {
+    hints: Arc<Mailbox>,
+    revision: u64,
+}
+impl UserOrderWatermark {
+    pub fn current(&self, owned: &[[u8; 32]]) -> bool {
+        self.hints.current(self.revision, owned)
+    }
+}
+fn publish(hints: &Mailbox, wake: &thread::Thread, hint: UserOrderHint) {
+    hints.publish(hint);
+    wake.unpark();
 }
 
 async fn listen(
     subscription: &str,
-    hints: &SyncSender<UserOrderHint>,
+    hints: &Mailbox,
     wake: &thread::Thread,
     stop: &AtomicBool,
 ) -> Result<()> {
@@ -115,8 +171,8 @@ async fn listen(
         {
             if let Some(text) = frame? {
                 last = Instant::now();
-                for order in order_hints(&text) {
-                    publish(hints, wake, UserOrderHint::Order(order));
+                for hint in order_hints(&text) {
+                    publish(hints, wake, hint);
                 }
             }
         }
@@ -132,7 +188,8 @@ impl UserOrderStream {
         let runtime = spot_stream::runtime()?;
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
-        let (output, hints) = mpsc::sync_channel(64);
+        let hints = Arc::new(Mailbox::default());
+        let output = Arc::clone(&hints);
         let worker = thread::Builder::new()
             .name("pm-wvm-user-orders".into())
             .spawn(move || {
@@ -159,8 +216,27 @@ impl UserOrderStream {
         })
     }
 
-    pub fn take(&self) -> Option<UserOrderHint> {
-        self.hints.try_recv().ok()
+    pub fn since(&self, since: u64) -> (u64, Vec<UserOrderHint>, UserOrderWatermark) {
+        let h = self.hints.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut updates = Vec::new();
+        if h.refresh > since {
+            updates.push(UserOrderHint::Refresh);
+        } else {
+            updates.extend(
+                h.recent
+                    .iter()
+                    .filter(|(s, _)| *s > since)
+                    .map(|(_, hash)| UserOrderHint::Order(*hash)),
+            );
+        }
+        (
+            h.revision,
+            updates,
+            UserOrderWatermark {
+                hints: Arc::clone(&self.hints),
+                revision: h.revision,
+            },
+        )
     }
 }
 
@@ -177,6 +253,15 @@ impl Drop for UserOrderStream {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn oversized_venue_batch_requests_full_reconciliation() {
+        let orders = vec![serde_json::json!({"order_id": "ignored"}); 65];
+        let trade = serde_json::json!({"event_type":"trade","maker_orders":orders});
+        assert_eq!(
+            super::order_hints(&trade.to_string()),
+            [super::UserOrderHint::Refresh]
+        );
+    }
+    #[test]
     fn extracts_only_valid_order_hashes_from_orders_and_trades() {
         let order = format!("0x{}", "ab".repeat(32));
         let maker = format!("0x{}", "cd".repeat(32));
@@ -187,7 +272,25 @@ mod tests {
         ]);
         assert_eq!(
             super::order_hints(&event.to_string()),
-            [[0xab; 32], [0xab; 32], [0xcd; 32]]
+            [[0xab; 32], [0xab; 32], [0xcd; 32]].map(super::UserOrderHint::Order)
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn watermark_observes_concurrent_owned_hint_and_overflow() {
+    let hints = Arc::new(Mailbox::default());
+    let watermark = UserOrderWatermark {
+        hints: hints.clone(),
+        revision: 0,
+    };
+    hints.publish(UserOrderHint::Order([1; 32]));
+    assert!(watermark.current(&[[2; 32]]));
+    hints.publish(UserOrderHint::Order([2; 32]));
+    assert!(!watermark.current(&[[2; 32]]));
+    for _ in 0..65 {
+        hints.publish(UserOrderHint::Order([3; 32]));
+    }
+    assert!(!watermark.current(&[[4; 32]]));
 }

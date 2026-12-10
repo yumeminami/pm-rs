@@ -47,12 +47,14 @@ pub(super) struct Config {
     cycle: Option<crate::strategy_runtime::cycle_source::CycleConfig>,
     #[serde(default)]
     shared_btc5_books: bool,
+    manager_book_socket: Option<std::path::PathBuf>,
 }
 pub(super) struct Feed {
     reference: ReferenceFeed,
     books: Vec<MarketStream>,
     retiring_books: Vec<MarketStream>,
     shared_btc5_books: bool,
+    manager_book_socket: Option<std::path::PathBuf>,
     wake: Option<std::thread::Thread>,
     clock: Clock,
     resets: Vec<Option<u64>>,
@@ -84,6 +86,19 @@ struct CycleFeed {
     )>,
     cursor: usize,
     resolution_cursor: usize,
+}
+// The link vector starts with the reference followed by consecutive Up/Down pairs.
+fn wvm_order_links_ready(expected: &[Link], observed: &[Link], leg_offset: usize) -> bool {
+    let first = (leg_offset / 2) * 2;
+    let Some(down) = first.checked_add(2) else {
+        return false;
+    };
+    [0, down - 1, down].into_iter().all(|index| {
+        expected
+            .get(index)
+            .zip(observed.get(index))
+            .is_some_and(|(old, current)| current.online && current == old)
+    })
 }
 enum ReferenceFeed {
     Chainlink(ReferenceStream),
@@ -319,6 +334,9 @@ impl Feed {
             .is_some_and(|s| s.config.wvm_btc5());
         require(
             config.version == 1
+                && config.manager_book_socket.as_ref().is_none_or(|p| {
+                    cfg!(unix) && wvm && config.shared_btc5_books && p.is_absolute()
+                })
                 && (!wvm || config.cycle.is_some())
                 && (if config.cycle.is_some() {
                     config.markets.is_empty()
@@ -467,6 +485,7 @@ impl Feed {
             books,
             retiring_books: Vec::new(),
             shared_btc5_books: config.shared_btc5_books,
+            manager_book_socket: config.manager_book_socket,
             wake,
             clock,
             recovery,
@@ -636,14 +655,34 @@ impl Feed {
                                 && down.leg == Leg::Down
                                 && up.book.condition == down.book.condition =>
                         {
-                            MarketStream::start_btc5_pair_notifying(
-                                &config.source(up.book.condition),
-                                [
-                                    pm_types::InstrumentId::new(up.book.instrument)?,
-                                    pm_types::InstrumentId::new(down.book.instrument)?,
-                                ],
-                                self.wake.clone(),
-                            )?
+                            let start = if engine
+                                .account
+                                .automation
+                                .as_ref()
+                                .is_some_and(|a| a.config.wvm_btc5())
+                            {
+                                MarketStream::start_wvm_pair
+                            } else {
+                                MarketStream::start_btc5_pair_notifying
+                            };
+                            let source = config.source(up.book.condition);
+                            let ids = [
+                                pm_types::InstrumentId::new(up.book.instrument)?,
+                                pm_types::InstrumentId::new(down.book.instrument)?,
+                            ];
+                            #[cfg(unix)]
+                            if let Some(socket) = &self.manager_book_socket {
+                                MarketStream::start_manager_pair(
+                                    &source,
+                                    ids,
+                                    socket,
+                                    self.wake.clone(),
+                                )?
+                            } else {
+                                start(&source, ids, self.wake.clone())?
+                            }
+                            #[cfg(not(unix))]
+                            start(&source, ids, self.wake.clone())?
                         }
                         _ => return Err(Error::Invalid("automation reader pair binding")),
                     };
@@ -739,6 +778,59 @@ impl Feed {
             1
         }
     }
+    /// Inspect full-depth publications without consuming an input or advancing
+    /// the Binance cursor used by the live order's final send gate.
+    #[cfg(unix)]
+    pub(super) fn preview_wal_market(
+        &self,
+        account: &Account,
+        seen: &mut Vec<Option<(u64, u64)>>,
+        last_reference: &mut Option<u64>,
+    ) -> Result<Option<crate::automation::Event>> {
+        let state = sources(account)?;
+        for (index, link) in self.observed()?.iter().enumerate() {
+            if state.link(index)? != link {
+                return Ok(None);
+            }
+        }
+        let ReferenceFeed::Binance(reference) = &self.reference else {
+            return Ok(None);
+        };
+        let pending_reference = reference.peek_unconsumed()?;
+        let reference_version = pending_reference.as_ref().and_then(|r| match r {
+            StreamInput::BinanceBtc { spot, .. } => spot.last().map(|p| p.0),
+            _ => None,
+        });
+        let mut changed = reference_version != *last_reference;
+        *last_reference = reference_version;
+        let mut frames: Vec<_> = pending_reference.into_iter().collect();
+        seen.resize(self.books.len(), None);
+        for (index, (book, previous)) in self.books.iter().zip(seen.iter_mut()).enumerate() {
+            if let Some(image) = book.peek_pair_depth()? {
+                let version = Some((image.generation, image.sequence));
+                changed |= version != *previous;
+                *previous = version;
+                frames.push(StreamInput::WvmPairDepth {
+                    first_source: index.saturating_mul(self.book_width()).saturating_add(1),
+                    depth: Box::new((*image).clone()),
+                });
+            }
+        }
+        if !changed || frames.is_empty() {
+            return Ok(None);
+        }
+        let sequence = account
+            .automation
+            .as_ref()
+            .and_then(|s| s.sequence.checked_add(1))
+            .ok_or(Error::Invalid("automation sequence exhaustion"))?;
+        Ok(Some(crate::automation::Event {
+            sequence,
+            at_ms: self.clock.now()?,
+            input: Source::Btc5Frames { frames },
+        }))
+    }
+
     pub(super) fn advance(&mut self, engine: &mut Engine) -> Result<bool> {
         let cycle_changed = self.advance_cycle(engine)?;
         let mut changed = self.links(engine)? || cycle_changed;
@@ -750,11 +842,41 @@ impl Feed {
             let mut discarded = 0usize;
             let mut producer_fenced = 0usize;
             let mut oldest_ms = 0;
+            for (index, reader) in self.books.iter().enumerate() {
+                if let Some(depth) = reader.take_pair_depth()? {
+                    let now = self.clock.now()?;
+                    oldest_ms = oldest_ms.max(
+                        depth
+                            .legs
+                            .iter()
+                            .map(|leg| now.saturating_sub(leg.received_ns / 1_000_000))
+                            .max()
+                            .unwrap_or(0),
+                    );
+                    frames.push(StreamInput::WvmPairDepth {
+                        first_source: index.saturating_mul(self.book_width()).saturating_add(1),
+                        depth: Box::new(depth),
+                    });
+                    discarded = discarded.saturating_add(
+                        self.record_btc5_batch(engine, std::mem::take(&mut frames))?,
+                    );
+                    drained = drained.saturating_add(1);
+                    changed = true;
+                }
+            }
             // Drain already-queued frames fairly across outcomes. This does not
             // wait for another event or skip intermediate book updates.
-            'drain: for _ in 0..8 {
+            // A paired WVM feed can deliver the full 32-frame budget on one socket.
+            #[cfg(unix)]
+            let passes = if engine.wvm_wal.is_some() { 32 } else { 8 };
+            #[cfg(not(unix))]
+            let passes = 8;
+            'drain: for _ in 0..passes {
                 let mut progressed = false;
                 for (index, reader) in self.books.iter().enumerate() {
+                    if reader.samples_pair() {
+                        continue;
+                    }
                     if drained == 32 {
                         break 'drain;
                     }
@@ -898,19 +1020,38 @@ impl Feed {
         }
     }
 
+    /// Scheduling hint only. The dispatch and transport gates validate again after selection.
+    pub(super) fn ready_wvm_place(&self, account: &Account) -> bool {
+        if !self.recovered() || account.alarm || account.financial_pending() {
+            return false;
+        }
+        let Ok(now) = self.clock.now() else {
+            return false;
+        };
+        account.execution.orders().values().any(|order| {
+            order.unsigned
+                && order.core().active()
+                && account
+                    .wvm_send_deadline(order.input.id)
+                    .is_some_and(|end| now <= end)
+                && account.automation_sendable(&order.input, now).is_ok()
+        })
+    }
     pub(super) fn dispatch(
         &mut self,
         engine: &mut Engine,
         route: Transport<'_>,
         maintenance_fresh: bool,
         input_event: bool,
+        dispatch_wakeup: bool,
     ) -> Result<()> {
-        if self.last_dispatch.elapsed() < Duration::from_millis(100)
-            && !(input_event && self.btc5_low_latency())
-        {
+        let clock_due = self.last_dispatch.elapsed() >= Duration::from_millis(100);
+        if !clock_due && !dispatch_wakeup && !(input_event && self.btc5_low_latency()) {
             return Ok(());
         }
-        self.last_dispatch = Instant::now();
+        if clock_due || input_event {
+            self.last_dispatch = Instant::now();
+        }
         self.links(engine)?;
         // The BTC5 order paths record a qualified point before preparing an
         // order and check the same lease at the write. Avoid syncing a clock
@@ -920,7 +1061,7 @@ impl Feed {
         }
         engine.tick_order_account()?;
         engine.release_automation_cost(self.clock.now()?)?;
-        if !(input_event && self.btc5_low_latency()) {
+        if clock_due && !(input_event && self.btc5_low_latency()) {
             engine.automation_event(self.clock.now()?, Source::Clock)?;
         }
         if engine
@@ -936,7 +1077,57 @@ impl Feed {
             self.dispatch_reason = "startup-recovery-pending";
             return Ok(());
         }
-        let Some((id, cancel)) = engine.account.automation_action()? else {
+        // WVM selects using the same wall clock as placement. Otherwise an
+        // old Check can block selection until another order refreshes it.
+        #[cfg(unix)]
+        let wvm = engine.wvm_wal.is_some();
+        #[cfg(not(unix))]
+        let wvm = false;
+        let action = if wvm {
+            let now = self.clock.now()?;
+            if engine
+                .account
+                .clock
+                .as_ref()
+                .is_some_and(|clock| now.saturating_sub(clock.as_of_ns / 1_000_000) >= 1_500)
+                && engine
+                    .account
+                    .execution
+                    .orders()
+                    .values()
+                    .any(|order| order.unsigned && order.core().active())
+                && engine.account.automation_cancellation()?.is_none()
+            {
+                engine.check_runtime_clock()?;
+            }
+            engine.account.automation_action_at(self.clock.now()?)?
+        } else {
+            engine.account.automation_action()?
+        };
+        #[cfg(unix)]
+        if wvm && !matches!(action, Some((_, true))) {
+            let now = self.clock.now()?;
+            if let Some(id) = engine
+                .account
+                .execution
+                .orders()
+                .iter()
+                .find_map(|(id, order)| {
+                    (order.unsigned
+                        && order.core().active()
+                        && engine
+                            .account
+                            .wvm_send_deadline(*id)
+                            .is_some_and(|deadline| now > deadline))
+                    .then_some(*id)
+                })
+            {
+                engine.withhold_wvm(id, false, now)?;
+                self.dispatch_reason = "wvm-plan-expired";
+                return Ok(());
+            }
+        }
+        let Some((id, cancel)) = action else {
             #[cfg(unix)]
             engine.prime_wvm_signatures();
             self.dispatch_reason = "no-eligible-action";
@@ -974,6 +1165,31 @@ impl Feed {
             self.dispatch_hold(engine, id, "account-placement-held");
             return Ok(());
         }
+        #[cfg(unix)]
+        if wvm {
+            if let Some(age_ms) = engine.account.wvm_maker_recheck_age(id, self.clock.now()?) {
+                // Consume the latest paired depth and Binance update using the
+                // journal owner's regular cursors. Even with no market update,
+                // value the remaining window at the current clock.
+                let mut frames: Vec<_> = self.reference.take()?.into_iter().collect();
+                for (index, reader) in self.books.iter().enumerate() {
+                    if let Some(depth) = reader.take_pair_depth()? {
+                        frames.push(StreamInput::WvmPairDepth {
+                            first_source: index.saturating_mul(self.book_width()).saturating_add(1),
+                            depth: Box::new(depth),
+                        });
+                    }
+                }
+                self.record_btc5_batch(engine, frames)?;
+                let eligible =
+                    engine.account.automation_action_at(self.clock.now()?)? == Some((id, false));
+                engine.btc5_log_maker_recheck(id, age_ms, eligible);
+                if !eligible {
+                    self.dispatch_hold(engine, id, "wvm-maker-changed-on-recheck");
+                    return Ok(());
+                }
+            }
+        }
         let input = engine
             .account
             .execution
@@ -990,13 +1206,132 @@ impl Feed {
         let expected = (0..source_state.books.len().saturating_add(1))
             .map(|i| source_state.link(i).cloned())
             .collect::<Result<Vec<_>>>()?;
+        let latest_buy = engine
+            .account
+            .automation
+            .as_ref()
+            .and_then(|state| state.planned_spec(id))
+            .and_then(|spec| {
+                source_state
+                    .books
+                    .iter()
+                    .enumerate()
+                    .find(|(_, b)| b.binding.market == spec.market && b.binding.leg == spec.leg)
+                    .map(|(offset, b)| (offset, spec.clone(), b.link.generation))
+            });
+        #[cfg(unix)]
+        let post_gate = if engine.wvm_wal.is_some() {
+            let (offset, spec, generation) = latest_buy
+                .as_ref()
+                .ok_or(Error::Invalid("WVM missing target market"))?;
+            let now = self.clock.now()?;
+            let deadline = engine
+                .account
+                .wvm_send_deadline(id)
+                .ok_or(Error::Invalid("WVM send deadline"))?;
+            if now > deadline {
+                engine.withhold_wvm(id, false, now)?;
+                return Ok(());
+            }
+            let remaining = std::time::Duration::from_millis(deadline.saturating_sub(now));
+            let expires = Instant::now()
+                .checked_add(remaining)
+                .ok_or(Error::Invalid("WVM send deadline"))?;
+            let lease = self
+                .books
+                .get(offset / 2)
+                .filter(|_| self.shared_btc5_books)
+                .and_then(|r| {
+                    r.buy_lease(
+                        *generation,
+                        offset % 2,
+                        spec.price_pips,
+                        spec.qty_micros,
+                        spec.kind == crate::strategy_runtime::Kind::Maker,
+                    )
+                })
+                .ok_or(Error::Invalid("WVM missing paired reader"))?;
+            let ReferenceFeed::Binance(reference) = &self.reference else {
+                return Err(Error::Invalid("WVM missing Binance feed"));
+            };
+            let (reference, decided_close) = reference
+                .websocket()
+                .ok_or(Error::Invalid("WVM missing Binance websocket"))?;
+            let user_watermark = engine.wvm_user_watermark.clone();
+            let working_hashes: Vec<_> = engine
+                .account
+                .execution
+                .orders()
+                .values()
+                .filter(|o| !o.unsigned && (!o.terminal() || o.core().risk().needs_reconcile()))
+                .map(|o| o.hash)
+                .collect();
+            Some(pm_venue::PostGate::new(move || {
+                if user_watermark
+                    .as_ref()
+                    .is_some_and(|seen| !seen.current(&working_hashes))
+                {
+                    return false;
+                }
+                let Ok(ns) = pm_venue::wall_time_ns() else {
+                    return false;
+                };
+                let now = ns / 1_000_000;
+                reference.with_fresh_history(pm_feeds::BinanceSymbol::BtcUsdt, now, |history| {
+                    history
+                        .spot()
+                        .back()
+                        .is_some_and(|p| p.at_ms == decided_close)
+                }) == Some(true)
+                    && lease.allows_current()
+                    && Instant::now() <= expires
+                    && now <= deadline
+            }))
+        } else {
+            None
+        };
+        #[cfg(not(unix))]
+        let post_gate = None;
         let gate = || {
-            self.clock.now()?;
+            let now = self.clock.now()?;
+            #[cfg(unix)]
+            if wvm {
+                require(
+                    latest_buy.as_ref().is_some_and(|(_, spec, _)| {
+                        now <= spec.ready_ms.saturating_add(250).min(spec.expires_ms)
+                    }),
+                    "WVM intent expired",
+                )?;
+            }
             let observed = self.observed()?;
-            require(
-                observed == expected && observed.iter().all(|l| l.online),
-                "automation live links held",
-            )
+            let links_ready = if wvm {
+                latest_buy.as_ref().is_some_and(|(offset, _, _)| {
+                    wvm_order_links_ready(&expected, &observed, *offset)
+                })
+            } else {
+                observed == expected && observed.iter().all(|l| l.online)
+            };
+            require(links_ready, "automation live links held")?;
+            if let Some((offset, spec, generation)) = &latest_buy {
+                if let Some(reader) = self
+                    .books
+                    .get(offset / 2)
+                    .filter(|r| r.samples_pair() && self.shared_btc5_books)
+                {
+                    require(
+                        reader.pair_allows_buy(
+                            *generation,
+                            offset % 2,
+                            now,
+                            spec.price_pips,
+                            spec.qty_micros,
+                            spec.kind == crate::strategy_runtime::Kind::Maker,
+                        ),
+                        "WVM latest depth held",
+                    )?;
+                }
+            }
+            Ok(())
         };
         let result = if engine.account.is_btc5_pair_leg(id) {
             let Some(pair) = engine.account.btc5_pair_inputs(id)? else {
@@ -1007,7 +1342,7 @@ impl Feed {
                 self.last_pair_timing = Some(timing);
             })
         } else {
-            engine.place_guarded(route, input, true, None, &gate)
+            engine.place_guarded(route, input, true, None, post_gate, &gate)
         };
         match result {
             Ok(()) => self.dispatch_reason = "placement-dispatched",
@@ -1017,6 +1352,12 @@ impl Feed {
                 reason @ ("automation live links held"
                 | "automation dispatch held"
                 | "automation dispatch stale book"
+                | "WVM latest depth held"
+                | "WVM intent expired"
+                | "WVM dispatch stale depth"
+                | "WVM dispatch price or size changed"
+                | "WVM order changed before dispatch"
+                | "WVM position changed since plan"
                 | "BTC5 hedge changed before dispatch"
                 | "BTC5 Maker crosses current book"
                 | "BTC5 pilot placement held"
@@ -1025,6 +1366,11 @@ impl Feed {
                 | "automation cycle clock held"
                 | "automation cycle order held"),
             )) => {
+                if wvm && engine.writer.has_buffered_records() {
+                    // These failures occur before any send authority is appended.
+                    // Finish the plan/check facts even if this quote never retries.
+                    commit(&mut engine.writer)?;
+                }
                 self.dispatch_hold(engine, id, reason);
                 self.dispatch_reason = "source-changed-before-prepared";
             }
@@ -1065,11 +1411,39 @@ impl Feed {
             "startup_queries_remaining":self.recovery.len(),
             "dispatch_reason":self.dispatch_reason,"local_clock":self.clock.view(),"last_pair_timing":self.last_pair_timing,
             "last_book_batch":self.last_book_batch,
+            "latest_pair_readers":self.books.iter().filter_map(MarketStream::pair_counters).collect::<Vec<_>>(),
             "cycle":account.automation.as_ref().and_then(|s| s.cycle.as_ref()),
             "production_qualified":false});
         if let Some(shadow) = shadow {
             view["shadow_valuation"] = shadow;
         }
         Ok(view)
+    }
+}
+
+#[cfg(test)]
+mod wvm_dispatch_link_tests {
+    use super::*;
+    #[test]
+    fn warming_another_window_cannot_block_current_orders() {
+        let expected = vec![
+            Link {
+                online: true,
+                generation: 1,
+                fault: None
+            };
+            5
+        ];
+        let mut current = expected.clone();
+        current[1].online = false;
+        assert!(wvm_order_links_ready(&expected, &current, 2));
+        assert!(wvm_order_links_ready(&expected, &current, 3));
+        assert!(!wvm_order_links_ready(&expected, &current, 0));
+        current[4].generation = 2;
+        assert!(!wvm_order_links_ready(&expected, &current, 2));
+        current.clone_from(&expected);
+        current[0].online = false;
+        assert!(!wvm_order_links_ready(&expected, &current, 2));
+        assert!(!wvm_order_links_ready(&expected, &expected, 4));
     }
 }

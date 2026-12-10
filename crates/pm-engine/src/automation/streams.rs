@@ -55,6 +55,10 @@ pub enum Input {
         age_ms: u64,
         event: StreamEvent,
     },
+    WvmPairDepth {
+        first_source: usize,
+        depth: Box<pm_feeds::PairDepth>,
+    },
     MarketPairChangeGroup {
         first_source: usize,
         age_ms: u64,
@@ -435,6 +439,80 @@ impl State {
                     } else {
                         series.spot = spot.clone();
                         series.twap = twap.clone();
+                    }
+                }
+            }
+            Input::WvmPairDepth {
+                first_source,
+                depth,
+            } => {
+                require(
+                    self.config.wvm_btc5() && self.native_btc5_cycle(),
+                    "WVM paired depth scope",
+                )?;
+                let second = first_source
+                    .checked_add(1)
+                    .ok_or(Error::Invalid("automation shared source index"))?;
+                sources.check_market_pair(*first_source, second)?;
+                let pair = sources
+                    .books
+                    .get_mut(first_source.saturating_sub(1)..second)
+                    .ok_or(Error::Invalid("automation shared market source scope"))?;
+                if pair
+                    .iter()
+                    .all(|b| b.link.online && b.link.generation == depth.generation)
+                {
+                    let market = pair
+                        .first()
+                        .ok_or(Error::Invalid("automation empty market pair"))?
+                        .binding
+                        .market;
+                    let market_tick = self.market(market)?.tick_pips;
+                    let tick_ok = depth.legs.iter().all(|leg| {
+                        leg.tick_pips.is_none_or(|p| {
+                            self.cycle
+                                .as_ref()
+                                .is_some_and(|c| c.policy.accepts_depth_tick(market_tick, p))
+                        })
+                    });
+                    let future = depth
+                        .legs
+                        .iter()
+                        .map(|leg| leg.source_ms.max(leg.received_ns / 1_000_000))
+                        .find(|at| *at > self.now);
+                    if !tick_ok || future.is_some() {
+                        self.clear_market(market)?;
+                        for (b, image) in pair.iter_mut().zip(&depth.legs) {
+                            b.fenced = true;
+                            let received = image.received_ns / 1_000_000;
+                            b.last_validation_failure = Some(MarketValidationFailure {
+                                at_ms: self.now,
+                                generation: depth.generation,
+                                reason: if tick_ok {
+                                    "future-depth"
+                                } else {
+                                    "market-tick-mismatch"
+                                },
+                                queue_age_ms: self.now.saturating_sub(received),
+                                receive_ms: Some(received),
+                                future_event_ms: future,
+                                parser_fault: None,
+                            });
+                        }
+                    } else {
+                        for (b, leg) in pair.iter_mut().zip(&depth.legs) {
+                            b.tracker
+                                .install_depth_image(leg, depth.generation, depth.sequence)?;
+                            b.fenced = false;
+                            b.snapshot_recovery = None;
+                            let book = self
+                                .books
+                                .get_mut(&market)
+                                .and_then(|v| v.get_mut(super::signals::index(b.binding.leg)))
+                                .ok_or(Error::Invalid("automation book projection"))?;
+                            book.set_validated_depth(self.now, b.tracker.depth())?;
+                            book.received_ms = Some(leg.received_ns / 1_000_000);
+                        }
                     }
                 }
             }

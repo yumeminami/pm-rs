@@ -72,11 +72,25 @@ impl Endpoint {
         }
     }
 }
+#[path = "http_send_gate.rs"]
+mod send_gate;
+use send_gate::HttpSendStream;
+
 struct Driver(tokio::task::JoinHandle<()>);
 impl Drop for Driver {
     fn drop(&mut self) {
         self.0.abort();
     }
+}
+fn authorize_post(request: &Request<Full<Bytes>>) -> Result<()> {
+    if request
+        .extensions()
+        .get::<crate::PostGate>()
+        .is_some_and(|gate| !gate.allows())
+    {
+        return Err(Error::Field(crate::LOCAL_POST_WITHHELD));
+    }
+    Ok(())
 }
 async fn http<S>(
     socket: S,
@@ -87,9 +101,13 @@ async fn http<S>(
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(socket))
-        .await
-        .map_err(|_| Error::Transport("HTTP handshake"))?;
+    let slot = Arc::new(Mutex::new(
+        request.extensions().get::<crate::PostGate>().cloned(),
+    ));
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(TokioIo::new(HttpSendStream::new(socket, slot)))
+            .await
+            .map_err(|_| Error::Transport("HTTP handshake"))?;
     let _driver = Driver(tokio::spawn(async move {
         let _ = connection.await;
     }));
@@ -98,6 +116,7 @@ where
     if let Some(clock) = clock {
         clock.bounds()?;
     }
+    authorize_post(&request)?;
     let reply = sender
         .send_request(request)
         .await
@@ -192,6 +211,7 @@ struct ConnectionState {
 }
 
 struct Session {
+    post: Arc<Mutex<Option<crate::PostGate>>>,
     sender: hyper::client::conn::http1::SendRequest<Full<Bytes>>,
     _driver: Driver,
     guard: Arc<Mutex<DispatchGuard>>,
@@ -261,6 +281,12 @@ impl Persistent {
                     stop.check()
                         .map_err(|_| Error::Field("persistent stop fence"))?;
                 }
+                *channel
+                    .post
+                    .lock()
+                    .map_err(|_| Error::Transport("HTTP write authorization"))? =
+                    request.extensions().get::<crate::PostGate>().cloned();
+                authorize_post(&request)?;
                 let raw = channel
                     .sender
                     .send_request(request)
@@ -317,6 +343,8 @@ async fn session<S>(socket: S, guard: Arc<Mutex<DispatchGuard>>) -> Result<Sessi
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
+    let post = Arc::new(Mutex::new(None));
+    let socket = HttpSendStream::new(socket, post.clone());
     let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(socket))
         .await
         .map_err(|_| Error::Transport("CLOB HTTP handshake"))?;
@@ -324,6 +352,7 @@ where
         let _ = connection.await;
     }));
     Ok(Session {
+        post,
         sender,
         _driver: driver,
         guard,

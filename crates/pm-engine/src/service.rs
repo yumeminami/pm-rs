@@ -50,6 +50,82 @@ impl Mode {
         matches!(self, Self::PilotCheck | Self::WvmPilotCheck)
     }
 }
+/// A ready WVM placement can take one due poll's turn. Keep the original
+/// deadline until that poll runs, including across a transport completion.
+struct PollSchedule {
+    due: Instant,
+    owed: bool,
+}
+impl PollSchedule {
+    fn advance(&mut self, interval: Duration) -> Result<()> {
+        self.due = Instant::now()
+            .checked_add(interval)
+            .ok_or(Error::Invalid("poll deadline"))?;
+        self.owed = false;
+        Ok(())
+    }
+    #[cfg(feature = "auto-strategy")]
+    fn transport_finished(
+        &mut self,
+        operation: pm_venue::Operation,
+        interval: Duration,
+    ) -> Result<()> {
+        // Give a slow lookup's result a turn. Order traffic cannot postpone polling.
+        if operation == pm_venue::Operation::Get && !self.owed {
+            self.advance(interval)?;
+        }
+        Ok(())
+    }
+    fn take_turn(&mut self, now: Instant, prefer_place: bool) -> bool {
+        if now < self.due {
+            return false;
+        }
+        if prefer_place && !self.owed {
+            self.owed = true;
+            return false;
+        }
+        true
+    }
+}
+#[cfg(all(test, feature = "auto-strategy"))]
+#[test]
+fn completed_transport_preserves_reconciliation_turn() {
+    use pm_venue::Operation::{Delete, Get, Post};
+    let now = Instant::now();
+    let interval = Duration::from_secs(1);
+    let mut poll = PollSchedule {
+        due: now,
+        owed: false,
+    };
+    for op in [Post, Delete] {
+        poll.transport_finished(op, interval).unwrap();
+        assert_eq!(poll.due, now);
+    }
+    assert!(!poll.take_turn(now, true));
+    for op in [Post, Delete, Get] {
+        poll.transport_finished(op, interval).unwrap();
+        assert!(poll.take_turn(now, true));
+    }
+    poll.advance(interval).unwrap();
+    poll.transport_finished(Get, interval).unwrap();
+    assert!(poll.due > now);
+}
+#[test]
+fn a_placement_can_yield_a_due_poll_only_once() {
+    let now = Instant::now();
+    let mut poll = PollSchedule {
+        due: now,
+        owed: false,
+    };
+    assert!(!poll.take_turn(now, true));
+    assert!(poll.owed);
+    assert!(poll.take_turn(now, true));
+    poll.advance(Duration::from_secs(1)).unwrap();
+    assert!(!poll.owed);
+    assert!(!poll.take_turn(now, true));
+    let due = poll.due;
+    assert!(poll.take_turn(due, false));
+}
 #[cfg(test)]
 #[path = "runtime_replay_tests.rs"]
 mod tests;
@@ -636,6 +712,85 @@ fn receive_with_wakeup(
     })
 }
 
+#[cfg(feature = "auto-strategy")]
+fn current_cancel_all(account: &Account, work: &Work) -> bool {
+    matches!(work.request.action, Command::CancelAll)
+        && account
+            .runtime
+            .as_ref()
+            .is_some_and(|state| state.session == work.request.session)
+        && work.deadline > Instant::now()
+        && !work.reply.is_closed()
+}
+
+fn reply_control(
+    engine: &mut Engine,
+    work: Work,
+    mode: &Mode,
+    route: Transport<'_>,
+    maintenance: Option<&maintenance::Maintenance>,
+    #[cfg(feature = "auto-strategy")] strategy_feed: Option<&automation_service::Feed>,
+    #[cfg(feature = "market-stream")] book_feed: Option<&stream_service::Feed>,
+) -> Result<bool> {
+    #[cfg(feature = "auto-strategy")]
+    let recovered = strategy_feed.is_none_or(|f| f.recovered());
+    #[cfg(not(feature = "auto-strategy"))]
+    let recovered = true;
+    #[cfg(feature = "auto-strategy")]
+    if current_cancel_all(&engine.account, &work) {
+        if let Some(worker) = &engine.wvm_transport {
+            worker.revoke();
+        }
+    }
+    match engine.handle(
+        mode,
+        route,
+        &work,
+        maintenance.is_none_or(|m| m.fresh(&engine.account)),
+        recovered,
+    ) {
+        Ok((mut response, shutdown)) => {
+            if response.ok {
+                #[cfg(feature = "market-stream")]
+                if let Some(feed) = book_feed {
+                    response
+                        .data
+                        .as_object_mut()
+                        .ok_or(Error::Invalid("service response"))?
+                        .insert("book_stream".into(), feed.view(&engine.account)?);
+                }
+                #[cfg(feature = "auto-strategy")]
+                if let Some(feed) = strategy_feed {
+                    response
+                        .data
+                        .as_object_mut()
+                        .ok_or(Error::Invalid("service response"))?
+                        .insert("strategy_stream".into(), feed.view(&engine.account)?);
+                }
+                response
+                    .data
+                    .as_object_mut()
+                    .ok_or(Error::Invalid("service response"))?
+                    .insert(
+                        "maintenance".into(),
+                        maintenance.map_or(serde_json::json!({"enabled":false}), |m| {
+                            m.view(&engine.account)
+                        }),
+                    );
+            }
+            let _ = work.reply.send(response);
+            Ok(shutdown)
+        }
+        Err(e) => {
+            let _ = work.reply.send(Response::error(
+                &work.request.request_id,
+                "engine-failed-restart-paused",
+            ));
+            Err(e)
+        }
+    }
+}
+
 pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<String> {
     require(
         engine.account.opening.version >= 2
@@ -738,6 +893,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             );
         }
         if mode.pilot_run() {
+            pilot.window_stop = btc5_pilot::window_stop::WindowStop::listen()?;
             pilot.event_log = Some(btc5_event_log::Log::start(pilot.is_shadow())?);
         }
         if mode.wvm_dispatch() {
@@ -751,6 +907,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 authenticated.clone(),
                 std::thread::current(),
             )?);
+            engine.wvm_auditor = Some(crate::automation::wvm_plan::Auditor::start()?);
             engine.wvm_wal = Some(wvm_wal::Worker::start(std::thread::current())?);
             engine.wvm_signer = Some(crate::identity::OrderSigner::start(
                 engine.account.identity,
@@ -841,33 +998,94 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         stdout.flush()?;
     }
     let interval = Duration::from_millis(config.poll_ms);
-    let mut due = Instant::now();
+    let mut poll = PollSchedule {
+        due: Instant::now(),
+        owed: false,
+    };
     let mut last = 0;
     let mut deferred = BTreeMap::new();
     #[cfg(feature = "auto-strategy")]
+    let mut user_revision = 0;
+    #[cfg(feature = "auto-strategy")]
     let mut hinted_orders = std::collections::BTreeSet::new();
+    #[cfg(feature = "auto-strategy")]
+    let mut ahead = wvm_wal::MarketLookahead::default();
+    let mut queued_control: Option<Work> = None;
     loop {
         engine.stop.check()?;
         #[cfg(feature = "auto-strategy")]
-        if engine.wvm_wal_pending() && !engine.complete_wvm_wal()? {
-            // The single owner cannot publish derived account state past an
-            // outstanding durable barrier. Independent feed readers stay live.
-            std::thread::park_timeout(Duration::from_millis(20));
-            continue;
+        if engine.wvm_wal_pending() {
+            if engine.complete_wvm_wal(ahead.count)? {
+                ahead = Default::default();
+            } else {
+                // Only prepare future quotes while the account writer is fenced.
+                // A preview never cancels the order whose POST is waiting on this sync.
+                let progressed = if !ahead.failed {
+                    let result = strategy_feed
+                        .as_ref()
+                        .map_or(Ok(false), |feed| ahead.advance(&engine, feed));
+                    match result {
+                        Ok(value) => value,
+                        Err(error) => {
+                            eprintln!("WVM WAL quote preview unavailable: {error:?}");
+                            ahead.failed = true;
+                            false
+                        }
+                    }
+                } else {
+                    false
+                };
+                let wait = if progressed {
+                    Duration::ZERO
+                } else {
+                    Duration::from_millis(20)
+                };
+                if queued_control.is_some() {
+                    std::thread::park_timeout(wait);
+                } else {
+                    match receive_with_wakeup(&requests, wait) {
+                        Ok(work) if matches!(work.request.action, Command::Info) => {
+                            reply_control(
+                                &mut engine,
+                                work,
+                                &mode,
+                                route,
+                                maintenance.as_ref(),
+                                #[cfg(feature = "auto-strategy")]
+                                strategy_feed.as_ref(),
+                                #[cfg(feature = "market-stream")]
+                                book_feed.as_ref(),
+                            )?;
+                        }
+                        Ok(work) => {
+                            if current_cancel_all(&engine.account, &work) {
+                                engine.revoke_pending_place()?;
+                            }
+                            queued_control = Some(work);
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => {
+                            return Err(Error::Invalid("control listener stopped"))
+                        }
+                    }
+                }
+                continue;
+            }
         }
         #[cfg(feature = "auto-strategy")]
-        if engine.complete_wvm_transport()? {
-            // A slow lookup must not immediately schedule the next lookup
-            // ahead of the strategy work it just made eligible.
-            due = Instant::now()
-                .checked_add(interval)
-                .ok_or(Error::Invalid("poll deadline"))?;
+        let mut transport_completed = engine.complete_wvm_transport()?;
+        #[cfg(feature = "auto-strategy")]
+        if let Some(done) = transport_completed {
+            poll.transport_finished(done, interval)?;
         }
         #[cfg(feature = "auto-strategy")]
         engine.history.check()?;
         #[cfg(feature = "auto-strategy")]
         if let Some(user_orders) = &user_orders {
-            while let Some(hint) = user_orders.take() {
+            let (revision, updates, watermark) = user_orders.since(user_revision);
+            user_revision = revision;
+            engine.wvm_user_watermark = Some(watermark);
+            for hint in updates {
                 let orders = engine.account.execution.orders();
                 hinted_orders.extend(
                     orders
@@ -895,6 +1113,9 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         }
         #[cfg(feature = "auto-strategy")]
         let strategy_input = {
+            if let Some(worker) = &engine.wvm_transport {
+                worker.recheck(&engine.account);
+            }
             let result = strategy_feed
                 .as_mut()
                 .map_or(Ok(false), |feed| feed.advance(&mut engine));
@@ -924,78 +1145,42 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         let poll_wait = if engine.wvm_transport_pending() {
             Duration::from_millis(idle_ms)
         } else {
-            due.saturating_duration_since(Instant::now())
+            poll.due.saturating_duration_since(Instant::now())
         };
         #[cfg(not(feature = "auto-strategy"))]
-        let poll_wait = due.saturating_duration_since(Instant::now());
+        let poll_wait = poll.due.saturating_duration_since(Instant::now());
+        #[cfg(feature = "auto-strategy")]
+        let poll_wait = if transport_completed.is_some() || engine.wvm_replan {
+            Duration::ZERO
+        } else {
+            poll_wait
+        };
         let wait = poll_wait.min(Duration::from_millis(if had_feed || strategy_input {
             0
         } else {
             idle_ms
         }));
-        let control = if wake.is_some() {
+        let control = if let Some(work) = queued_control.take() {
+            Ok(work)
+        } else if wake.is_some() {
             receive_with_wakeup(&requests, wait)
         } else {
             requests.recv_timeout(wait)
         };
         match control {
             Ok(work) => {
-                #[cfg(feature = "auto-strategy")]
-                let recovered = strategy_feed.as_ref().is_none_or(|f| f.recovered());
-                #[cfg(not(feature = "auto-strategy"))]
-                let recovered = true;
-                match engine.handle(
+                if reply_control(
+                    &mut engine,
+                    work,
                     &mode,
                     route,
-                    &work,
-                    maintenance
-                        .as_ref()
-                        .is_none_or(|m| m.fresh(&engine.account)),
-                    recovered,
-                ) {
-                    Ok((mut response, shutdown)) => {
-                        if response.ok {
-                            #[cfg(feature = "market-stream")]
-                            if let Some(feed) = &book_feed {
-                                response
-                                    .data
-                                    .as_object_mut()
-                                    .ok_or(Error::Invalid("service response"))?
-                                    .insert("book_stream".into(), feed.view(&engine.account)?);
-                            }
-                            #[cfg(feature = "auto-strategy")]
-                            if let Some(feed) = &strategy_feed {
-                                response
-                                    .data
-                                    .as_object_mut()
-                                    .ok_or(Error::Invalid("service response"))?
-                                    .insert("strategy_stream".into(), feed.view(&engine.account)?);
-                            }
-                            response
-                                .data
-                                .as_object_mut()
-                                .ok_or(Error::Invalid("service response"))?
-                                .insert(
-                                    "maintenance".into(),
-                                    maintenance
-                                        .as_ref()
-                                        .map_or(serde_json::json!({"enabled":false}), |m| {
-                                            m.view(&engine.account)
-                                        }),
-                                );
-                        }
-                        let _ = work.reply.send(response);
-                        if shutdown {
-                            break;
-                        }
-                    }
-                    Err(e) => {
-                        let _ = work.reply.send(Response::error(
-                            &work.request.request_id,
-                            "engine-failed-restart-paused",
-                        ));
-                        return Err(e);
-                    }
+                    maintenance.as_ref(),
+                    #[cfg(feature = "auto-strategy")]
+                    strategy_feed.as_ref(),
+                    #[cfg(feature = "market-stream")]
+                    book_feed.as_ref(),
+                )? {
+                    break;
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -1005,7 +1190,13 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         }
         #[cfg(feature = "auto-strategy")]
         if engine.wvm_transport_pending() {
-            continue;
+            let Some(done) = engine.complete_wvm_transport()? else {
+                continue;
+            };
+            // A response can arrive while the owner ingests depth. Apply it
+            // before selecting the next action in this same turn.
+            transport_completed = Some(done);
+            poll.transport_finished(done, interval)?;
         }
         #[cfg(feature = "auto-strategy")]
         if !engine
@@ -1028,7 +1219,23 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 }
             }
         }
-        if Instant::now() >= due {
+        #[cfg(feature = "auto-strategy")]
+        let poll_due = Instant::now() >= poll.due;
+        #[cfg(feature = "auto-strategy")]
+        let ready_place = mode.wvm_dispatch()
+            && (transport_completed.is_some() || (poll_due && !poll.owed))
+            && !engine.placement_hold
+            && maintenance
+                .as_ref()
+                .is_some_and(|m| m.fresh(&engine.account))
+            && strategy_feed
+                .as_ref()
+                .is_some_and(|f| f.ready_wvm_place(&engine.account));
+        #[cfg(feature = "auto-strategy")]
+        let prefer_place = ready_place && engine.account.automation_cancellation()?.is_none();
+        #[cfg(not(feature = "auto-strategy"))]
+        let prefer_place = false;
+        if poll.take_turn(Instant::now(), prefer_place) {
             engine.stop.check()?;
             #[cfg(feature = "auto-strategy")]
             let recovering = match strategy_feed.as_mut() {
@@ -1048,9 +1255,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             if !recovering && !queued_cancel {
                 engine.poll_one(route, &mut last, uid, &mut deferred)?;
             }
-            due = Instant::now()
-                .checked_add(interval)
-                .ok_or(Error::Invalid("poll deadline"))?;
+            poll.advance(interval)?;
             #[cfg(feature = "auto-strategy")]
             if engine.wvm_transport_pending() {
                 continue;
@@ -1108,9 +1313,23 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             let fresh = maintenance
                 .as_ref()
                 .is_some_and(|m| m.fresh(&engine.account));
-            let result = feed.dispatch(&mut engine, route, fresh, strategy_input);
+            let replan = engine.wvm_replan;
+            if replan {
+                let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
+                engine.automation_event(now, crate::automation::Input::Clock)?;
+                engine.wvm_replan = false;
+            }
+            let result = feed.dispatch(
+                &mut engine,
+                route,
+                fresh,
+                strategy_input || replan,
+                ready_place,
+            );
             handle_feed_result(result, &mut engine, &mut strategy_feed, uid, &mode)?;
         }
     }
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    engine.finish_wvm_audits()?;
     engine.account.summary(engine.placement_hold)
 }

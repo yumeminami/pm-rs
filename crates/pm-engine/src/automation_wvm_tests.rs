@@ -290,6 +290,104 @@ fn open_wvm_maker_reserves_exactly_its_fixed_share_amount_and_replays() {
     assert_eq!(replay.account.automation_digest().unwrap(), digest);
 }
 
+#[cfg(unix)]
+#[test]
+fn twenty_ms_refresh_is_soft_for_makers_and_excludes_takers() {
+    let (_dir, mut maker) = ready_at(20_000_000_000, "maker-recheck", "http://127.0.0.1:9");
+    assert!(maker.account.execution.orders()[&1].input.post_only);
+    assert_eq!(maker.account.wvm_maker_recheck_age(1, OPEN_MS + 20), None);
+    assert_eq!(
+        maker.account.wvm_maker_recheck_age(1, OPEN_MS + 21),
+        Some(21)
+    );
+    maker.automation_event(OPEN_MS + 21, Source::Clock).unwrap();
+    assert_eq!(
+        maker.account.automation_action_at(OPEN_MS + 21).unwrap(),
+        Some((1, false))
+    );
+    maker
+        .automation_event(
+            OPEN_MS + 22,
+            Source::Book {
+                market: 1,
+                leg: Leg::Up,
+                source_ms: OPEN_MS + 22,
+                bids: vec![],
+                asks: vec![],
+            },
+        )
+        .unwrap();
+    assert_ne!(
+        maker.account.automation_action_at(OPEN_MS + 22).unwrap(),
+        Some((1, false))
+    );
+    let (_dir, taker) = ready_at(
+        1_000_000_000_000,
+        "taker-no-maker-recheck",
+        "http://127.0.0.1:9",
+    );
+    assert!(!taker.account.execution.orders()[&1].input.post_only);
+    assert_eq!(taker.account.wvm_maker_recheck_age(1, OPEN_MS + 21), None);
+}
+
+#[test]
+fn wvm_dispatch_requires_fresh_executable_depth_after_a_delay() {
+    let (_dir, mut engine) = ready_at(1_000_000_000_000, "dispatch-depth", "http://127.0.0.1:9");
+    let input = engine.account.execution.orders()[&1].input.clone();
+    assert!(!input.post_only);
+    engine.account.automation_sendable(&input, OPEN_MS).unwrap();
+    assert!(matches!(
+        engine.account.automation_sendable(&input, OPEN_MS + 251),
+        Err(Error::Invalid("WVM dispatch stale depth"))
+    ));
+    let apply = |engine: &mut Engine, offset, qty| {
+        engine
+            .automation_event(
+                OPEN_MS + offset,
+                Source::Book {
+                    market: 1,
+                    leg: Leg::Up,
+                    source_ms: OPEN_MS + offset,
+                    bids: vec![(2400, 30_000_000)],
+                    asks: vec![(2500, qty)],
+                },
+            )
+            .unwrap();
+    };
+    apply(&mut engine, 300, 30_000_000);
+    engine
+        .account
+        .automation_sendable(&input, OPEN_MS + 300)
+        .unwrap();
+    engine
+        .automation_event(
+            OPEN_MS + 1_500,
+            Source::Book {
+                market: 1,
+                leg: Leg::Down,
+                source_ms: OPEN_MS + 1_500,
+                bids: vec![(7500, 30_000_000)],
+                asks: vec![(7600, 30_000_000)],
+            },
+        )
+        .unwrap();
+    apply(&mut engine, 2_025, 30_000_000);
+    engine
+        .account
+        .automation_sendable(&input, OPEN_MS + 2_025)
+        .unwrap();
+    apply(&mut engine, 2_026, 1_000_000);
+    assert!(engine
+        .account
+        .automation_sendable(&input, OPEN_MS + 2_026)
+        .is_err());
+    assert!(engine.account.execution.orders()[&1].terminal());
+    assert_eq!(
+        engine.account.execution.orders()[&1].hold().unwrap(),
+        Hold::Cash(Micros::new(0))
+    );
+}
+
 #[test]
 fn wvm_taker_waits_for_cancel_evidence_and_retains_the_unimported_match() {
     // Raise the fixture's Maker threshold to reach the Taker with a flat position.
@@ -476,4 +574,208 @@ fn shared_wvm_profile_replays_the_live_maker_intent() {
         orders[0]["order"]["size_micros"],
         live.intent.signed_shares().micros()
     );
+}
+
+#[test]
+fn local_withheld_is_bound_to_one_order_and_survives_restart() {
+    for signed in [false, true] {
+        let suffix = if signed {
+            "withheld-signed"
+        } else {
+            "withheld-unsigned"
+        };
+        let (dir, mut engine) = ready_at(20_000_000_000, suffix, "http://127.0.0.1:9");
+        if signed {
+            history_tests::sign(&mut engine, 1);
+        }
+        let expiry = engine.account.wvm_send_deadline(1).unwrap();
+        if !signed {
+            assert!(engine.withhold_wvm(1, false, expiry).is_err());
+        }
+        let at_ms = expiry + 1;
+        assert!(engine.withhold_wvm(1, !signed, at_ms).is_err());
+        assert!(!engine.account.execution.orders()[&1].terminal());
+        engine.withhold_wvm(1, signed, at_ms).unwrap();
+        assert!(engine.withhold_wvm(1, signed, at_ms).is_err());
+        drop(engine);
+        let reopened = Engine::load_mode(&dir.0, true).unwrap();
+        let order = &reopened.account.execution.orders()[&1];
+        assert!(order.terminal() && !order.core().risk().needs_reconcile());
+        assert_eq!(order.hold().unwrap(), Hold::Cash(Micros::new(0)));
+    }
+}
+
+#[test]
+fn prepared_without_a_local_terminal_record_keeps_its_hold_after_restart() {
+    let (dir, mut engine) = ready_at(20_000_000_000, "withheld-crash", "http://127.0.0.1:9");
+    let hash = history_tests::sign(&mut engine, 1);
+    let hold = engine.account.execution.orders()[&1].hold().unwrap();
+    assert!(matches!(hold, Hold::Cash(value) if value.micros() > 0));
+    drop(engine);
+    let engine = Engine::load_mode(&dir.0, true).unwrap();
+    let order = &engine.account.execution.orders()[&1];
+    assert_eq!(order.hash, hash);
+    assert_eq!(order.hold().unwrap(), hold);
+    assert!(!order.unsigned && !order.terminal());
+}
+
+#[cfg(unix)]
+#[test]
+fn preview_during_fenced_write_cannot_cancel_the_unsent_taker() {
+    let (dir, mut engine) = ready_at(1_000_000_000_000, "wal-preview", "http://127.0.0.1:9");
+    let before = engine.account.automation_digest().unwrap();
+    let (input, hash, seq, receipt) = history_tests::buffer_signed(&mut engine, 1);
+    let io = engine.writer.begin_background_commit().unwrap();
+    let apply_prepared = |account: &mut Account| {
+        account.prepared(input.clone(), hash).unwrap();
+        account.execution.order_mut(&1).unwrap().prepared_request =
+            Some(pm_venue::RequestBinding::prepared(seq, &receipt));
+    };
+    let mut projected = engine.account.automation_snapshot().unwrap();
+    apply_prepared(&mut projected);
+    let event = Event {
+        sequence: projected.automation.as_ref().unwrap().sequence + 1,
+        at_ms: OPEN_MS + 1,
+        input: Source::Clock,
+    };
+    let candidates = projected.preview_wvm_quotes(&event).unwrap();
+    assert!(candidates
+        .steps
+        .iter()
+        .flat_map(|step| &step.operations)
+        .any(|op| matches!(op, crate::strategy_runtime::Op::Cancel { id: 1, .. })));
+    assert_eq!(engine.account.automation_digest().unwrap(), before);
+    engine
+        .account
+        .automation_sendable(&input, OPEN_MS + 1)
+        .unwrap();
+    assert!(engine.writer.synced_point().is_err());
+    let durable = io.persist().unwrap();
+    engine.writer.finish_background_commit(durable).unwrap();
+    apply_prepared(&mut engine.account);
+    let expected = engine.account.automation_digest().unwrap();
+    drop(engine);
+    for resimulate in [false, true] {
+        assert_eq!(
+            Engine::load_mode(&dir.0, resimulate)
+                .unwrap()
+                .account
+                .automation_digest()
+                .unwrap(),
+            expected
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn late_eight_share_fill_invalidates_unsigned_candidate_and_recovers() {
+    let (dir, mut e) = ready_at(20_000_000_000, "late-eight", "http://127.0.0.1:9");
+    let hash = history_tests::sign(&mut e, 1);
+    e.record_reply(history_tests::cancel_reply(&e, 1)).unwrap();
+    e.wvm_auditor = Some(crate::automation::wvm_plan::Auditor::start().unwrap());
+    e.automation_event(OPEN_MS + 1, Source::Clock).unwrap();
+    let candidate = e.account.execution.orders()[&2].input.clone();
+    assert!(e.account.wvm_position_current(2).unwrap());
+    assert!(e.writer.has_buffered_records());
+    let receipt = money::fill_receipt(&e, 1, hash, "1234", 8_000_000, 1_920_000, 0);
+    e.apply_receipt(1, receipt).unwrap();
+    assert_eq!(e.account.execution.orders()[&1].executed().gross, 8_000_000);
+    assert!(e.wvm_replan);
+    assert!(!e.account.wvm_position_current(2).unwrap());
+    assert!(e
+        .account
+        .automation_sendable(&candidate, OPEN_MS + 2)
+        .is_err());
+    e.automation_event(OPEN_MS + 2, Source::Clock).unwrap();
+    let old = &e.account.execution.orders()[&2];
+    assert!(old.unsigned && old.terminal());
+    assert_eq!(old.hold().unwrap(), Hold::Cash(Micros::new(0)));
+    assert!(e
+        .account
+        .automation
+        .as_ref()
+        .unwrap()
+        .decisions
+        .steps
+        .iter()
+        .any(|s| s.reason == "wvm_position_changed"));
+    e.finish_wvm_audits().unwrap();
+    let expected = e.account.automation_digest().unwrap();
+    drop(e);
+    for resimulate in [false, true] {
+        let e = Engine::load_mode(&dir.0, resimulate).unwrap();
+        assert_eq!(e.account.automation_digest().unwrap(), expected);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn compact_plan_crash_before_and_after_prepared_has_one_recoverable_identity() {
+    for prepared in [false, true] {
+        let (dir, mut e) = ready_at(
+            20_000_000_000,
+            &format!("v2-crash-{prepared}"),
+            "http://127.0.0.1:9",
+        );
+        e.automation_event(OPEN_MS, Source::Pause).unwrap();
+        e.automation_event(OPEN_MS, Source::Resume).unwrap();
+        let hash = history_tests::sign(&mut e, 2);
+        e.record_reply(history_tests::cancel_reply(&e, 2)).unwrap();
+        let before = e.account.automation_digest().unwrap();
+        e.wvm_auditor = Some(crate::automation::wvm_plan::Auditor::start().unwrap());
+        e.automation_event(OPEN_MS + 1, Source::Clock).unwrap();
+        assert!(e.writer.has_buffered_records());
+        let committed = if prepared {
+            let next_hash = history_tests::sign(&mut e, 3);
+            assert_ne!(next_hash, hash);
+            Some((next_hash, e.account.execution.orders()[&3].hold().unwrap()))
+        } else {
+            None
+        };
+        drop(e); // no graceful audit flush
+        let restored = Engine::load_mode(&dir.0, false).unwrap();
+        if let Some((hash, hold)) = committed {
+            let order = &restored.account.execution.orders()[&3];
+            assert!(!order.unsigned && order.prepared_request.is_some());
+            assert_eq!((order.hash, order.hold().unwrap()), (hash, hold));
+        } else {
+            assert_eq!(restored.account.automation_digest().unwrap(), before);
+            assert!(!restored.account.execution.orders().contains_key(&3));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn compact_recovery_rejects_changed_decisions_and_wrong_audit() {
+    use crate::automation::{
+        wvm_plan::{Audit, Auditor, Recovery},
+        DigestCache,
+    };
+    let (_dir, e) = ready_at(20_000_000_000, "v2-audit", "http://127.0.0.1:9");
+    let mut account = e.account.automation_snapshot().unwrap();
+    let event = Event {
+        sequence: account.automation.as_ref().unwrap().sequence + 1,
+        at_ms: OPEN_MS + 1,
+        input: Source::Clock,
+    };
+    let before = account.automation_digest().unwrap();
+    let mut recovery = Recovery::default();
+    let mut cache = DigestCache::default();
+    let (_, mut damaged, _) = account.plan_wvm(event.clone()).unwrap();
+    damaged.decisions.valuations.clear();
+    assert!(recovery.plan(&mut account, damaged, &mut cache).is_err());
+    assert_eq!(account.automation_digest().unwrap(), before);
+    let (next, record, _) = account.plan_wvm(event.clone()).unwrap();
+    let mut worker = Auditor::start().unwrap();
+    worker
+        .submit(event.sequence, account.automation_snapshot().unwrap(), next)
+        .unwrap();
+    recovery.plan(&mut account, record, &mut cache).unwrap();
+    let audit = worker.collect(true).unwrap().pop().unwrap();
+    let mut wrong = serde_json::to_value(&audit).unwrap();
+    wrong["after"] = serde_json::to_value([0u8; 32]).unwrap();
+    let wrong: Audit = serde_json::from_value(wrong).unwrap();
+    assert!(recovery.verify(&wrong).is_err());
 }

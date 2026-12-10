@@ -14,6 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "window_stop.rs"]
+pub(super) mod window_stop;
+
 const HELD: &str = "BTC5 pilot placement held";
 pub(super) const WVM_CHECK_COMPLETE: &str = "wvm-pilot-read-check-complete";
 
@@ -29,6 +32,7 @@ pub(super) struct Pilot {
     start: u64,
     end: u64,
     windows: u64,
+    pub(super) window_stop: window_stop::WindowStop,
     recovery_only: bool,
     heartbeat: Option<Heartbeat>,
     resumed: bool,
@@ -151,6 +155,7 @@ impl Pilot {
             start,
             end,
             windows,
+            window_stop: Default::default(),
             recovery_only,
             heartbeat: None,
             resumed: false,
@@ -171,11 +176,13 @@ impl Pilot {
     }
 
     pub(super) fn allow_placement(&self) -> Result<()> {
+        let now = transport::timestamp()?;
         require(
             self.resumed
                 && !self.recovery_only
                 && !self.draining
-                && (self.start..self.end).contains(&transport::timestamp()?)
+                && !self.window_stop.reached(now)
+                && (self.start..self.end).contains(&now)
                 && self.heartbeat.as_ref().is_some_and(Heartbeat::fresh),
             HELD,
         )
@@ -238,6 +245,8 @@ impl Pilot {
                     "btc5-pilot-heartbeat-failed",
                     Some("BTC5 pilot stopped after heartbeat failure"),
                 )?;
+            } else if self.window_stop.reached(now) {
+                self.start_drain(engine, uid, "btc5-operator-window-ended", None)?;
             } else if now >= self.end {
                 self.start_drain(engine, uid, "btc5-pilot-time-limit", None)?;
             }
