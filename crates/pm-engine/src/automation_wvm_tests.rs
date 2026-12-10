@@ -290,6 +290,46 @@ fn open_wvm_maker_reserves_exactly_its_fixed_share_amount_and_replays() {
     assert_eq!(replay.account.automation_digest().unwrap(), digest);
 }
 
+#[cfg(unix)]
+#[test]
+fn twenty_ms_refresh_is_soft_for_makers_and_excludes_takers() {
+    let (_dir, mut maker) = ready_at(20_000_000_000, "maker-recheck", "http://127.0.0.1:9");
+    assert!(maker.account.execution.orders()[&1].input.post_only);
+    assert_eq!(maker.account.wvm_maker_recheck_age(1, OPEN_MS + 20), None);
+    assert_eq!(
+        maker.account.wvm_maker_recheck_age(1, OPEN_MS + 21),
+        Some(21)
+    );
+    maker.automation_event(OPEN_MS + 21, Source::Clock).unwrap();
+    assert_eq!(
+        maker.account.automation_action_at(OPEN_MS + 21).unwrap(),
+        Some((1, false))
+    );
+    maker
+        .automation_event(
+            OPEN_MS + 22,
+            Source::Book {
+                market: 1,
+                leg: Leg::Up,
+                source_ms: OPEN_MS + 22,
+                bids: vec![],
+                asks: vec![],
+            },
+        )
+        .unwrap();
+    assert_ne!(
+        maker.account.automation_action_at(OPEN_MS + 22).unwrap(),
+        Some((1, false))
+    );
+    let (_dir, taker) = ready_at(
+        1_000_000_000_000,
+        "taker-no-maker-recheck",
+        "http://127.0.0.1:9",
+    );
+    assert!(!taker.account.execution.orders()[&1].input.post_only);
+    assert_eq!(taker.account.wvm_maker_recheck_age(1, OPEN_MS + 21), None);
+}
+
 #[test]
 fn wvm_dispatch_requires_fresh_executable_depth_after_a_delay() {
     let (_dir, mut engine) = ready_at(1_000_000_000_000, "dispatch-depth", "http://127.0.0.1:9");

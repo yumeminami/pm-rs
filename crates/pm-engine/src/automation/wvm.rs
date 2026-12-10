@@ -26,6 +26,14 @@ impl Account {
     }
 
     #[cfg(unix)]
+    pub(crate) fn wvm_maker_recheck_age(&self, id: u64, now: u64) -> Option<u64> {
+        const MAKER_RECHECK_MS: u64 = 20;
+        let spec = self.automation.as_ref()?.planned_spec(id)?;
+        let age = now.checked_sub(spec.ready_ms)?;
+        (spec.kind == Kind::Maker && age > MAKER_RECHECK_MS).then_some(age)
+    }
+
+    #[cfg(unix)]
     pub(crate) fn wvm_send_deadline(&self, id: u64) -> Option<u64> {
         let spec = self.automation.as_ref()?.planned_spec(id)?;
         Some(spec.ready_ms.saturating_add(250).min(spec.expires_ms))

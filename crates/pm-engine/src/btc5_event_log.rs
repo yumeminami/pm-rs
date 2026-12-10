@@ -144,6 +144,11 @@ enum Event {
         decision_to_write_ms: Option<u64>,
         book_receipt_to_write_ms: Option<u64>,
     },
+    MakerRecheck {
+        id: u64,
+        age_ms: u64,
+        eligible: bool,
+    },
     ShadowDispatchHold {
         id: u64,
         reason: &'static str,
@@ -387,6 +392,16 @@ impl Engine {
                 durable_apply_us: micros(durable_apply),
                 sync_us: micros(wal.io),
                 wait_us: micros(wal.queue + wal.io + wal.pickup),
+            });
+        }
+    }
+
+    pub(super) fn btc5_log_maker_recheck(&self, id: u64, age_ms: u64, eligible: bool) {
+        if let Some(log) = self.btc5_pilot.as_ref().and_then(|p| p.event_log.as_ref()) {
+            log.emit(Event::MakerRecheck {
+                id,
+                age_ms,
+                eligible,
             });
         }
     }
@@ -685,6 +700,7 @@ impl Event {
             }
             Self::WriteAttempt { id, first_write_ms, decision_to_write_ms, book_receipt_to_write_ms } =>
                 format!("WRITE_ATTEMPT #{id} | first_write_ms={first_write_ms} | decision_to_write_ms={} | book_receipt_to_write_ms={}", optional(decision_to_write_ms), optional(book_receipt_to_write_ms)),
+            Self::MakerRecheck { id, age_ms, eligible } => format!("MAKER_RECHECK #{id} | age_ms={age_ms} | eligible={eligible}"),
             Self::ShadowDispatchHold { id, reason } => format!("HOLD #{id} | reason={reason}"),
             Self::WvmPrepared { id, prepared_ms, decision_to_prepared_ms, sign_us, pre_sign_hit, sync_us, wait_us, place_started_ms, first_checks_us, post_sign_to_wal_us, post_sign_checks_us, final_gate_us, record_setup_us, wal_queue_us, wal_pickup_us, wal_market_plans, durable_apply_us, checked_depth } => {
                 let (book, buy_depth) = checked_depth.map_or((None, None), |(book, qty)| (Some(book), u64::try_from(qty).ok()));

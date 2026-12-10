@@ -365,6 +365,22 @@ the existing 50 ms threshold. Both sessions requested a drain after one of the
 runner's five scheduled windows. Normal recovery and independent strategy replay
 produced byte-identical final account summaries for both journals.
 
+### Maker recheck after 20 milliseconds
+
+In both WVM Shadow and the live BTC5 pilot, dispatch checks the age of each
+selected unsigned Maker against its original decision time. An age over
+20 ms triggers one additional strategy evaluation before order preparation.
+The owner consumes pending Binance and paired-depth updates and values the
+market at the current clock. Only the same eligible order ID can continue
+with its original price, size and expiry. Cancellation still has priority.
+The usual position, cash, depth, clock, durably prepared order and final
+write gates also apply. A later attempt checks age again. Takers retain
+their existing execution path.
+
+Join `MAKER_RECHECK` to the order ID. The log reports the age when the
+extra check began and whether the refreshed strategy still selected it.
+An eligible result can still be withheld by a subsequent send check.
+
 ### December 10 decision deadline sweep
 
 The 16:00, 16:10 and 16:25 Beijing BTC5 windows recorded 1,358 plans

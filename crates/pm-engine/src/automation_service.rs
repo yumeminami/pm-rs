@@ -1165,6 +1165,31 @@ impl Feed {
             self.dispatch_hold(engine, id, "account-placement-held");
             return Ok(());
         }
+        #[cfg(unix)]
+        if wvm {
+            if let Some(age_ms) = engine.account.wvm_maker_recheck_age(id, self.clock.now()?) {
+                // Consume the latest paired depth and Binance update using the
+                // journal owner's regular cursors. Even with no market update,
+                // value the remaining window at the current clock.
+                let mut frames: Vec<_> = self.reference.take()?.into_iter().collect();
+                for (index, reader) in self.books.iter().enumerate() {
+                    if let Some(depth) = reader.take_pair_depth()? {
+                        frames.push(StreamInput::WvmPairDepth {
+                            first_source: index.saturating_mul(self.book_width()).saturating_add(1),
+                            depth: Box::new(depth),
+                        });
+                    }
+                }
+                self.record_btc5_batch(engine, frames)?;
+                let eligible =
+                    engine.account.automation_action_at(self.clock.now()?)? == Some((id, false));
+                engine.btc5_log_maker_recheck(id, age_ms, eligible);
+                if !eligible {
+                    self.dispatch_hold(engine, id, "wvm-maker-changed-on-recheck");
+                    return Ok(());
+                }
+            }
+        }
         let input = engine
             .account
             .execution
