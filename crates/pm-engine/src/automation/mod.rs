@@ -69,6 +69,11 @@ impl Account {
         Ok(())
     }
 
+    #[cfg(unix)]
+    pub(crate) fn preview_wvm_quotes(&mut self, event: &Event) -> Result<Decisions> {
+        self.ingest_automation(event)?;
+        self.decide_wvm_btc5()
+    }
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
         self.plan_automation_before(event, self.automation_digest()?, None, |_| {})
     }

@@ -415,6 +415,29 @@ impl MarketStream {
         })
     }
 
+    /// Inspect the newest complete depth without advancing the account reader's cursor.
+    pub fn peek_pair_depth(&self) -> Result<Option<Arc<PairDepth>>> {
+        let Some((pair, _)) = &self.latest else {
+            return Ok(None);
+        };
+        let p = pair
+            .view
+            .lock()
+            .map_err(|_| Error::Transport("paired depth publication"))?;
+        let head = self
+            .status
+            .lock()
+            .map_err(|_| Error::Transport("stream status"))?;
+        Ok(p.latest
+            .as_ref()
+            .filter(|image| {
+                head.online
+                    && image.generation == head.generation
+                    && p.sampled != Some((image.generation, image.sequence))
+            })
+            .cloned())
+    }
+
     pub fn take_pair_depth(&self) -> Result<Option<PairDepth>> {
         let Some((pair, _)) = &self.latest else {
             return Ok(None);
@@ -612,7 +635,15 @@ mod tests {
             ),
             (5124, 0, 0)
         );
+        let preview = stream.peek_pair_depth().unwrap().unwrap();
+        assert_eq!(
+            stream.peek_pair_depth().unwrap().as_deref(),
+            Some(preview.as_ref())
+        );
+        assert_eq!(stream.pair_counters().unwrap().owner_samples, 0);
         let sample = stream.take_pair_depth().unwrap().unwrap();
+        assert_eq!(preview.as_ref(), &sample);
+        assert!(stream.peek_pair_depth().unwrap().is_none());
         assert_eq!((sample.generation, sample.sequence), (1, 5123));
         assert_eq!(sample.legs[0].asks, vec![(4600, 5_121_000_000)]);
         assert!(sample.legs[0].source_ms >= sample.legs[1].source_ms + 2000);

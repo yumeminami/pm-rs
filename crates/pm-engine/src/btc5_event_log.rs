@@ -150,6 +150,7 @@ enum Event {
         final_gate_us: u64,
         record_setup_us: u64,
         wal_queue_us: u64,
+        wal_market_plans: usize,
         wal_pickup_us: u64,
         durable_apply_us: u64,
         checked_depth: Option<(pm_oms::strategy::Book, i64)>,
@@ -324,6 +325,7 @@ impl Engine {
         stages: wvm_wal::PreparationTiming,
         cached: bool,
         wal: wvm_wal::WalTiming,
+        wal_market_plans: usize,
         durable_apply: Duration,
     ) {
         if let Some(log) = self
@@ -351,6 +353,7 @@ impl Engine {
                     stages.post_sign_to_wal - stages.post_sign_checks - stages.final_gate,
                 ),
                 wal_queue_us: micros(wal.queue),
+                wal_market_plans,
                 wal_pickup_us: micros(wal.pickup),
                 durable_apply_us: micros(durable_apply),
                 sync_us: micros(wal.io),
@@ -637,9 +640,9 @@ impl Event {
                 format!("PLAN #{id} | market={market} | {leg:?} | taker={taker} | price_pips={price_pips} | quantity_micros={quantity_micros} | decision_ms={decision_ms} | strategy_seq={strategy_sequence} | planning_us={planning_us} | before_digest_us={before_digest_us} | snapshot_us={snapshot_us} | ingest_us={ingest_us} | policy_us={policy_us} | validate_us={validate_us} | after_digest_us={after_digest_us} | plan_wal_us={plan_wal_us} | plan_recheck_us={plan_recheck_us} | plan_append_us={plan_append_us} | plan_commit_us={plan_commit_us} | published_ms={} | book_ms={} | bid_pips={} | ask_pips={} | bid_qty_micros={} | ask_qty_micros={}", optional(published_ms), optional(quote.depth_at_ms), optional(quote.bid_pips.map(u64::from)), optional(quote.ask_pips.map(u64::from)), optional(quote.bid_size_micros.and_then(|v| u64::try_from(v).ok())), optional(quote.ask_size_micros.and_then(|v| u64::try_from(v).ok())))
             }
             Self::ShadowDispatchHold { id, reason } => format!("HOLD #{id} | reason={reason}"),
-            Self::WvmPrepared { id, prepared_ms, decision_to_prepared_ms, sign_us, pre_sign_hit, sync_us, wait_us, place_started_ms, first_checks_us, post_sign_to_wal_us, post_sign_checks_us, final_gate_us, record_setup_us, wal_queue_us, wal_pickup_us, durable_apply_us, checked_depth } => {
+            Self::WvmPrepared { id, prepared_ms, decision_to_prepared_ms, sign_us, pre_sign_hit, sync_us, wait_us, place_started_ms, first_checks_us, post_sign_to_wal_us, post_sign_checks_us, final_gate_us, record_setup_us, wal_queue_us, wal_pickup_us, wal_market_plans, durable_apply_us, checked_depth } => {
                 let (book, buy_depth) = checked_depth.map_or((None, None), |(book, qty)| (Some(book), u64::try_from(qty).ok()));
-                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us} | prepared_ms={} | decision_to_prepared_ms={} | place_started_ms={} | first_checks_us={first_checks_us} | post_sign_to_wal_us={post_sign_to_wal_us} | post_sign_checks_us={post_sign_checks_us} | final_gate_us={final_gate_us} | record_setup_us={record_setup_us} | wal_queue_us={wal_queue_us} | wal_pickup_us={wal_pickup_us} | durable_apply_us={durable_apply_us} | checked_book_ms={} | checked_bid_pips={} | checked_ask_pips={} | asks_through_limit_micros={}", optional(prepared_ms), optional(decision_to_prepared_ms), optional(place_started_ms), optional(book.and_then(|b| b.depth_at_ms)), optional(book.and_then(|b| b.bid_pips).map(u64::from)), optional(book.and_then(|b| b.ask_pips).map(u64::from)), optional(buy_depth))
+                format!("PREPARED #{id} | presign_hit={pre_sign_hit} | signing_us={sign_us} | wal_io_us={sync_us} | wal_wait_us={wait_us} | prepared_ms={} | decision_to_prepared_ms={} | place_started_ms={} | first_checks_us={first_checks_us} | post_sign_to_wal_us={post_sign_to_wal_us} | post_sign_checks_us={post_sign_checks_us} | final_gate_us={final_gate_us} | record_setup_us={record_setup_us} | wal_queue_us={wal_queue_us} | wal_pickup_us={wal_pickup_us} | wal_market_plans={wal_market_plans} | durable_apply_us={durable_apply_us} | checked_book_ms={} | checked_bid_pips={} | checked_ask_pips={} | asks_through_limit_micros={}", optional(prepared_ms), optional(decision_to_prepared_ms), optional(place_started_ms), optional(book.and_then(|b| b.depth_at_ms)), optional(book.and_then(|b| b.bid_pips).map(u64::from)), optional(book.and_then(|b| b.ask_pips).map(u64::from)), optional(buy_depth))
             }
             Self::Unsent { id, market, strategy_sequence, reason } => {
                 format!("UNSENT  #{id} | market={market} | local_plan_canceled | reason={reason} | strategy_seq={strategy_sequence}")

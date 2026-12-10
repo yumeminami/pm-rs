@@ -156,30 +156,45 @@ impl Reader {
         }
     }
 
+    #[cfg(unix)]
+    pub(super) fn peek_unconsumed(&self) -> Result<Option<Input>> {
+        match &self.0 {
+            Reference::WebSocket {
+                stream,
+                delivered_close,
+            } => Self::websocket_update(stream, &Cell::new(delivered_close.get())),
+            Reference::Poll(_) => Ok(None),
+        }
+    }
+
+    fn websocket_update(
+        stream: &BinanceKlineStream,
+        delivered_close: &Cell<u64>,
+    ) -> Result<Option<Input>> {
+        let now = now_ms()?;
+        Ok(stream
+            .with_fresh_history(BinanceSymbol::BtcUsdt, now, |history| {
+                let newest = history.spot().back()?.at_ms;
+                if newest <= delivered_close.get() {
+                    return None;
+                }
+                delivered_close.set(newest);
+                Some(Input::BinanceBtc {
+                    generation: 1,
+                    received_ms: now,
+                    spot: points(history.spot()),
+                    twap: points(history.twap()),
+                })
+            })
+            .flatten())
+    }
     pub(super) fn take(&self) -> Result<Option<Input>> {
         match &self.0 {
             Reference::Poll(reader) => reader.take(),
             Reference::WebSocket {
                 stream,
                 delivered_close,
-            } => {
-                let now = now_ms()?;
-                Ok(stream
-                    .with_fresh_history(BinanceSymbol::BtcUsdt, now, |history| {
-                        let newest = history.spot().back()?.at_ms;
-                        if newest <= delivered_close.get() {
-                            return None;
-                        }
-                        delivered_close.set(newest);
-                        Some(Input::BinanceBtc {
-                            generation: 1,
-                            received_ms: now,
-                            spot: points(history.spot()),
-                            twap: points(history.twap()),
-                        })
-                    })
-                    .flatten())
-            }
+            } => Self::websocket_update(stream, delivered_close),
         }
     }
 }

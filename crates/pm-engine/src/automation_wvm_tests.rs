@@ -578,3 +578,51 @@ fn prepared_without_a_local_terminal_record_keeps_its_hold_after_restart() {
     assert_eq!(order.hold().unwrap(), hold);
     assert!(!order.unsigned && !order.terminal());
 }
+
+#[cfg(unix)]
+#[test]
+fn preview_during_fenced_write_cannot_cancel_the_unsent_taker() {
+    let (dir, mut engine) = ready_at(1_000_000_000_000, "wal-preview", "http://127.0.0.1:9");
+    let before = engine.account.automation_digest().unwrap();
+    let (input, hash, seq, receipt) = history_tests::buffer_signed(&mut engine, 1);
+    let io = engine.writer.begin_background_commit().unwrap();
+    let apply_prepared = |account: &mut Account| {
+        account.prepared(input.clone(), hash).unwrap();
+        account.execution.order_mut(&1).unwrap().prepared_request =
+            Some(pm_venue::RequestBinding::prepared(seq, &receipt));
+    };
+    let mut projected = engine.account.automation_snapshot().unwrap();
+    apply_prepared(&mut projected);
+    let event = Event {
+        sequence: projected.automation.as_ref().unwrap().sequence + 1,
+        at_ms: OPEN_MS + 1,
+        input: Source::Clock,
+    };
+    let candidates = projected.preview_wvm_quotes(&event).unwrap();
+    assert!(candidates
+        .steps
+        .iter()
+        .flat_map(|step| &step.operations)
+        .any(|op| matches!(op, crate::strategy_runtime::Op::Cancel { id: 1, .. })));
+    assert_eq!(engine.account.automation_digest().unwrap(), before);
+    engine
+        .account
+        .automation_sendable(&input, OPEN_MS + 1)
+        .unwrap();
+    assert!(engine.writer.synced_point().is_err());
+    let durable = io.persist().unwrap();
+    engine.writer.finish_background_commit(durable).unwrap();
+    apply_prepared(&mut engine.account);
+    let expected = engine.account.automation_digest().unwrap();
+    drop(engine);
+    for resimulate in [false, true] {
+        assert_eq!(
+            Engine::load_mode(&dir.0, resimulate)
+                .unwrap()
+                .account
+                .automation_digest()
+                .unwrap(),
+            expected
+        );
+    }
+}

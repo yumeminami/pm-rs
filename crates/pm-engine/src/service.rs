@@ -712,6 +712,85 @@ fn receive_with_wakeup(
     })
 }
 
+#[cfg(feature = "auto-strategy")]
+fn current_cancel_all(account: &Account, work: &Work) -> bool {
+    matches!(work.request.action, Command::CancelAll)
+        && account
+            .runtime
+            .as_ref()
+            .is_some_and(|state| state.session == work.request.session)
+        && work.deadline > Instant::now()
+        && !work.reply.is_closed()
+}
+
+fn reply_control(
+    engine: &mut Engine,
+    work: Work,
+    mode: &Mode,
+    route: Transport<'_>,
+    maintenance: Option<&maintenance::Maintenance>,
+    #[cfg(feature = "auto-strategy")] strategy_feed: Option<&automation_service::Feed>,
+    #[cfg(feature = "market-stream")] book_feed: Option<&stream_service::Feed>,
+) -> Result<bool> {
+    #[cfg(feature = "auto-strategy")]
+    let recovered = strategy_feed.is_none_or(|f| f.recovered());
+    #[cfg(not(feature = "auto-strategy"))]
+    let recovered = true;
+    #[cfg(feature = "auto-strategy")]
+    if current_cancel_all(&engine.account, &work) {
+        if let Some(worker) = &engine.wvm_transport {
+            worker.revoke();
+        }
+    }
+    match engine.handle(
+        mode,
+        route,
+        &work,
+        maintenance.is_none_or(|m| m.fresh(&engine.account)),
+        recovered,
+    ) {
+        Ok((mut response, shutdown)) => {
+            if response.ok {
+                #[cfg(feature = "market-stream")]
+                if let Some(feed) = book_feed {
+                    response
+                        .data
+                        .as_object_mut()
+                        .ok_or(Error::Invalid("service response"))?
+                        .insert("book_stream".into(), feed.view(&engine.account)?);
+                }
+                #[cfg(feature = "auto-strategy")]
+                if let Some(feed) = strategy_feed {
+                    response
+                        .data
+                        .as_object_mut()
+                        .ok_or(Error::Invalid("service response"))?
+                        .insert("strategy_stream".into(), feed.view(&engine.account)?);
+                }
+                response
+                    .data
+                    .as_object_mut()
+                    .ok_or(Error::Invalid("service response"))?
+                    .insert(
+                        "maintenance".into(),
+                        maintenance.map_or(serde_json::json!({"enabled":false}), |m| {
+                            m.view(&engine.account)
+                        }),
+                    );
+            }
+            let _ = work.reply.send(response);
+            Ok(shutdown)
+        }
+        Err(e) => {
+            let _ = work.reply.send(Response::error(
+                &work.request.request_id,
+                "engine-failed-restart-paused",
+            ));
+            Err(e)
+        }
+    }
+}
+
 pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<String> {
     require(
         engine.account.opening.version >= 2
@@ -926,14 +1005,69 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
     let mut deferred = BTreeMap::new();
     #[cfg(feature = "auto-strategy")]
     let mut hinted_orders = std::collections::BTreeSet::new();
+    #[cfg(feature = "auto-strategy")]
+    let mut ahead = wvm_wal::MarketLookahead::default();
+    let mut queued_control: Option<Work> = None;
     loop {
         engine.stop.check()?;
         #[cfg(feature = "auto-strategy")]
-        if engine.wvm_wal_pending() && !engine.complete_wvm_wal()? {
-            // The single owner cannot publish derived account state past an
-            // outstanding durable barrier. Independent feed readers stay live.
-            std::thread::park_timeout(Duration::from_millis(20));
-            continue;
+        if engine.wvm_wal_pending() {
+            if engine.complete_wvm_wal(ahead.count)? {
+                ahead = Default::default();
+            } else {
+                // Only prepare future quotes while the account writer is fenced.
+                // A preview never cancels the order whose POST is waiting on this sync.
+                let progressed = if !ahead.failed {
+                    let result = strategy_feed
+                        .as_ref()
+                        .map_or(Ok(false), |feed| ahead.advance(&engine, feed));
+                    match result {
+                        Ok(value) => value,
+                        Err(error) => {
+                            eprintln!("WVM WAL quote preview unavailable: {error:?}");
+                            ahead.failed = true;
+                            false
+                        }
+                    }
+                } else {
+                    false
+                };
+                let wait = if progressed {
+                    Duration::ZERO
+                } else {
+                    Duration::from_millis(20)
+                };
+                if queued_control.is_some() {
+                    std::thread::park_timeout(wait);
+                } else {
+                    match receive_with_wakeup(&requests, wait) {
+                        Ok(work) if matches!(work.request.action, Command::Info) => {
+                            reply_control(
+                                &mut engine,
+                                work,
+                                &mode,
+                                route,
+                                maintenance.as_ref(),
+                                #[cfg(feature = "auto-strategy")]
+                                strategy_feed.as_ref(),
+                                #[cfg(feature = "market-stream")]
+                                book_feed.as_ref(),
+                            )?;
+                        }
+                        Ok(work) => {
+                            if current_cancel_all(&engine.account, &work) {
+                                engine.revoke_pending_place()?;
+                            }
+                            queued_control = Some(work);
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => {
+                            return Err(Error::Invalid("control listener stopped"))
+                        }
+                    }
+                }
+                continue;
+            }
         }
         #[cfg(feature = "auto-strategy")]
         let mut transport_completed = engine.complete_wvm_transport()?;
@@ -1020,75 +1154,27 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         } else {
             idle_ms
         }));
-        let control = if wake.is_some() {
+        let control = if let Some(work) = queued_control.take() {
+            Ok(work)
+        } else if wake.is_some() {
             receive_with_wakeup(&requests, wait)
         } else {
             requests.recv_timeout(wait)
         };
         match control {
             Ok(work) => {
-                #[cfg(feature = "auto-strategy")]
-                let recovered = strategy_feed.as_ref().is_none_or(|f| f.recovered());
-                #[cfg(not(feature = "auto-strategy"))]
-                let recovered = true;
-                #[cfg(feature = "auto-strategy")]
-                if matches!(work.request.action, Command::CancelAll) {
-                    if let Some(worker) = &engine.wvm_transport {
-                        worker.revoke();
-                    }
-                }
-                match engine.handle(
+                if reply_control(
+                    &mut engine,
+                    work,
                     &mode,
                     route,
-                    &work,
-                    maintenance
-                        .as_ref()
-                        .is_none_or(|m| m.fresh(&engine.account)),
-                    recovered,
-                ) {
-                    Ok((mut response, shutdown)) => {
-                        if response.ok {
-                            #[cfg(feature = "market-stream")]
-                            if let Some(feed) = &book_feed {
-                                response
-                                    .data
-                                    .as_object_mut()
-                                    .ok_or(Error::Invalid("service response"))?
-                                    .insert("book_stream".into(), feed.view(&engine.account)?);
-                            }
-                            #[cfg(feature = "auto-strategy")]
-                            if let Some(feed) = &strategy_feed {
-                                response
-                                    .data
-                                    .as_object_mut()
-                                    .ok_or(Error::Invalid("service response"))?
-                                    .insert("strategy_stream".into(), feed.view(&engine.account)?);
-                            }
-                            response
-                                .data
-                                .as_object_mut()
-                                .ok_or(Error::Invalid("service response"))?
-                                .insert(
-                                    "maintenance".into(),
-                                    maintenance
-                                        .as_ref()
-                                        .map_or(serde_json::json!({"enabled":false}), |m| {
-                                            m.view(&engine.account)
-                                        }),
-                                );
-                        }
-                        let _ = work.reply.send(response);
-                        if shutdown {
-                            break;
-                        }
-                    }
-                    Err(e) => {
-                        let _ = work.reply.send(Response::error(
-                            &work.request.request_id,
-                            "engine-failed-restart-paused",
-                        ));
-                        return Err(e);
-                    }
+                    maintenance.as_ref(),
+                    #[cfg(feature = "auto-strategy")]
+                    strategy_feed.as_ref(),
+                    #[cfg(feature = "market-stream")]
+                    book_feed.as_ref(),
+                )? {
+                    break;
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}

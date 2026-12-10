@@ -274,7 +274,20 @@ python3 scripts/audit_wvm_shadow_dispatch.py shadow.log
 | Placement before signature | `first_checks_us` covers admission, account, market and reservation checks. |
 | Signature | `signing_us` and `presign_hit` distinguish lookup from fresh signing. |
 | Signature to submission to the journal worker | `post_sign_checks_us`, `final_gate_us`, `record_setup_us` cover repeat checks, final placement check, and preparing the journal records and transport context. |
-| Asynchronous order commit | `wal_wait_us` contains `wal_queue_us`, `wal_io_us` (write and data sync), and `wal_pickup_us` (worker completion to owner pickup). `durable_apply_us` then measures owner-side proof acceptance and order-state application. |
+| Asynchronous order commit | `wal_wait_us` contains `wal_queue_us`, `wal_io_us` (write and data sync), and `wal_pickup_us` (worker completion to owner pickup). `durable_apply_us` then measures owner-side proof acceptance and order-state application. `wal_market_plans` counts market decisions computed before the owner collects the order commit. |
+
+While an order sync is outstanding, the WVM owner can answer INFO from the
+committed account and calculate candidate quotes using the newest complete paired
+depth and Binance updates. It reads these feeds with an independent cursor. Only
+the bounded signature cache receives speculative place candidates. The normal
+strategy loop owns the input cursor and commits all official decisions, including
+cancellations. Each actual order must match the full signing input and pass the
+normal dispatch checks. A valid operator CancelAll can revoke the pending POST.
+
+The original writer must accept the order's durable proof before POST. A failed
+sync releases no send permit. Plan commits still sync on the owner. Compare
+`wal_pickup_us` and end-to-end latency because a preview in progress can delay
+collection of a completed sync.
 
 The inner spans use a monotonic clock. They include time when the thread is
 descheduled. Percentiles of individual spans do not add to an end-to-end percentile.

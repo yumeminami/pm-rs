@@ -778,6 +778,59 @@ impl Feed {
             1
         }
     }
+    /// Inspect full-depth publications without consuming an input or advancing
+    /// the Binance cursor used by the live order's final send gate.
+    #[cfg(unix)]
+    pub(super) fn preview_wal_market(
+        &self,
+        account: &Account,
+        seen: &mut Vec<Option<(u64, u64)>>,
+        last_reference: &mut Option<u64>,
+    ) -> Result<Option<crate::automation::Event>> {
+        let state = sources(account)?;
+        for (index, link) in self.observed()?.iter().enumerate() {
+            if state.link(index)? != link {
+                return Ok(None);
+            }
+        }
+        let ReferenceFeed::Binance(reference) = &self.reference else {
+            return Ok(None);
+        };
+        let pending_reference = reference.peek_unconsumed()?;
+        let reference_version = pending_reference.as_ref().and_then(|r| match r {
+            StreamInput::BinanceBtc { spot, .. } => spot.last().map(|p| p.0),
+            _ => None,
+        });
+        let mut changed = reference_version != *last_reference;
+        *last_reference = reference_version;
+        let mut frames: Vec<_> = pending_reference.into_iter().collect();
+        seen.resize(self.books.len(), None);
+        for (index, (book, previous)) in self.books.iter().zip(seen.iter_mut()).enumerate() {
+            if let Some(image) = book.peek_pair_depth()? {
+                let version = Some((image.generation, image.sequence));
+                changed |= version != *previous;
+                *previous = version;
+                frames.push(StreamInput::WvmPairDepth {
+                    first_source: index.saturating_mul(self.book_width()).saturating_add(1),
+                    depth: Box::new((*image).clone()),
+                });
+            }
+        }
+        if !changed || frames.is_empty() {
+            return Ok(None);
+        }
+        let sequence = account
+            .automation
+            .as_ref()
+            .and_then(|s| s.sequence.checked_add(1))
+            .ok_or(Error::Invalid("automation sequence exhaustion"))?;
+        Ok(Some(crate::automation::Event {
+            sequence,
+            at_ms: self.clock.now()?,
+            input: Source::Btc5Frames { frames },
+        }))
+    }
+
     pub(super) fn advance(&mut self, engine: &mut Engine) -> Result<bool> {
         let cycle_changed = self.advance_cycle(engine)?;
         let mut changed = self.links(engine)? || cycle_changed;
