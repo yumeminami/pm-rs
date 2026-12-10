@@ -187,9 +187,17 @@ Maker uses independent post-only GTC orders. The Taker candidate uses a fixed
 share limit and caps size by displayed best-ask liquidity. It submits a
 marketable GTC and requests cancellation of an outstanding remainder. An
 exchange-reported partial match keeps funds reserved until order and execution
-evidence arrive. Paper retains its own modeled arrival time.
+evidence arrive. When a GTC lookup reports `MATCHED` below the signed quantity,
+the live WVM owner stops sending cancels for that order. A separate reader
+rechecks the exact order and the wallet’s open orders. The owner releases the
+remaining hold once a complete account page excludes the order and finalized
+receipts account for the reported quantity. A definitive `LIVE` lookup returns
+the order to normal cancellation. If the CLOB later returns an authenticated
+JSON `null`, recovery retains the latest definitive `MATCHED` from the journal.
+The closing record binds its sequence to the new account-page and receipt checks.
+Paper retains its own modeled arrival time.
 
-The WVM pilot profile requires `window_count` (5–10), `total_cost_micros`,
+The WVM pilot profile accepts `window_count` of 1 or 5–10 and requires `total_cost_micros`,
 `window_loss_micros`, and `cumulative_loss_micros`. The frozen BTC5 rules use a
 17-share target, 20 shares of net exposure per market, 40 shares across markets,
 and a $100 per-market cost cap. During the pilot, the signed-order grid is one

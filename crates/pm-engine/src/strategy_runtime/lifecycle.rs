@@ -45,7 +45,7 @@ impl WvmBtc5 {
 
     pub fn check(&self) -> Result<()> {
         require(
-            (5..=10).contains(&self.window_count)
+            matches!(self.window_count, 1 | 5..=10)
                 && (1..=200_000_000).contains(&self.total_cost_micros)
                 && (1..=self.total_cost_micros).contains(&self.cumulative_loss_micros)
                 && (1..=self.cumulative_loss_micros.min(100_000_000))

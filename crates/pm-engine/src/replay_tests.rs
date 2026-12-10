@@ -128,9 +128,15 @@ fn sending_two_cancels_without_lookup_keeps_risk_until_exact_order_reads() {
                 .unwrap();
         }
     });
-    for id in [1, 2] {
-        assert!(engine.send_cancel_resident(route, id).unwrap());
+    // The order under terminal-match verification cannot consume the other
+    // order's cancel slot, even if cancel is requested repeatedly.
+    engine.account.execution.order_mut(&2).unwrap().verify_match = true;
+    for _ in 0..3 {
+        assert!(!engine.send_cancel_resident(route, 2).unwrap());
     }
+    assert!(engine.send_cancel_resident(route, 1).unwrap());
+    engine.account.execution.order_mut(&2).unwrap().verify_match = false;
+    assert!(engine.send_cancel_resident(route, 2).unwrap());
     server.join().unwrap();
     assert_eq!(engine.account.available().unwrap(), available);
     assert!(engine

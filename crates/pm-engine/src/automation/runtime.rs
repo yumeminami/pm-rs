@@ -141,6 +141,7 @@ impl Account {
                 .get(id)
                 .ok_or(Error::Invalid("automation dispatch order"))?;
             if plan.cancel_requested
+                && !order.verify_match
                 && !order.unsigned
                 && !order.terminal()
                 && order.cancel_request.is_none()
@@ -544,6 +545,8 @@ impl Account {
         self.execution.insert(Order::new(
             OrderRisk::cash_ceiling(intent, Micros::new(cap))?,
             OrderData {
+                verify_match: false,
+                last_match_seq: None,
                 unsigned: true,
                 owner_ref: self.opening.clob.as_ref().map_or_else(
                     || crate::wire::OWNER.into(),
