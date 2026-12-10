@@ -163,6 +163,9 @@ impl Writer {
     pub(crate) fn id(&self) -> WriterId {
         self.id
     }
+    pub fn has_buffered_records(&self) -> bool {
+        !self.round.is_empty()
+    }
     pub fn synced_point(&self) -> Result<RecordedSync> {
         (!self.poisoned).then_some(self.synced).ok_or(Poisoned)
     }

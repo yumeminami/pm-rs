@@ -88,6 +88,10 @@ impl Account {
                 "BTC5 hedge changed before dispatch",
             )?;
         } else if state.config.wvm_btc5() {
+            require(
+                self.wvm_position_current(input.id)?,
+                "WVM position changed since plan",
+            )?;
             let book = state.book(plan.spec.market, plan.spec.leg)?;
             let book_ms = book
                 .at
@@ -116,7 +120,7 @@ impl Account {
                 .find(|value| value.market == plan.spec.market)
                 .ok_or(Error::Invalid("WVM dispatch valuation"))?;
             require(
-                self.wvm_matches(&plan.spec, value, now, input.id, plan.spec.qty_micros)?,
+                self.wvm_matches(&plan.spec, value, now, input.id, plan.spec.qty_micros, None)?,
                 "WVM order changed before dispatch",
             )?;
         } else if self.btc5_trial().is_some() {
@@ -251,6 +255,14 @@ impl Account {
         )
     }
     pub(super) fn strategy_budget(&self, market: u64, leg: Leg) -> Result<i64> {
+        self.strategy_budget_with_positions(market, leg, None)
+    }
+    pub(super) fn strategy_budget_with_positions(
+        &self,
+        market: u64,
+        leg: Leg,
+        positions: Option<&[s::Position]>,
+    ) -> Result<i64> {
         let state = self.automation_state()?;
         let instrument = state.market(market)?.token(leg)?;
         let params = state.params_for_market(market)?;
@@ -267,7 +279,14 @@ impl Account {
         let free = self
             .authorization_budget_for(instrument)?
             .map_or(0, |b| b.cash);
-        let positions = self.strategy_positions()?;
+        let fresh;
+        let positions = match positions {
+            Some(p) => p,
+            None => {
+                fresh = self.strategy_positions()?;
+                &fresh
+            }
+        };
         let local = positions
             .iter()
             .find(|p| p.market == market)
@@ -548,6 +567,8 @@ impl Account {
             Planned {
                 spec: spec.clone(),
                 cancel_requested: false,
+                position_at_plan: None,
+                opportunity_ms: None,
             },
         );
         state.next_id = next_id;

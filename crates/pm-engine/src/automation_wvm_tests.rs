@@ -626,3 +626,116 @@ fn preview_during_fenced_write_cannot_cancel_the_unsent_taker() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn late_eight_share_fill_invalidates_unsigned_candidate_and_recovers() {
+    let (dir, mut e) = ready_at(20_000_000_000, "late-eight", "http://127.0.0.1:9");
+    let hash = history_tests::sign(&mut e, 1);
+    e.record_reply(history_tests::cancel_reply(&e, 1)).unwrap();
+    e.wvm_auditor = Some(crate::automation::wvm_plan::Auditor::start().unwrap());
+    e.automation_event(OPEN_MS + 1, Source::Clock).unwrap();
+    let candidate = e.account.execution.orders()[&2].input.clone();
+    assert!(e.account.wvm_position_current(2).unwrap());
+    assert!(e.writer.has_buffered_records());
+    let receipt = money::fill_receipt(&e, 1, hash, "1234", 8_000_000, 1_920_000, 0);
+    e.apply_receipt(1, receipt).unwrap();
+    assert_eq!(e.account.execution.orders()[&1].executed().gross, 8_000_000);
+    assert!(e.wvm_replan);
+    assert!(!e.account.wvm_position_current(2).unwrap());
+    assert!(e
+        .account
+        .automation_sendable(&candidate, OPEN_MS + 2)
+        .is_err());
+    e.automation_event(OPEN_MS + 2, Source::Clock).unwrap();
+    let old = &e.account.execution.orders()[&2];
+    assert!(old.unsigned && old.terminal());
+    assert_eq!(old.hold().unwrap(), Hold::Cash(Micros::new(0)));
+    assert!(e
+        .account
+        .automation
+        .as_ref()
+        .unwrap()
+        .decisions
+        .steps
+        .iter()
+        .any(|s| s.reason == "wvm_position_changed"));
+    e.finish_wvm_audits().unwrap();
+    let expected = e.account.automation_digest().unwrap();
+    drop(e);
+    for resimulate in [false, true] {
+        let e = Engine::load_mode(&dir.0, resimulate).unwrap();
+        assert_eq!(e.account.automation_digest().unwrap(), expected);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn compact_plan_crash_before_and_after_prepared_has_one_recoverable_identity() {
+    for prepared in [false, true] {
+        let (dir, mut e) = ready_at(
+            20_000_000_000,
+            &format!("v2-crash-{prepared}"),
+            "http://127.0.0.1:9",
+        );
+        e.automation_event(OPEN_MS, Source::Pause).unwrap();
+        e.automation_event(OPEN_MS, Source::Resume).unwrap();
+        let hash = history_tests::sign(&mut e, 2);
+        e.record_reply(history_tests::cancel_reply(&e, 2)).unwrap();
+        let before = e.account.automation_digest().unwrap();
+        e.wvm_auditor = Some(crate::automation::wvm_plan::Auditor::start().unwrap());
+        e.automation_event(OPEN_MS + 1, Source::Clock).unwrap();
+        assert!(e.writer.has_buffered_records());
+        let committed = if prepared {
+            let next_hash = history_tests::sign(&mut e, 3);
+            assert_ne!(next_hash, hash);
+            Some((next_hash, e.account.execution.orders()[&3].hold().unwrap()))
+        } else {
+            None
+        };
+        drop(e); // no graceful audit flush
+        let restored = Engine::load_mode(&dir.0, false).unwrap();
+        if let Some((hash, hold)) = committed {
+            let order = &restored.account.execution.orders()[&3];
+            assert!(!order.unsigned && order.prepared_request.is_some());
+            assert_eq!((order.hash, order.hold().unwrap()), (hash, hold));
+        } else {
+            assert_eq!(restored.account.automation_digest().unwrap(), before);
+            assert!(!restored.account.execution.orders().contains_key(&3));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn compact_recovery_rejects_changed_decisions_and_wrong_audit() {
+    use crate::automation::{
+        wvm_plan::{Audit, Auditor, Recovery},
+        DigestCache,
+    };
+    let (_dir, e) = ready_at(20_000_000_000, "v2-audit", "http://127.0.0.1:9");
+    let mut account = e.account.automation_snapshot().unwrap();
+    let event = Event {
+        sequence: account.automation.as_ref().unwrap().sequence + 1,
+        at_ms: OPEN_MS + 1,
+        input: Source::Clock,
+    };
+    let before = account.automation_digest().unwrap();
+    let mut recovery = Recovery::default();
+    let mut cache = DigestCache::default();
+    let (_, mut damaged, _) = account.plan_wvm(event.clone()).unwrap();
+    damaged.decisions.valuations.clear();
+    assert!(recovery.plan(&mut account, damaged, &mut cache).is_err());
+    assert_eq!(account.automation_digest().unwrap(), before);
+    let (next, record, _) = account.plan_wvm(event.clone()).unwrap();
+    let mut worker = Auditor::start().unwrap();
+    worker
+        .submit(event.sequence, account.automation_snapshot().unwrap(), next)
+        .unwrap();
+    recovery.plan(&mut account, record, &mut cache).unwrap();
+    let audit = worker.collect(true).unwrap().pop().unwrap();
+    let mut wrong = serde_json::to_value(&audit).unwrap();
+    wrong["after"] = serde_json::to_value([0u8; 32]).unwrap();
+    let wrong: Audit = serde_json::from_value(wrong).unwrap();
+    assert!(recovery.verify(&wrong).is_err());
+}

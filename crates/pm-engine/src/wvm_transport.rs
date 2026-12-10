@@ -39,6 +39,7 @@ struct Completed {
     started: Instant,
     received: Instant,
     wall_ms: Option<u64>,
+    first_write_ms: Option<u64>,
 }
 
 pub(super) struct Worker {
@@ -58,6 +59,10 @@ impl Worker {
             .spawn(move || {
                 while let Ok((id, request)) = jobs.recv() {
                     let started = Instant::now();
+                    let post_gate = match &request {
+                        Request::Place(p) => Some(p.gate.clone()),
+                        _ => None,
+                    };
                     let (operation, result) = match request {
                         Request::Place(place) => {
                             let Place {
@@ -109,6 +114,7 @@ impl Worker {
                             started,
                             received,
                             wall_ms,
+                            first_write_ms: post_gate.and_then(|g| g.first_write_ms()),
                         })
                         .is_err()
                     {
@@ -133,7 +139,8 @@ impl Worker {
     }
     pub fn recheck(&self, account: &Account) {
         if let Some((id, gate)) = &self.gate {
-            if account.alarm
+            if !matches!(account.wvm_position_current(*id), Ok(true))
+                || account.alarm
                 || account.financial_pending()
                 || account
                     .runtime
@@ -203,6 +210,9 @@ impl Engine {
         else {
             return Ok(None);
         };
+        if let Some(ms) = result.first_write_ms {
+            self.btc5_log_first_write(result.id, ms);
+        }
         if matches!(
             result.result,
             Err(pm_venue::Error::Field(pm_venue::LOCAL_POST_WITHHELD))
@@ -297,7 +307,14 @@ impl Engine {
         append(&mut self.writer, 13, &record)?;
         commit(&mut self.writer)?;
         record.apply(&mut self.account)?;
-        eprintln!("WVM LOCAL_WITHHELD id={id} prepared={prepared}");
+        let age = self
+            .account
+            .wvm_plan_at(id)
+            .and_then(|t| at_ms.checked_sub(t));
+        eprintln!(
+            "WVM LOCAL_WITHHELD id={id} prepared={prepared} abandoned_age_ms={}",
+            age.map_or_else(|| "-".into(), |n| n.to_string())
+        );
         Ok(())
     }
 }

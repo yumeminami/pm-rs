@@ -168,7 +168,7 @@ counts. The correlation measures the operating conditions and does not
 allocate individual orders' delay to the hypervisor.
 
 For the code comparison, replay the second session's closed journal with
-`auto-resimulate`. In a benchmark build, time `plan_automation_cached` for
+`auto-resimulate`. In a benchmark build of that revision, time `plan_automation_cached` for
 each record containing a Place operation, including the predecessor digest.
 Keep the replay's full decision and account digest equality checks. Pin both
 release builds to the same core and reverse their run order for the second
@@ -269,7 +269,7 @@ python3 scripts/audit_wvm_shadow_dispatch.py shadow.log
 
 | Span | Included measurements |
 |---|---|
-| Decision timestamp to plan publication | `planning_us` includes predecessor digest, account snapshot, input ingestion, policy, validation and successor digest. `plan_wal_us` includes worker recheck, record append and synchronous plan commit. |
+| Decision timestamp to plan publication | `planning_us` covers the account snapshot, input ingestion, policy and validation. V1 also times both inline digests. V2 reports audit setup separately. `plan_wal_us` covers worker recheck, journal preparation, append and any synchronous plan commit. |
 | Publication to placement entry | Difference between `place_started_ms` and `published_ms`. Includes elapsed scheduling time. |
 | Placement before signature | `first_checks_us` covers admission, account, market and reservation checks. |
 | Signature | `signing_us` and `presign_hit` distinguish lookup from fresh signing. |
@@ -285,13 +285,72 @@ cancellations. Each actual order must match the full signing input and pass the
 normal dispatch checks. A valid operator CancelAll can revoke the pending POST.
 
 The original writer must accept the order's durable proof before POST. A failed
-sync releases no send permit. Plan commits still sync on the owner. Compare
+sync releases no send permit. The owner reports `plan_sync_deferred=true` when a V2 proposal shares the next durable round. Compare
 `wal_pickup_us` and end-to-end latency because a preview in progress can delay
 collection of a completed sync.
 
 The inner spans use a monotonic clock. They include time when the thread is
 descheduled. Percentiles of individual spans do not add to an end-to-end percentile.
 The time spent printing the human-readable line is outside the measurement.
+
+### Position changes and deferred WVM plan audits
+
+The WVM account owner records the Up and Down position revisions used to size
+each candidate. A confirmed fill or reversal on either token invalidates the
+unsigned candidate. Its reservation is released, and the owner evaluates the
+lanes again with the current inventory, cash, working orders and depth. A signed
+or possibly submitted order keeps its reservation until reconciliation. Raw user
+stream hints can withhold a pending socket write while the owner checks the order.
+
+Full before/after account hashes run on a bounded background worker. The
+compact journal retains the event and exact order decisions. Recovery independently
+recomputes decisions and verifies the hashes that reached disk. A proposal and
+qualified clock checks can share the order's durable Prepared write. Only a
+durable Prepared can authorize a POST. Earlier engines cannot read version 2 plans. Keep a compatible reader for
+recovery of any session that has produced these records.
+
+Use the following timings when assessing the change.
+
+- Join `PLAN` and `PREPARED` by order ID to measure decision to publication and
+  durable preparation. A new candidate receives a new ID and decision time.
+- Use `WRITE_ATTEMPT.decision_to_write_ms` for candidates that passed the final
+  local write gate. `book_receipt_to_write_ms` starts at the recorded opportunity
+  receipt when available. A replacement can retain that origin across replanning.
+- Count unsigned abandonments and prepared local withholds separately. Compare
+  distinct mock POST hashes with write attempts. Report CLOB arrival, fills and
+  realized P&L separately when measured on a real venue.
+
+On the same saved BTC5 inputs, 290 of 293 placement events produced the same
+order decisions under both algorithms. For these 290 paired observations, local
+planning CPU-path elapsed time at p50/p95 was 2.767/6.022 ms for the inline
+digests and 0.700/3.599 ms for compact planning with audit snapshot setup.
+The alternating-order benchmark excludes disk sync, background audit completion
+and transport. Three different decisions were excluded from this timing comparison.
+
+The following December 10 Ireland Shadow windows used current BTC5 market data
+and a loopback mock exchange. Times are Beijing time. Each latency cell shows
+p50 / p95 / p99 in milliseconds. Publication and Prepared use the Prepared
+cohort. Write uses orders that passed the final write gate.
+
+| Start | Build | Prepared | Decision to publish | Decision to Prepared | Decision to first write | Book receipt to first write |
+|---|---|---:|---|---|---|---|
+| 15:10 | Historical V1 | 285 | 53 / 78 / 143 | 75 / 155 / 206 | Unavailable | Unavailable |
+| 16:00 | Compact V2 | 380 | 3 / 8 / 18 | 16 / 31 / 60 | 16 / 27 / 89 | 20 / 40 / 153 |
+| 16:10 | V2 with grouped clock checks | 541 | 3 / 8 / 71 | 10 / 72 / 114 | 11 / 75 / 162 | 14 / 79 / 165 |
+
+In the two V2 sessions the mock received 148 and 175 unique orders. The
+remaining 232 and 366 prepared orders were withheld locally. Both sessions
+drained at the requested window boundary with zero open orders and zero holds.
+Neither window observed a position invalidation. The late eight-share fill is
+covered separately by the engine regression test. The number of write attempts
+within 5 ms was 0/148 and 1/175. In the final window the earlier and later
+clock-check stage medians fell to 0.305 and 0.217 ms from 3.806 and 3.242 ms.
+Among the slowest 31 preparations, the largest measured stage was decision to
+publication in 15 cases and the order journal wait in 13. These comparisons
+span different market windows and host loads. The final Prepared p95 exceeded
+the existing 50 ms threshold. Both sessions requested a drain after one of the
+runner's five scheduled windows. Normal recovery and independent strategy replay
+produced byte-identical final account summaries for both journals.
 
 ### Replaying Taker arrival latency
 

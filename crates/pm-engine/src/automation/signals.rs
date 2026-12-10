@@ -170,6 +170,10 @@ impl Book {
 pub(super) struct Planned {
     pub spec: Spec,
     pub cancel_requested: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position_at_plan: Option<[(i64, u64); 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opportunity_ms: Option<u64>,
 }
 #[derive(Clone, Serialize)]
 pub struct State {
@@ -193,6 +197,8 @@ pub struct State {
     pub(super) references: BTreeMap<Symbol, Reference>,
     pub(super) books: BTreeMap<u64, [Book; 2]>,
     pub(super) orders: BTreeMap<u64, Planned>,
+    #[serde(skip)]
+    pub(super) wvm_costs: BTreeMap<u64, super::wvm::CachedCost>,
 }
 impl State {
     pub(crate) fn wvm_target_active(&self, id: u64) -> bool {
@@ -201,6 +207,9 @@ impl State {
                 .orders
                 .get(&id)
                 .is_some_and(|o| !o.cancel_requested && self.fresh(o.spec.market))
+    }
+    pub(crate) fn opportunity_ms(&self, id: u64) -> Option<u64> {
+        self.orders.get(&id)?.opportunity_ms
     }
     pub(crate) fn planned_spec(&self, id: u64) -> Option<&Spec> {
         self.orders.get(&id).map(|order| &order.spec)
@@ -421,6 +430,7 @@ impl Account {
                     .map(|m| (m.id, [Book::default(), Book::default()]))
                     .collect(),
                 orders: BTreeMap::new(),
+                wvm_costs: BTreeMap::new(),
             });
         }
         if let Input::Stream { source } = &event.input {

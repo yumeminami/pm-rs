@@ -1232,7 +1232,22 @@ impl Feed {
             let (reference, decided_close) = reference
                 .websocket()
                 .ok_or(Error::Invalid("WVM missing Binance websocket"))?;
+            let user_watermark = engine.wvm_user_watermark.clone();
+            let working_hashes: Vec<_> = engine
+                .account
+                .execution
+                .orders()
+                .values()
+                .filter(|o| !o.unsigned && (!o.terminal() || o.core().risk().needs_reconcile()))
+                .map(|o| o.hash)
+                .collect();
             Some(pm_venue::PostGate::new(move || {
+                if user_watermark
+                    .as_ref()
+                    .is_some_and(|seen| !seen.current(&working_hashes))
+                {
+                    return false;
+                }
                 let Ok(ns) = pm_venue::wall_time_ns() else {
                     return false;
                 };
@@ -1317,6 +1332,7 @@ impl Feed {
                 | "WVM dispatch stale depth"
                 | "WVM dispatch price or size changed"
                 | "WVM order changed before dispatch"
+                | "WVM position changed since plan"
                 | "BTC5 hedge changed before dispatch"
                 | "BTC5 Maker crosses current book"
                 | "BTC5 pilot placement held"
@@ -1325,6 +1341,11 @@ impl Feed {
                 | "automation cycle clock held"
                 | "automation cycle order held"),
             )) => {
+                if wvm && engine.writer.has_buffered_records() {
+                    // These failures occur before any send authority is appended.
+                    // Finish the plan/check facts even if this quote never retries.
+                    commit(&mut engine.writer)?;
+                }
                 self.dispatch_hold(engine, id, reason);
                 self.dispatch_reason = "source-changed-before-prepared";
             }

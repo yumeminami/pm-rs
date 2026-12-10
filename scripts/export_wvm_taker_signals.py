@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 PREFIX = re.compile(
-    rb'engine_json=\{"automation_version":1,"event":\{"sequence":(\d+),'
+    rb'engine_json=\{(?:"automation_version":1|"wvm_plan_version":2),"event":\{"sequence":(\d+),'
 )
 
 
@@ -39,12 +39,16 @@ def export(log, journal):
                 plans = wanted.get(int(match[1]))
                 if not plans:
                     continue
-                end = buf.find(b',"before":[', match.end())
-                if end < 0:
+                # PMJ1 has a 44-byte header. Read this frame's exact payload,
+                # including legacy hashes when present. JSON may contain delimiters.
+                header = match.start() - 44
+                if header < 0 or buf[header : header + 4] != b"PMJ1":
+                    continue
+                size = int.from_bytes(buf[header + 4 : header + 8], "little")
+                end = match.start() + size
+                if size > 1 << 20 or end > len(buf):
                     raise ValueError(f"incomplete automation record in {path}")
-                record = json.loads(
-                    buf[match.start() + len(b"engine_json=") : end] + b"}"
-                )
+                record = json.loads(buf[match.start() + len(b"engine_json=") : end])
                 decisions = record["decisions"]
                 frames = record["event"]["input"].get("frames", [])
                 times = [last_receipt(frame) for frame in frames]

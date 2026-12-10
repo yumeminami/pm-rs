@@ -10,6 +10,7 @@ mod signals;
 mod snapshot;
 pub mod streams;
 mod wvm;
+pub(crate) mod wvm_plan;
 mod wvm_risk;
 use crate::{
     model::Account,
@@ -77,26 +78,6 @@ impl Account {
     pub fn plan_automation(&self, event: Event) -> Result<(Self, Record)> {
         self.plan_automation_before(event, self.automation_digest()?, None, |_| {})
     }
-    #[cfg(unix)]
-    pub(crate) fn plan_automation_cached(
-        &self,
-        event: Event,
-        cache: &mut DigestCache,
-    ) -> Result<(Self, Record, PlanningTiming)> {
-        let start = std::time::Instant::now();
-        let before = cache.digest(self)?;
-        let mut last = std::time::Instant::now();
-        let mut timing = PlanningTiming {
-            before_digest: last - start,
-            ..PlanningTiming::default()
-        };
-        let (next, record) = self.plan_automation_before(event, before, Some(cache), |field| {
-            let end = std::time::Instant::now();
-            *field(&mut timing) = end - last;
-            last = end;
-        })?;
-        Ok((next, record, timing))
-    }
     fn plan_automation_before(
         &self,
         event: Event,
@@ -104,21 +85,7 @@ impl Account {
         cache: Option<&mut DigestCache>,
         mut mark: impl FnMut(fn(&mut PlanningTiming) -> &mut Duration),
     ) -> Result<(Self, Record)> {
-        let mut next = self.automation_snapshot()?;
-        mark(|t| &mut t.snapshot);
-        next.ingest_automation(&event)?;
-        mark(|t| &mut t.ingest);
-        let decisions = if next.automation_state()?.config.wvm_btc5() {
-            next.decide_wvm_btc5()?
-        } else if next.btc5_trial().is_some() {
-            next.decide_dual_mm_btc5()?
-        } else {
-            strategy_runtime::decide(&mut next)?
-        };
-        mark(|t| &mut t.policy);
-        next.validate_automation_decisions(&decisions)?;
-        next.automation_mut()?.decisions = decisions.clone();
-        mark(|t| &mut t.validation);
+        let (next, decisions) = self.plan_transition(&event, false, &mut mark)?;
         let record = Record {
             automation_version: 1,
             event,
@@ -128,6 +95,29 @@ impl Account {
         };
         mark(|t| &mut t.after_digest);
         Ok((next, record))
+    }
+    fn plan_transition(
+        &self,
+        event: &Event,
+        versioned: bool,
+        mut mark: impl FnMut(fn(&mut PlanningTiming) -> &mut Duration),
+    ) -> Result<(Self, Decisions)> {
+        let mut next = self.automation_snapshot()?;
+        mark(|t| &mut t.snapshot);
+        next.ingest_automation(event)?;
+        mark(|t| &mut t.ingest);
+        let decisions = if next.automation_state()?.config.wvm_btc5() {
+            next.decide_wvm_versioned(versioned)?
+        } else if next.btc5_trial().is_some() {
+            next.decide_dual_mm_btc5()?
+        } else {
+            strategy_runtime::decide(&mut next)?
+        };
+        mark(|t| &mut t.policy);
+        next.validate_automation_decisions(&decisions)?;
+        next.automation_mut()?.decisions = decisions.clone();
+        mark(|t| &mut t.validation);
+        Ok((next, decisions))
     }
     /// Uncached test oracle; recovery reuses only value-checked tuple encodings.
     #[cfg(test)]

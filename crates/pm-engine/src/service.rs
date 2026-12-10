@@ -907,6 +907,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 authenticated.clone(),
                 std::thread::current(),
             )?);
+            engine.wvm_auditor = Some(crate::automation::wvm_plan::Auditor::start()?);
             engine.wvm_wal = Some(wvm_wal::Worker::start(std::thread::current())?);
             engine.wvm_signer = Some(crate::identity::OrderSigner::start(
                 engine.account.identity,
@@ -1004,6 +1005,8 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
     let mut last = 0;
     let mut deferred = BTreeMap::new();
     #[cfg(feature = "auto-strategy")]
+    let mut user_revision = 0;
+    #[cfg(feature = "auto-strategy")]
     let mut hinted_orders = std::collections::BTreeSet::new();
     #[cfg(feature = "auto-strategy")]
     let mut ahead = wvm_wal::MarketLookahead::default();
@@ -1079,7 +1082,10 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         engine.history.check()?;
         #[cfg(feature = "auto-strategy")]
         if let Some(user_orders) = &user_orders {
-            while let Some(hint) = user_orders.take() {
+            let (revision, updates, watermark) = user_orders.since(user_revision);
+            user_revision = revision;
+            engine.wvm_user_watermark = Some(watermark);
+            for hint in updates {
                 let orders = engine.account.execution.orders();
                 hinted_orders.extend(
                     orders
@@ -1144,7 +1150,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         #[cfg(not(feature = "auto-strategy"))]
         let poll_wait = poll.due.saturating_duration_since(Instant::now());
         #[cfg(feature = "auto-strategy")]
-        let poll_wait = if transport_completed.is_some() {
+        let poll_wait = if transport_completed.is_some() || engine.wvm_replan {
             Duration::ZERO
         } else {
             poll_wait
@@ -1307,9 +1313,23 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             let fresh = maintenance
                 .as_ref()
                 .is_some_and(|m| m.fresh(&engine.account));
-            let result = feed.dispatch(&mut engine, route, fresh, strategy_input, ready_place);
+            let replan = engine.wvm_replan;
+            if replan {
+                let now = crate::strategy_runtime::clock::Clock::new(0)?.now()?;
+                engine.automation_event(now, crate::automation::Input::Clock)?;
+                engine.wvm_replan = false;
+            }
+            let result = feed.dispatch(
+                &mut engine,
+                route,
+                fresh,
+                strategy_input || replan,
+                ready_place,
+            );
             handle_feed_result(result, &mut engine, &mut strategy_feed, uid, &mode)?;
         }
     }
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    engine.finish_wvm_audits()?;
     engine.account.summary(engine.placement_hold)
 }

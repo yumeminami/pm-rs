@@ -155,7 +155,7 @@ pub struct BatchLeg<'a> {
 #[derive(Clone)]
 pub struct PostGate {
     claimed: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    write_attempted: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    write_attempted: std::sync::Arc<std::sync::OnceLock<Option<u64>>>,
     refused_before_write: std::sync::Arc<std::sync::atomic::AtomicBool>,
     check: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
     revoked: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -174,13 +174,17 @@ impl PostGate {
         self.revoked
             .store(true, std::sync::atomic::Ordering::Release);
     }
+    pub fn first_write_ms(&self) -> Option<u64> {
+        self.write_attempted.get().copied().flatten()
+    }
     pub(crate) fn allow_write(&self) -> bool {
         use std::sync::atomic::Ordering;
         if self.allows() {
-            self.write_attempted.store(true, Ordering::Release);
+            self.write_attempted
+                .get_or_init(|| crate::wall_time_ns().ok().map(|ns| ns / 1_000_000));
             true
         } else {
-            if !self.write_attempted.load(Ordering::Acquire) {
+            if self.write_attempted.get().is_none() {
                 self.refused_before_write.store(true, Ordering::Release);
             }
             false

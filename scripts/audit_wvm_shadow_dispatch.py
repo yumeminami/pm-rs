@@ -53,7 +53,7 @@ def preparation_stages(plans, prepared):
                 values[stage] = 1000 * (values[end] - values[start])
         rows.append(values)
     spans = ['decision_to_publish_us', 'planning_us', 'before_digest_us', 'snapshot_us', 'ingest_us', 'policy_us', 'validate_us',
-             'after_digest_us', 'plan_wal_us', 'plan_recheck_us', 'plan_append_us',
+             'after_digest_us', 'plan_wal_us', 'plan_recheck_us', 'audit_setup_us', 'plan_append_us',
              'plan_commit_us', 'publish_to_place_us', 'first_checks_us', 'signing_us', 'post_sign_to_wal_us',
              'post_sign_checks_us', 'final_gate_us', 'record_setup_us', 'wal_wait_us', 'wal_queue_us',
              'wal_io_us', 'wal_pickup_us', 'durable_apply_us']
@@ -75,7 +75,8 @@ def preparation_stages(plans, prepared):
 
 def audit(lines, expected_windows, minimum_prepared, p95_limit):
     windows = []
-    events = {kind: {} for kind in ("PLAN", "PREPARED", "ORDER", "WITHHELD", "EXPIRED")}
+    events = {kind: {} for kind in ("PLAN", "PREPARED", "ORDER", "WITHHELD", "EXPIRED",
+                                    "WRITE_ATTEMPT", "UNSENT")}
     duplicates = Counter()
     arrivals = []
     closing = None
@@ -91,7 +92,7 @@ def audit(lines, expected_windows, minimum_prepared, p95_limit):
         window = re.search(r"SHADOW WINDOW\s+(\d+)/(\d+)", line)
         if window:
             windows.append(tuple(map(int, window.groups())))
-        event = re.search(r"SHADOW (PLAN|PREPARED|ORDER)\s+#(\d+)", line)
+        event = re.search(r"SHADOW (PLAN|PREPARED|ORDER|WRITE_ATTEMPT|UNSENT)\s+#(\d+)", line)
         local = re.search(r"WVM LOCAL_WITHHELD id=(\d+) prepared=(true|false)", line)
         fields = dict(re.findall(r"(\w+)=([^\s|]+)", line))
         if event:
@@ -108,7 +109,16 @@ def audit(lines, expected_windows, minimum_prepared, p95_limit):
             duplicates[kind] += 1
         events[kind][order_id] = fields
 
-    planned, prepared, responses, withheld, expired = (set(events[k]) for k in events)
+    planned, prepared, responses, withheld, expired = (
+        set(events[k]) for k in ("PLAN", "PREPARED", "ORDER", "WITHHELD", "EXPIRED"))
+    writes = events["WRITE_ATTEMPT"]
+    versioned = bool(writes) or any("plan_sync_deferred" in plan for plan in events["PLAN"].values())
+    stale = [row for row in events["UNSENT"].values() if row.get("reason") == "wvm_position_changed"]
+    def elapsed(rows, field):
+        return [int(row[field]) for row in rows if row.get(field, "").isdigit()]
+    write_ms = elapsed(writes.values(), "decision_to_write_ms")
+    receipt_ms = elapsed(writes.values(), "book_receipt_to_write_ms")
+    stale_ms = elapsed(stale, "abandoned_age_ms")
     delays = distribution([int(e["decision_to_prepared_ms"]) for e in events["PREPARED"].values()])
     holds = sum(o["held"] for o in closing["orders"]) if closing else None
     checks = {
@@ -125,6 +135,8 @@ def audit(lines, expected_windows, minimum_prepared, p95_limit):
             not closing["alarm"] and not closing["financial_pending"] and
             not any(o["needs_reconcile"] for o in closing["orders"])),
     }
+    if versioned:
+        checks["write_attempts_match_mock_posts"] = set(writes) == responses and len(writes) == len(arrivals)
     per_window = {}
     for order_id, plan in events["PLAN"].items():
         opening = int(plan["decision_ms"]) // 300_000 * 300
@@ -138,6 +150,14 @@ def audit(lines, expected_windows, minimum_prepared, p95_limit):
             window["taker_plans"] += 1
             window["taker_post_responses"] += order_id in responses
     return {
+        "local_write_timing": {
+            "available": versioned, "write_attempts": len(writes) if versioned else None,
+            "decision_to_write_ms": dict(n=len(write_ms), **distribution(write_ms)),
+            "book_receipt_to_write_ms": dict(n=len(receipt_ms), **distribution(receipt_ms)),
+            "decision_to_write_at_most_5ms": sum(t <= 5 for t in write_ms) if versioned else None,
+            "position_invalidations": len(stale) if versioned else None,
+            "invalidated_age_ms": dict(n=len(stale_ms), **distribution(stale_ms)),
+        },
         "per_window_by_start_epoch": per_window,
         "windows_started": [n for n, _ in windows], "plans": len(planned),
         "expired_before_prepared": len(expired), "prepared": len(prepared),

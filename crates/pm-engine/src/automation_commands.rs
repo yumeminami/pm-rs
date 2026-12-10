@@ -12,16 +12,44 @@ impl Engine {
         let planning_start = Instant::now();
         self.history.check_market_admission(&self.account, &event)?;
         #[cfg(unix)]
-        let (next, record, phases) = if self.wvm_transport.is_some() {
-            self.account
-                .plan_automation_cached(event, &mut self.wvm_encodings)?
-        } else {
-            let (next, record) = self.account.plan_automation(event)?;
-            (next, record, Default::default())
-        };
-        #[cfg(not(unix))]
+        if self.wvm_auditor.is_some()
+            && self
+                .account
+                .automation
+                .as_ref()
+                .is_some_and(|s| s.config.wvm_btc5())
+        {
+            return self.record_wvm_plan(event, planning_start);
+        }
         let (next, record) = self.account.plan_automation(event)?;
         #[cfg(unix)]
+        let journal_start = Instant::now();
+        append(&mut self.writer, 13, &record)?;
+        checkpoint("before-automation-commit")?;
+        #[cfg(unix)]
+        let appended = Instant::now();
+        commit(&mut self.writer)?;
+        checkpoint("after-automation-commit")?;
+        #[cfg(unix)]
+        self.btc5_log_abandoned_plans(
+            &record.event,
+            &record.decisions,
+            &next,
+            journal_start.duration_since(planning_start),
+            btc5_event_log::PlanJournalTiming {
+                total: journal_start.elapsed(),
+                append: appended.duration_since(journal_start),
+                commit: appended.elapsed(),
+                ..Default::default()
+            },
+        );
+        self.account = next;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn record_wvm_plan(&mut self, event: Event, planning_start: Instant) -> Result<()> {
+        let (next, record, phases) = self.account.plan_wvm(event)?;
         if let Some(signer) = &self.wvm_signer {
             for op in record
                 .decisions
@@ -36,36 +64,77 @@ impl Engine {
                 }
             }
         }
-        #[cfg(unix)]
         let journal_start = Instant::now();
-        #[cfg(unix)]
         if let Some(worker) = &self.wvm_transport {
             worker.recheck(&next);
         }
-        #[cfg(unix)]
         let append_start = Instant::now();
+        let buffered = self.writer.has_buffered_records();
+        let after = next.automation_snapshot()?;
+        let auditor = self
+            .wvm_auditor
+            .as_mut()
+            .ok_or(Error::Invalid("missing WVM auditor"))?;
+        let audits = auditor.collect(false)?;
+        let audit_ready = Instant::now();
+        for audit in audits {
+            append(&mut self.writer, 13, &audit)?;
+        }
         append(&mut self.writer, 13, &record)?;
         checkpoint("before-automation-commit")?;
-        #[cfg(unix)]
         let commit_start = Instant::now();
-        commit(&mut self.writer)?;
-        #[cfg(unix)]
+        // A feed/clock proposal can share the next durable round with Prepared.
+        // Only one uncommitted plan at a time. Controls always commit immediately.
+        let defer = !buffered
+            && matches!(
+                record.event.input,
+                Source::Clock
+                    | Source::Stream { .. }
+                    | Source::Btc5Frames { .. }
+                    | Source::Book { .. }
+            )
+            && record
+                .decisions
+                .steps
+                .iter()
+                .flat_map(|s| &s.operations)
+                .any(|op| matches!(op, crate::strategy_runtime::Op::Place { .. }));
+        if !defer {
+            commit(&mut self.writer)?;
+            checkpoint("after-automation-commit")?;
+        }
         let committed = Instant::now();
-        checkpoint("after-automation-commit")?;
-        #[cfg(unix)]
         self.btc5_log_abandoned_plans(
-            &record,
+            &record.event,
+            &record.decisions,
             &next,
-            journal_start - planning_start,
+            journal_start.duration_since(planning_start),
             btc5_event_log::PlanJournalTiming {
                 phases,
-                recheck: append_start - journal_start,
-                append: commit_start - append_start,
-                commit: committed - commit_start,
+                recheck: append_start.duration_since(journal_start),
+                audit_setup: audit_ready.duration_since(append_start),
+                deferred: defer,
+                append: commit_start.duration_since(audit_ready),
+                commit: committed.duration_since(commit_start),
                 total: journal_start.elapsed(),
             },
         );
-        self.account = next;
+        let before = std::mem::replace(&mut self.account, next);
+        self.wvm_replan = false;
+        self.wvm_auditor
+            .as_mut()
+            .ok_or(Error::Invalid("missing WVM auditor"))?
+            .submit(record.event.sequence, before, after)
+    }
+
+    #[cfg(unix)]
+    pub(super) fn finish_wvm_audits(&mut self) -> Result<()> {
+        if let Some(auditor) = &mut self.wvm_auditor {
+            for audit in auditor.collect(true)? {
+                append(&mut self.writer, 13, &audit)?;
+            }
+            self.writer.commit()?;
+        }
         Ok(())
     }
     pub(super) fn automation_event(&mut self, at_ms: u64, input: Source) -> Result<()> {

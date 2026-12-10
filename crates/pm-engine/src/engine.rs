@@ -89,7 +89,11 @@ struct Engine {
     #[cfg(all(unix, feature = "auto-strategy"))]
     wvm_wal: Option<wvm_wal::Worker>,
     #[cfg(all(unix, feature = "auto-strategy"))]
-    wvm_encodings: crate::automation::DigestCache,
+    wvm_auditor: Option<crate::automation::wvm_plan::Auditor>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_user_watermark: Option<pm_feeds::UserOrderWatermark>,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    wvm_replan: bool,
     service_active: bool,
     stop: pm_journal::StopFence,
     directory: PathBuf,
@@ -111,6 +115,10 @@ enum ReconcileRecord {
     History(Box<crate::history::Record>),
     #[cfg(feature = "auto-strategy")]
     Automation(Box<crate::automation::Record>),
+    #[cfg(feature = "auto-strategy")]
+    WvmPlan(Box<crate::automation::wvm_plan::Plan>),
+    #[cfg(feature = "auto-strategy")]
+    WvmAudit(crate::automation::wvm_plan::Audit),
     #[cfg(feature = "market-stream")]
     BookFeed(Box<crate::book_feed::Record>),
     Market(Box<crate::markets::Record>),
@@ -297,7 +305,11 @@ impl Engine {
             #[cfg(all(unix, feature = "auto-strategy"))]
             wvm_wal: None,
             #[cfg(all(unix, feature = "auto-strategy"))]
-            wvm_encodings: crate::automation::DigestCache::default(),
+            wvm_auditor: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_user_watermark: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_replan: false,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -324,6 +336,8 @@ impl Engine {
         let mut history = crate::history::Cache::new(dir);
         #[cfg(feature = "auto-strategy")]
         let mut automation_predecessor = None;
+        #[cfg(feature = "auto-strategy")]
+        let mut wvm_recovery = crate::automation::wvm_plan::Recovery::default();
         #[cfg(feature = "auto-strategy")]
         let mut automation_encodings = crate::automation::DigestCache::default();
         while let Some(frame) = reader.next_record().map_err(|error| match error {
@@ -420,6 +434,13 @@ impl Engine {
                     }
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::History(record) => history.replay(a, &record)?,
+                    #[cfg(feature = "auto-strategy")]
+                    ReconcileRecord::WvmPlan(record) => {
+                        history.check_market_admission(a, &record.event)?;
+                        wvm_recovery.plan(a, *record, &mut automation_encodings)?;
+                    }
+                    #[cfg(feature = "auto-strategy")]
+                    ReconcileRecord::WvmAudit(audit) => wvm_recovery.verify(&audit)?,
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::Automation(record) => {
                         history.check_market_admission(a, &record.event)?;
@@ -536,6 +557,7 @@ impl Engine {
                         #[cfg(feature = "auto-strategy")]
                         if record.after.action == crate::runtime_control::Action::Start {
                             a.redemption_balances.clear();
+                            wvm_recovery = Default::default();
                         }
                     }
                 },
@@ -555,7 +577,11 @@ impl Engine {
             #[cfg(all(unix, feature = "auto-strategy"))]
             wvm_wal: None,
             #[cfg(all(unix, feature = "auto-strategy"))]
-            wvm_encodings: crate::automation::DigestCache::default(),
+            wvm_auditor: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_user_watermark: None,
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            wvm_replan: false,
             service_active: false,
             stop,
             directory: dir.to_owned(),
@@ -690,7 +716,29 @@ impl Engine {
         commit(&mut self.writer)?;
         checkpoint("after-trade-commit")?;
         checkpoint("after-execution-commit")?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let previous = self
+            .account
+            .execution
+            .orders()
+            .get(&decision.input.id)
+            .map(|o| o.executed());
         self.account.apply_execution_evidence(&decision, raw)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if self.wvm_auditor.is_some()
+            && previous
+                != self
+                    .account
+                    .execution
+                    .orders()
+                    .get(&decision.input.id)
+                    .map(|o| o.executed())
+        {
+            self.wvm_replan = true;
+            if let Some(worker) = &self.wvm_transport {
+                worker.recheck(&self.account);
+            }
+        }
         Ok((decision, decision_seq))
     }
     fn import_execution(&mut self, path: &Path) -> Result<()> {
@@ -1077,7 +1125,7 @@ impl Engine {
         // clock immediately before reserving durably; a stale sample cannot
         // become a Prepared merely because signing began while it was fresh.
         self.tick_order_account()?;
-        self.check_runtime_clock()?;
+        self.check_order_clock_point(_automatic)?;
         self.check_pilot_order_clock(_automatic)?;
         self.check_market_order(&input)?;
         let current_reservation = self.account.reserve(&input)?;

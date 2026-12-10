@@ -44,6 +44,7 @@ fn claimed_stream_finality_never_replaces_the_canonical_state() {
     assert!(!preview.reversed());
     assert_eq!(preview.state(), Some(Settlement::Provisional));
     assert_eq!(preview.effect(), Effect::VerifyDirectly);
+    assert_eq!(book.inventory_revision(id("2")), 0);
     assert_eq!(preview.ledger().cash().unwrap().micros(), 7_970_000);
     assert_eq!(preview.ledger().inventory().unwrap().micros(), 4_900_000);
     assert_eq!(preview.ledger().available_shares().unwrap().micros(), 0);
@@ -54,6 +55,8 @@ fn claimed_stream_finality_never_replaces_the_canonical_state() {
         book.observe_change(id("1"), key(1), buy(), Settlement::Final, Evidence::Stream),
         Ok(preview)
     );
+    let fill_version = book.inventory_revision(id("1"));
+    assert_ne!(fill_version, 0);
     // A full book still permits finalizing the known execution.
     let finalized = book
         .observe_change(id("1"), key(1), buy(), Settlement::Final, Evidence::Direct)
@@ -79,6 +82,7 @@ fn claimed_stream_finality_never_replaces_the_canonical_state() {
         let late = book
             .observe_change(id("1"), key(1), buy(), reported, source)
             .unwrap();
+        assert_eq!(book.inventory_revision(id("1")), fill_version);
         assert_eq!(late.before(), Some(Settlement::Final));
         assert_eq!(late.state(), Some(Settlement::Final));
         assert_eq!(late.effect(), effect);
@@ -114,6 +118,7 @@ fn reversal_is_an_edge_even_when_it_is_the_first_observation() {
             .unwrap();
         assert!(observed.is_new());
         assert_eq!(observed.reversed(), first == Settlement::Reversed);
+        let original_version = book.inventory_revision(id("1"));
         let reversal = book
             .observe_change(
                 id("1"),
@@ -131,6 +136,10 @@ fn reversal_is_an_edge_even_when_it_is_the_first_observation() {
             10_000_000
         );
         assert_eq!(reversal.ledger().inventory().unwrap().micros(), 0);
+        if first == Settlement::Provisional {
+            assert_ne!(book.inventory_revision(id("1")), original_version);
+            assert_ne!(book.inventory_revision(id("1")), 0);
+        }
         assert_eq!(reversal.ledger().cash_fees().micros(), 0);
         assert_eq!(reversal.ledger().share_fees().micros(), 0);
         let duplicate = book

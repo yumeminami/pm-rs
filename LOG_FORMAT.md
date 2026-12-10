@@ -1220,6 +1220,19 @@ policy or constructs a client. Explicit `auto-resimulate` additionally verifies
 policy output against the same prior account data. Readers without this feature
 reject the payload; PMJ1 framing and previous account records are unchanged.
 
+WVM Shadow and WVM pilot also support kind 13 with `wvm_plan_version: 2`,
+`event`, and `decisions`. The owner folds the source event and reserves each
+unsigned candidate in lane order. On recovery the reader runs the V2 policy
+against that exact predecessor and compares all decisions before publishing
+the new account. The optional delayed kind-13 `wvm_audit_sequence` record
+carries V1-format before/after SHA-256 hashes for that specific strategy
+sequence. The owner has at most four pending audits. Recovery verifies each
+arriving pair against its own immutable transition. A process crash can leave
+the final compact plans without a trailing audit. Resimulation still verifies
+their decisions. A proposal may share a journal commit with its subsequent
+Prepared. Transport can consume the permit only after the money round is
+durable. Older binaries reject journals containing V2 plans.
+
 A recorded Place creates an unsigned common-account hold. It is not a Prepared,
 exchange hash or send permit. The later existing private Prepared must match its
 input exactly, belong to an active dispatchable strategy order, and upgrade that

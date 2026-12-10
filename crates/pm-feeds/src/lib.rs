@@ -37,7 +37,7 @@ mod reference_stream;
 #[cfg(feature = "reference-stream")]
 mod user_orders;
 #[cfg(feature = "reference-stream")]
-pub use user_orders::{UserOrderHint, UserOrderStream};
+pub use user_orders::{UserOrderHint, UserOrderStream, UserOrderWatermark};
 
 pub use reference::{
     reference_micros, ReferenceChannel, ReferenceFact, ReferenceFault, ReferenceFrame,
