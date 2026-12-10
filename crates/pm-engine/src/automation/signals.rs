@@ -72,11 +72,13 @@ pub enum Input {
     },
 }
 #[derive(Clone, Default, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 pub(super) struct Reference {
     pub spot: Vec<(u64, i64)>,
     pub twap: Vec<(u64, i64)>,
 }
 #[derive(Clone, Default, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 pub(super) struct Book {
     pub at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -176,6 +178,7 @@ pub(super) struct Planned {
     pub opportunity_ms: Option<u64>,
 }
 #[derive(Clone, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 pub struct State {
     pub config: Config,
     pub namespace: [u8; 32],
@@ -190,9 +193,9 @@ pub struct State {
     pub cycle: Option<super::cycle::Cycle>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parameters: Option<crate::strategy_runtime::parameters::Applied>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cost_releases: Vec<super::CostRelease>,
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) budget_taken: BTreeSet<[u8; 32]>,
     pub(super) references: BTreeMap<Symbol, Reference>,
     pub(super) books: BTreeMap<u64, [Book; 2]>,

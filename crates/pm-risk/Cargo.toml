@@ -7,8 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde = { version = "=1.0.228", default-features = false, features = ["alloc", "derive"], optional = true }
 pm-ledger = { path = "../pm-ledger", version = "0.1.0" }
 pm-types = { path = "../pm-types", version = "0.1.0" }
 
 [lints]
 workspace = true
+
+[features]
+account-checkpoint = ["dep:serde", "pm-ledger/account-checkpoint", "pm-types/account-checkpoint"]

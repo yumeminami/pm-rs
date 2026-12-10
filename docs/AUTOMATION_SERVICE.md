@@ -306,3 +306,24 @@ fills, fees and cash remain in the ledger. On shutdown, the live owner verifies
 the cash and retained loser balance against reconciled readings at or after the
 resolution block. Inspect the projection with `pm-engine wvm-custody-audit DIR`
 on a separate journal copy.
+
+### Restarting a WVM owner
+
+The authenticated owner saves a checkpoint after draining, while it waits for
+settlement, and at clean shutdown. During a long drain it refreshes the snapshot
+after another 32 MiB of WAL. A checkpoint is eligible after venue clearance
+with terminal orders and no pending transport, order WAL writes or plan audits.
+The snapshot retains balances, holdings, reconciliation state and archived
+evidence. Snapshot encoding and disk sync run after quoting has stopped.
+
+The drained owner continues sampling its existing local strategy clock while
+publishing the checkpoint, including during disk sync. A real clock step or a
+stalled clock sampler still fails validation.
+
+On restart the reader checks the journal prefix, its checkpoint commitment,
+the executable and the snapshot, then applies the suffix. Missing, damaged or
+incompatible checkpoints fall back to full WAL replay. A crash before the first
+eligible checkpoint also needs full replay. The independent `auto-resimulate`
+audit always starts at the opening balance. For an existing stopped or drained
+journal, `pm-engine live-checkpoint DIR` builds the first snapshot under the
+exclusive owner lock.

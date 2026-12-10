@@ -3,6 +3,10 @@
 use crate::{price_on_market_tick, Micros, Price, Qty, TypesError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct BuyBudget {
     cash: Micros,
     price: Price,

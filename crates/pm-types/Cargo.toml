@@ -8,3 +8,9 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+account-checkpoint = ["dep:serde"]
+
+[dependencies]
+serde = { version = "=1.0.228", default-features = false, features = ["alloc", "derive"], optional = true }

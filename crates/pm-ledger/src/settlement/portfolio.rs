@@ -35,17 +35,29 @@ impl From<SettlementError> for PortfolioError {
 type Result<T> = core::result::Result<T, PortfolioError>;
 /// Terminal inventory conversion. Amounts are micro-units; payout is cash per share.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Redemption {
     pub payout_micros: i64,
     pub shares_micros: i64,
     pub cash_micros: i64,
 }
 #[derive(Clone, Copy)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 enum Closure {
     Payout(Redemption),
     Converted,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct PortfolioTrade {
     instrument: InstrumentId,
     trade: Trade,
@@ -109,6 +121,10 @@ impl ExecutionChange {
     }
 }
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct PortfolioBook {
     execution_revision: u64,
     inventory_revisions: BTreeMap<InstrumentId, u64>,

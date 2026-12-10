@@ -132,6 +132,75 @@ pub(crate) fn is_local_clock_fault(error: &Error) -> bool {
         )
     )
 }
+#[cfg(all(unix, feature = "auto-strategy"))]
+fn sample_during(
+    interval: Duration,
+    sample: impl FnMut() -> Result<()> + Send,
+    write: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    let mut sample = sample;
+    sample()?;
+    std::thread::scope(|scope| {
+        let (done, wait) = channel::<()>();
+        let watcher = std::thread::Builder::new()
+            .name("wvm-drain-clock".into())
+            .spawn_scoped(scope, move || {
+                while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(interval) {
+                    sample()?;
+                }
+                sample()
+            })?;
+        let result = write();
+        drop(done);
+        watcher
+            .join()
+            .map_err(|_| Error::Invalid("WVM drain clock worker"))??;
+        result
+    })
+}
+
+#[cfg(all(test, unix, feature = "auto-strategy"))]
+#[test]
+fn checkpoint_observes_clock_during_write_and_propagates_fault() {
+    let (sent, received) = std::sync::mpsc::channel();
+    let mut samples = 0;
+    let result = sample_during(
+        Duration::from_millis(1),
+        || {
+            samples += 1;
+            if samples == 3 {
+                sent.send(())
+                    .map_err(|_| Error::Invalid("test clock channel"))?;
+                return Err(Error::Invalid("paired-local-clock-step"));
+            }
+            Ok(())
+        },
+        || {
+            received
+                .recv_timeout(Duration::from_secs(2))
+                .map_err(|_| Error::Invalid("missing independent clock sample"))
+        },
+    );
+    assert!(matches!(
+        result,
+        Err(Error::Invalid("paired-local-clock-step"))
+    ));
+}
+
+#[cfg(all(test, unix, feature = "auto-strategy"))]
+#[test]
+#[ignore = "waits beyond the live strategy clock's 30-second freshness bound"]
+fn drain_checkpoint_longer_than_clock_lease_keeps_observing() -> Result<()> {
+    let mut clock = Clock::new(0)?;
+    clock.during_checkpoint(|| {
+        std::thread::sleep(Duration::from_secs(35));
+        Ok(())
+    })?;
+    clock.now()?;
+    Ok(())
+}
+
 pub(crate) struct Clock {
     started: Instant,
     timeline: Cell<Timeline>,
@@ -146,6 +215,15 @@ impl Clock {
             started,
             timeline: Cell::new(timeline),
         })
+    }
+    /// Keep observing the same wall/monotonic pair while a drained owner waits for disk.
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    pub(crate) fn during_checkpoint(&mut self, write: impl FnOnce() -> Result<()>) -> Result<()> {
+        sample_during(
+            Duration::from_secs(1),
+            move || self.now().map(|_| ()),
+            write,
+        )
     }
     pub fn now(&self) -> Result<u64> {
         let mut timeline = self.timeline.get();

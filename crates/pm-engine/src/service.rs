@@ -200,6 +200,10 @@ impl Engine {
         runtime_control::apply(&mut self.account.runtime, &record)?;
         #[cfg(feature = "auto-strategy")]
         if action == Action::Start {
+            #[cfg(unix)]
+            {
+                self.checkpoint_recovery = Default::default();
+            }
             self.account.redemption_balances.clear();
         }
         #[cfg(feature = "auto-strategy")]
@@ -1325,6 +1329,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                         .ok_or(Error::Invalid("BTC5 pilot CLOB client"))?,
                     uid,
                     ready,
+                    strategy_feed.as_mut(),
                 )?
             {
                 break;
@@ -1354,5 +1359,9 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
     }
     #[cfg(all(unix, feature = "auto-strategy"))]
     engine.finish_wvm_audits()?;
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    if matches!(mode, Mode::WvmPilot) {
+        super::live_checkpoint::save_at_rest(&mut engine)?;
+    }
     engine.account.summary(engine.placement_hold)
 }

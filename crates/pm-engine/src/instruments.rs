@@ -29,6 +29,10 @@ impl Config {
     }
 }
 #[derive(Clone)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct State {
     pub id: InstrumentId,
     pub tick: Price,

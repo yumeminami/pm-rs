@@ -7,6 +7,10 @@ use pm_types::{Intent, Micros, Qty, Side, TypesError};
 
 type Result<T> = core::result::Result<T, TypesError>;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct ExecutionTotals {
     pub gross: i64,
     pub net: i64,
@@ -22,6 +26,10 @@ pub struct Discovery {
     pub pending: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum OrderLimit {
     Intent { cash_fee: i64, share_fee: i64 },
     CashCeiling(i64),
@@ -39,6 +47,10 @@ pub struct OrderRiskCheckpoint {
     pub reconcile: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct OrderRisk {
     execution_revision: u64,
     intent: Intent,

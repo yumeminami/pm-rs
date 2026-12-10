@@ -112,6 +112,7 @@ impl Document {
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "auto-strategy", derive(serde::Deserialize))]
 pub struct Applied {
     pub revision: u64,
     pub previous: Option<[u8; 32]>,
