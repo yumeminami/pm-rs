@@ -261,7 +261,7 @@ impl Persistent {
             tokio::time::timeout(Duration::from_secs(3), async {
                 let mut channel = if let Some(mut channel) = existing {
                     // A failed readiness check cannot have transmitted this request.
-                    // Once send_request is called, any failure stays ambiguous.
+                    // A gated POST records its first plaintext write in HttpSendStream.
                     if channel.sender.ready().await.is_ok() {
                         channel
                     } else {
