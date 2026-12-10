@@ -843,3 +843,41 @@ fn single_window_validation_uses_the_same_budget_checks() {
         assert!(risk.check().is_err());
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn null_lookup_keeps_the_last_exact_match_until_a_definitive_live_read() {
+    use crate::engine::match_verifier;
+    let (_dir, mut engine) = ready_at(20_000_000_000, "archived-exact-match", "http://127.0.0.1:9");
+    history_tests::sign(&mut engine, 1);
+    let mut reply = history_tests::cancel_reply(&engine, 1);
+    let mut body: Value = serde_json::from_slice(&reply.body).unwrap();
+    body["status"] = "MATCHED".into();
+    body["size_matched"] = "0.5".into();
+    for (seq, value, expected) in [
+        (41, body.clone(), Some(41)),
+        (42, Value::Null, Some(41)),
+        (
+            43,
+            {
+                body["status"] = "LIVE".into();
+                body
+            },
+            None,
+        ),
+    ] {
+        reply.body = serde_json::to_vec(&value).unwrap();
+        let observation = crate::wire::classify_with_policy(
+            seq,
+            &reply,
+            &engine.account.execution.orders()[&1],
+            true,
+        );
+        assert!(!observation.alarm);
+        engine.account.observe(&observation).unwrap();
+        match_verifier::remember(&mut engine.account, &reply, &observation, true).unwrap();
+        let order = &engine.account.execution.orders()[&1];
+        assert_eq!(order.last_match_seq, expected);
+        assert_eq!(order.verify_match, expected.is_some());
+    }
+}

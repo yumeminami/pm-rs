@@ -521,7 +521,10 @@ impl Engine {
                                 == (a.opening.version == 1 && observed.matched > order.matched()),
                             "wrong observation kind",
                         )?;
-                        a.observe(&observed)
+                        a.observe(&observed)?;
+                        #[cfg(all(unix, feature = "auto-strategy"))]
+                        match_verifier::remember(a, &reply, &observed, false)?;
+                        Ok(())
                     })?;
                 }
                 8 => {
@@ -661,23 +664,16 @@ impl Engine {
             checkpoint("after-trade-commit")?;
         }
         checkpoint("after-observation-commit")?;
-        #[cfg(all(unix, feature = "auto-strategy"))]
-        let watch = self
-            .btc5_pilot
-            .as_ref()
-            .is_some_and(btc5_pilot::Pilot::live_wvm)
-            && observed.definitive
-            && !observed.alarm;
         self.account.observe(&observed)?;
         #[cfg(all(unix, feature = "auto-strategy"))]
-        if watch {
-            let order = self
-                .account
-                .execution
-                .order_mut(&reply.id)
-                .ok_or(Error::Invalid("WVM match lookup"))?;
-            order.verify_match = match_verifier::partial_match(reply, order, &observed);
-        }
+        match_verifier::remember(
+            &mut self.account,
+            reply,
+            &observed,
+            self.btc5_pilot
+                .as_ref()
+                .is_some_and(btc5_pilot::Pilot::live_wvm),
+        )?;
         Ok(decision_seq)
     }
     #[cfg(test)]

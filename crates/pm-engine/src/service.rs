@@ -922,6 +922,11 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 authenticated.credentials().owner().to_owned(),
             )?);
         }
+        if pilot.live_wvm() && mode.pilot_run() {
+            for order in engine.account.execution.orders_mut() {
+                order.verify_match = order.last_match_seq.is_some() && !order.terminal();
+            }
+        }
         engine.btc5_pilot = Some(pilot);
     }
     #[cfg(not(all(unix, feature = "auto-strategy")))]

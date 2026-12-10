@@ -21,12 +21,47 @@ pub(super) fn partial_match(reply: &Reply, order: &Order, observation: &Observat
             .is_ok_and(|v| v.get("status").and_then(|s| s.as_str()) == Some("MATCHED"))
 }
 
+pub(super) fn remember(
+    account: &mut Account,
+    reply: &Reply,
+    obs: &Observation,
+    active: bool,
+) -> Result<()> {
+    if !(obs.definitive || obs.alarm)
+        || !account
+            .automation
+            .as_ref()
+            .is_some_and(|s| s.config.wvm_btc5())
+    {
+        return Ok(());
+    }
+    let order = account
+        .execution
+        .order_mut(&reply.id)
+        .ok_or(Error::Invalid("missing WVM order evidence"))?;
+    order.last_match_seq = partial_match(reply, order, obs).then_some(obs.response_seq);
+    if active {
+        order.verify_match = order.last_match_seq.is_some();
+    }
+    Ok(())
+}
+
+fn absent_exact(reply: &Reply) -> bool {
+    reply.method == "GET"
+        && reply.status == 200
+        && reply.error.is_none()
+        && reply.auth.as_ref().is_some_and(|a| a.class == "projected")
+        && reply.body == b"null"
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Proof {
     wvm_match_version: u8,
     binding: ClobBinding,
     exact_order: Reply,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_match_seq: Option<u64>,
     // The first authenticated, unfiltered account page. A continuation never proves absence.
     open_order_ids: Vec<String>,
     next_cursor: Option<String>,
@@ -51,7 +86,14 @@ impl Proof {
         let qty = observed.matched;
         let booked = order.executed();
         let hash = format!("0x{}", hex::encode(order.hash));
-        if !partial_match(reply, order, &observed)
+        let archived = absent_exact(reply)
+            && !a.alarm
+            && !order.terminal()
+            && self.previous_match_seq.is_some()
+            && self.previous_match_seq == order.last_match_seq
+            && qty > 0
+            && qty < order.intent.signed_shares().micros();
+        if !(partial_match(reply, order, &observed) || archived)
             || self.next_cursor.is_some()
             || self
                 .open_order_ids
@@ -74,6 +116,7 @@ impl Proof {
         {
             return Ok(None);
         }
+        observed.definitive = true;
         observed.state = "Matched".into();
         Ok(Some(observed))
     }
@@ -85,12 +128,14 @@ impl Proof {
         a.observe(&obs)?;
         if let Some(order) = a.execution.order_mut(&obs.id) {
             order.verify_match = false;
+            order.last_match_seq = None;
         }
         Ok(())
     }
 }
 
 struct Job {
+    last_match_seq: Option<u64>,
     id: u64,
     hash: [u8; 32],
     timestamp: u64,
@@ -126,10 +171,11 @@ impl Worker {
                             job.timestamp,
                         )?;
                         // Apply LIVE/CANCELED independently of availability of the account list.
-                        if !serde_json::from_slice::<serde_json::Value>(&exact_order.body)
-                            .is_ok_and(|v| {
-                                v.get("status").and_then(|s| s.as_str()) == Some("MATCHED")
-                            })
+                        if !absent_exact(&exact_order)
+                            && !serde_json::from_slice::<serde_json::Value>(&exact_order.body)
+                                .is_ok_and(|v| {
+                                    v.get("status").and_then(|s| s.as_str()) == Some("MATCHED")
+                                })
                         {
                             return Ok(Read::Exact(exact_order));
                         }
@@ -139,6 +185,7 @@ impl Worker {
                         Ok(Read::Wallet(Proof {
                             wvm_match_version: 1,
                             binding: client.binding().clone(),
+                            previous_match_seq: job.last_match_seq,
                             exact_order,
                             open_order_ids: page.orders.into_iter().map(|o| o.id).collect(),
                             next_cursor: page.next_cursor,
@@ -207,6 +254,7 @@ impl Worker {
         {
             self.jobs
                 .try_send(Job {
+                    last_match_seq: o.last_match_seq,
                     id: o.input.id,
                     hash: o.hash,
                     timestamp: engine.authentication_timestamp()?,
@@ -231,7 +279,9 @@ impl Worker {
         };
         transport::validate_reply(a, reply)?;
         let obs = classify_order_reply(a, 0, reply, order);
-        if !partial_match(reply, order, &obs) || obs.matched != order.matched() {
+        if !(partial_match(reply, order, &obs) || absent_exact(reply))
+            || obs.matched != order.matched()
+        {
             if obs.definitive || obs.alarm {
                 engine.record_reply_seen(proof.exact_order, None)?;
             }
@@ -283,6 +333,7 @@ mod tests {
         let mut proof = Proof {
             wvm_match_version: 1,
             binding: engine.account.opening.clob.clone().unwrap(),
+            previous_match_seq: order.last_match_seq,
             exact_order: reply,
             open_order_ids: vec![format!("0x{}", hex::encode(order.hash))],
             next_cursor: None,
@@ -303,6 +354,20 @@ mod tests {
             .unwrap()
             .discovery
             .receipts = receipts;
+        assert!(proof.decision(&engine.account).unwrap().is_some());
+        assert!(engine
+            .account
+            .execution
+            .orders()
+            .get(&id)
+            .unwrap()
+            .last_match_seq
+            .is_some());
+        proof.exact_order =
+            serde_json::from_slice(&fs::read(source.join("absent.json")).unwrap()).unwrap();
+        let prior = proof.previous_match_seq.take();
+        assert!(proof.decision(&engine.account).unwrap().is_none());
+        proof.previous_match_seq = prior;
         assert!(proof.decision(&engine.account).unwrap().is_some());
         append(&mut engine.writer, 13, &proof).unwrap();
         commit(&mut engine.writer).unwrap();

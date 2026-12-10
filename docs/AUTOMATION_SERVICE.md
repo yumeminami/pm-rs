@@ -192,7 +192,10 @@ the live WVM owner stops sending cancels for that order. A separate reader
 rechecks the exact order and the wallet’s open orders. The owner releases the
 remaining hold once a complete account page excludes the order and finalized
 receipts account for the reported quantity. A definitive `LIVE` lookup returns
-the order to normal cancellation. Paper retains its own modeled arrival time.
+the order to normal cancellation. If the CLOB later returns an authenticated
+JSON `null`, recovery retains the latest definitive `MATCHED` from the journal.
+The closing record binds its sequence to the new account-page and receipt checks.
+Paper retains its own modeled arrival time.
 
 The WVM pilot profile accepts `window_count` of 1 or 5–10 and requires `total_cost_micros`,
 `window_loss_micros`, and `cumulative_loss_micros`. The frozen BTC5 rules use a

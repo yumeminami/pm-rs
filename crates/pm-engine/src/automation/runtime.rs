@@ -546,6 +546,7 @@ impl Account {
             OrderRisk::cash_ceiling(intent, Micros::new(cap))?,
             OrderData {
                 verify_match: false,
+                last_match_seq: None,
                 unsigned: true,
                 owner_ref: self.opening.clob.as_ref().map_or_else(
                     || crate::wire::OWNER.into(),

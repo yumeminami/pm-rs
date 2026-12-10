@@ -147,6 +147,8 @@ pub type Order = crate::account::Record<OrderData>;
 pub struct OrderData {
     /// Scheduler hint from the latest definitive WVM GET. Holds remain in the ledger.
     pub verify_match: bool,
+    /// Sequence of the latest definitive partial MATCHED, retained across inconclusive reads.
+    pub last_match_seq: Option<u64>,
     pub unsigned: bool,
     pub owner_ref: String,
     pub prepared_request: Option<pm_venue::RequestBinding>,
@@ -488,6 +490,7 @@ impl Account {
             risk,
             OrderData {
                 verify_match: false,
+                last_match_seq: None,
                 unsigned: false,
                 owner_ref: self.opening.clob.as_ref().map_or_else(
                     || crate::wire::OWNER.into(),
