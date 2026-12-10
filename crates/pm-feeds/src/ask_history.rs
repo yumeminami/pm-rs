@@ -8,6 +8,7 @@ const MAX_AGE_MS: u64 = 1_500;
 const MAX_RANGE_PIPS: u32 = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "account-checkpoint", derive(serde::Deserialize))]
 pub struct ObservedAsk {
     pub received_ms: u64,
     pub price_pips: u32,
@@ -15,6 +16,7 @@ pub struct ObservedAsk {
 }
 
 #[derive(Clone, Default, Serialize)]
+#[cfg_attr(feature = "account-checkpoint", derive(serde::Deserialize))]
 pub struct AskHistory {
     samples: VecDeque<(u64, Option<ObservedAsk>)>,
 }

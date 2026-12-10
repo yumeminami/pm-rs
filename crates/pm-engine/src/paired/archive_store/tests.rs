@@ -284,3 +284,26 @@ fn preparations_are_bound_to_one_owner_even_at_the_same_revision() {
     assert!(b.get(key(0, 1)).is_err());
     assert!(a.get(key(0, 1)).unwrap().is_none());
 }
+
+#[cfg(feature = "auto-strategy")]
+#[test]
+fn checkpoint_preserves_latest_capsule_per_key_across_replacement() {
+    let first = Home::new();
+    let second = Home::new();
+    let mut source = Store::authenticated(&first.0);
+    let mut restored = Store::authenticated(&second.0);
+    let a = key(0, 1);
+    let b = key(1, 2);
+    put(&mut source, &[a, b], b"original");
+    let change = source
+        .replace(&[b], sha256(b"original"), b"updated".to_vec())
+        .unwrap();
+    source.publish(change).unwrap();
+    assert!(source.checkpoint_capsules(1).is_err());
+    restored
+        .install_capsules(source.checkpoint_capsules(1024).unwrap())
+        .unwrap();
+    assert_eq!(value(&mut restored, a), b"original");
+    assert_eq!(value(&mut restored, b), b"updated");
+    assert!(restored.get(key(2, 3)).unwrap().is_none());
+}

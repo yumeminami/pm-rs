@@ -22,6 +22,10 @@ pub enum BookError {
     Crossed,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct DepthBook {
     bids: BTreeMap<Price, Qty>,
     asks: BTreeMap<Price, Qty>,

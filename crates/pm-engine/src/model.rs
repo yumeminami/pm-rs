@@ -144,6 +144,10 @@ pub struct ExecutionStats {
 
 pub type Order = crate::account::Record<OrderData>;
 
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct OrderData {
     /// Scheduler hint from the latest definitive WVM GET. Holds remain in the ledger.
     pub verify_match: bool,
@@ -217,6 +221,10 @@ pub fn bounded_notional(price: Price, quantity: i64, ceil: bool) -> Result<i64> 
     i64::try_from(rounded).map_err(|_| TypesError::Overflow.into())
 }
 
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Account {
     #[cfg(feature = "auto-strategy")]
     pub historical_instrument: Option<crate::instruments::State>,

@@ -18,6 +18,10 @@ pub(crate) struct Scope {
     pub error: Option<String>,
 }
 #[derive(Clone, Default)]
+#[cfg_attr(
+    feature = "auto-strategy",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub(crate) struct State {
     pub markets: super::markets::Totals,
     pub executions: super::execution_totals::Totals,

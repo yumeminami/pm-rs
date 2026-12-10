@@ -80,7 +80,12 @@ struct Control {
     action: String,
     reason: String,
 }
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "live_checkpoint.rs"]
+mod live_checkpoint;
 struct Engine {
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    checkpoint_boundary: bool,
     #[cfg(feature = "auto-strategy")]
     history: crate::history::Cache,
     #[cfg(all(unix, feature = "auto-strategy"))]
@@ -112,6 +117,8 @@ enum PendingEvidence {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ReconcileRecord {
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    LiveCheckpoint(live_checkpoint::Anchor),
     #[cfg(all(unix, feature = "auto-strategy"))]
     LocalWithheld(wvm_transport::Withheld),
     #[cfg(all(unix, feature = "auto-strategy"))]
@@ -302,6 +309,8 @@ impl Engine {
             #[cfg(feature = "auto-strategy")]
             history: crate::history::Cache::new(dir),
             #[cfg(all(unix, feature = "auto-strategy"))]
+            checkpoint_boundary: true,
+            #[cfg(all(unix, feature = "auto-strategy"))]
             btc5_pilot: None,
             #[cfg(all(unix, feature = "auto-strategy"))]
             wvm_transport: None,
@@ -341,6 +350,19 @@ impl Engine {
         let mut history = crate::history::Cache::new(dir);
         #[cfg(feature = "auto-strategy")]
         let mut automation_predecessor = None;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if !_resimulate {
+            match live_checkpoint::restore(dir, &writer) {
+                Ok(Some((restored, cache, tail))) => {
+                    account = Some(restored);
+                    history = cache;
+                    reader = tail;
+                    eprintln!("live recovery: verified checkpoint, replaying journal tail");
+                }
+                Ok(None) => (),
+                Err(error) => eprintln!("live recovery: {error}, replaying complete journal"),
+            }
+        }
         #[cfg(feature = "auto-strategy")]
         let mut wvm_recovery = crate::automation::wvm_plan::Recovery::default();
         #[cfg(feature = "auto-strategy")]
@@ -423,6 +445,11 @@ impl Engine {
                 13 => match parse::<ReconcileRecord>(p)? {
                     #[cfg(all(unix, feature = "auto-strategy"))]
                     ReconcileRecord::VerifiedMatch(proof) => proof.apply(a)?,
+                    #[cfg(all(unix, feature = "auto-strategy"))]
+                    ReconcileRecord::LiveCheckpoint(anchor) => require(
+                        anchor.live_checkpoint_version == 1,
+                        "unsupported live checkpoint",
+                    )?,
                     #[cfg(all(unix, feature = "auto-strategy"))]
                     ReconcileRecord::LocalWithheld(record) => record.apply(a)?,
                     #[cfg(feature = "auto-strategy")]
@@ -576,6 +603,10 @@ impl Engine {
         }
         drop(reader);
         let mut engine = Self {
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            checkpoint_boundary: intents.is_empty()
+                && reserved.is_none()
+                && wvm_recovery.is_empty(),
             #[cfg(feature = "auto-strategy")]
             history,
             #[cfg(all(unix, feature = "auto-strategy"))]
@@ -1710,7 +1741,7 @@ impl Engine {
 }
 
 pub fn run(args: Vec<String>) -> Result<String> {
-    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | check-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | place-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH [TX_HASH ...] PROVIDERS.json | settle-and-cancel-clob DIR ID CLOB.json TX_HASH [TX_HASH ...] PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
+    let usage = "init-portfolio DIR CASH_MICROS PORTFOLIO.json IDENTITY.json CLOB.json | init-clob DIR CASH_MICROS TOKEN IDENTITY.json CLOB.json | place-clob DIR CLOB.json INPUT.json | check-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | place-clob-test DIR CLOB.json INPUT.json CASH_CAP_MICROS | recover-clob DIR CLOB.json | cancel-clob DIR CLOB.json ID | check-authorizations DIR PROVIDERS.json | check-clock DIR | check-market DIR SOURCE.json | reconcile-balances DIR PROVIDERS.json | resume-balances DIR APPROVAL_REF | init DIR CASH_MICROS TOKEN | init-account DIR CASH_MICROS TOKEN IDENTITY.json | info DIR | live-checkpoint DIR | journal-info DIR | journal-rotate DIR | place DIR HOST:PORT INPUT.json | recover DIR HOST:PORT | cancel DIR HOST:PORT ID | release DIR ID REASON | execution DIR EVIDENCE.json | settle DIR ID TX_HASH [TX_HASH ...] PROVIDERS.json | settle-and-cancel-clob DIR ID CLOB.json TX_HASH [TX_HASH ...] PROVIDERS.json | redeem-receipt DIR TX_HASH PROVIDERS.json | sync-trades DIR ID CLOB.json PROVIDERS.json";
     let mut args = args.iter().map(String::as_str);
     let command = args.next().ok_or(Error::Invalid(usage))?;
     #[cfg(all(unix, feature = "auto-strategy"))]
@@ -1910,6 +1941,11 @@ pub fn run(args: Vec<String>) -> Result<String> {
         return automation_commands::run(&mut engine, command, &rest);
     }
     match (command, rest.as_slice()) {
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        ("live-checkpoint", []) => {
+            live_checkpoint::publish(&mut engine)?;
+            return engine.account.summary(engine.placement_hold);
+        }
         ("serve", [config]) => {
             return service::serve(engine, Path::new(config), service::Mode::Standard);
         }

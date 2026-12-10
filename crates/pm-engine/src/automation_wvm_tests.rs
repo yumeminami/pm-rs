@@ -12,13 +12,7 @@ fn ready(maker_edge_ppt: i64) -> (Directory, Engine) {
     ready_at(maker_edge_ppt, "default", "http://127.0.0.1:9")
 }
 
-fn ready_at(maker_edge_ppt: i64, suffix: &str, origin: &str) -> (Directory, Engine) {
-    let dir = Directory(std::env::temp_dir().join(format!(
-        "pm-wvm-owner-{}-{maker_edge_ppt}-{suffix}",
-        std::process::id()
-    )));
-    let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
-    let mut engine = money::initial(&dir.0, &providers, &["1234".into(), "5678".into()], origin);
+fn wvm_config(maker_edge_ppt: i64) -> Config {
     let mut strategy = config();
     strategy.policy = "wvm-btc5-v1".into();
     strategy.params.base_qty_micros = 17_000_000;
@@ -33,6 +27,17 @@ fn ready_at(maker_edge_ppt: i64, suffix: &str, origin: &str) -> (Directory, Engi
     strategy.params.fee_rate_ppt = 50_000_000_000;
     strategy.markets[0].min_qty_micros = 5_000_000;
     assert!(strategy.check().is_err()); // The independent paired replay owner has a different policy.
+    strategy
+}
+
+fn ready_at(maker_edge_ppt: i64, suffix: &str, origin: &str) -> (Directory, Engine) {
+    let dir = Directory(std::env::temp_dir().join(format!(
+        "pm-wvm-owner-{}-{maker_edge_ppt}-{suffix}",
+        std::process::id()
+    )));
+    let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
+    let mut engine = money::initial(&dir.0, &providers, &["1234".into(), "5678".into()], origin);
+    let strategy = wvm_config(maker_edge_ppt);
     seed_config(&mut engine, false, strategy);
     for (leg, bid, ask) in [(Leg::Up, 2400, 2500), (Leg::Down, 7500, 7600)] {
         engine
@@ -913,4 +918,68 @@ fn paper_aligned_pilot_requires_explicit_loss_policy_and_retains_paper_caps() {
     let mut wrong_cap = json;
     wrong_cap["total_cost_micros"] = 20_000_000.into();
     assert!(read(wrong_cap).unwrap().check().is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn live_checkpoint_replays_suffix_and_falls_back_on_damage() {
+    use crate::engine::live_checkpoint::{publish, restore};
+    use crate::runtime_control::Action;
+    let dir =
+        Directory(std::env::temp_dir().join(format!("pm-wvm-checkpoint-{}", std::process::id())));
+    let mut e = money::initial(
+        &dir.0,
+        &["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()],
+        &["1234".into(), "5678".into()],
+        "http://127.0.0.1:9",
+    );
+    e.runtime_control(Action::Start, 0, "test-start", "start paused")
+        .unwrap();
+    seed_config(&mut e, false, wvm_config(20_000_000_000));
+    assert!(publish(&mut e).is_err());
+    e.runtime_control(Action::Shutdown, 0, "test-stop", "window finished")
+        .unwrap();
+    publish(&mut e).unwrap();
+    assert!(restore(&dir.0, &e.writer).unwrap().is_some());
+    e.runtime_control(Action::Start, 0, "test-restart", "restart paused")
+        .unwrap();
+    let expected = e.account.summary(false).unwrap();
+    drop(e);
+    let read = |full| {
+        Engine::load_mode(&dir.0, full)
+            .unwrap()
+            .account
+            .summary(false)
+            .unwrap()
+    };
+    assert_eq!(read(false), expected);
+    assert_eq!(read(true), expected);
+    let path = dir.0.join("backup/wvm-account-v1.cbor");
+    let original = fs::read(&path).unwrap();
+    for damage in [
+        original[..7].to_vec(),
+        {
+            let mut bytes = original.clone();
+            *bytes.last_mut().unwrap() ^= 1;
+            bytes
+        },
+        {
+            let mut bytes = original.clone();
+            bytes[..8].fill(0);
+            bytes
+        },
+    ] {
+        fs::write(&path, damage).unwrap();
+        let loaded = Engine::load(&dir.0).unwrap();
+        assert!(restore(&dir.0, &loaded.writer).is_err());
+        assert_eq!(loaded.account.summary(false).unwrap(), expected);
+    }
+    // A valid cache cannot hide a semantically invalid, correctly framed tail.
+    fs::write(&path, original).unwrap();
+    let mut e = Engine::load(&dir.0).unwrap();
+    append(&mut e.writer, 13, &serde_json::json!({"unknown_record":1})).unwrap();
+    commit(&mut e.writer).unwrap();
+    drop(e);
+    assert!(Engine::load_mode(&dir.0, false).is_err());
+    assert!(Engine::load_mode(&dir.0, true).is_err());
 }

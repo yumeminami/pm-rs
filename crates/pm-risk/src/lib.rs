@@ -18,6 +18,10 @@ pub enum RiskDecision {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub enum Hold {
     Cash(Micros),
     Shares(Option<Qty>),
@@ -43,6 +47,10 @@ pub enum Hold {
 /// fn duplicate(r: Reservation) { let _ = r.clone(); }
 /// ```
 #[derive(Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "account-checkpoint",
+    derive(serde::Deserialize, serde::Serialize)
+)]
 pub struct Reservation {
     intent: Intent,
     held: Hold,
