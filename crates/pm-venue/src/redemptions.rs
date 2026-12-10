@@ -9,6 +9,9 @@ use pm_types::InstrumentId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[path = "auto_redemptions.rs"]
+mod auto_redemptions;
+pub(crate) use auto_redemptions::{AUTO_REDEEMER, AUTO_REDEMPTION};
 const ROUTER: &str = "0x12121212006e4cd160d18e3f00711da5c3372600";
 const BINARY: &str = "0x1000008dd9001b968442c1000017eae6e0da00ba";
 const NEG_RISK: &str = "0x200000900045e3b6259600682756002200028933";
@@ -33,6 +36,8 @@ pub struct ConvertedPosition {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfirmedRedemption {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
     pub block_hash: [u8; 32],
     pub block_number: u64,
     pub cash_micros: i64,
@@ -109,6 +114,9 @@ fn normalize(
     expected: &ExpectedRedemption<'_>,
 ) -> Result<ConfirmedRedemption> {
     let (receipt, block_number, block_hash) = checked_receipt(reading, tx)?;
+    if auto_redemptions::has_wallet_event(&receipt.logs, expected.wallet)? {
+        return auto_redemptions::normalize(&receipt.logs, tx, block_number, block_hash, expected);
+    }
     let mut redeemed = BTreeMap::new();
     let mut proceeds_by_position = BTreeMap::new();
     let mut cash = 0;
@@ -196,6 +204,7 @@ fn normalize(
     )?;
     log_indices.sort_unstable();
     Ok(ConfirmedRedemption {
+        automatic: false,
         transaction: tx,
         block_number,
         block_hash,

@@ -14,7 +14,16 @@ enum Call {
     Receipt([u8; 32]),
     Finalized,
     Canonical(u64),
-    BinaryResolutionLogs { block: u64, condition: [u8; 32] },
+    AutoRedemptionLogs {
+        wallet: [u8; 20],
+        token: [u8; 32],
+        first: u64,
+        last: u64,
+    },
+    BinaryResolutionLogs {
+        block: u64,
+        condition: [u8; 32],
+    },
 }
 impl Call {
     fn request(self) -> Result<(Vec<u8>, usize)> {
@@ -37,6 +46,21 @@ impl Call {
                 "eth_getBlockByNumber",
                 serde_json::json!([format!("0x{height:x}"), false]),
                 BLOCK_LIMIT,
+            ),
+            Self::AutoRedemptionLogs {
+                wallet,
+                token,
+                first,
+                last,
+            } => (
+                6,
+                "eth_getLogs",
+                serde_json::json!([{
+                    "address":crate::redemptions::AUTO_REDEEMER,
+                    "fromBlock":format!("0x{first:x}"), "toBlock":format!("0x{last:x}"),
+                    "topics":[crate::redemptions::AUTO_REDEMPTION,format!("0x{:0>64}",hex::encode(wallet)),format!("0x{}",hex::encode(token))]
+                }]),
+                16_384,
             ),
             Self::BinaryResolutionLogs { block, condition } => (
                 5,
@@ -165,4 +189,56 @@ pub fn fetch_binary_resolution(
         return Err(Error::Field("resolution locator log count"));
     };
     fetch_receipt(providers, bytes(&log.transaction_hash)?)
+}
+
+/// A bounded log scan supplies a transaction locator only. The account verifies
+/// a fresh, finalized receipt from both bound providers before recording money.
+pub fn discover_auto_redemption(
+    providers: &[String; 2],
+    wallet: [u8; 20],
+    token: [u8; 32],
+    first: u64,
+) -> Result<(u64, Option<ReceiptEvidence>)> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Located {
+        transaction_hash: String,
+    }
+    let endpoint = Endpoint::parse(&providers[0])?;
+    let tls = http::tls()?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Error::Transport("redemption scan runtime"))?;
+    let result = rt.block_on(async {
+        tokio::time::timeout(Duration::from_secs(4), async {
+            let raw = call(&endpoint, &tls, Call::Finalized).await?;
+            let head = quantity(&response::<crate::receipts::Block>(&raw, 3, BLOCK_LIMIT)?.number)?;
+            if head < first {
+                return Ok::<_, Error>((first, None));
+            }
+            let last = first.saturating_add(499).min(head);
+            let raw = call(
+                &endpoint,
+                &tls,
+                Call::AutoRedemptionLogs {
+                    wallet,
+                    token,
+                    first,
+                    last,
+                },
+            )
+            .await?;
+            let logs: Vec<Located> = response(&raw, 6, 16_384)?;
+            let tx = logs
+                .first()
+                .map(|l| bytes::<32>(&l.transaction_hash))
+                .transpose()?;
+            Ok((last.saturating_add(1), tx))
+        })
+        .await
+    });
+    rt.shutdown_background();
+    let (next, tx) = result.map_err(|_| Error::Transport("redemption scan deadline"))??;
+    Ok((next, tx.map(|tx| fetch_receipt(providers, tx)).transpose()?))
 }
