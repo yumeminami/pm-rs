@@ -29,7 +29,7 @@ const NETWORK: Duration = Duration::from_secs(3);
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ConnectionStatus {
     #[serde(skip)]
-    seen: u64,
+    pub(crate) seen: u64,
     pub generation: u64,
     pub online: bool,
     pub fault: Option<String>,
@@ -44,7 +44,7 @@ enum Control {
 pub struct MarketStream {
     requests: Option<SyncSender<Control>>,
     events: Receiver<Delivery>,
-    status: Arc<Mutex<ConnectionStatus>>,
+    pub(crate) status: Arc<Mutex<ConnectionStatus>>,
     join: Option<JoinHandle<()>>,
     latest: Option<(pair_reader::PairReader, Arc<std::sync::atomic::AtomicBool>)>,
 }
@@ -95,6 +95,7 @@ fn control(requests: &Receiver<Control>, generation: u64) -> std::result::Result
     }
 }
 struct Publisher {
+    fence_on_full: bool,
     // Only WVM uses the ingress watermark for final send authorization.
     head: Option<Arc<Mutex<ConnectionStatus>>>,
     events: SyncSender<Delivery>,
@@ -109,8 +110,10 @@ impl Publisher {
             };
             link.seen = *sequence;
             if let Err(err) = self.events.try_send(event) {
-                link.online = false;
-                link.fault = Some("stream-backpressure".into());
+                if self.fence_on_full {
+                    link.online = false;
+                    link.fault = Some("stream-backpressure".into());
+                }
                 return Err(err);
             }
         } else {
@@ -385,7 +388,7 @@ impl MarketStream {
         let (requests, control) = mpsc::sync_channel(1);
         let status = Arc::new(Mutex::new(ConnectionStatus::default()));
         let worker_status = Arc::clone(&status);
-        let head = (instruments.len() == 2 && publication_wait.is_zero()).then(|| status.clone());
+        let head = (instruments.len() == 2).then(|| status.clone());
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .max_blocking_threads(1)
@@ -398,7 +401,12 @@ impl MarketStream {
                     endpoint,
                     proxy,
                     subscription,
-                    Publisher { events, wake, head },
+                    Publisher {
+                        events,
+                        wake,
+                        head,
+                        fence_on_full: publication_wait.is_zero(),
+                    },
                     control,
                     worker_status,
                     publication_wait,
@@ -499,6 +507,10 @@ impl MarketStream {
     }
     pub fn stopped(&self) -> bool {
         self.join.as_ref().is_none_or(JoinHandle::is_finished)
+            && self
+                .latest
+                .as_ref()
+                .is_none_or(|(pair, _)| pair.worker.as_ref().is_none_or(JoinHandle::is_finished))
     }
     /// Stop the producer before draining its bounded queue. Allows a recorder to
     /// put an explicit end boundary after every delivery it actually received.
@@ -628,6 +640,7 @@ mod tests {
             received.try_recv().unwrap().event
         });
         let events = Publisher {
+            fence_on_full: true,
             head: None,
             events,
             wake: Some(waiting.recv().unwrap()),
@@ -654,6 +667,7 @@ mod tests {
         runtime.block_on(async {
             let (events, received) = mpsc::sync_channel(BTC5_QUEUE);
             let events = Publisher {
+                fence_on_full: true,
                 events,
                 wake: None,
                 head: None,
@@ -694,6 +708,7 @@ mod tests {
         runtime.block_on(async {
             let (events, received) = mpsc::sync_channel(1);
             let events = Publisher {
+                fence_on_full: true,
                 events,
                 wake: None,
                 head: None,
@@ -780,6 +795,7 @@ mod wvm_ingress_tests {
         }));
         let (tx, rx) = mpsc::sync_channel(1);
         let ingress = Publisher {
+            fence_on_full: true,
             events: tx,
             wake: None,
             head: Some(head.clone()),

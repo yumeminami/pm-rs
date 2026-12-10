@@ -202,6 +202,7 @@ pub(crate) fn validate_book_pair(up_token: &str, down_token: &str) -> Result<()>
 
 pub struct ManagerFeed {
     path: PathBuf,
+    timeout: Duration,
     stream: Option<BufReader<UnixStream>>,
 }
 
@@ -209,11 +210,20 @@ impl ManagerFeed {
     pub fn new(path: &Path) -> Self {
         Self {
             path: path.to_path_buf(),
+            timeout: IO_TIMEOUT,
             stream: None,
         }
     }
 
-    fn request<T: DeserializeOwned>(&mut self, request: Value) -> Result<T> {
+    #[cfg(feature = "market-stream")]
+    pub(crate) fn for_execution(path: &Path) -> Self {
+        Self {
+            timeout: Duration::from_millis(70),
+            ..Self::new(path)
+        }
+    }
+
+    pub(crate) fn request<T: DeserializeOwned>(&mut self, request: Value) -> Result<T> {
         #[derive(Deserialize)]
         struct Reply {
             result: Option<Value>,
@@ -225,10 +235,10 @@ impl ManagerFeed {
                 let stream = UnixStream::connect(&self.path)
                     .map_err(|_| Error::Transport("Manager socket connect"))?;
                 stream
-                    .set_read_timeout(Some(IO_TIMEOUT))
+                    .set_read_timeout(Some(self.timeout))
                     .map_err(|_| Error::Transport("Manager read timeout"))?;
                 stream
-                    .set_write_timeout(Some(IO_TIMEOUT))
+                    .set_write_timeout(Some(self.timeout))
                     .map_err(|_| Error::Transport("Manager write timeout"))?;
                 BufReader::new(stream)
             }
@@ -518,6 +528,7 @@ mod tests {
             }
         });
         let mut adapter = ManagerFeed {
+            timeout: IO_TIMEOUT,
             path: PathBuf::new(),
             stream: Some(BufReader::new(client)),
         };
@@ -567,6 +578,7 @@ mod tests {
             peer.write_all(br#"{"result":19}"#).unwrap();
         });
         let mut adapter = ManagerFeed {
+            timeout: IO_TIMEOUT,
             path: PathBuf::new(),
             stream: Some(BufReader::new(client)),
         };
@@ -600,6 +612,7 @@ mod tests {
             }
         });
         let mut adapter = ManagerFeed {
+            timeout: IO_TIMEOUT,
             path: PathBuf::new(),
             stream: Some(BufReader::new(client)),
         };

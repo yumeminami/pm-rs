@@ -47,12 +47,14 @@ pub(super) struct Config {
     cycle: Option<crate::strategy_runtime::cycle_source::CycleConfig>,
     #[serde(default)]
     shared_btc5_books: bool,
+    manager_book_socket: Option<std::path::PathBuf>,
 }
 pub(super) struct Feed {
     reference: ReferenceFeed,
     books: Vec<MarketStream>,
     retiring_books: Vec<MarketStream>,
     shared_btc5_books: bool,
+    manager_book_socket: Option<std::path::PathBuf>,
     wake: Option<std::thread::Thread>,
     clock: Clock,
     resets: Vec<Option<u64>>,
@@ -332,6 +334,9 @@ impl Feed {
             .is_some_and(|s| s.config.wvm_btc5());
         require(
             config.version == 1
+                && config.manager_book_socket.as_ref().is_none_or(|p| {
+                    cfg!(unix) && wvm && config.shared_btc5_books && p.is_absolute()
+                })
                 && (!wvm || config.cycle.is_some())
                 && (if config.cycle.is_some() {
                     config.markets.is_empty()
@@ -480,6 +485,7 @@ impl Feed {
             books,
             retiring_books: Vec::new(),
             shared_btc5_books: config.shared_btc5_books,
+            manager_book_socket: config.manager_book_socket,
             wake,
             clock,
             recovery,
@@ -659,14 +665,24 @@ impl Feed {
                             } else {
                                 MarketStream::start_btc5_pair_notifying
                             };
-                            start(
-                                &config.source(up.book.condition),
-                                [
-                                    pm_types::InstrumentId::new(up.book.instrument)?,
-                                    pm_types::InstrumentId::new(down.book.instrument)?,
-                                ],
-                                self.wake.clone(),
-                            )?
+                            let source = config.source(up.book.condition);
+                            let ids = [
+                                pm_types::InstrumentId::new(up.book.instrument)?,
+                                pm_types::InstrumentId::new(down.book.instrument)?,
+                            ];
+                            #[cfg(unix)]
+                            if let Some(socket) = &self.manager_book_socket {
+                                MarketStream::start_manager_pair(
+                                    &source,
+                                    ids,
+                                    socket,
+                                    self.wake.clone(),
+                                )?
+                            } else {
+                                start(&source, ids, self.wake.clone())?
+                            }
+                            #[cfg(not(unix))]
+                            start(&source, ids, self.wake.clone())?
                         }
                         _ => return Err(Error::Invalid("automation reader pair binding")),
                     };

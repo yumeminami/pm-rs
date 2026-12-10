@@ -1,4 +1,5 @@
 //! Public CLOB books and market discovery for the Rust Paper accounts.
+mod execution;
 mod status;
 use crate::{
     gamma, outcome_venues::now_ms, AskHistory, BookTracker, Error, ManagerSeries, MarketFact,
@@ -44,6 +45,16 @@ fn fixed(value: u64, scale: u64, width: usize) -> Option<Number> {
 #[serde(tag = "method", rename_all = "snake_case")]
 enum Request {
     Cache,
+    WvmPair {
+        up_token: String,
+        down_token: String,
+        after: Option<[u64; 3]>,
+    },
+    WvmHead {
+        up_token: String,
+        down_token: String,
+        cursor: [u64; 3],
+    },
     WaitForUpdate {
         revision: i64,
         timeout: f64,
@@ -77,6 +88,8 @@ struct OutcomeBook {
     token: String,
     tracker: BookTracker,
     received_ms: Option<u64>,
+    received_ns: Option<u64>,
+    execution_cursor: u64,
     sequence: u64,
     history: AskHistory,
 }
@@ -100,6 +113,12 @@ impl OutcomeBook {
         let StreamEvent::Frame { received_ns, .. } = event else {
             return Ok(false);
         };
+        let tick_changed = facts
+            .iter()
+            .any(|fact| matches!(fact, MarketFact::Tick { .. }));
+        if tick_changed {
+            self.execution_cursor = self.tracker.cursor();
+        }
         if !facts.iter().any(|fact| {
             matches!(
                 fact,
@@ -110,6 +129,8 @@ impl OutcomeBook {
         }
         let received = received_ns / 1_000_000;
         self.received_ms = Some(received);
+        self.received_ns = Some(*received_ns);
+        self.execution_cursor = self.tracker.cursor();
         self.sequence = self.sequence.saturating_add(1);
         let ask = self
             .tracker
@@ -125,6 +146,8 @@ impl OutcomeBook {
     }
 
     fn invalidate(&mut self, now: u64) -> bool {
+        self.received_ns = None;
+        self.execution_cursor = 0;
         let had_depth = self.received_ms.take().is_some();
         self.history.record(now, None);
         had_depth
@@ -171,6 +194,8 @@ impl OutcomeBook {
 }
 
 struct Window {
+    epoch: u64,
+    head: Option<Arc<Mutex<crate::ConnectionStatus>>>,
     market: Value,
     books: [OutcomeBook; 2],
 }
@@ -184,6 +209,7 @@ struct State {
 struct Hub {
     state: Mutex<State>,
     updated: Condvar,
+    execution_updated: Condvar,
 }
 
 impl Hub {
@@ -195,6 +221,7 @@ impl Hub {
                 windows: BTreeMap::new(),
             }),
             updated: Condvar::new(),
+            execution_updated: Condvar::new(),
         })
     }
 
@@ -205,6 +232,7 @@ impl Hub {
     }
 
     fn publish(&self, state: &mut State) {
+        self.execution_updated.notify_all();
         state.revision = state.revision.saturating_add(1);
         if state.published_at.elapsed() >= Duration::from_millis(50) {
             state.published_at = Instant::now();
@@ -227,6 +255,25 @@ impl Hub {
 
     fn handle(&self, request: Request) -> Result<Value> {
         match request {
+            Request::WvmPair {
+                up_token,
+                down_token,
+                after,
+            } => self.execution_pair(&up_token, &down_token, after),
+            Request::WvmHead {
+                up_token,
+                down_token,
+                cursor,
+            } => {
+                let state = self.lock()?;
+                Ok(json!(execution::current(
+                    &state,
+                    &up_token,
+                    &down_token,
+                    true
+                )
+                .is_some_and(|(_, key)| key == cursor)))
+            }
             Request::Cache => {
                 let state = self.lock()?;
                 Ok(Value::Object(
@@ -355,6 +402,8 @@ fn market_window(
             token,
             tracker: BookTracker::new(binding)?,
             received_ms: None,
+            received_ns: None,
+            execution_cursor: 0,
             sequence: 0,
             history: AskHistory::default(),
         })
@@ -378,7 +427,18 @@ fn market_window(
     });
     Ok((
         format!("{}/{start}", series.name()),
-        Window { market: row, books },
+        Window {
+            market: row,
+            books,
+            epoch: u64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(|_| Error::Field("Manager epoch"))?
+                    .as_nanos(),
+            )
+            .map_err(|_| Error::Field("Manager epoch"))?,
+            head: None,
+        },
         config,
         instruments,
     ))
@@ -491,7 +551,7 @@ fn start_window(
     let Some(metadata) = gamma::window(GAMMA, &slug)? else {
         return Ok(None);
     };
-    let (key, window, config, instruments) = market_window(series, start, MARKET_WS, metadata)?;
+    let (key, mut window, config, instruments) = market_window(series, start, MARKET_WS, metadata)?;
     let worker = thread::Builder::new()
         .name(format!("paper-book-{key}"))
         .spawn(move || {
@@ -503,6 +563,7 @@ fn start_window(
                 )?;
                 {
                     let mut state = hub.lock()?;
+                    window.head = Some(stream.status.clone());
                     state.windows.insert(key.clone(), window);
                     hub.publish(&mut state);
                 }

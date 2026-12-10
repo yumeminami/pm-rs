@@ -233,3 +233,23 @@ Of 534 durable preparations, 462 reached the mock venue and 72 were withheld.
 The boundary shutdown confirmed zero open orders and zero holds. The full
 scheduled-window count gate remains open. The unchanged eight-window journal
 passed decision resimulation and final account byte equality with the prior build.
+
+### Shared BTC5 depth in Shadow and live
+
+The optional `manager_book_socket` in strategy sources selects the local Rust
+Manager as the Polymarket depth provider for WVM. Shadow accepts
+`--manager-book-socket /absolute/path/to/feed.sock`. This requires paired
+BTC5 books and a Manager supporting `wvm_pair` and `wvm_head`. With the
+option omitted the engine uses its existing direct market WebSocket.
+Discovery and the Binance reference keep their existing inputs.
+
+The Manager folds one subscription per market for its Paper and execution
+clients. The execution reader mirrors complete, ordered Up/Down snapshots
+with the venue time and original ingress time for each leg. Its cursor
+identifies the market instance, upstream connection and last depth change.
+At the HTTP write gate a separate Unix connection verifies that the Manager
+has consumed its ingress watermark and that the depth cursor is still current.
+A new depth while the client catches up can withhold an otherwise eligible
+order. Disconnects and failed checks hold placements. Compare the withheld
+and expired plan rates, sampled book age and dispatch tails along with total
+CPU before enabling a live account.

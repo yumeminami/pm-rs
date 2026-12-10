@@ -18,6 +18,9 @@ pub struct PairReaderStats {
     pub last_recovery_fault: Option<&'static str>,
     pub last_reset_reason: Option<&'static str>,
 }
+#[cfg(unix)]
+#[path = "manager_pair_reader.rs"]
+mod manager_pair_reader;
 const MAX_EXECUTABLE_DEPTH_AGE_MS: u64 = 250;
 
 struct Fold {
@@ -196,6 +199,8 @@ impl Fold {
 
 #[derive(Default)]
 struct Publication {
+    #[cfg(unix)]
+    manager: Option<(Arc<manager_pair_reader::Verifier>, [u64; 3])>,
     latest: Option<Arc<PairDepth>>,
     sampled: Option<(u64, u64)>,
     applied: u64,
@@ -446,22 +451,49 @@ pub struct PairBuyLease {
     qty: i64,
     maker: bool,
 }
+fn current_ms() -> Option<u64> {
+    u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()?
+            .as_millis(),
+    )
+    .ok()
+}
 impl PairBuyLease {
     pub fn allows_current(&self) -> bool {
-        self.check(true, || {
-            u64::try_from(
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .ok()?
-                    .as_millis(),
-            )
-            .ok()
-        })
+        #[cfg(unix)]
+        let proof = {
+            let Ok(p) = self.view.lock() else {
+                return false;
+            };
+            p.manager.clone()
+        };
+        #[cfg(unix)]
+        if let Some((remote, cursor)) = proof {
+            if !remote.current(cursor) {
+                return false;
+            }
+            return self.check_version(true, Some(cursor), current_ms);
+        }
+        self.check(true, current_ms)
     }
     fn check(&self, require_head: bool, clock: impl FnOnce() -> Option<u64>) -> bool {
+        self.check_version(require_head, None, clock)
+    }
+    fn check_version(
+        &self,
+        require_head: bool,
+        cursor: Option<[u64; 3]>,
+        clock: impl FnOnce() -> Option<u64>,
+    ) -> bool {
         let Ok(p) = self.view.lock() else {
             return false;
         };
+        #[cfg(unix)]
+        if require_head && p.manager.as_ref().map(|(_, key)| *key) != cursor {
+            return false;
+        }
         let Ok(head) = self.head.lock() else {
             return false;
         };

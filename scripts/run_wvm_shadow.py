@@ -140,6 +140,7 @@ def main():
     parser.add_argument("--window-loss-micros", type=int)
     parser.add_argument("--cumulative-loss-micros", type=int)
     parser.add_argument("--start-s", type=int)
+    parser.add_argument("--manager-book-socket", type=Path, help="Unix socket of the shared execution-depth Manager")
     parser.add_argument("--feed-proxy", help="Explicit numeric-loopback HTTP CONNECT proxy for public feeds")
     args = parser.parse_args()
     if not 5_000_000 <= args.cash_micros <= 200_000_000:
@@ -205,6 +206,8 @@ def main():
                              "cumulative_loss_micros": cumulative_loss},
             },
         }
+        if args.manager_book_socket:
+            sources["manager_book_socket"] = str(args.manager_book_socket.resolve())
         if args.feed_proxy:
             sources["reference_proxy"] = args.feed_proxy
             sources["cycle"]["market_proxy"] = args.feed_proxy
