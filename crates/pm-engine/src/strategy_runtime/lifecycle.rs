@@ -37,19 +37,33 @@ pub struct DualMmBtc5 {
 pub struct WvmBtc5 {
     pub window_count: u64,
     pub total_cost_micros: i64,
-    pub window_loss_micros: i64,
-    pub cumulative_loss_micros: i64,
+    // Explicit null opts in. Missing fields must never disable a pilot guard.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub window_loss_micros: Option<i64>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub cumulative_loss_micros: Option<i64>,
 }
 impl WvmBtc5 {
     pub const PARAMETER_REF: &str = crate::wvm_strategy::Strategy::BASELINE_REFERENCE;
+    pub const PAPER_TOTAL_COST: i64 = 200_000_000;
+
+    pub fn paper_aligned(&self) -> bool {
+        self.total_cost_micros == Self::PAPER_TOTAL_COST
+            && self.window_loss_micros.is_none()
+            && self.cumulative_loss_micros.is_none()
+    }
 
     pub fn check(&self) -> Result<()> {
+        let bounded = self
+            .window_loss_micros
+            .zip(self.cumulative_loss_micros)
+            .is_some_and(|(window, cumulative)| {
+                (1..=Self::PAPER_TOTAL_COST).contains(&self.total_cost_micros)
+                    && (1..=self.total_cost_micros).contains(&cumulative)
+                    && (1..=cumulative.min(100_000_000)).contains(&window)
+            });
         require(
-            matches!(self.window_count, 1 | 5..=10)
-                && (1..=200_000_000).contains(&self.total_cost_micros)
-                && (1..=self.total_cost_micros).contains(&self.cumulative_loss_micros)
-                && (1..=self.cumulative_loss_micros.min(100_000_000))
-                    .contains(&self.window_loss_micros),
+            matches!(self.window_count, 1 | 5..=10) && (bounded || self.paper_aligned()),
             "WVM pilot window count or budget",
         )
     }

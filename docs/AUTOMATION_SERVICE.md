@@ -288,3 +288,21 @@ selects the price, size, outcome and timing, and its normal risk checks apply.
 The request HMAC is built at submission. The runtime reports exact-match hits
 and how many came from next-slot candidates. The native `PREPARED` event includes
 signing/cache wait and background sync measurements.
+
+### WVM with the BTC5 Paper risk profile
+
+Use `examples/wvm-btc5-paper-aligned-risk.json` as the pilot-prepare profile for
+eight consecutive BTC5 windows. Its two explicit null loss limits select the
+Paper risk policy. Both fields are required. The shared signal targets 17 shares
+and limits market/portfolio open cost to $100/$200 and net exposure to 20/40
+shares. Live spending also requires verified available wallet funds. Numeric
+pilot loss limits retain their original behavior during both execution and replay.
+
+In Paper-aligned mode, a resolved binary loss stops consuming strategy cost
+and direction limits after all orders in that market are terminal, funds holds
+are released, and all remaining settled tokens pay zero. Unpaid winning tokens
+continue to consume capacity until redeemed. The physical balances, historical
+fills, fees and cash remain in the ledger. On shutdown, the live owner verifies
+the cash and retained loser balance against reconciled readings at or after the
+resolution block. Inspect the projection with `pm-engine wvm-custody-audit DIR`
+on a separate journal copy.

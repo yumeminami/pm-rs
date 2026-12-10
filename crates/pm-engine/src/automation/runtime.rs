@@ -178,12 +178,15 @@ impl Account {
                 let up = m.token(Leg::Up)?;
                 let down = m.token(Leg::Down)?;
                 let cost = self.automation_open_cost(&[up, down])?;
-                Ok(s::Position {
-                    market: m.id,
-                    up_micros: self.execution.book().ledger(up)?.inventory()?.micros(),
-                    down_micros: self.execution.book().ledger(down)?.inventory()?.micros(),
-                    cost_micros: cost,
-                })
+                self.wvm_risk_position(
+                    m,
+                    s::Position {
+                        market: m.id,
+                        up_micros: self.execution.book().ledger(up)?.inventory()?.micros(),
+                        down_micros: self.execution.book().ledger(down)?.inventory()?.micros(),
+                        cost_micros: cost,
+                    },
+                )
             })
             .collect()
     }

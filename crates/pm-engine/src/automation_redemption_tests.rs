@@ -489,3 +489,64 @@ fn unresolved_backlog_cannot_displace_current_window_discovery() {
     assert_eq!(seen.len(), 128);
     assert_eq!(cycle.requests(1_199_000, 0).unwrap().len(), 4);
 }
+
+#[cfg(unix)]
+#[test]
+fn wvm_zero_payout_requires_closed_market_and_redeemed_winner() {
+    let (_dir, mut engine) = ready();
+    resolve(&mut engine, 1_201_000, [1_000_000, 0]);
+    let account = &mut engine.account;
+    let state = account.automation.as_mut().unwrap();
+    state.config.policy = "wvm-btc5-v1".into();
+    state.cycle.as_mut().unwrap().policy.wvm_btc5 = Some(
+        serde_json::from_str(include_str!(
+            "../../../examples/wvm-btc5-paper-aligned-risk.json"
+        ))
+        .unwrap(),
+    );
+    let winner = state.config.markets[0].token(Leg::Up).unwrap();
+    let loser = state.config.markets[0].token(Leg::Down).unwrap();
+    assert_eq!(account.wvm_custody_cut(loser).unwrap(), None);
+    let redeemed = pm_types::Micros::new(5_000_000);
+    account
+        .execution
+        .convert_inventory(&[(winner, redeemed)], redeemed)
+        .unwrap();
+    let cash = account.execution.book().settled_cash();
+    assert_eq!(account.wvm_custody_cut(loser).unwrap(), Some(200));
+    assert_eq!(
+        account
+            .execution
+            .book()
+            .ledger(loser)
+            .unwrap()
+            .settled_shares()
+            .micros(),
+        3_000_000
+    );
+    assert_eq!(account.execution.book().settled_cash(), cash);
+    let tracked = account
+        .automation
+        .as_mut()
+        .unwrap()
+        .cycle
+        .as_mut()
+        .unwrap()
+        .markets
+        .get_mut(&1)
+        .unwrap();
+    tracked.resolution.as_mut().unwrap().payouts_micros = [500_000, 500_000];
+    assert_eq!(account.wvm_custody_cut(loser).unwrap(), None);
+    let tracked = account
+        .automation
+        .as_mut()
+        .unwrap()
+        .cycle
+        .as_mut()
+        .unwrap()
+        .markets
+        .get_mut(&1)
+        .unwrap();
+    tracked.resolution = None;
+    assert_eq!(account.wvm_custody_cut(loser).unwrap(), None);
+}

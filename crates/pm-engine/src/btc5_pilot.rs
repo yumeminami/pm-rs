@@ -291,21 +291,26 @@ impl Pilot {
             if self.live_wvm() && self.failure.is_none() {
                 let account = &engine.account;
                 for token in account.instrument_ids() {
-                    if account
+                    let shares = account
                         .execution
                         .book()
                         .ledger(token)?
                         .settled_shares()
-                        .micros()
-                        > 0
-                    {
-                        return Ok(false);
-                    }
+                        .micros();
+                    let loser_cut = if shares > 0 {
+                        let Some(height) = account.wvm_custody_cut(token)? else {
+                            return Ok(false);
+                        };
+                        Some(height)
+                    } else {
+                        None
+                    };
                     let cut = account
                         .redemptions
                         .iter()
                         .filter(|r| r.positions.iter().any(|p| p.instrument == token.bytes()))
                         .map(|r| r.block_number)
+                        .chain(loser_cut)
                         .max();
                     if let Some(height) = cut {
                         let snapshot = account
@@ -316,8 +321,10 @@ impl Pilot {
                         if !snapshot.is_some_and(|s| {
                             s.healthy_reads >= 2
                                 && s.last.is_some_and(|r| {
-                                    r.height >= height
-                                        && r.balances.shares == 0
+                                    now.checked_sub(r.observed_at)
+                                        .is_some_and(|age| age <= pm_reconcile::FRESH_SECONDS)
+                                        && r.height >= height
+                                        && r.balances.shares == shares
                                         && r.balances.cash
                                             == account.execution.book().settled_cash().micros()
                                 })
@@ -326,6 +333,7 @@ impl Pilot {
                         }
                     }
                 }
+                eprintln!("WVM CUSTODY | {}", account.wvm_custody_report()?);
             }
             engine.runtime_control(
                 Action::Shutdown,
@@ -620,8 +628,8 @@ mod tests {
         let guard = WvmBtc5 {
             window_count: 8,
             total_cost_micros: 20_000_000,
-            window_loss_micros: 5_000_000,
-            cumulative_loss_micros: 10_000_000,
+            window_loss_micros: Some(5_000_000),
+            cumulative_loss_micros: Some(10_000_000),
         };
         let config = Config {
             paired_version: 1,
