@@ -19,6 +19,11 @@ pub(super) struct Anchor {
 #[derive(Serialize, Deserialize)]
 struct Snapshot<A> {
     account: A,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::automation::wvm_plan::Recovery::is_empty"
+    )]
+    pending_audits: crate::automation::wvm_plan::Recovery,
     capsules: Vec<crate::history_store::CheckpointCapsule>,
 }
 
@@ -67,10 +72,16 @@ fn validate_boundary(account: &Account) -> Result<()> {
                 .as_ref()
                 .is_some_and(|state| state.config.wvm_btc5())
             && account.runtime.as_ref().is_some_and(|r| {
-                r.paused && !r.cancel_all && r.action == crate::runtime_control::Action::Shutdown
+                r.paused
+                    && !r.cancel_all
+                    && matches!(
+                        r.action,
+                        crate::runtime_control::Action::Shutdown
+                            | crate::runtime_control::Action::CancelAllFinished
+                    )
             })
             && account.execution.orders().values().all(|o| o.terminal()),
-        "live checkpoint requires a stopped WVM session with terminal orders",
+        "live checkpoint requires a drained WVM session with terminal orders",
     )
 }
 
@@ -79,12 +90,14 @@ pub(super) fn publish(engine: &mut Engine) -> Result<()> {
     require(
         !engine.placement_hold
             && engine.checkpoint_boundary
+            && engine.wvm_auditor.as_ref().is_none_or(|a| a.pending() == 0)
             && !engine.wvm_wal_pending()
             && !engine.wvm_transport_pending(),
         "incomplete live replay boundary",
     )?;
     let snapshot = Snapshot {
         account: &engine.account,
+        pending_audits: engine.checkpoint_recovery.clone(),
         capsules: engine.history.checkpoint_capsules(LIMIT)?,
     };
     let mut encoded = Limited(Vec::new());
@@ -133,6 +146,7 @@ pub(super) fn publish(engine: &mut Engine) -> Result<()> {
 type Restored<'a> = (
     Account,
     crate::history::Cache,
+    crate::automation::wvm_plan::Recovery,
     pm_journal::FrameReader<pm_journal::OrderRead<'a>>,
 );
 pub(super) fn restore<'a>(dir: &Path, writer: &'a Writer) -> Result<Option<Restored<'a>>> {
@@ -187,5 +201,30 @@ pub(super) fn restore<'a>(dir: &Path, writer: &'a Writer) -> Result<Option<Resto
     validate_boundary(&snapshot.account)?;
     let mut history = crate::history::Cache::new(dir);
     history.install_capsules(snapshot.capsules)?;
-    Ok(Some((snapshot.account, history, reader)))
+    Ok(Some((
+        snapshot.account,
+        history,
+        snapshot.pending_audits,
+        reader,
+    )))
+}
+
+/// Snapshot errors are recoverable from the authoritative WAL. A WAL error
+/// must still stop the owner, just as it would for an ordinary commit.
+pub(super) fn save_at_rest(engine: &mut Engine) -> Result<()> {
+    let start = std::time::Instant::now();
+    match publish(engine) {
+        Err(error @ (Error::Journal(_) | Error::Segments(_) | Error::Open(_))) => Err(error),
+        Err(error) => {
+            eprintln!("live recovery checkpoint unavailable: {error}");
+            Ok(())
+        }
+        Ok(()) => {
+            eprintln!(
+                "live recovery checkpoint saved in {} ms",
+                start.elapsed().as_millis()
+            );
+            Ok(())
+        }
+    }
 }

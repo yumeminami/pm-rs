@@ -38,6 +38,7 @@ pub(super) struct Pilot {
     resumed: bool,
     draining: bool,
     finish_logged: bool,
+    drain_checkpoint_bytes: Option<u64>,
     failure: Option<&'static str>,
     next_drain_query: Instant,
     pub(super) event_log: Option<btc5_event_log::Log>,
@@ -165,6 +166,7 @@ impl Pilot {
             resumed: false,
             draining: false,
             finish_logged: false,
+            drain_checkpoint_bytes: None,
             failure: None,
             next_drain_query: Instant::now(),
             event_log: None,
@@ -278,6 +280,19 @@ impl Pilot {
                 self.heartbeat.take();
                 eprintln!("BTC5 DRAINED | CLOB confirms zero open orders");
                 self.finish_logged = true;
+            }
+            // The venue has confirmed no working orders. An external settlement
+            // can take much longer than the actual pilot. Bound its replay tail.
+            if self.live_wvm() && !engine.wvm_wal_pending() && !engine.wvm_transport_pending() {
+                let bytes = engine.writer.journal_bytes()?;
+                if self
+                    .drain_checkpoint_bytes
+                    .is_none_or(|last| bytes.saturating_sub(last) >= 32 * 1024 * 1024)
+                {
+                    engine.finish_wvm_audits()?;
+                    super::live_checkpoint::save_at_rest(engine)?;
+                    self.drain_checkpoint_bytes = Some(bytes);
+                }
             }
             if engine.account.financial_pending() {
                 return Ok(false);

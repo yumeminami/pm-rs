@@ -200,6 +200,10 @@ impl Engine {
         runtime_control::apply(&mut self.account.runtime, &record)?;
         #[cfg(feature = "auto-strategy")]
         if action == Action::Start {
+            #[cfg(unix)]
+            {
+                self.checkpoint_recovery = Default::default();
+            }
             self.account.redemption_balances.clear();
         }
         #[cfg(feature = "auto-strategy")]
@@ -1356,13 +1360,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
     engine.finish_wvm_audits()?;
     #[cfg(all(unix, feature = "auto-strategy"))]
     if matches!(mode, Mode::WvmPilot) {
-        match super::live_checkpoint::publish(&mut engine) {
-            Err(error @ (Error::Journal(_) | Error::Segments(_) | Error::Open(_))) => {
-                return Err(error)
-            }
-            Err(error) => eprintln!("live recovery checkpoint unavailable: {error}"),
-            Ok(()) => (),
-        }
+        super::live_checkpoint::save_at_rest(&mut engine)?;
     }
     engine.account.summary(engine.placement_hold)
 }

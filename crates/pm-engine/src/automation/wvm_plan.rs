@@ -16,7 +16,7 @@ pub(crate) struct Plan {
     pub decisions: Decisions,
 }
 
-#[derive(Serialize, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Audit {
     wvm_audit_sequence: u64,
@@ -49,7 +49,7 @@ impl Account {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Serialize, Deserialize)]
 pub(crate) struct Recovery(VecDeque<Audit>);
 impl Recovery {
     pub(crate) fn is_empty(&self) -> bool {

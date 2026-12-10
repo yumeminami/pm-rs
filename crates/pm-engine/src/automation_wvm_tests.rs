@@ -937,6 +937,58 @@ fn live_checkpoint_replays_suffix_and_falls_back_on_damage() {
         .unwrap();
     seed_config(&mut e, false, wvm_config(20_000_000_000));
     assert!(publish(&mut e).is_err());
+    e.runtime_control(Action::CancelAll, 0, "test-drain", "stop quoting")
+        .unwrap();
+    assert!(publish(&mut e).is_err());
+    e.runtime_control(
+        Action::CancelAllFinished,
+        0,
+        "test-drained",
+        "venue drained",
+    )
+    .unwrap();
+    // A crash committed the plan, but its worker had not appended the audit.
+    // Keep the expected hashes across the checkpoint, then check the real suffix.
+    let state = e.account.automation.as_ref().unwrap();
+    let event = Event {
+        sequence: state.sequence + 1,
+        at_ms: state.now + 1,
+        input: Source::Clock,
+    };
+    let (next, record, _) = e.account.plan_wvm(event.clone()).unwrap();
+    let mut worker = crate::automation::wvm_plan::Auditor::start().unwrap();
+    worker
+        .submit(
+            event.sequence,
+            e.account.automation_snapshot().unwrap(),
+            next,
+        )
+        .unwrap();
+    let audit = worker.collect(true).unwrap().pop().unwrap();
+    append(&mut e.writer, 13, &record).unwrap();
+    commit(&mut e.writer).unwrap();
+    drop(e);
+    let mut e = Engine::load(&dir.0).unwrap();
+    assert!(!e.checkpoint_recovery.is_empty());
+    publish(&mut e).unwrap();
+    let drained = e.account.summary(false).unwrap();
+    drop(e);
+    let mut e = Engine::load(&dir.0).unwrap();
+    assert_eq!(e.account.summary(false).unwrap(), drained);
+    assert!(e.account.runtime.as_ref().unwrap().paused);
+    assert!(!e.checkpoint_recovery.is_empty());
+    let mut wrong = serde_json::to_value(&audit).unwrap();
+    wrong["after"][0] = (wrong["after"][0].as_u64().unwrap() ^ 1).into();
+    assert!(e
+        .checkpoint_recovery
+        .clone()
+        .verify(&serde_json::from_value(wrong).unwrap())
+        .is_err());
+    append(&mut e.writer, 13, &audit).unwrap();
+    commit(&mut e.writer).unwrap();
+    drop(e);
+    let mut e = Engine::load(&dir.0).unwrap();
+    assert!(e.checkpoint_recovery.is_empty());
     e.runtime_control(Action::Shutdown, 0, "test-stop", "window finished")
         .unwrap();
     publish(&mut e).unwrap();

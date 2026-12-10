@@ -86,6 +86,8 @@ mod live_checkpoint;
 struct Engine {
     #[cfg(all(unix, feature = "auto-strategy"))]
     checkpoint_boundary: bool,
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    checkpoint_recovery: crate::automation::wvm_plan::Recovery,
     #[cfg(feature = "auto-strategy")]
     history: crate::history::Cache,
     #[cfg(all(unix, feature = "auto-strategy"))]
@@ -311,6 +313,8 @@ impl Engine {
             #[cfg(all(unix, feature = "auto-strategy"))]
             checkpoint_boundary: true,
             #[cfg(all(unix, feature = "auto-strategy"))]
+            checkpoint_recovery: Default::default(),
+            #[cfg(all(unix, feature = "auto-strategy"))]
             btc5_pilot: None,
             #[cfg(all(unix, feature = "auto-strategy"))]
             wvm_transport: None,
@@ -350,12 +354,15 @@ impl Engine {
         let mut history = crate::history::Cache::new(dir);
         #[cfg(feature = "auto-strategy")]
         let mut automation_predecessor = None;
+        #[cfg(feature = "auto-strategy")]
+        let mut wvm_recovery = crate::automation::wvm_plan::Recovery::default();
         #[cfg(all(unix, feature = "auto-strategy"))]
         if !_resimulate {
             match live_checkpoint::restore(dir, &writer) {
-                Ok(Some((restored, cache, tail))) => {
+                Ok(Some((restored, cache, audits, tail))) => {
                     account = Some(restored);
                     history = cache;
+                    wvm_recovery = audits;
                     reader = tail;
                     eprintln!("live recovery: verified checkpoint, replaying journal tail");
                 }
@@ -363,8 +370,6 @@ impl Engine {
                 Err(error) => eprintln!("live recovery: {error}, replaying complete journal"),
             }
         }
-        #[cfg(feature = "auto-strategy")]
-        let mut wvm_recovery = crate::automation::wvm_plan::Recovery::default();
         #[cfg(feature = "auto-strategy")]
         let mut automation_encodings = crate::automation::DigestCache::default();
         while let Some(frame) = reader.next_record().map_err(|error| match error {
@@ -604,9 +609,9 @@ impl Engine {
         drop(reader);
         let mut engine = Self {
             #[cfg(all(unix, feature = "auto-strategy"))]
-            checkpoint_boundary: intents.is_empty()
-                && reserved.is_none()
-                && wvm_recovery.is_empty(),
+            checkpoint_boundary: intents.is_empty() && reserved.is_none(),
+            #[cfg(all(unix, feature = "auto-strategy"))]
+            checkpoint_recovery: wvm_recovery,
             #[cfg(feature = "auto-strategy")]
             history,
             #[cfg(all(unix, feature = "auto-strategy"))]
