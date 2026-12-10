@@ -69,6 +69,21 @@ def compare(journal, paper, start, count):
                 raise ValueError(f"duplicate paper settlement for {window}")
             paper_result = dict(settlements[0]) if settlements else {}
             ids = [i for i in orders if plans[i][0] == window]
+            paper_tokens = {}
+            for leg, token in db.execute(
+                "select distinct lower(outcome), token from paper_order_lifecycle "
+                "where asset=? and window_start=?", key
+            ):
+                if leg in paper_tokens and paper_tokens[leg] != token:
+                    raise ValueError(f"multiple Paper token IDs for {window} {leg}")
+                paper_tokens[leg] = token
+            checked = 0
+            for i in ids:
+                leg = plans[i][1]
+                if leg in paper_tokens:
+                    if paper_tokens[leg] != orders[i]["token"]:
+                        raise ValueError(f"different Paper/live token for {window} {leg}")
+                    checked += 1
             filled = [i for i in ids if totals.get(i, {}).get("net", 0) > 0]
             shares = {leg: sum(totals[i]["net"] for i in filled if plans[i][1] == leg)
                       for leg in ("up", "down")}
@@ -80,6 +95,7 @@ def compare(journal, paper, start, count):
                 pnl = 0.0
             rows.append({
                 "start_s": window, "outcome_from_paper_settlement": winner or None,
+                "local_intents_with_matching_paper_token": checked,
                 "paper": {**dict(paper_orders), **paper_result},
                 "live": {"local_intents": len(ids), "post_orders": len(posted.intersection(ids)), "filled": len(filled),
                          "filled_maker": sum(orders[i]["post_only"] for i in filled),
