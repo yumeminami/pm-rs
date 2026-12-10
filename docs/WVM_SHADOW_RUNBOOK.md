@@ -198,3 +198,38 @@ plan publication and placement entry. For order 605, 371 ms elapsed between the
 post-sign timestamp and journal handoff, followed by a 2.9 ms journal wait.
 The pilot covers one low-average-steal window. The three-group sustained-load
 gate remains open.
+
+### Plan publication to placement entry
+
+The Shadow audit joins PLAN and PREPARED by order ID and reports
+`published_to_place_ms`. Each sample runs from durable plan publication
+through entry to local placement. The audit groups samples by the age of the
+logged source book at publication. A source age over 250 ms already exceeds
+the WVM dispatch limit. Even with a younger source book, dispatch still
+checks reception time, executable depth, the current signal and account gates.
+Only orders reaching Prepared have a placement entry measurement in this log.
+
+In the 08:55 pilot, plans 45 and 51 saw 804 ms and 342 ms old source books
+at publication and waited 167 ms and 202 ms respectively for placement.
+Plans 427, 518, 537 and 581 saw source ages of 23–61 ms at publication and
+had order-response journal records before preparation.
+
+A ready placement can now precede a routine lookup once at a polling
+deadline. The next available due turn returns to polling. The owner consumes
+an HTTP response that arrived during feed processing before dispatch in the
+same turn. Its existing order gates still run before preparation and posting.
+Order POST and DELETE completions no longer reset the periodic lookup timer.
+
+| Ireland Shadow, Beijing time | Prepared | Publication to entry P50 / P95 / P99 / max | Source age ≤250 ms, P99 / max | Decision to Prepared P95 / P99 |
+|---|---:|---:|---:|---:|
+| 08:55–09:00, prior scheduler | 644 | 1 / 11 / 79 / 202 ms | 22 / 130 ms (637 orders) | 34 / 151 ms |
+| 09:20–09:25, revised scheduler | 534 | 1 / 11 / 18 / 134 ms | 18 / 41 ms (533 orders) | 34 / 62 ms |
+
+The new pilot's longest wait was order 523. Its source book was 804 ms old
+at publication. Seven prior-window preparations and one new-window preparation
+had source age above 250 ms at publication. These are different market windows.
+The single-window comparison cannot attribute the full P99 change to scheduling.
+Of 534 durable preparations, 462 reached the mock venue and 72 were withheld.
+The boundary shutdown confirmed zero open orders and zero holds. The full
+scheduled-window count gate remains open. The unchanged eight-window journal
+passed decision resimulation and final account byte equality with the prior build.

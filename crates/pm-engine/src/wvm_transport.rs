@@ -34,7 +34,7 @@ pub(super) enum Request {
 
 struct Completed {
     result: pm_venue::Result<pm_venue::Exchange>,
-    operation: &'static str,
+    operation: pm_venue::Operation,
     id: u64,
     started: Instant,
     received: Instant,
@@ -71,7 +71,7 @@ impl Worker {
                                 market,
                             } = *place;
                             (
-                                "POST",
+                                pm_venue::Operation::Post,
                                 client.post_with_market_gate(
                                     permit,
                                     sequence,
@@ -91,8 +91,13 @@ impl Worker {
                             binding,
                             hash,
                             timestamp,
-                        } => ("DELETE", client.cancel(permit, &binding, hash, timestamp)),
-                        Request::Lookup { hash, timestamp } => ("GET", client.get(hash, timestamp)),
+                        } => (
+                            pm_venue::Operation::Delete,
+                            client.cancel(permit, &binding, hash, timestamp),
+                        ),
+                        Request::Lookup { hash, timestamp } => {
+                            (pm_venue::Operation::Get, client.get(hash, timestamp))
+                        }
                     };
                     let received = Instant::now();
                     let wall_ms = pm_venue::wall_time_ns().ok().map(|ns| ns / 1_000_000);
@@ -188,7 +193,7 @@ impl Engine {
         self.wvm_transport.as_ref().is_some_and(Worker::pending)
     }
 
-    pub(super) fn complete_wvm_transport(&mut self) -> Result<bool> {
+    pub(super) fn complete_wvm_transport(&mut self) -> Result<Option<pm_venue::Operation>> {
         let Some(result) = self
             .wvm_transport
             .as_mut()
@@ -196,24 +201,24 @@ impl Engine {
             .transpose()?
             .flatten()
         else {
-            return Ok(false);
+            return Ok(None);
         };
         if matches!(
             result.result,
             Err(pm_venue::Error::Field(pm_venue::LOCAL_POST_WITHHELD))
-        ) && result.operation == "POST"
+        ) && result.operation == pm_venue::Operation::Post
         {
             self.withhold_wvm(result.id, true, pm_venue::wall_time_ns()? / 1_000_000)?;
-            return Ok(true);
+            return Ok(Some(result.operation));
         }
         let seen = self.btc5_audit_seen_wall(result.received, result.started, result.wall_ms);
-        if result.operation == "POST" {
+        if result.operation == pm_venue::Operation::Post {
             self.check_runtime_clock()?;
         }
         let reply = transport::reply(result.id, result.result?);
         self.record_reply_seen(reply, seen)?;
         self.stop.check()?;
-        Ok(true)
+        Ok(Some(result.operation))
     }
 }
 

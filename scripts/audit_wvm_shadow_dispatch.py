@@ -14,6 +14,31 @@ def distribution(values):
             for q in (50, 95, 99, 100)}
 
 
+def placement_waits(plans, prepared):
+    """Partition completed preparations by the logged source book age at publication."""
+    groups = {name: [] for name in ("all", "source_age_0_to_250_ms",
+                                    "source_age_over_250_ms", "unknown_source_age")}
+    for order_id, record in prepared.items():
+        plan = plans.get(order_id, {})
+        try:
+            published = int(plan["published_ms"])
+            wait = int(record["place_started_ms"]) - published
+        except (KeyError, ValueError):
+            continue
+        if wait < 0:
+            continue
+        try:
+            age = published - int(plan["book_ms"])
+        except (KeyError, ValueError):
+            age = -1
+        group = ("unknown_source_age" if age < 0 else
+                 "source_age_0_to_250_ms" if age <= 250 else "source_age_over_250_ms")
+        groups[group].append(wait)
+        groups["all"].append(wait)
+    return {name: {"count": len(samples), **distribution(samples)}
+            for name, samples in groups.items()}
+
+
 def audit(lines, expected_windows, minimum_prepared, p95_limit):
     windows = []
     events = {kind: {} for kind in ("PLAN", "PREPARED", "ORDER", "WITHHELD", "EXPIRED")}
@@ -85,6 +110,7 @@ def audit(lines, expected_windows, minimum_prepared, p95_limit):
         "withheld_after_prepared": len(withheld), "post_responses": len(responses),
         "mock_acceptances": len(arrivals), "duplicates": dict(duplicates),
         "prepared_without_outcome": sorted(prepared - responses - withheld),
+        "published_to_place_ms": placement_waits(events["PLAN"], events["PREPARED"]),
         "decision_to_prepared_ms": delays, "closing_hold_micros": holds,
         "checks": checks, "passed": all(checks.values()),
     }

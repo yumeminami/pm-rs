@@ -951,19 +951,38 @@ impl Feed {
         }
     }
 
+    /// Scheduling hint only. The dispatch and transport gates validate again after selection.
+    pub(super) fn ready_wvm_place(&self, account: &Account) -> bool {
+        if !self.recovered() || account.alarm || account.financial_pending() {
+            return false;
+        }
+        let Ok(now) = self.clock.now() else {
+            return false;
+        };
+        account.execution.orders().values().any(|order| {
+            order.unsigned
+                && order.core().active()
+                && account
+                    .wvm_send_deadline(order.input.id)
+                    .is_some_and(|end| now <= end)
+                && account.automation_sendable(&order.input, now).is_ok()
+        })
+    }
     pub(super) fn dispatch(
         &mut self,
         engine: &mut Engine,
         route: Transport<'_>,
         maintenance_fresh: bool,
         input_event: bool,
+        dispatch_wakeup: bool,
     ) -> Result<()> {
-        if self.last_dispatch.elapsed() < Duration::from_millis(100)
-            && !(input_event && self.btc5_low_latency())
-        {
+        let clock_due = self.last_dispatch.elapsed() >= Duration::from_millis(100);
+        if !clock_due && !dispatch_wakeup && !(input_event && self.btc5_low_latency()) {
             return Ok(());
         }
-        self.last_dispatch = Instant::now();
+        if clock_due || input_event {
+            self.last_dispatch = Instant::now();
+        }
         self.links(engine)?;
         // The BTC5 order paths record a qualified point before preparing an
         // order and check the same lease at the write. Avoid syncing a clock
@@ -973,7 +992,7 @@ impl Feed {
         }
         engine.tick_order_account()?;
         engine.release_automation_cost(self.clock.now()?)?;
-        if !(input_event && self.btc5_low_latency()) {
+        if clock_due && !(input_event && self.btc5_low_latency()) {
             engine.automation_event(self.clock.now()?, Source::Clock)?;
         }
         if engine

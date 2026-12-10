@@ -50,6 +50,82 @@ impl Mode {
         matches!(self, Self::PilotCheck | Self::WvmPilotCheck)
     }
 }
+/// A ready WVM placement can take one due poll's turn. Keep the original
+/// deadline until that poll runs, including across a transport completion.
+struct PollSchedule {
+    due: Instant,
+    owed: bool,
+}
+impl PollSchedule {
+    fn advance(&mut self, interval: Duration) -> Result<()> {
+        self.due = Instant::now()
+            .checked_add(interval)
+            .ok_or(Error::Invalid("poll deadline"))?;
+        self.owed = false;
+        Ok(())
+    }
+    #[cfg(feature = "auto-strategy")]
+    fn transport_finished(
+        &mut self,
+        operation: pm_venue::Operation,
+        interval: Duration,
+    ) -> Result<()> {
+        // Give a slow lookup's result a turn. Order traffic cannot postpone polling.
+        if operation == pm_venue::Operation::Get && !self.owed {
+            self.advance(interval)?;
+        }
+        Ok(())
+    }
+    fn take_turn(&mut self, now: Instant, prefer_place: bool) -> bool {
+        if now < self.due {
+            return false;
+        }
+        if prefer_place && !self.owed {
+            self.owed = true;
+            return false;
+        }
+        true
+    }
+}
+#[cfg(all(test, feature = "auto-strategy"))]
+#[test]
+fn completed_transport_preserves_reconciliation_turn() {
+    use pm_venue::Operation::{Delete, Get, Post};
+    let now = Instant::now();
+    let interval = Duration::from_secs(1);
+    let mut poll = PollSchedule {
+        due: now,
+        owed: false,
+    };
+    for op in [Post, Delete] {
+        poll.transport_finished(op, interval).unwrap();
+        assert_eq!(poll.due, now);
+    }
+    assert!(!poll.take_turn(now, true));
+    for op in [Post, Delete, Get] {
+        poll.transport_finished(op, interval).unwrap();
+        assert!(poll.take_turn(now, true));
+    }
+    poll.advance(interval).unwrap();
+    poll.transport_finished(Get, interval).unwrap();
+    assert!(poll.due > now);
+}
+#[test]
+fn a_placement_can_yield_a_due_poll_only_once() {
+    let now = Instant::now();
+    let mut poll = PollSchedule {
+        due: now,
+        owed: false,
+    };
+    assert!(!poll.take_turn(now, true));
+    assert!(poll.owed);
+    assert!(poll.take_turn(now, true));
+    poll.advance(Duration::from_secs(1)).unwrap();
+    assert!(!poll.owed);
+    assert!(!poll.take_turn(now, true));
+    let due = poll.due;
+    assert!(poll.take_turn(due, false));
+}
 #[cfg(test)]
 #[path = "runtime_replay_tests.rs"]
 mod tests;
@@ -842,7 +918,10 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         stdout.flush()?;
     }
     let interval = Duration::from_millis(config.poll_ms);
-    let mut due = Instant::now();
+    let mut poll = PollSchedule {
+        due: Instant::now(),
+        owed: false,
+    };
     let mut last = 0;
     let mut deferred = BTreeMap::new();
     #[cfg(feature = "auto-strategy")]
@@ -857,12 +936,10 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             continue;
         }
         #[cfg(feature = "auto-strategy")]
-        if engine.complete_wvm_transport()? {
-            // A slow lookup must not immediately schedule the next lookup
-            // ahead of the strategy work it just made eligible.
-            due = Instant::now()
-                .checked_add(interval)
-                .ok_or(Error::Invalid("poll deadline"))?;
+        let mut transport_completed = engine.complete_wvm_transport()?;
+        #[cfg(feature = "auto-strategy")]
+        if let Some(done) = transport_completed {
+            poll.transport_finished(done, interval)?;
         }
         #[cfg(feature = "auto-strategy")]
         engine.history.check()?;
@@ -928,10 +1005,16 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         let poll_wait = if engine.wvm_transport_pending() {
             Duration::from_millis(idle_ms)
         } else {
-            due.saturating_duration_since(Instant::now())
+            poll.due.saturating_duration_since(Instant::now())
         };
         #[cfg(not(feature = "auto-strategy"))]
-        let poll_wait = due.saturating_duration_since(Instant::now());
+        let poll_wait = poll.due.saturating_duration_since(Instant::now());
+        #[cfg(feature = "auto-strategy")]
+        let poll_wait = if transport_completed.is_some() {
+            Duration::ZERO
+        } else {
+            poll_wait
+        };
         let wait = poll_wait.min(Duration::from_millis(if had_feed || strategy_input {
             0
         } else {
@@ -1015,7 +1098,13 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         }
         #[cfg(feature = "auto-strategy")]
         if engine.wvm_transport_pending() {
-            continue;
+            let Some(done) = engine.complete_wvm_transport()? else {
+                continue;
+            };
+            // A response can arrive while the owner ingests depth. Apply it
+            // before selecting the next action in this same turn.
+            transport_completed = Some(done);
+            poll.transport_finished(done, interval)?;
         }
         #[cfg(feature = "auto-strategy")]
         if !engine
@@ -1038,7 +1127,23 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 }
             }
         }
-        if Instant::now() >= due {
+        #[cfg(feature = "auto-strategy")]
+        let poll_due = Instant::now() >= poll.due;
+        #[cfg(feature = "auto-strategy")]
+        let ready_place = mode.wvm_dispatch()
+            && (transport_completed.is_some() || (poll_due && !poll.owed))
+            && !engine.placement_hold
+            && maintenance
+                .as_ref()
+                .is_some_and(|m| m.fresh(&engine.account))
+            && strategy_feed
+                .as_ref()
+                .is_some_and(|f| f.ready_wvm_place(&engine.account));
+        #[cfg(feature = "auto-strategy")]
+        let prefer_place = ready_place && engine.account.automation_cancellation()?.is_none();
+        #[cfg(not(feature = "auto-strategy"))]
+        let prefer_place = false;
+        if poll.take_turn(Instant::now(), prefer_place) {
             engine.stop.check()?;
             #[cfg(feature = "auto-strategy")]
             let recovering = match strategy_feed.as_mut() {
@@ -1058,9 +1163,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             if !recovering && !queued_cancel {
                 engine.poll_one(route, &mut last, uid, &mut deferred)?;
             }
-            due = Instant::now()
-                .checked_add(interval)
-                .ok_or(Error::Invalid("poll deadline"))?;
+            poll.advance(interval)?;
             #[cfg(feature = "auto-strategy")]
             if engine.wvm_transport_pending() {
                 continue;
@@ -1118,7 +1221,7 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
             let fresh = maintenance
                 .as_ref()
                 .is_some_and(|m| m.fresh(&engine.account));
-            let result = feed.dispatch(&mut engine, route, fresh, strategy_input);
+            let result = feed.dispatch(&mut engine, route, fresh, strategy_input, ready_place);
             handle_feed_result(result, &mut engine, &mut strategy_feed, uid, &mode)?;
         }
     }

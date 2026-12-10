@@ -155,7 +155,10 @@ impl Account {
             return Ok(Some((id, true)));
         }
         for (id, order) in self.execution.orders() {
-            if self.automation_sendable(&order.input, now).is_ok() {
+            if order.unsigned
+                && order.core().active()
+                && self.automation_sendable(&order.input, now).is_ok()
+            {
                 return Ok(Some((*id, false)));
             }
         }
