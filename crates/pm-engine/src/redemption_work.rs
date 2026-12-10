@@ -183,7 +183,15 @@ impl Account {
             .ok_or(Error::Invalid("unknown redemption request"))
     }
     pub(crate) fn redemption_complete(&self, work: &Work) -> bool {
-        work.submitted.as_ref().is_some_and(|s| {
+        work.request.positions.iter().all(|p| {
+            self.redemptions.iter().any(|r| {
+                r.automatic
+                    && r.positions.iter().any(|converted| {
+                        converted.instrument == p.instrument
+                            && converted.shares_micros == p.shares_micros
+                    })
+            })
+        }) || work.submitted.as_ref().is_some_and(|s| {
             self.redemptions
                 .iter()
                 .any(|r| r.transaction == s.transaction && work.request.covered_by(r))
@@ -306,6 +314,11 @@ impl Account {
                     .any(|r| r.instrument == p.instrument)
             })
         }) {
+            if receipt.automatic && work.submitted.is_none() {
+                // The venue can convert either leg independently before an external
+                // worker submits our request. The ledger checks its full inventory.
+                continue;
+            }
             self.requested_redemption(work.key, receipt)?;
         }
         Ok(())

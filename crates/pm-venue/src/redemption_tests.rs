@@ -176,3 +176,75 @@ fn negative_risk_module_and_provider_disagreement() {
     )
     .is_err());
 }
+
+#[test]
+fn ireland_automatic_redemptions_are_wallet_scoped_and_require_both_assets() {
+    let archive: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/wvm_auto_redemption_logs.json"
+    ))
+    .unwrap();
+    let wallet = bytes(archive["wallet"].as_str().unwrap()).unwrap();
+    for (row, expected_amount) in archive["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip([6_660_000, 5_550_000])
+    {
+        let tx = bytes(row["tx"].as_str().unwrap()).unwrap();
+        let token_hex = &row["logs"][0]["data"].as_str().unwrap()[..66];
+        let token = InstrumentId::new(bytes(token_hex).unwrap()).unwrap();
+        let expected = ExpectedRedemption {
+            wallet,
+            exchange: bytes(EXCHANGE_V3).unwrap(),
+            instruments: &[token],
+        };
+        let mut evidence = fixture().0;
+        evidence.transaction = tx;
+        for reading in &mut evidence.readings {
+            let mut logs = row["logs"].clone();
+            for l in logs.as_array_mut().unwrap() {
+                l["removed"] = json!(false);
+                l["blockNumber"] = row["block"].clone();
+                l["blockHash"] = row["hash"].clone();
+                l["transactionHash"] = row["tx"].clone();
+            }
+            reading.receipt=json!({"jsonrpc":"2.0","id":2,"result":{"transactionHash":row["tx"],"blockHash":row["hash"],"blockNumber":row["block"],"status":"0x1","logs":logs}}).to_string();
+            let block = json!({"number":row["block"],"hash":row["hash"]});
+            reading.canonical = json!({"jsonrpc":"2.0","id":4,"result":block}).to_string();
+            reading.finalized = json!({"jsonrpc":"2.0","id":3,"result":block}).to_string();
+        }
+        let result = verify_redemption(&evidence, &expected).unwrap();
+        assert!(result.automatic);
+        assert_eq!(result.cash_micros, expected_amount);
+        assert_eq!(result.positions[0].shares_micros, expected_amount);
+        assert_eq!(result.positions.len(), 1);
+        // A losing position burns its full share balance and can omit both
+        // cash transfers. A payout belonging to the next wallet cannot cover it.
+        let mut losing = evidence.clone();
+        edit(&mut losing, |r| {
+            let logs = r["logs"].as_array_mut().unwrap();
+            let shares = logs[3]["data"].as_str().unwrap()[..66].to_owned();
+            logs[3]["data"] = json!(format!("{}{}", shares, "00".repeat(32)));
+            logs[5]["data"] = json!(format!("0x{}", "00".repeat(32)));
+            logs.remove(4);
+            logs.remove(1);
+        });
+        let zero = verify_redemption(&losing, &expected).unwrap();
+        assert_eq!(
+            (zero.cash_micros, zero.positions[0].shares_micros),
+            (0, expected_amount)
+        );
+        let mut changed = evidence.clone();
+        edit(&mut changed, |r| {
+            r["logs"][4]["data"] = json!(format!("0x{}", "00".repeat(32)));
+        });
+        assert!(verify_redemption(&changed, &expected).is_err());
+        for index in [0, 2, 3, 4, 5] {
+            let mut missing = evidence.clone();
+            edit(&mut missing, |r| {
+                r["logs"].as_array_mut().unwrap().remove(index);
+            });
+            assert!(verify_redemption(&missing, &expected).is_err());
+        }
+    }
+}

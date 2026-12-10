@@ -69,6 +69,9 @@ impl Totals {
             block.height > a.height || (block.height == a.height && block.hash == a.hash)
         })
     }
+    pub(crate) fn retained_height(&self) -> Option<u64> {
+        self.floor.map(|cut| cut.height)
+    }
     pub fn supports_height(&self, height: u64) -> bool {
         self.floor.is_none_or(|a| height >= a.height)
     }

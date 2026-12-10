@@ -34,7 +34,7 @@ must be at or before the conversion's canonical block; equal heights require
 equal block hashes. This checks the block cut, not intra-block transaction order.
 A retained-history cut later than that block
 cannot prove this ordering and holds import. Partial redemptions, direct module
-calls, AutoRedeemer and CTF adapters remain explicit subsequent route work. These
+calls and CTF adapters remain subsequent route work. These
 are gaps in the full trading-system goal, not permission to treat it as complete.
 
 The shared ledger gains one exact inventory-to-cash conversion operation. It
@@ -79,10 +79,27 @@ duplicate/conflicting imports, old/new balance cuts, new-execution rejection,
 restart/offline replay, and process death around commit. Include independent
 loopback RPC acquisition; test Debug and Release. No live sends are necessary.
 
+## PositionManager AutoRedeemer
+
+The live WVM BTC5 owner scans finalized Polygon logs for the enrolled wallet and
+position while the ledger carries filled shares. Each scan reads at most 500
+blocks. The log supplies a candidate transaction hash. Two bound RPC providers
+must agree on the finalized receipt before the owner credits it. The verifier
+joins the wallet’s outgoing shares, the module burn and redemption, the pUSD
+transfer to the wallet, and the AutoRedeemer payout event in log order. Other
+participants in a batch can hold exactly the same position. Replaying the
+journal applies each conversion once.
+
+The BTC5 owner stops placement at its existing deadline. On an ordinary close it
+continues accounting for held shares and checks two matching balance reads for
+resident converted positions. The December 9 and 10 Ireland regression cases
+exercise two wallets’ transfers within each batch using the official
+[Polymarket contracts](https://docs.polymarket.com/resources/contracts).
+
 ## Operator interface
 
 Automatic cycle accounts also support a running-service
-[request/result workflow](AUTOMATION_REDEMPTION.md#operator-workflow). Once an
+[request/result workflow](AUTOMATION_REDEMPTION.md#operator-workflow). For the Router route, once an
 outbox request exists, its transaction must be reported against that request
 before either receipt import path can account for the affected positions.
 
@@ -114,7 +131,7 @@ identity records resident.
 
 Full-size Router conversions with positive amounts in every owned event are
 supported for BinaryModule and NegRiskModule.
-CTF adapters, AutoRedeemer, partial conversions and direct module invocation are
+CTF adapters, partial conversions and direct module invocation are
 rejected. A transaction mixing unrelated account transfers with redemption is
 also rejected. Use an external tool's isolated redemption transaction; this
 engine does not generate, sign or submit it. Production qualification stays false.

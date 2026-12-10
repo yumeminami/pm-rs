@@ -74,6 +74,10 @@ impl Pilot {
         Self::plan_for(account, Strategy::Wvm, false, now, Some(profile))
     }
 
+    pub(super) fn live_wvm(&self) -> bool {
+        self.strategy == Strategy::Wvm && !self.shadow
+    }
+
     pub(super) fn is_shadow(&self) -> bool {
         self.shadow
     }
@@ -283,6 +287,45 @@ impl Pilot {
                 && engine.account.wvm_waiting_for_resolution()?
             {
                 return Ok(false);
+            }
+            if self.live_wvm() && self.failure.is_none() {
+                let account = &engine.account;
+                for token in account.instrument_ids() {
+                    if account
+                        .execution
+                        .book()
+                        .ledger(token)?
+                        .settled_shares()
+                        .micros()
+                        > 0
+                    {
+                        return Ok(false);
+                    }
+                    let cut = account
+                        .redemptions
+                        .iter()
+                        .filter(|r| r.positions.iter().any(|p| p.instrument == token.bytes()))
+                        .map(|r| r.block_number)
+                        .max();
+                    if let Some(height) = cut {
+                        let snapshot = account
+                            .instrument(token)?
+                            .balances
+                            .as_ref()
+                            .map(|b| b.state.snapshot());
+                        if !snapshot.is_some_and(|s| {
+                            s.healthy_reads >= 2
+                                && s.last.is_some_and(|r| {
+                                    r.height >= height
+                                        && r.balances.shares == 0
+                                        && r.balances.cash
+                                            == account.execution.book().settled_cash().micros()
+                                })
+                        }) {
+                            return Ok(false);
+                        }
+                    }
+                }
             }
             engine.runtime_control(
                 Action::Shutdown,

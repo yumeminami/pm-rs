@@ -67,7 +67,7 @@ pub use receipts::{
     verify_binary_resolution, verify_receipt, ConfirmedReceipt, ExpectedReceipt, ReceiptEvidence,
     ReceiptReading, CTF_EXCHANGE, NEG_RISK_EXCHANGE, ORDER_FILLED_TOPIC,
 };
-pub use rpc::{fetch_binary_resolution, fetch_receipt};
+pub use rpc::{discover_auto_redemption, fetch_binary_resolution, fetch_receipt};
 
 #[derive(Debug)]
 pub enum Error {

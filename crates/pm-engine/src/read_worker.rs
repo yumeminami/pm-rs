@@ -23,6 +23,12 @@ pub struct PageOrder {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Job {
     #[cfg(feature = "auto-strategy")]
+    AutoRedemption {
+        wallet: [u8; 20],
+        token: InstrumentId,
+        first: u64,
+    },
+    #[cfg(feature = "auto-strategy")]
     Redemption {
         key: [u8; 32],
         transaction: [u8; 32],
@@ -59,6 +65,8 @@ impl Job {
     pub fn name(&self) -> &'static str {
         match self {
             #[cfg(feature = "auto-strategy")]
+            Self::AutoRedemption { .. } => "auto_redemption",
+            #[cfg(feature = "auto-strategy")]
             Self::Redemption { .. } => "redemption_receipt",
             #[cfg(feature = "auto-strategy")]
             Self::AssetPage { .. } => "discovery",
@@ -70,6 +78,8 @@ impl Job {
     }
 }
 pub enum Outcome {
+    #[cfg(feature = "auto-strategy")]
+    AutoRedemption(Result<(u64, Option<ReceiptEvidence>)>),
     #[cfg(feature = "auto-strategy")]
     AssetPage(Result<pm_venue::AssetPage>),
     Balances(BalanceEvidence),
@@ -116,6 +126,15 @@ pub(crate) fn read_asset_page(
 impl Sources {
     fn read(&self, job: &Job) -> Outcome {
         match job {
+            #[cfg(feature = "auto-strategy")]
+            Job::AutoRedemption {
+                wallet,
+                token,
+                first,
+            } => Outcome::AutoRedemption(
+                pm_venue::discover_auto_redemption(&self.providers, *wallet, token.bytes(), *first)
+                    .map_err(Error::Venue),
+            ),
             #[cfg(feature = "auto-strategy")]
             Job::AssetPage {
                 wallet,

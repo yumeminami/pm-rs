@@ -54,6 +54,8 @@ pub(super) struct Maintenance {
     #[cfg(feature = "auto-strategy")]
     redemption_due: Instant,
     #[cfg(feature = "auto-strategy")]
+    auto_scans: BTreeMap<InstrumentId, (u64, Instant)>,
+    #[cfg(feature = "auto-strategy")]
     last_redemption: [u8; 32],
     #[cfg(feature = "auto-strategy")]
     redemption_faults: BTreeMap<[u8; 32], (u64, &'static str)>,
@@ -213,6 +215,8 @@ impl Maintenance {
             #[cfg(feature = "auto-strategy")]
             redemption_due: now,
             #[cfg(feature = "auto-strategy")]
+            auto_scans: BTreeMap::new(),
+            #[cfg(feature = "auto-strategy")]
             last_redemption: [0; 32],
             #[cfg(feature = "auto-strategy")]
             redemption_faults: BTreeMap::new(),
@@ -352,6 +356,62 @@ impl Maintenance {
             transaction: pair.1,
         })
     }
+    #[cfg(feature = "auto-strategy")]
+    fn auto_redemption_job(&mut self, engine: &Engine, now: Instant) -> Result<Option<Job>> {
+        let account = &engine.account;
+        if !engine.btc5_pilot.as_ref().is_some_and(|p| p.live_wvm()) {
+            return Ok(None);
+        }
+        let mut candidate = None;
+        for token in account.instrument_ids() {
+            if account
+                .execution
+                .book()
+                .ledger(token)?
+                .settled_shares()
+                .micros()
+                <= 0
+            {
+                continue;
+            }
+            if let Some((_, due)) = self.auto_scans.get(&token) {
+                if *due > now {
+                    continue;
+                }
+            }
+            // Start at the oldest owned fill. After restart the same indexed range
+            // can be read again; only the journal can credit a transaction.
+            let first = if let Some((cursor, _)) = self.auto_scans.get(&token) {
+                *cursor
+            } else {
+                let Some(first) = account
+                    .execution
+                    .book()
+                    .trades()
+                    .filter(|(_, row)| row.instrument() == token)
+                    .filter_map(|(key, _)| account.receipt_anchors.get(key).map(|a| a.height))
+                    .min()
+                    .or_else(|| account.history.as_ref()?.executions.retained_height())
+                else {
+                    continue;
+                };
+                first
+            };
+            let row = (
+                self.auto_scans.get(&token).map(|(_, due)| *due),
+                token,
+                first,
+            );
+            if candidate.is_none_or(|old| row < old) {
+                candidate = Some(row);
+            }
+        }
+        Ok(candidate.map(|(_, token, first)| Job::AutoRedemption {
+            wallet: account.identity.maker,
+            token,
+            first,
+        }))
+    }
     fn prepare(&mut self, engine: &mut Engine, lane: Lane, now: Instant) -> Result<Option<Job>> {
         match lane {
             #[cfg(feature = "auto-strategy")]
@@ -371,6 +431,9 @@ impl Maintenance {
                     .filter(|(key, _)| *key > self.last_redemption)
                     .min()
                     .or_else(|| candidates().min());
+                if pair.is_none() {
+                    return self.auto_redemption_job(engine, now);
+                }
                 Ok(pair.map(|(key, transaction)| {
                     self.last_redemption = key;
                     Job::Redemption { key, transaction }
@@ -451,6 +514,29 @@ impl Maintenance {
         self.finished.insert(job.name(), at);
         self.fault = None;
         match (job, outcome) {
+            #[cfg(feature = "auto-strategy")]
+            (Job::AutoRedemption { token, first, .. }, Outcome::AutoRedemption(result)) => {
+                let mut cursor = first;
+                match result {
+                    Ok((next, None)) => cursor = next,
+                    Ok((_, Some(evidence)))
+                        if engine.account.checked_redemption(&evidence).is_ok_and(|r| {
+                            r.automatic && r.positions.iter().any(|p| p.instrument == token.bytes())
+                        }) =>
+                    {
+                        engine.record_redemption(evidence)?;
+                        for due in self
+                            .balances_due
+                            .values_mut()
+                            .chain(self.authorizations_due.values_mut())
+                        {
+                            *due = now;
+                        }
+                    }
+                    _ => self.fault = Some("auto-redemption-read-or-verification-pending"),
+                }
+                self.auto_scans.insert(token, (cursor, after(now, 5000)?));
+            }
             #[cfg(feature = "auto-strategy")]
             (Job::Redemption { key, transaction }, Outcome::Receipt(result)) => {
                 self.redemption_due = after(now, self.config.receipt_ms)?;
