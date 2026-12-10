@@ -779,3 +779,67 @@ fn compact_recovery_rejects_changed_decisions_and_wrong_audit() {
     let wrong: Audit = serde_json::from_value(wrong).unwrap();
     assert!(recovery.verify(&wrong).is_err());
 }
+
+#[test]
+fn verified_match_watch_leaves_the_other_sendable_order_dispatchable() {
+    let directory =
+        Directory(std::env::temp_dir().join(format!("wvm-match-dispatch-{}", std::process::id())));
+    let providers = ["http://127.0.0.1:1".into(), "http://127.0.0.1:2".into()];
+    let mut engine = money::initial(
+        &directory.0,
+        &providers,
+        &["1234".into(), "5678".into()],
+        "http://127.0.0.1:9",
+    );
+    seed(&mut engine, true);
+    history_tests::sign(&mut engine, 1);
+    engine
+        .account
+        .execution
+        .order_mut(&1)
+        .unwrap()
+        .observe_state(pm_oms::OrderState::Live, 0, true)
+        .unwrap();
+    use crate::strategy_runtime::{Op, Runtime};
+    engine
+        .account
+        .apply(
+            1,
+            Leg::Up,
+            &Op::Cancel {
+                id: 1,
+                ready_ms: OPEN_MS + pm_oms::strategy::LATENCY_MS,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        engine.account.automation_action_at(OPEN_MS + 500).unwrap(),
+        Some((1, true))
+    );
+    let held = engine.account.execution.orders()[&1].hold().unwrap();
+    engine.account.execution.order_mut(&1).unwrap().verify_match = true;
+    assert_eq!(
+        engine.account.automation_action_at(OPEN_MS + 500).unwrap(),
+        Some((2, false))
+    );
+    assert_eq!(engine.account.execution.orders()[&1].hold().unwrap(), held);
+}
+
+#[test]
+fn single_window_validation_uses_the_same_budget_checks() {
+    use crate::strategy_runtime::lifecycle::WvmBtc5;
+    let mut risk = WvmBtc5 {
+        window_count: 1,
+        total_cost_micros: 20_000_000,
+        window_loss_micros: 5_000_000,
+        cumulative_loss_micros: 5_000_000,
+    };
+    assert!(risk.check().is_ok());
+    risk.window_loss_micros += 1;
+    assert!(risk.check().is_err());
+    risk.window_loss_micros -= 1;
+    for count in [0, 2, 3, 4, 11] {
+        risk.window_count = count;
+        assert!(risk.check().is_err());
+    }
+}

@@ -189,6 +189,7 @@ impl Entry {
         Order::from_terminal_checkpoint(
             pm_oms::Order::from_terminal_checkpoint(self.state.state(), risk)?,
             OrderData {
+                verify_match: false,
                 unsigned: self.unsigned,
                 owner_ref: self.owner.clone(),
                 prepared_request: self.prepared.clone(),

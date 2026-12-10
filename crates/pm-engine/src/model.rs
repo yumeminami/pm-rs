@@ -145,6 +145,8 @@ pub struct ExecutionStats {
 pub type Order = crate::account::Record<OrderData>;
 
 pub struct OrderData {
+    /// Scheduler hint from the latest definitive WVM GET. Holds remain in the ledger.
+    pub verify_match: bool,
     pub unsigned: bool,
     pub owner_ref: String,
     pub prepared_request: Option<pm_venue::RequestBinding>,
@@ -485,6 +487,7 @@ impl Account {
         self.execution.insert(Order::new(
             risk,
             OrderData {
+                verify_match: false,
                 unsigned: false,
                 owner_ref: self.opening.clob.as_ref().map_or_else(
                     || crate::wire::OWNER.into(),

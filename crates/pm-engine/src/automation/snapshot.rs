@@ -14,6 +14,7 @@ impl Account {
         let execution = self.execution.snapshot_with(|o| {
             require(o.reservation.is_none(), "cannot copy linear reservation")?;
             Ok(OrderData {
+                verify_match: o.verify_match,
                 unsigned: o.unsigned,
                 owner_ref: o.owner_ref.clone(),
                 prepared_request: o.prepared_request.clone(),

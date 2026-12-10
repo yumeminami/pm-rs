@@ -289,6 +289,7 @@ impl Engine {
         deferred.retain(|_, due| now < *due);
         let eligible = |o: &&crate::model::Order| {
             !o.unsigned
+                && !o.verify_match
                 && (!o.terminal() || (!cancel_all && o.core().risk().needs_reconcile()))
                 && !deferred.contains_key(&o.input.id)
         };
@@ -839,6 +840,13 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         }
         _ => None,
     };
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    let mut match_verifier = match &config.transport {
+        Route::Clob { config } if matches!(mode, Mode::WvmPilot) => Some(
+            match_verifier::Worker::start(transport::client(&base.join(config))?)?,
+        ),
+        _ => None,
+    };
     let route = match &config.transport {
         Route::Mock { address } => Transport::Mock(network::address(address)?),
         Route::Clob { .. } => {
@@ -1080,6 +1088,10 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
         }
         #[cfg(feature = "auto-strategy")]
         engine.history.check()?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if let Some(worker) = &mut match_verifier {
+            worker.advance(&mut engine)?;
+        }
         #[cfg(feature = "auto-strategy")]
         if let Some(user_orders) = &user_orders {
             let (revision, updates, watermark) = user_orders.since(user_revision);
@@ -1211,7 +1223,13 @@ pub(super) fn serve(mut engine: Engine, path: &Path, mode: Mode) -> Result<Strin
                 .unwrap_or(false)
         {
             if let Some(id) = hinted_orders.pop_first() {
-                if engine.account.execution.orders().contains_key(&id) {
+                if engine
+                    .account
+                    .execution
+                    .orders()
+                    .get(&id)
+                    .is_some_and(|o| !o.verify_match)
+                {
                     engine.poll_wvm_order(id)?;
                     if engine.wvm_transport_pending() {
                         continue;

@@ -49,6 +49,9 @@ mod maintenance;
 mod market_commands;
 #[path = "market_raw.rs"]
 mod market_raw;
+#[cfg(all(unix, feature = "auto-strategy"))]
+#[path = "match_verifier.rs"]
+mod match_verifier;
 #[path = "redemption_commands.rs"]
 mod redemption_commands;
 #[cfg(feature = "auto-strategy")]
@@ -111,6 +114,8 @@ enum PendingEvidence {
 enum ReconcileRecord {
     #[cfg(all(unix, feature = "auto-strategy"))]
     LocalWithheld(wvm_transport::Withheld),
+    #[cfg(all(unix, feature = "auto-strategy"))]
+    VerifiedMatch(Box<match_verifier::Proof>),
     #[cfg(feature = "auto-strategy")]
     History(Box<crate::history::Record>),
     #[cfg(feature = "auto-strategy")]
@@ -417,6 +422,8 @@ impl Engine {
                 }
                 13 => match parse::<ReconcileRecord>(p)? {
                     #[cfg(all(unix, feature = "auto-strategy"))]
+                    ReconcileRecord::VerifiedMatch(proof) => proof.apply(a)?,
+                    #[cfg(all(unix, feature = "auto-strategy"))]
                     ReconcileRecord::LocalWithheld(record) => record.apply(a)?,
                     #[cfg(feature = "auto-strategy")]
                     ReconcileRecord::RedemptionWork(record) => a.apply_redemption_work(&record)?,
@@ -654,7 +661,23 @@ impl Engine {
             checkpoint("after-trade-commit")?;
         }
         checkpoint("after-observation-commit")?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        let watch = self
+            .btc5_pilot
+            .as_ref()
+            .is_some_and(btc5_pilot::Pilot::live_wvm)
+            && observed.definitive
+            && !observed.alarm;
         self.account.observe(&observed)?;
+        #[cfg(all(unix, feature = "auto-strategy"))]
+        if watch {
+            let order = self
+                .account
+                .execution
+                .order_mut(&reply.id)
+                .ok_or(Error::Invalid("WVM match lookup"))?;
+            order.verify_match = match_verifier::partial_match(reply, order, &observed);
+        }
         Ok(decision_seq)
     }
     #[cfg(test)]
@@ -1456,7 +1479,7 @@ impl Engine {
             !order.unsigned,
             "unsigned order requires local strategy cancellation",
         )?;
-        if order.terminal() {
+        if order.terminal() || order.verify_match {
             return Ok(false);
         }
         pm_oms::apply(Some(order.state()), pm_oms::OrderEvent::CancelCommitted)?;
