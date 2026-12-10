@@ -53,7 +53,7 @@ def preparation_stages(plans, prepared):
                 values[stage] = 1000 * (values[end] - values[start])
         rows.append(values)
     spans = ['decision_to_publish_us', 'planning_us', 'before_digest_us', 'snapshot_us', 'ingest_us', 'policy_us', 'validate_us',
-             'after_digest_us', 'plan_wal_us', 'plan_recheck_us', 'audit_setup_us', 'plan_append_us',
+             'after_digest_us', 'plan_wal_us', 'plan_recheck_us', 'audit_setup_us', 'audit_snapshot_us', 'audit_collect_us', 'plan_append_us',
              'plan_commit_us', 'publish_to_place_us', 'first_checks_us', 'signing_us', 'post_sign_to_wal_us',
              'post_sign_checks_us', 'final_gate_us', 'record_setup_us', 'wal_wait_us', 'wal_queue_us',
              'wal_io_us', 'wal_pickup_us', 'durable_apply_us']
@@ -73,7 +73,30 @@ def preparation_stages(plans, prepared):
                 slow_count=len(tail), slow_largest_stage=dict(dominant))
 
 
-def audit(lines, expected_windows, minimum_prepared, p95_limit):
+def deadline_sweep(plans, writes, budgets, write_observable):
+    """Fixed recorded plans. The cutoff is inclusive. A skipped plan cannot predict its replacement."""
+    publication = {}
+    for oid, plan in plans.items():
+        times = [plan.get(k, "") for k in ("decision_ms", "published_ms")]
+        if all(v.isdigit() for v in times):
+            age = int(times[1]) - int(times[0])
+            if age >= 0:
+                publication[oid] = age
+    send_ages = [int(w["decision_to_write_ms"]) for w in writes.values()
+                 if w.get("decision_to_write_ms", "").isdigit()]
+    rows = []
+    for budget in budgets:
+        expired = {oid for oid, age in publication.items() if age > budget}
+        rows.append({
+            "budget_ms": budget, "plans_observed": len(publication), "plans_expired": len(expired),
+            "recorded_writes_with_expired_plan": len(expired.intersection(writes)) if write_observable else None,
+            "writes_with_measured_age": len(send_ages) if write_observable else None,
+            "writes_after_same_end_to_end_deadline": sum(age > budget for age in send_ages) if write_observable else None,
+        })
+    return rows
+
+
+def audit(lines, expected_windows, minimum_prepared, p95_limit, decision_deadlines=()):
     windows = []
     events = {kind: {} for kind in ("PLAN", "PREPARED", "ORDER", "WITHHELD", "EXPIRED",
                                     "WRITE_ATTEMPT", "UNSENT")}
@@ -158,6 +181,7 @@ def audit(lines, expected_windows, minimum_prepared, p95_limit):
             "position_invalidations": len(stale) if versioned else None,
             "invalidated_age_ms": dict(n=len(stale_ms), **distribution(stale_ms)),
         },
+        "decision_deadline_sweep": deadline_sweep(events["PLAN"], writes, decision_deadlines, versioned),
         "per_window_by_start_epoch": per_window,
         "windows_started": [n for n, _ in windows], "plans": len(planned),
         "expired_before_prepared": len(expired), "prepared": len(prepared),
@@ -177,8 +201,12 @@ if __name__ == "__main__":
     parser.add_argument("--windows", type=int, default=8)
     parser.add_argument("--minimum-prepared", type=int, default=100)
     parser.add_argument("--p95-ms", type=int, default=50)
+    parser.add_argument("--decision-deadlines-ms", type=int, nargs="+", default=[],
+                        help="score each publication deadline against the same recorded plans")
     args = parser.parse_args()
+    if any(b <= 0 for b in args.decision_deadlines_ms):
+        parser.error("decision deadlines must be positive")
     with args.log.open() as source:
-        result = audit(source, args.windows, args.minimum_prepared, args.p95_ms)
+        result = audit(source, args.windows, args.minimum_prepared, args.p95_ms, args.decision_deadlines_ms)
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result["passed"] else 1)

@@ -71,10 +71,12 @@ impl Engine {
         let append_start = Instant::now();
         let buffered = self.writer.has_buffered_records();
         let after = next.automation_snapshot()?;
+        let snapshot_ready = Instant::now();
         let auditor = self
             .wvm_auditor
             .as_mut()
             .ok_or(Error::Invalid("missing WVM auditor"))?;
+        let audit_backlog = auditor.pending();
         let audits = auditor.collect(false)?;
         let audit_ready = Instant::now();
         for audit in audits {
@@ -113,6 +115,9 @@ impl Engine {
                 phases,
                 recheck: append_start.duration_since(journal_start),
                 audit_setup: audit_ready.duration_since(append_start),
+                audit_snapshot: snapshot_ready.duration_since(append_start),
+                audit_collect: audit_ready.duration_since(snapshot_ready),
+                audit_backlog,
                 deferred: defer,
                 append: commit_start.duration_since(audit_ready),
                 commit: committed.duration_since(commit_start),

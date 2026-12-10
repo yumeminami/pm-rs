@@ -98,6 +98,9 @@ pub(super) struct OrderView {
 pub(super) struct PlanJournalTiming {
     pub phases: crate::automation::PlanningTiming,
     pub audit_setup: Duration,
+    pub audit_snapshot: Duration,
+    pub audit_collect: Duration,
+    pub audit_backlog: usize,
     pub deferred: bool,
     pub recheck: Duration,
     pub append: Duration,
@@ -673,9 +676,12 @@ impl Event {
                 let plan_recheck_us = micros(journal.recheck);
                 let plan_append_us = micros(journal.append);
                 let audit_setup_us = micros(journal.audit_setup);
+                let audit_snapshot_us = micros(journal.audit_snapshot);
+                let audit_collect_us = micros(journal.audit_collect);
+                let audit_backlog = journal.audit_backlog;
                 let plan_sync_deferred = journal.deferred;
                 let plan_commit_us = micros(journal.commit);
-                format!("PLAN #{id} | market={market} | {leg:?} | taker={taker} | price_pips={price_pips} | quantity_micros={quantity_micros} | decision_ms={decision_ms} | strategy_seq={strategy_sequence} | planning_us={planning_us} | before_digest_us={before_digest_us} | snapshot_us={snapshot_us} | ingest_us={ingest_us} | policy_us={policy_us} | validate_us={validate_us} | after_digest_us={after_digest_us} | plan_wal_us={plan_wal_us} | plan_recheck_us={plan_recheck_us} | audit_setup_us={audit_setup_us} | plan_sync_deferred={plan_sync_deferred} | plan_append_us={plan_append_us} | plan_commit_us={plan_commit_us} | published_ms={} | book_ms={} | bid_pips={} | ask_pips={} | bid_qty_micros={} | ask_qty_micros={}", optional(published_ms), optional(quote.depth_at_ms), optional(quote.bid_pips.map(u64::from)), optional(quote.ask_pips.map(u64::from)), optional(quote.bid_size_micros.and_then(|v| u64::try_from(v).ok())), optional(quote.ask_size_micros.and_then(|v| u64::try_from(v).ok())))
+                format!("PLAN #{id} | market={market} | {leg:?} | taker={taker} | price_pips={price_pips} | quantity_micros={quantity_micros} | decision_ms={decision_ms} | strategy_seq={strategy_sequence} | planning_us={planning_us} | before_digest_us={before_digest_us} | snapshot_us={snapshot_us} | ingest_us={ingest_us} | policy_us={policy_us} | validate_us={validate_us} | after_digest_us={after_digest_us} | plan_wal_us={plan_wal_us} | plan_recheck_us={plan_recheck_us} | audit_setup_us={audit_setup_us} | audit_snapshot_us={audit_snapshot_us} | audit_collect_us={audit_collect_us} | audit_backlog={audit_backlog} | plan_sync_deferred={plan_sync_deferred} | plan_append_us={plan_append_us} | plan_commit_us={plan_commit_us} | published_ms={} | book_ms={} | bid_pips={} | ask_pips={} | bid_qty_micros={} | ask_qty_micros={}", optional(published_ms), optional(quote.depth_at_ms), optional(quote.bid_pips.map(u64::from)), optional(quote.ask_pips.map(u64::from)), optional(quote.bid_size_micros.and_then(|v| u64::try_from(v).ok())), optional(quote.ask_size_micros.and_then(|v| u64::try_from(v).ok())))
             }
             Self::WriteAttempt { id, first_write_ms, decision_to_write_ms, book_receipt_to_write_ms } =>
                 format!("WRITE_ATTEMPT #{id} | first_write_ms={first_write_ms} | decision_to_write_ms={} | book_receipt_to_write_ms={}", optional(decision_to_write_ms), optional(book_receipt_to_write_ms)),

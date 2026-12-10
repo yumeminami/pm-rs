@@ -309,6 +309,19 @@ qualified clock checks can share the order's durable Prepared write. Only a
 durable Prepared can authorize a POST. Earlier engines cannot read version 2 plans. Keep a compatible reader for
 recovery of any session that has produced these records.
 
+The PLAN log splits `audit_setup_us` into the elapsed time to copy the audit
+snapshot (`audit_snapshot_us`) and to collect completed audit results
+(`audit_collect_us`). `audit_backlog` is the number outstanding before
+collection. At four outstanding jobs the owner can wait for capacity.
+These spans include thread descheduling.
+
+Compare decision deadlines on the same closed Shadow session with
+`scripts/audit_wvm_shadow_dispatch.py shadow.log --decision-deadlines-ms 5 10 15 20 25 30 50 75 100`.
+The decision cutoff uses publication minus decision time. The end-to-end
+column measures first write minus decision time. An observation exactly on
+the deadline passes. Missing write instrumentation produces null write counts.
+The sweep holds recorded orders fixed and does not simulate replacement orders.
+
 Use the following timings when assessing the change.
 
 - Join `PLAN` and `PREPARED` by order ID to measure decision to publication and
@@ -351,6 +364,52 @@ span different market windows and host loads. The final Prepared p95 exceeded
 the existing 50 ms threshold. Both sessions requested a drain after one of the
 runner's five scheduled windows. Normal recovery and independent strategy replay
 produced byte-identical final account summaries for both journals.
+
+### December 10 decision deadline sweep
+
+The 16:00, 16:10 and 16:25 Beijing BTC5 windows recorded 1,358 plans
+and 389 local write attempts to a loopback mock. The last window was a
+forward observation with the extra audit spans and Linux scheduler sampling.
+All deadlines were scored against the same unchanged paths. Only the local
+write and publication counts are measured for each proposed cutoff.
+
+| Publication cutoff (ms) | Plans exceeding cutoff | Previously written orders excluded | Previously written orders still inside cutoff |
+|---:|---:|---:|---:|
+| 5 | 287 | 49 | 340 |
+| 10 | 143 | 26 | 363 |
+| 15 | 127 | 23 | 366 |
+| 20 | 122 | 21 | 368 |
+| 25 | 116 | 20 | 369 |
+| 30 | 116 | 20 | 369 |
+| 40 | 115 | 19 | 370 |
+| 50 | 113 | 19 | 370 |
+| 60 | 109 | 18 | 371 |
+| 75 | 38 | 1 | 388 |
+| 100 | 17 | 0 | 389 |
+| 250 | 1 | 0 | 389 |
+
+All 21 writes excluded by a 20 ms decision cutoff were Makers. In the
+independent recorder, all 21 were at or above the bid and below the ask at
+decision plus 5 ms. At the recorded first-write time, 19 still satisfied
+those conditions and two were behind the bid. Reconstruction uses the
+traded leg, the start of the logged millisecond, prior contiguous frames,
+consistent best levels and local/source book age up to 250 ms. Queue rank,
+actual fills, foregone profit and reactions to a suppressed order are
+unobserved. The three windows had one Taker write.
+
+In the 16:25 session, 62 plans took at least 70 ms to publish. Host steal
+during the plan-producing interval was 61.6% across both vCPUs. The service
+cgroup had unlimited CPU quota and zero additional throttled time. Main-thread
+scheduler accounting recorded 39.63 seconds of CPU runtime and 73.54 seconds
+of run-queue wait over the approximately 262-second interval. Order 251
+took 85 ms to publish. The main thread accumulated about 3.5 ms of CPU
+runtime even in the wider sampling bracket. For order 262 the total was
+164 ms, with 161 ms in audit collection at backlog four. Collection time
+includes waiting for the auditor and time descheduled. Scheduler samples
+were nominally 50 ms apart and the maximum observed gap was 275 ms.
+This evidence applies to this host and does not attribute each historical
+stall to a single cause. The mock drained with zero open orders and holds.
+The final window's decision-to-Prepared p95 was 226 ms.
 
 ### Replaying Taker arrival latency
 

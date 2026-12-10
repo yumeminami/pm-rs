@@ -129,6 +129,9 @@ impl Auditor {
         self.pending = self.pending.saturating_add(1);
         Ok(())
     }
+    pub(crate) fn pending(&self) -> usize {
+        self.pending
+    }
     pub(crate) fn collect(&mut self, finish: bool) -> Result<Vec<Audit>> {
         let mut audits = Vec::new();
         while self.pending > 0 {
