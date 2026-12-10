@@ -150,3 +150,51 @@ See [evidence replay](STRATEGY_PORT.md#evidence-driven-execution-candidate) for
 the queue and partial-fill model. The current measurement is applied to the
 offline comparison report. Paper's production arrival delay and fill model
 keep their existing defaults.
+
+### December 10 planner latency check
+
+The three Ireland sessions starting at 02:05, 02:50 and 03:35 Beijing time
+each covered eight BTC5 windows. At commit `0d2a441`, decision to durable
+Prepared had P95s of 168, 234 and 229 ms. Matching the decision timestamp to
+its enclosing ten-minute host `sar -u` interval gave the following results.
+
+| Host CPU steal | Prepared orders | Decision to Prepared P95 |
+|---|---:|---:|
+| Below 15% | 1,374 | 61 ms |
+| Above 50% | 1,160 | 236 ms |
+
+Those groups also experienced different market traffic and resident order
+counts. The correlation measures the operating conditions and does not
+allocate individual orders' delay to the hypervisor.
+
+For the code comparison, replay the second session's closed journal with
+`auto-resimulate`. In a benchmark build, time `plan_automation_cached` for
+each record containing a Place operation, including the predecessor digest.
+Keep the replay's full decision and account digest equality checks. Pin both
+release builds to the same core and reverse their run order for the second
+pass. This measures planner time for 1,034 records. A record may plan several
+orders. WAL, dispatch, and exchange time fall outside that interval.
+
+| Build | First comparison P50 / P95 | Reverse-order comparison P50 / P95 |
+|---|---:|---:|
+| Original | 6.11 / 12.11 ms | 4.54 / 11.93 ms |
+| Reuse same-read funding calculations and defer order formatting | 2.83 / 5.68 ms | 2.82 / 5.70 ms |
+
+All four runs passed record equality and produced byte-identical final
+account summaries. The installed host still needs its own end-to-end latency
+measurement under sustained load.
+
+The 08:55–09:00 Beijing loopback Shadow pilot on the Ireland host produced
+660 planned orders and 644 durable preparations. Decision to Prepared measured
+21 ms at P50, 34 ms at P95, 151 ms at P99 and 389 ms at maximum. The mock
+venue received 566 orders and the local send gate withheld 78 after Prepared.
+The service drained at the requested window boundary with zero open orders and
+zero holds. The standard full-run audit still marks the scheduled window count
+incomplete because the runner was armed for five windows and drained after one.
+
+Host CPU steal averaged 2.3% across the 300 one-second window samples. Of the
+20 Prepared orders over 50 ms, 13 spent the largest measured interval between
+plan publication and placement entry. For order 605, 371 ms elapsed between the
+post-sign timestamp and journal handoff, followed by a 2.9 ms journal wait.
+The pilot covers one low-average-steal window. The three-group sustained-load
+gate remains open.

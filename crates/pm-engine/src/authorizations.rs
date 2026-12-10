@@ -109,22 +109,18 @@ impl Account {
     pub fn authorization_budget(&self) -> Result<Option<Amounts>> {
         self.authorization_budget_for(self.primary.id)
     }
+    #[cfg(test)]
     pub fn authorization_summary(&self) -> Result<serde_json::Value> {
         self.authorization_summary_for(self.primary.id)
     }
     fn qualified_block(&self, instrument: InstrumentId) -> Result<BalanceBlock> {
-        self.qualified_block_excluding(instrument, None)
-    }
-    fn qualified_block_excluding(
-        &self,
-        instrument: InstrumentId,
-        excluded: Option<u64>,
-    ) -> Result<BalanceBlock> {
         require(
-            self.balance_budget_excluding(instrument, excluded)?
-                .is_some(),
+            self.balance_budget_for(instrument)?.is_some(),
             "authorization requires qualified funds",
         )?;
+        self.sampled_balance_block(instrument)
+    }
+    fn sampled_balance_block(&self, instrument: InstrumentId) -> Result<BalanceBlock> {
         let sample = self
             .instrument(instrument)?
             .balances
@@ -341,7 +337,7 @@ impl Account {
         let at = tracking.as_of.max(balances.state.snapshot().as_of);
         if at < completed.at
             || at.saturating_sub(completed.at) > pm_reconcile::FRESH_SECONDS
-            || self.qualified_block_excluding(instrument, excluded)? != completed.context.block
+            || self.sampled_balance_block(instrument)? != completed.context.block
         {
             return Ok(None);
         }
@@ -391,8 +387,18 @@ impl Account {
         }
         Ok(Some(budget))
     }
+    #[cfg(test)]
     pub fn authorization_summary_for(&self, instrument: InstrumentId) -> Result<serde_json::Value> {
-        let budget = self.authorization_budget_for(instrument)?;
+        self.authorization_summary_with_budget(
+            instrument,
+            self.authorization_budget_for(instrument)?,
+        )
+    }
+    pub(crate) fn authorization_summary_with_budget(
+        &self,
+        instrument: InstrumentId,
+        budget: Option<Amounts>,
+    ) -> Result<serde_json::Value> {
         let tracking = self
             .instrument(instrument)?
             .authorizations

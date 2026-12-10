@@ -147,16 +147,25 @@ impl Account {
                 let token = id.write_decimal(&mut token)?.to_owned();
                 let ledger = self.execution.book().ledger(id)?;
                 let (cash, shares) = self.available_for(id)?;
-                let (funds, held) = match self.spendable_for(id) {
+                // Both fields describe this immutable account at the same instant.
+                let (authorizations, spendable) = if asset.authorizations.is_some() {
+                    let budget = self.authorization_budget_for(id)?;
+                    let view = self.authorization_summary_with_budget(id, budget)?;
+                    let spendable = self.check_spendable_gates(id).and_then(|()| {
+                        budget
+                            .map(|b| (b.cash, b.shares))
+                            .ok_or(Error::Invalid("authorization gate holds new orders"))
+                    });
+                    (Some(view), spendable)
+                } else {
+                    (None, self.spendable_for(id))
+                };
+                let (funds, held) = match spendable {
                     Ok(funds) => (funds, None),
                     Err(error) => ((0, 0), Some(error.to_string())),
                 };
                 Ok(View {
-                    authorizations: if asset.authorizations.is_some() {
-                        Some(self.authorization_summary_for(id)?)
-                    } else {
-                        None
-                    },
+                    authorizations,
                     available_cash_micros: funds.0,
                     available_shares_micros: funds.1,
                     balances: asset

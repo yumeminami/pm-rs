@@ -79,7 +79,8 @@ struct OrderView {
     #[serde(skip_serializing_if = "Option::is_none")]
     executed_cash_micros: Option<i64>,
     executed_micros: i64,
-    hash: String,
+    #[serde(serialize_with = "serialize_order_hash")]
+    hash: [u8; 32],
     held: i64,
     id: u64,
     matched_micros: i64,
@@ -89,9 +90,23 @@ struct OrderView {
     post_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     signed_minimum_share_micros: Option<i64>,
-    state: String,
+    #[serde(serialize_with = "serialize_order_state")]
+    state: OrderState,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unsigned: bool,
+}
+// Keep native values in the equality key. Format only when an order row changes.
+fn serialize_order_hash<S: serde::Serializer>(
+    hash: &[u8; 32],
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.serialize_str(&format!("0x{}", hex::encode(hash)))
+}
+fn serialize_order_state<S: serde::Serializer>(
+    state: &OrderState,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.collect_str(&format_args!("{state:?}"))
 }
 impl OrderView {
     fn new(o: &Order) -> Result<Self> {
@@ -104,7 +119,7 @@ impl OrderView {
             discovery_pending: o.discovery.pending(),
             executed_cash_micros: budget.map(|_| o.executed().gross_cash.unwrap_or(0)),
             executed_micros: o.executed().gross,
-            hash: format!("0x{}", hex::encode(o.hash)),
+            hash: o.hash,
             held: match o.risk_hold()? {
                 Hold::Cash(n) => n.micros(),
                 Hold::Shares(n) => n.map_or(0, Qty::micros),
@@ -115,7 +130,7 @@ impl OrderView {
             net_filled_micros: o.executed().net,
             post_only: o.input.post_only,
             signed_minimum_share_micros: budget.map(|b| b.minimum_shares().micros()),
-            state: format!("{:?}", o.state()),
+            state: o.state(),
             unsigned: o.unsigned,
         })
     }
@@ -211,7 +226,8 @@ impl Account {
         if self.primary.authorizations.is_some() {
             let budget = self.authorization_budget()?;
             let funds = budget.unwrap_or_default();
-            summary.authorizations = Some(self.authorization_summary()?);
+            summary.authorizations =
+                Some(self.authorization_summary_with_budget(self.primary.id, budget)?);
             summary.available_cash_micros = funds.cash;
             summary.available_shares_micros = funds.shares;
             summary.alarm |= budget.is_none();
