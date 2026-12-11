@@ -1,6 +1,6 @@
 //! Job: Exercise latest-only delivery and freshness for independent streams.
 //! Why: A delayed frame must never resurrect an older book or reference.
-//! Guarantees: Fixed timestamps and a seeded model reproduce each decision.
+//! Guarantees: Fixed timestamps cover malformed books and a seeded model covers full-width fences.
 //! Failure: Report the observed and expected results on disagreement.
 //! Rejected: Wall-clock sleeps and timing-dependent feed races.
 //! Design: DESIGN.md section 14.2
@@ -214,7 +214,7 @@ fn book_validity() -> Test {
         (Some(2), Some(2), Invalid),
         (Some(2), None, Aging { age_ms: 100 }),
         (None, Some(2), Aging { age_ms: 100 }),
-        (None, None, Aging { age_ms: 100 }),
+        (None, None, Invalid),
     ] {
         equal(
             classify_book(&book(1, 1, 0, true, bid, ask)?, MonoNs(100_000_000), p),
@@ -257,7 +257,7 @@ fn reference_freshness() -> Test {
 fn one_stale_token_does_not_hold_the_other() -> Test {
     let mut slow = Latest::<BookSnapshot>::new();
     let mut fast = Latest::<BookSnapshot>::new();
-    let old = book(1, 1, 0, true, None, None)?;
+    let old = book(1, 1, 0, true, Some(1), None)?;
     let now = MonoNs(2_000_000_000);
     let new = BookSnapshot {
         instrument: InstrumentId::new([2; 32]).map_err(|e| format!("{e:?}"))?,
@@ -296,8 +296,12 @@ fn differential_against_lexicographic_model() -> Test {
     let mut old_generation = 0;
     let mut old_version = 0;
     for received in 0..20_000 {
-        let g = xorshift(&mut seed).checked_rem(5).ok_or("zero modulus")?;
-        let v = xorshift(&mut seed).checked_rem(40).ok_or("zero modulus")?;
+        let mut draw = || match xorshift(&mut seed) & 15 {
+            14 => u64::MAX.wrapping_sub(1),
+            15 => u64::MAX,
+            small => small,
+        };
+        let (g, v) = (draw(), draw());
         let frame = book(g, v, received, true, None, None)?;
         let result = slot.publish(frame);
         if Some((g, v)) > fence {
@@ -334,4 +338,84 @@ fn differential_against_lexicographic_model() -> Test {
             .checked_add(stats.rejected_old_version),
         20_000_u64.checked_sub(accepted),
     )
+}
+
+#[test]
+fn maximum_version_fences_same_generation() -> Test {
+    let mut slot = Latest::<ReferenceSnapshot>::new();
+    let last = reference(3, u64::MAX, 0, 1);
+    equal(slot.publish(last), Ok(1))?;
+    for version in [0, 1, u64::MAX.checked_sub(1).ok_or("underflow")?, u64::MAX] {
+        equal(
+            slot.publish(ReferenceSnapshot { version, ..last }),
+            Err(LoopError::Stale),
+        )?;
+        equal(slot.read(), Ok(Some((1, last))))?;
+    }
+    Ok(())
+}
+#[test]
+fn older_valid_frame_cannot_revive_over_newer_invalid() -> Test {
+    let mut slot = Latest::<BookSnapshot>::new();
+    let valid = book(1, 1, 0, true, Some(1), Some(2))?;
+    let invalid = BookSnapshot {
+        version: 3,
+        tradable: false,
+        ..valid
+    };
+    equal(slot.publish(valid), Ok(1))?;
+    equal(slot.publish(invalid), Ok(2))?;
+    equal(
+        slot.publish(BookSnapshot {
+            version: 2,
+            ..valid
+        }),
+        Err(LoopError::Stale),
+    )?;
+    equal(slot.read(), Ok(Some((2, invalid))))?;
+    equal(classify_book(&invalid, MonoNs(0), policy()?), Ok(Invalid))
+}
+#[test]
+fn untradable_beats_stale_and_future() -> Test {
+    for (tradable, b, a, now) in [
+        (false, 1, 2, u64::MAX),
+        (false, 1, 2, 0),
+        (true, 3, 2, u64::MAX),
+    ] {
+        equal(
+            classify_book(
+                &book(1, 1, 1, tradable, Some(b), Some(a))?,
+                MonoNs(now),
+                policy()?,
+            ),
+            Ok(Invalid),
+        )?;
+    }
+    Ok(())
+}
+#[test]
+fn empty_book_is_invalid() -> Test {
+    for (bid, ask, expected) in [
+        (None, None, Invalid),
+        (Some(1), None, Fresh),
+        (None, Some(1), Fresh),
+    ] {
+        equal(
+            classify_book(&book(1, 1, 0, true, bid, ask)?, MonoNs(0), policy()?),
+            Ok(expected),
+        )?;
+    }
+    Ok(())
+}
+#[test]
+fn out_of_range_prices_are_invalid() -> Test {
+    for p in [0, 10000, u32::MAX] {
+        for (b, a) in [(Some(p), None), (None, Some(p))] {
+            equal(
+                classify_book(&book(1, 1, 0, true, b, a)?, MonoNs(0), policy()?),
+                Ok(Invalid),
+            )?;
+        }
+    }
+    Ok(())
 }

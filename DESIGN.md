@@ -1334,7 +1334,7 @@ A read copies the newest value and version counter. Snapshots carry the connecti
 Classify each token independently with `FreshnessPolicy.fresh_ms` and `stale_ms`. Fresh permits normal quotes. Aging widens them. Stale, Invalid or missing data pulls that token's quotes immediately.
 A parse fault, crossed book or generation change clears tradability until a full snapshot arrives. Keep pm-feeds' BookTracker validation. Remove the wait on the other token.
 
-**PR-2 rules.** Publish accepts the first frame, then requires a strictly greater lexicographic (generation, version) pair. A higher generation resets the version. An older generation or a non-increasing version within the same generation returns Stale and increments its rejection counter, preserving the frame, fence and slot revision. Latest-only delivery hides intermediate revisions, so version gaps are accepted. BookTracker in pm-feeds owns gap detection and the tradable flag. Read never blocks or changes state. The caller samples now after reading the slot and passes it to the pure classifiers. Age is now minus received in nanoseconds. Comparing against the millisecond thresholds converted to nanoseconds, age < fresh is Fresh, fresh <= age < stale is Aging, and age >= stale is Stale. A future receive time, an untradable book, a crossed or locked book (bid >= ask), or a reference price <= 0 is Invalid. FreshnessPolicy::new requires 0 < fresh_ms < stale_ms and a stale threshold representable in u64 nanoseconds.
+**PR-2 rules.** Publish accepts the first frame, then requires a strictly greater lexicographic (generation, version) pair. A higher generation resets the version. An older generation or a non-increasing version within the same generation returns Stale and increments its rejection counter, preserving the frame, fence and slot revision. Latest-only delivery hides intermediate revisions, so version gaps are accepted. BookTracker in pm-feeds owns gap detection and the tradable flag. Read never blocks or changes state. The caller samples now after reading the slot and passes it to the pure classifiers. Age is now minus received in nanoseconds. Comparing against the millisecond thresholds converted to nanoseconds, age < fresh is Fresh, fresh <= age < stale is Aging, and age >= stale is Stale. A future receive time, an untradable book, an empty book, a bid or ask price outside 1..=9999 pips, a crossed or locked book (bid >= ask), or a reference price <= 0 is Invalid. FreshnessPolicy::new requires 0 < fresh_ms < stale_ms and a stale threshold representable in u64 nanoseconds.
 
 **Tradeoff**
 
@@ -1349,6 +1349,18 @@ Use the existing pm-oms strategy fair_value and shrink to supply fair value in p
 Return target bid and ask on the tick grid and a QuoteMode (Normal, Widened or Pulled). Reservation price equals fair value minus signed skew in common units.
 Skew grows by skew_pips_per_unit per skew_unit_micros of inventory, capped in magnitude at max_skew_pips. Half spread equals base_half_spread_pips plus aging_widen_pips only when Aging.
 This linear Avellaneda-Stoikov-style rule uses fixed point throughout, with no sigma or gamma terms or floats.
+
+**PR-3 rules.** `PricingParams::new` validates a `PricingSpec`: tick in 1..=9999 pips, positive order-size-valid quantity, base half spread ≥1 pip, base plus aging spread ≤9999 pips, positive skew unit and position limit, skew cap ≤9999 pips, and 1 ≤ pull_before_expiry_secs ≤ last_phase_secs. WVM fair_value and shrink stay in pm-oms. Golden vectors pass the integer shrink output to pm-loop as a value.
+
+1. Validate fair value in 0..=10¹² ppt. One pip is 10⁸ ppt.
+2. Use the worse of book and reference freshness. Pull for Stale or Invalid, an untradable or empty book, or an out-of-range touch. Always pull at or below pull_before_expiry_secs. At or below last_phase_secs, quote only with quote_in_last_phase approval (first240/last60 in a 300-second window).
+3. Aging selects Widened and adds the aging spread. Fresh selects Normal.
+4. Subtract signed skew from fair value in ppt, then subtract/add the half spread for bid/ask. Truncate skew toward zero before capping.
+5. Round bid down and ask up to tick multiples. Cap bid at the highest legal grid price and floor ask at one tick.
+6. Clamp bid strictly below the touch ask and ask strictly above the touch bid, on grid. Each present touch applies independently on one-sided books. Rounding and clamping never increase aggressiveness.
+7. Drop prices outside the legal grid. At the positive position limit or beyond, drop the bid. At the negative limit or below, drop the ask. A surviving side retains its mode. Pull if both resulting sides exist and bid ≥ ask.
+
+For quantity q in micros and ask p in pips, `taker_edge_ok` requires floor(q × fv / 10¹²) strictly greater than cost + fee + edge. Cost = ceil(q × p / 10⁴), fee = ceil(q × fee_rate_ppm × p × (10⁴ − p) / 10¹⁴), and edge = ceil(cost × required_edge_ppm / 10⁶).
 
 Allow a FAK taker only when fair value exceeds ask plus taker fee plus required edge on the same quantity. Reuse `crates/pm-strategy/src/fee.rs` in the composing layer. For `taker_edge_ok`, fee = shares × rate × p × (1 − p).
 `fee_rate_ppm` gives the rate in parts per million (0.05 = 50,000 ppm).
@@ -1739,7 +1751,7 @@ Each implementation PR cites this section and delivers the listed evidence.
 
 | PR | Deliverable | Test |
 |---|---|---|
-| PR-1 | T1 to T4 baseline from recorded shadow logs before behaviour changes | Golden stage deltas and nearest-rank quantiles. |
+| PR-1 | T1 to T4 stage math, guard verdicts and an old-path replay fixture from recorded Ireland logs. The runtime T1 to T4 baseline lands in PR-7. | Golden stage deltas and nearest-rank quantiles. |
 | PR-2 | Latest-only slot and freshness | Pause a consumer for 2 s. It sees only the newest value. A generation change cannot resurrect old data. One stale token never holds the other. |
 | PR-3 | Stateless pricing | Golden fixed-point vectors check skew sign and cap with today's fair value input. |
 | PR-4 | Dual ledger and restart proof | Run restart_replay_reproduces_ledger with all nine checks in 14.4, including (f)–(i). Test Prepared reservation and provenance. |
