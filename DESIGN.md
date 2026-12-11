@@ -1281,3 +1281,504 @@ through an accounting merge and keep unmatched inventory for resolution.
 The program owns card verification, feed ingestion, replay, persistence,
 and resource guards. An independent offline leaderboard determines
 statistical verdicts. [Strategy paper pack](docs/STRATEGY_PACK.md)
+
+## 14. Minimal execution loop (pm-loop)
+
+### 14.1 Scope, baseline and constraints
+
+Design PR D defines the interfaces. Seven implementation PRs follow in 14.12. Paper and shadow only. Send no live orders. Do not deploy, restart or stop the Ireland services.
+Write code with Codex at low reasoning effort. Antirez reviews each PR. Dali then reviews the money-touching ledger (14.4), venue changes (14.5) and journal records (14.6).
+We never merge our own PR.
+
+The owner selected PR-1's T1 to T4 report as the authoritative latency baseline. Until then, the following observations provide context only.
+
+| Source | Observation | Limit |
+|---|---|---|
+| `docs/evidence/wvm-btc5-shadow-24-results-20261209.md` | Ireland Shadow, 24 BTC5 windows in three groups on December 9, 2026. Of 1,800 plans, 1,311 reached Prepared. Decision-to-persist P95 was 131 / 247 / 653 ms against a 50 ms target. | The repository has the summary. The raw data is permanently missing. The figures cannot be re-derived. |
+| pm-rs PR #70 description | Ireland Shadow, December 10, 2026, 16:40 to 16:45 Beijing time. Across 285 durable preparations, decision-to-durable-preparation p50 was 71 ms and p95 was 194 ms. | Decision-to-persist measures a different interval from T1 to T4. |
+| `docs/evidence/wvm-btc5-paired-reader-shadow-20261210.md` | The December 10 paired-reader windows reached P95 of 51 and 49 ms. | Historical shadow measurements. |
+| Daily brief | “78 plans produced only 10 POSTs.” | No raw log. Exclude this claim from evidence and acceptance. |
+| December 10 live journal | Assumption: an export exists at `/workspace/helm/wvm-live-1210/` on the box. | The design is independent of the export. |
+
+On main at `3362049`, `market_valuations()` in `crates/pm-engine/src/automation/runtime.rs` holds a market for `paired_book_coverage` when `!state.fresh(market)`.
+The call to `market_data_hold()` in `crates/pm-engine/src/automation/signals.rs` checks
+`cycle_not_ready`, `feed_not_ready`, `missing_depth` and `stale_depth` (over 2,000 ms).
+`crates/pm-engine/src/automation/streams.rs` owns the fences and the 150 ms snapshot recovery wait.
+`crates/pm-feeds/src/pair_reader.rs` owns the raw FIFO. `wvm_transport.rs` keeps one request in flight.
+
+A Maker limit can reach the opposite best price during transit. The venue rejects that post-only order. See `Error::PostOnly` in `crates/pm-oms/src/sim.rs` and `crossing()` and `PostOnlyReject`
+in `crates/pm-strategy/src/account/maker.rs`. The runtime pre-send checks report
+“WVM dispatch price or size changed” and “BTC5 Maker crosses current book”.
+
+`scripts/layers.txt` registers pm-loop as core. It uses no_std and depends only on pm-types and pm-ledger.
+It has no clock, I/O, threads, HashMap or floats.
+
+**Shell crate**. Review selected a new program-layer crate, pm-loop-run, outside pm-engine.
+It owns the clock, sockets, threads and journal. It passes time and data into core as values.
+It depends on pm-loop, pm-journal, pm-venue, pm-feeds and pm-clock.
+pm-loop must never depend on pm-loop-run. Check with `cargo tree -p pm-loop`.
+This PR only records the decision. The PR that creates the crate adds its line to
+`scripts/layers.txt` and justifies each thread in DEPS.md.
+
+Dali accepted configurable starting watermarks of 10,000 frames and 1,000 ms and a
+10,000 ms REST reconcile interval on 2026-12-11. Log the settings at startup at INFO (`ConfigInfo`).
+Capacity, low watermark, cancel reserve and Unknown lookup settings are configurable defaults based on design assumptions.
+
+Run CPU-only offline replay on the box under `/workspace` or in an rd001 work directory without bulk transfers. Live public-data shadow on the box reads public feeds only and sends simulated orders to loopback pm-mock-exchange.
+Label all box latency “box-to-venue, not production”.
+
+### 14.2 Latest-only market aggregator (latest.rs)
+
+Each feed task overwrites one `Latest<T>` slot: one venue book stream per outcome token and one reference spot stream.
+A read copies the newest value and version counter. Snapshots carry the connection generation and local monotonic receive time. The book carries a tradable flag. The decision loop never waits for coverage.
+Classify each token independently with `FreshnessPolicy.fresh_ms` and `stale_ms`. Fresh permits normal quotes. Aging widens them. Stale, Invalid or missing data pulls that token's quotes immediately.
+A parse fault, crossed book or generation change clears tradability until a full snapshot arrives. Keep pm-feeds' BookTracker validation. Remove the wait on the other token.
+
+**Tradeoff**
+
+Gain: A delayed consumer can price the newest valid book immediately.
+Cost: Overwrites hide intermediate revisions from that consumer.
+Why enough: The decision needs the current touch and can pull a single stale token.
+Rejected: Waiting for both books to pass a coverage gate stalls an independently fresh token.
+
+### 14.3 Stateless pricing and inventory skew (pricing.rs)
+
+Use the existing pm-oms strategy fair_value and shrink to supply fair value in parts per trillion (ppt). Pass seconds remaining, signed net micro-shares, the latest book and freshness.
+Return target bid and ask on the tick grid and a QuoteMode (Normal, Widened or Pulled). Reservation price equals fair value minus signed skew in common units.
+Skew grows by skew_pips_per_unit per skew_unit_micros of inventory, capped in magnitude at max_skew_pips. Half spread equals base_half_spread_pips plus aging_widen_pips only when Aging.
+This linear Avellaneda-Stoikov-style rule uses fixed point throughout, with no sigma or gamma terms or floats.
+
+Allow a FAK taker only when fair value exceeds ask plus taker fee plus required edge on the same quantity. Reuse `crates/pm-strategy/src/fee.rs` in the composing layer. For `taker_edge_ok`, fee = shares × rate × p × (1 − p).
+`fee_rate_ppm` gives the rate in parts per million (0.05 = 50,000 ppm).
+Express the result in quote-currency micros, the same unit as `Micros` cash.
+The verified BTC 5-minute rate is 0.05. The verified Maker rebate threshold starts at USD 200,000 in 30-day maker weighted volume (sources in 14.11). The OKX 0.009 rebate, the 48,000 USDT pool
+and “70% of volume in the first 45 s and last 60 s” are unverified assumptions. Pricing excludes all three.
+
+**Tradeoff**
+
+Gain: The same book and inventory reproduce the same prices.
+Cost: A fixed skew slope cannot fit changing volatility.
+Why enough: Golden vectors can test the sign and cap against today's fair value input.
+Rejected: Fitting sigma and gamma would require estimates outside this design.
+
+### 14.4 In-memory dual ledger (ledger.rs)
+
+**Reservations and ownership**
+
+Apply `LedgerEvent::Prepared` at the journal commit receipt, before sending.
+It reserves position and applicable cash in both exposure views. All 15 legs of an in-flight batch already count.
+Each `OpenOrder.origin` is `OrderOrigin::JournalProven { run, prepared_seq }`.
+Only the committed preparation proves ownership on the shared account.
+
+Each instrument's `Bucket` holds positions in micro-shares.
+Worst long = settled + inflight + open_buy. Worst short = settled + inflight − open_sell.
+One account-level `CashBucket` holds settled, inflight and reserved cash across all instruments.
+`LedgerConfig.cash_budget` bounds the shared strategy budget. Read it net of commitments with
+`DualLedger::cash_headroom`. The loop never awaits settlement.
+
+**Apply rules**
+
+Ledger ordinals start at one. `DualLedger::apply` accepts the next event at `seq == applied_seq + 1`.
+A previously applied ordinal (`seq <= applied_seq`) returns `Applied::Duplicate`.
+A gap or illegal transition returns `LoopError::Invalid` and changes no state, including the ordinal.
+Replay gives the same result.
+
+**Invalid from apply**. In live mode the shell raises an alarm, latches Halt::Latched, stops placing and replacing, and logs the seq and event. It never skips the event and continues. Replay reports the first failing seq and stops there without a crash loop.
+
+| Order before event | Evidence or event | Result |
+|---|---|---|
+| No order | Prepared commit receipt | Enter Prepared and reserve both views. |
+| Prepared | Accepted | A venue ack or definitive live lookup by hash establishes Accepted. Keep the hold. |
+| Prepared | Rejected or ProvenUnsent | Release the working reservation. |
+| Prepared, Unknown or UnknownHeld | Fill | Allowed. A fill proves acceptance. Move the order to Accepted first, preserve its remaining quantity, then book the fill under the fill settlement table. A fill before the POST reply is normal and never Invalid on that basis. |
+| Prepared | Unknown | Hold and query by hash immediately. |
+| Accepted | CancelWanted, then CancelRequested | Mark the cancel wanted, then record its request stamp. Hold the remainder. |
+| Accepted | CancelConfirmed or fully filled | Release the unfilled remainder on confirmation, or consume the reservation on full fill. |
+| Unknown | Accepted, Rejected or Canceled | Adopt a definitive live order, release a proven rejection, or account for matches and release the canceled remainder. |
+| Unknown | Lookup attempts exhausted | Enter UnknownHeld and keep the hold. |
+| UnknownHeld | Definitive evidence or committed operator release | Apply the pm-oms transition table. Expiry alone keeps the hold. |
+| Terminal | Any further order transition at a new ordinal | Invalid. Fill settlement has its own transitions below. |
+
+In core, `CancelScope::resolve` selects only JournalProven orders for the run on the scope's instruments.
+Journal genesis stores run_id (`crates/pm-journal/src/open.rs:229–238`), so reopening the same journal keeps the same RunId and earlier orders stay in scope.
+Starting a new journal with a new RunId would require scope and resolve to cover every run in that journal, which this design does not do.
+The scope includes Prepared legs awaiting an ack, Unknown and UnknownHeld.
+If a leg is acknowledged after a cancel was sent, it stays `CancelState::Wanted`.
+At the next decision cancel it again with a new Cancel record.
+
+**Fill settlement**
+
+Identify each `LedgerEvent::Fill` by its full `pm_ledger::ExecutionKey`.
+It carries order, instrument, side, status, price, quantity, `fee_micros` and `liquidity`.
+Fees use quote-currency micros, the unit of `Micros` cash. Positive means paid and negative means rebate.
+Liquidity is Maker or Taker. A Fill whose order hash is absent from orders counts as foreign (`ReconcileReport.foreign_trades`) and never enters our position. The user stream and REST trades cover the whole shared account. If the hash matches a Prepared record in our journal but is missing from the ledger, raise an alarm and latch Halt for the ledger bug.
+
+| Fill before event | Allowed next status | Accounting |
+|---|---|---|
+| First sighting | Any status | Apply Booked once, then advance to the observed status. Move executed shares and their cash effect from working to inflight. |
+| Booked | Included, Retrying, Final, Failed | Included and Retrying keep the execution inflight. |
+| Included | Retrying, Final, Failed | Final transfers shares and cash to settled once. |
+| Retrying | Included, Final, Failed | Failed reverses the booking and restores the associated cash. |
+| Any status | Same status | Duplicate, including a repeated terminal status. |
+| Final or Failed | Any different status | Invalid. Both are terminal. |
+
+Any other move, including Retrying to Booked, is Invalid.
+
+**Reconciliation**
+
+REST list absence is never proof. With `--list-lag`, the mock omits newly accepted live orders
+from `GET /data/orders` even when the GET by hash already shows them.
+`DualLedger::reconcile` records `Drift::NotListed` and adds the order to `ReconcileReport.requery`.
+It keeps the reservation.
+
+| Evidence in RestView | Ledger action |
+|---|---|
+| `listed` | Compare each owned order's `RestOrder.size_matched_micros` with local matches. Report MatchedMismatch on disagreement. |
+| `looked_up`: HashLookup::Found | Require matching instrument, side, price and original size. Adopt a live order. For REST closure require definitive Canceled or fully Matched under the pm-oms transition table. Book new matches first. |
+| Inconclusive lookup | A 404, null, empty or garbage reply keeps state and triggers another query. A terms mismatch also keeps the hold and raises an alarm. |
+| `trades` | Recover our executions and their settlement status from RestTrade. Report FillMissing or FillStatusChanged and fold by execution key. |
+| Foreign orders and trades | Count them in `ReconcileReport.foreign_open` and `foreign_trades`. Never store them. |
+
+Reuse the pm-oms Unknown and UnknownHeld states. Unknown starts an immediate lookup by hash.
+`lookup_step` uses `UnknownLookupConfig.retry_interval_ms` and `max_attempts` to bound retries.
+All unknown orders share `UnknownLookupConfig.max_lookups_per_sec` (configurable default 20), including every hash in an ambiguous cancel batch.
+On exhaustion enter UnknownHeld. The 10 s background sweep keeps querying that order by hash. `risk_blocked` blocks new risk on that instrument and side
+in either state until resolution or committed operator release. Never resend the placement.
+`ReconcileTrigger::Reconnect` and `ZombieTimeout` also start an immediate reconcile.
+`ReconcileConfig.rest_interval_ms` (10,000 ms) schedules only the background drift sweep.
+
+**Zombie policy and restart time**
+
+The owner sets the zombie threshold at 1,500 ms after a cancel request without acknowledgement.
+In the same epoch, ExposureView::Quote releases floor(80% of remaining quantity) for quoting.
+ExposureView::Risk keeps the full remainder until cancel confirmation or proof of closure.
+The soft release never reaches pm-risk. Apply late fills and track the remainder until terminal evidence.
+
+Journal every local timestamp as `Stamp { epoch, at }`, with `at` in monotonic nanoseconds.
+Never persist a bare MonoNs. A restart starts a new Epoch with `DualLedger::begin_epoch`.
+Replay runs under the new epoch and never sends. A cancel from an earlier epoch has unknown age.
+Give it no quote-view soft release until lookup by hash or REST proof.
+Re-arming the timer on restart could release 80 percent of a long-dead cancel too early.
+
+| Bounds checked at construction or startup | Invalid input |
+|---|---|
+| ZombiePolicy::new | Zero delay or a release percent above 100. |
+| RouterConfig::new | Zero batch size, more than 15 places or 1,000 cancels, or a zero send deadline. |
+| DualLedger::new | Negative cash budget. |
+| LoopShellConfig::validate | Invalid channel limits or lookup and reconcile settings (14.6). |
+
+The owner requires `restart_replay_reproduces_ledger` in `crates/pm-loop/tests`. A deterministic local xorshift generates at least 10,000 event sequences across at least 200 simulated window rollovers.
+Include duplicates, reordering, partial fills, Failed after Booked, cancels, zombies, foreign fills and journal hashes missing from the ledger. Cut at every record boundary and at a torn tail. At each cut generate a model-exchange REST view
+and choose a random journal lag from zero through W frames. Use the same ZombiePolicy throughout.
+
+| Restart proof | Required assertion |
+|---|---|
+| (a) Durable prefix | rebuild_ledger(prefix, None, config, epoch) equals a fresh ledger fed the same complete records. |
+| (b) REST recovery | rebuild_ledger(prefix, Some(&rest), config, epoch) equals the live snapshot after the same epoch change and reconcile with RestView { listed, looked_up, trades }. |
+| (c) Lag | Compare the Drift set to the exact discrepancies represented by the frames in the lag window. Duplicate frames add no discrepancy. |
+| (d) Independent fold | A slow Vec-based reference ledger agrees on every snapshot (R9). |
+| (e) Dependency boundary | `cargo tree -p pm-loop` lists neither pm-venue nor pm-feeds. Replay cannot build a network client. |
+| (f) List lag | Omit a live order accepted less than the list lag ago. It stays reserved and queued for lookup. |
+| (g) Epoch | Replay an earlier epoch’s cancel. Neither elapsed time nor replay soft-releases it. |
+| (h) Foreign orders | Foreign REST orders are counted, never stored, and absent from CancelScope::resolve. |
+| (i) Lost fills | Recover Booked, Included and Retrying fills from RestView.trades and reconcile their totals with size_matched_micros. |
+
+The shell PR adds a kill -9 version against pm-journal and pm-mock-exchange.
+
+**Tradeoff**
+
+Gain: Reservations cover every committed leg before send and fills affect the next quote before settlement.
+Cost: Outstanding cancels require separate quote and risk views.
+Why enough: The full reservation protects risk while reconciliation checks late evidence.
+Rejected: Restarting the cancel timer could soft-release exposure before the venue confirms the remainder.
+
+### 14.5 Throttled batch router and the money-touching pm-venue changes (router.rs)
+
+Quote early at the touch to hold queue position. Requote only after the unsnapped target moves at least min_requote_delta_pips and throttle_ms has elapsed since the last send.
+Defaults are 50 pips (0.005) and 50 ms. Both are parameters. The usual tick is 100 pips (0.01), so the delta only suppresses sub-tick noise. Cancels bypass the throttle.
+Adverse cancels the instrument's resting orders at once. Favourable leaves the older order in queue. Before each send, clamp_post_only moves a Maker price off the latest opposite best.
+PostGate in `crates/pm-venue/src/http_send_gate.rs` checks the same rule at the HTTP plaintext boundary. A failed gate withholds the whole request. Close its Prepared legs through the existing proven-unsent path.
+A venue WouldCross reject ends that intent. The next decision creates a new intent. Never resend the rejected one.
+
+PR-5 adds two batch operations to pm-venue. The venue client knows neither the run nor the journal.
+The journal-failure path uses EmergencyCancelPermit for cancel-by-hash only (14.6).
+Core resolves scope first. The shell supplies permits and binds the composite request digest in the evidence.
+
+| Batch operation | Request | Reply |
+|---|---|---|
+| `post_batch` | Group-commit one Prepared per signed leg, then send one request with 1–15 legs. | `map_place_reply` matches each leg by unique order hash. |
+| `cancel_batch(&[hash])` | Compose one DELETE /orders from verified hashes, up to max_cancel_batch (venue limit 1,000). | `map_cancel_reply` reads canceled and not_canceled per hash. |
+
+Each `PreparedLeg` binds its intent to an order hash. Follow pair posting in
+`crates/pm-venue/src/orders.rs:428–452`. Row position proves nothing.
+A missing or duplicate row leaves that leg Unknown. A row with an unknown hash cannot identify a leg
+and yields Unknown for the unmatched leg. A non-200 reply leaves every leg Unknown.
+Look up uncertain placements by hash without resending.
+
+Use N existing Cancel records in one group commit. Wait for the last receipt before sending.
+As in `ClobClient::cancel` (`crates/pm-venue/src/orders.rs:511–533`), the client verifies
+each permit against its own exact bytes, `{"orderID":"0x<hash>"}`.
+Build the batch body only from those verified hashes and deduplicate them.
+A hash in neither reply map is CancelUnknown (`CancelOutcome::Unknown`), as is a non-200 reply.
+Cancel by hash is idempotent. Each retry needs fresh Cancel records. The log format stays the same.
+
+**Tradeoff**
+
+Gain: One commit group and one request retain per-hash proof and outcomes.
+Cost: Each cancel needs its own verified permit, including on retry.
+Why enough: The composite digest binds the request and each permit proves one scoped hash.
+Rejected: A batch Cancel record would require a LOG_FORMAT version bump and prove N cancels only jointly.
+
+### 14.6 Journal versus non-blocking logging (record.rs)
+
+| Record class | Content | Channel | On overload |
+|---|---|---|---|
+| OutboundIntent | Prepared and Cancel evidence for signed request bytes, subject to R15 | Ordered pm-journal commit and fsync before send (SendPermit, R5) | Ordered, never dropped |
+| VenueReply | Raw reply bytes subject to existing journal credential rules | Same journal | Ordered, never dropped |
+| UserFrame | Raw received private-stream frames, excluding the credential-bearing subscription message | Same journal through the ordered, never-dropping channel separate from metrics | Ordered, never dropped |
+| MarketFrame, QuoteSnapshot, StageStamps, FillObservation | Public frames, QuoteLogRow, BookLogRow, decision log, timestamps and observed fills | Bounded lossy queue and background writer | Drop oldest and export the counter |
+
+One shell thread owns the pm-journal Writer. pm-journal starts no threads.
+Prepared, Cancel and user frames share one ordered channel. A sender waits only for its order's commit receipt.
+User frames are fire and forget and group-committed. Apply each immediately to the in-memory ledger with its sequence number.
+The writer catches up asynchronously. REST reconcile recovers pending frames after a crash (14.4).
+Log all nine `ConfigInfo` fields once at INFO on startup.
+
+| JournalChannelConfig field | Starting value | Basis |
+|---|---:|---|
+| capacity_frames | 16,384 | assumption |
+| high_watermark_frames | 10,000 | Dali, 2026-12-11 |
+| low_watermark_frames | 5,000 | assumption |
+| cancel_reserve_frames | 256 | assumption |
+| high_watermark_age_ms | 1,000 | Dali, 2026-12-11 |
+
+`channel_state` is pure and takes caller time (`now`). Enter Draining at the high depth or oldest-frame age limit.
+Pull quotes and stop placing. Reopen only at or below the low watermark and below the age limit.
+The gap between thresholds prevents flapping. Apply backpressure at capacity.
+`admit` keeps cancel_reserve_frames free for Cancel records when ordinary admission is full.
+Cancel records and their replies (VenueReply of a cancel) both use the Cancel frame class and can use the reserve up to physical capacity.
+`LoopShellConfig::validate` requires nonzero values, low < high < capacity and high + reserve < capacity.
+The age limit must be below the zombie delay.
+If a full channel prevents user-stream reads and the WebSocket drops, handle it as a reconnect and reconcile immediately.
+Flag runs with `StageStamps.behind_backlog` when reading the 15 ms and 40 ms guards.
+
+On a journal or fsync failure the loop cancels by hash only, and only orders that are JournalProven. This is the single documented exception to write-before-send (R5): cancelling is risk reducing and idempotent. The loop never places and never replaces, and never cancels a hash that is not journal-proven. It writes a best-effort record as a line on stderr or in a secondary file. The halt latches before the first emergency cancel and refuses new orders until a restart plus reconcile. The exception uses a distinct EmergencyCancelPermit (router.rs), built only while Halt::Latched for a hash in the JournalProvenSet. Callers obtain this set only through JournalProvenSet::from_ledger and cannot build it from arbitrary hashes. The permit authorises only the cancel-by-hash DELETE body and has no place or POST variant. SendPermit requires a commit receipt (`crates/pm-venue/src/orders.rs:511–533`), which a failed fsync cannot produce. The separate permit preserves that requirement.
+
+**pm-ctl cancel-all scope**. pm-ctl controls pm-engine, not pm-loop-run. The CLI sends Action::CancelAll to a running service
+(`crates/pm-ctl/src/lib.rs:68`, `crates/pm-ctl/src/main.rs:82`).
+The service sets a runtime flag and cancels its tracked orders one at a time with ClobClient::cancel
+(`crates/pm-engine/src/engine.rs:1525`, `crates/pm-venue/src/orders.rs:511–533`).
+Each request carries `{"orderID":"0x<hash>"}`. No pm-venue code calls the account-wide DELETE /cancel-all.
+pm-ctl has no effect when the service is down. Gap for Dali: pm-kill is a later program (line 46)
+with no crate under crates/ today. The missing dead-service backstop is a live gate (14.12).
+
+PR-6 adds a pure versioned user-frame decoder in pm-feeds.
+It maps raw frame bytes to plain pm-feeds-owned facts. The shell maps those facts to LedgerEvent.
+pm-feeds has no dependency on pm-loop. Journal raw bytes and `UserFrame.decoder_version` so replay decodes identically.
+Every journaled local time uses `Stamp { epoch, at }` with monotonic nanoseconds in that epoch.
+Never persist a bare MonoNs.
+
+The lossy queue never blocks the loop. Export its drop counter in MONITOR.
+Acceptance requires zero quote and decision log drops and measured book coverage (14.7).
+Missing evidence can make a run INCONCLUSIVE and cannot earn a pass. The ordered journal ties fills, replies and intents to order IDs.
+PR-6 assigns an unused Input kind for UserFrame and a Diagnostic kind for loop metadata.
+Bump LOG_FORMAT.md with golden samples then. Exclude subscription messages, auth headers and signatures from persistence (R15).
+
+**Tradeoff**
+
+Gain: A slow metrics writer cannot stall pricing.
+Cost: Lost observations can invalidate an acceptance run.
+Why enough: Durable order attribution survives and coverage checks expose missing measurements.
+Rejected: A single lossy queue could discard the only evidence of an execution.
+
+### 14.7 Latency instrumentation and the logs the acceptance spec needs (latency.rs, record.rs)
+
+Stamp T1 when the book or reference frame read returns in the feed task. Carry it with the snapshot.
+On the same monotonic clock, stamp T2 after fair value and target computation, T3 after signing,
+T3c after Prepared fsync creates the permit, and T4 on reply receipt (loopback venue in shadow).
+`StageStamps.behind_backlog` marks submits whose T3c waited behind the journal backlog.
+Compute = T2−T1, sign = T3−T2, commit = T3c−T3, send = T4−T3c and tick_to_ack = T4−T1.
+Report nearest-rank p50, p95, p99 and max for each stage and overall, including the spec's combined T4−T3 interval.
+Label every report “box-to-venue, not production”. PR-1 measures recorded shadow logs before any behaviour change.
+METRIC_SPEC section 5 requires T4−T1 p95 ≤ 40 ms and T3−T1 p95 ≤ 15 ms.
+Either breach is an engineering failure even with passing markouts. These runs cannot establish production latency.
+
+| METRIC_SPEC section 1 log | Required observations |
+|---|---|
+| Quote | One row per submit, cancel request, cancel ack, reject and fill. Include order ID, token, market slug, window start, side, price, size and strategy/version SHA. Include ack or reject reason and T1 through T4 on every submit. |
+| Book | For every quoted token record best bid and ask with sizes, exchange time and local receive ns on each event, or at least every 500 ms. |
+| Reference | Log Binance spot ticks with local receive ns. |
+| Decision | Record fair value, target bid and ask, requotes suppressed by throttle and stale-feed state. |
+
+Require a same-token book row within ±250 ms at each of fill time +1 s, +3 s and +5 s for at least 95% of fills.
+Gate the 1 s markout only with event-level or ≤250 ms cadence. Otherwise label it COARSE.
+The 3 s markout requires at least 95% within ±500 ms at worst. Attribute 100% of fills to order ID and token.
+R11 events are `loop.stage`, `loop.quote`, `loop.fill`, `loop.zombie`, `loop.drift`,
+`loop.gate_withheld`, `loop.crossed_reject` and `loop.log_dropped`.
+
+**Tradeoff**
+
+Gain: T3c separates signing, durable commit and the wait for a reply.
+Cost: Each submit needs correlated timestamps and book observations.
+Why enough: The shared monotonic clock measures each interval without clock alignment across hosts.
+Rejected: Decision-to-persist alone misses both feed delay and venue acknowledgement.
+
+### 14.8 Conservative fill model, markout and acceptance (fillmodel.rs)
+
+The owner selected the conservative model for acceptance. At price p set queue_ahead to the larger displayed size at p at send and acknowledgement.
+Only public trades at exactly p consume that queue. Cancels ahead never advance us. A tie fills nothing.
+Fill only cumulative traded volume strictly above queue_ahead, capped at our order size. Credit each increment once.
+A simulated order stays fillable until its cancel is acknowledged (`FillTracker::cancel_acked`) because the venue can still match it after the request.
+A requote goes to the back of the new level. The optimistic model fills on any trade at or through p.
+Freeze the models before the run (METRIC_SPEC section 5). Always report both side by side on identical data.
+
+Buy markout is the later fair value proxy minus fill price. Reverse the sign for sells.
+Use the midpoint of the same token's own logged book nearest +1 s, +3 s and +5 s within ±250 ms.
+At settlement use the outcome value. Report count and size fill rates by submit distance from the touch
+(inside, at touch, 1c, 2c, 3–5c, >5c) and accepted quotes per fill event.
+
+Sage's re-issued `docs/evidence/pm-loop/METRIC_SPEC.md` is APPROVED by Dali 2026-12-11. Its SHA256 is `2155df6c8978f94d4e9aca69dd4d31a2ff35b100a9a7f0a2a442a4c9fde15cdb`.
+The owner approved its [J] judgement anchors on 2026-12-11. Baseline numbers are in BASELINE_NOTE.md,
+SHA256 `3fe97d7dc20c1a8ad1d741c0051509a8e4877d1061bd0b07ae81ec3460657efc`,
+on the box under `/workspace/sage/own-baseline/runs/20261211T041929Z/`. It is not vendored.
+
+| Test | Paper acceptance rule |
+|---|---|
+| Phase samples | Per asset, first240 needs ≥400 maker fills across ≥80 windows and ≥95% scored. Last60 needs ≥150 fills across ≥50 windows. An underpowered cell is INCONCLUSIVE. Without last60 approval the loop may quote only in first240. |
+| Touch and time | ≥300 touch quotes and ≥60 filled quotes. Cover ≥3 distinct CST days, US-open and Asian hours. Report other distance buckets descriptively below 200 quotes, 30 filled quotes or 40 windows. |
+| Data | ≥95% book coverage under 14.7. Attribute every fill to an order ID and token. Unknown tokens on >2% of quotes fail data integrity. |
+| P1 no regression | First240 maker mean 3 s markout lower 95% bound ≥ −0.031 on the 5 s-subsampled book. Report full resolution alongside. |
+| P2 target | First240 mean 3 s markout ≥ −0.010 and lower bound ≥ −0.020. Passing P1 alone is PARTIAL for this metric. |
+| P3 last60 | Lower bound of mean 3 s markout ≥ −0.020. Restrict quoting to first240 unless P3 passes. |
+| P4 touch | First240 fill rate ≥22.0% with lower bound ≥15%. Touch 3 s markout may trail overall 3 s markout by at most 0.005. |
+| Guards | Crossing and stale rejects combined ≤1% of submits. Settlement markout mean lower bound ≥ −0.0964. Quotes per fill ≤9.9. Both latency guards in 14.7 must pass. |
+| Method | Develop on the first 30% of windows (≥2 CST days). Freeze config by commit SHA before viewing holdout. Purge one window and evaluate on the remaining 70% holdout. Freeze model, spec, proxy, snapshot rule and scripts. |
+| Inference | Cluster by window, 5,000 bootstrap resamples, seed 0, one-sided 95% bounds and Holm correction over P1–P4. Report by phase, asset and maker/taker. Score takers net of fee and spread. |
+| Verdict | Overall PASS requires P1, P2, P4, all guards, and either P3 or explicit exclusion of last60. A failed guard rejects the run. |
+
+Sage's analysis scripts compute verdict statistics offline. pm-loop supplies types, min_n_met and snapshot_coverage_ppm.
+BRIEF also requires zero ledger drift over ≥200 window rollovers and self-healing after a 5 s feed disconnect with stale orders cancelled.
+Assumption: even conservative fill rates are an upper bound because public trades omit our own impact.
+The December 2–3 calibration replay cannot run today because no paper quote data exists.
+
+**Tradeoff**
+
+Gain: Each conservative fill requires observable volume beyond the displayed queue.
+Cost: Ignoring cancels ahead can undercount fills at a level.
+Why enough: Paired estimates expose model sensitivity while the frozen conservative view governs acceptance.
+Rejected: Approving from optimistic fills alone would credit trades before our queue had cleared.
+
+### 14.9 Reuse, adapt, bypass
+
+| Module | Decision | Reason |
+|---|---|---|
+| pm-types decimal/book/budget | Reuse | Fixed-point money. |
+| pm-clock | Reuse | The shell supplies time as intervals. |
+| pm-oms order state machine | Reuse | Unknown and CancelUnknown require lookup without resend. |
+| pm-oms strategy model fair_value and shrink | Reuse | Pure fixed-point inputs to pricing. |
+| strategy_runtime/valuation.rs | Adapt | Preserve fair value. Its held parameter lets paired_book_coverage stop quoting. |
+| pm-risk | Reuse | Full reservation until terminal evidence. |
+| pm-ledger | Adapt | Reuse ExecutionKey and the booked-fill fold. Add the three-bucket view in pm-loop. |
+| pm-journal outbox and writer | Reuse | Fsync before send. Replay never sends. |
+| pm-sign | Reuse | Signing P95 was 0.54 ms in the December 9 summary, well below the observed bottleneck. |
+| pm-venue orders.rs | Adapt | Batch place and cancel touch money. |
+| pm-venue http_send_gate.rs | Reuse | Final gate at the HTTP plaintext boundary. |
+| pm-feeds parsing, ws, book, binance | Reuse | Keep validation. |
+| pm-feeds pair_reader.rs | Adapt | Same builder thread publishes the latest value without a FIFO wait. |
+| pm-feeds user_orders.rs | Adapt | Decode frames into facts for the shell to map to ledger events. They remain hints checked by REST reconcile. |
+| pm-engine automation runtime.rs market_valuations and signals.rs market_data_hold | Bypass | Remove the coverage gate from this loop. |
+| pm-engine automation streams.rs fences and snapshot recovery wait | Bypass | Keep validation. Widen or pull on deteriorating freshness without stalling. |
+| pm-engine automation wvm*.rs plan and audit chain | Bypass | Queues intervene between decision and Prepared. Its pre-send checks model the new gate. |
+| pm-engine wvm_transport.rs | Bypass | Single request in flight. |
+| pm-engine wvm_wal.rs | Adapt | Retain proof of an unwritten order before releasing its hold. |
+| pm-mock-exchange | Reuse | Loopback shadow venue with post-only rejects. |
+| pm-recorder | Reuse | Captured public data for offline replay. |
+| pm-paper-pack, pm-strategy strategy pack, dashboards | Bypass | Unrelated to this loop. PR #51 stays frozen. |
+
+### 14.10 Review checklist mapping (R1 to R16)
+
+| Rule | Evidence or implementation obligation |
+|---|---|
+| R1 | Every source file starts with Job, Why, Guarantees, Failure, Rejected and Design comments. |
+| R2 | DEPS.md records zero added third-party packages. |
+| R3 | Core no_std in layers.txt, only pm-types and pm-ledger. No clock, I/O, HashMap or float. |
+| R4 | Forbid unsafe. No unwrap, expect, panic or todo. Stubs return Err(Unimplemented). |
+| R5 | Fsync before every outbound order request. SendPermit gates send. Commit batch legs together. The single exception is the journal-failure cancel path carried by EmergencyCancelPermit in 14.6. |
+| R6 | Replay never sends. rebuild_ledger has no network dependency. Replay starts a new epoch and gives prior-epoch cancels no timed soft release. Restart proof (a) through (i) is in 14.4. |
+| R7 | Extend the shell crash matrix with kills during frame backlog, after Prepared and after send. |
+| R8 | Assign new record kinds with a LOG_FORMAT.md version bump and golden samples in PR-6. |
+| R9 | Compare generated event sequences with a slow reference ledger at every snapshot. |
+| R10 | Keep incident regressions passing. Add new regressions with their fixes. |
+| R11 | Emit the eight named events in 14.7. |
+| R12 | Keep skeleton code small, excluding comments. Explain line counts in the PR description. No trait or generic with a single implementation; there are none today (`Latest<T>` is generic with two instantiations, book and reference). |
+| R13 | Use deterministic generators and no sleeps in core tests. |
+| R14 | Bound every external shell call by a timeout. Ambiguous replies become Unknown with no blind resend. Bound Unknown lookup attempts and intervals. Validate limits with fallible constructors. Use fixed-point money and time intervals. |
+| R15 | Never journal credential-bearing subscription messages or auth headers. Do not persist signatures. |
+| R16 | Report progress with evidence. Each implementation PR cites this design PR. |
+
+### 14.11 Prior art (each link verified to load on 2026-12-11)
+
+| Part | Link | What we take |
+|---|---|---|
+| Latest | [Tokio watch](https://docs.rs/tokio/latest/tokio/sync/watch/) · [Barter book manager](https://github.com/barter-rs/barter-rs/blob/main/barter-data/src/books/manager.rs) | Overwrite a single published value while applying the stream to a local book. |
+| Pricing | [HftBacktest quotes](https://github.com/nkaz001/hftbacktest/blob/master/hftbacktest/examples/algo.rs) · [poly-maker quoting](https://github.com/warproxxx/poly-maker/blob/main/src/polymaker/strategy/quoting.py) | Position-skewed bid and ask depth. Pure quote function with fair value minus inventory skew. |
+| Ledger | [Settlement](https://github.com/nautechsystems/nautilus_trader/blob/develop/crates/adapters/polymarket/src/execution/settlement/mod.rs) · [fill tracker](https://github.com/nautechsystems/nautilus_trader/blob/develop/crates/adapters/polymarket/src/execution/fill_tracker.rs) | Correct pre-settlement fills and track executions per order. |
+| Ledger | [Barter in-flight recorder](https://github.com/barter-rs/barter-rs/blob/main/barter/src/engine/state/order/in_flight_recorder.rs) · [venue lifecycle](https://docs.polymarket.com/concepts/order-lifecycle) | Track pending requests and distinguish trade statuses from the cancellable remainder. |
+| Router | [Archived Rust client](https://github.com/Polymarket/rs-clob-client/blob/main/src/clob/client.rs) · [successor](https://github.com/Polymarket/rs-clob-client-v2) · [place orders](https://docs.polymarket.com/trading/place-orders) | post_orders and cancel_orders interface precedent. Post-only and 1–15 placements per batch. |
+| Router | [Cancel multiple](https://docs.polymarket.com/api-reference/trade/cancel-multiple-orders) · [cancel all](https://docs.polymarket.com/api-reference/trade/cancel-all-orders) | Cancel identified orders in batches. Account-wide scope would include other strategies. |
+| Router | [Nautilus cancellations](https://github.com/nautechsystems/nautilus_trader/blob/develop/crates/adapters/polymarket/src/execution/cancellations.rs) · [poly-maker gateway](https://github.com/warproxxx/poly-maker/blob/main/src/polymaker/execution/gateway.py) | Resolve cancellations explicitly and send post-only through one gateway. |
+| Logging and latency | [Non-blocking writer](https://docs.rs/tracing-appender/latest/tracing_appender/non_blocking/) · [order latency logging](https://github.com/nkaz001/hftbacktest/blob/master/hftbacktest/examples/logging_order_latency.rs) | Borrow the lossy writer pattern without adopting the package (14.6). Record order-stage times. |
+| Fill model | [Queue models](https://github.com/nkaz001/hftbacktest/blob/master/hftbacktest/src/backtest/models/queue.rs) · [latency models](https://github.com/nkaz001/hftbacktest/blob/master/hftbacktest/src/backtest/models/latency.rs) | Model queue position and order arrival latency explicitly. |
+| Fees and rebates | [Trading fees](https://docs.polymarket.com/trading/fees) · [maker rebates](https://docs.polymarket.com/market-makers/maker-rebates) | Apply the taker fee curve and distinguish rebate eligibility from pricing inputs. |
+
+### 14.12 Implementation sequence, tests and review decisions
+
+Each implementation PR cites this section and delivers the listed evidence.
+
+| PR | Deliverable | Test |
+|---|---|---|
+| PR-1 | T1 to T4 baseline from recorded shadow logs before behaviour changes | Golden stage deltas and nearest-rank quantiles. |
+| PR-2 | Latest-only slot and freshness | Pause a consumer for 2 s. It sees only the newest value. A generation change cannot resurrect old data. One stale token never holds the other. |
+| PR-3 | Stateless pricing | Golden fixed-point vectors check skew sign and cap with today's fair value input. |
+| PR-4 | Dual ledger and restart proof | Run restart_replay_reproduces_ledger with all nine checks in 14.4, including (f)–(i). Test Prepared reservation and provenance. |
+| PR-5 | Core scope resolution and pm-venue batch place and cancel | Mock tests show zero crossed quotes leave at decision time, 15-leg batching, per-hash place and cancel reply mapping, and cancellation confined to the run and instruments. Grep pm-venue for use of cancel-all or market cancel endpoints. Under Halt::Latched, decide() emits no place. |
+| PR-6 | pm-feeds decoder, ordered journal channel, lossy writer and METRIC_SPEC logs | Block the metrics writer and check loop progress and drop counts. The ordered channel never drops. Test channel_state hysteresis and admit at the reserve boundary. With a failing writer, verify EmergencyCancelPermit requires Halt::Latched and a journal-proven hash. No place can be built with it. Only journal-proven cancel-by-hash requests leave. Check coverage and attribution on a recorded sample. |
+| PR-7 | Box shadow integration with public data and the loopback mock | Run 200 window rollovers and a 5 s disconnect. Compare both fill and markout reports. Apply the METRIC_SPEC evaluation plan after config freeze. |
+
+Design PR checks:
+
+```sh
+cargo build --workspace --locked
+cargo fmt --all -- --check
+cargo clippy -p pm-loop --all-targets --locked -- -D warnings
+cargo test -p pm-loop
+scripts/check_design_comments.sh
+scripts/check_venue_words.sh
+scripts/check_layers.sh
+scripts/check_core_purity.sh
+```
+
+**Decided in review round 1 (Antirez)**
+
+1. Create pm-loop-run in the program layer. pm-loop never depends on it.
+2. Commit N Cancel records for one composed DELETE /orders request.
+3. Put the pure versioned user-frame decoder in pm-feeds.
+4. Keep the vendored METRIC_SPEC.md pinned to SHA256 `2155df6c8978f94d4e9aca69dd4d31a2ff35b100a9a7f0a2a442a4c9fde15cdb`. Re-vendor if Sage re-issues it.
+5. Use the fatal journal failure path in 14.6 (Dali, option a).
+
+**Configurable defaults (assumptions)**
+
+
+| Setting | Configurable default |
+|---|---:|
+| Channel capacity | 16,384 frames |
+| Low watermark | 5,000 frames |
+| Cancel reserve | 256 frames |
+| Unknown lookup retry interval | 250 ms |
+| Unknown lookup maximum attempts | 8 |
+| Shared maximum hash lookups per second | 20 |
+
+**Live gates (owner: Dali)**
+
+1. No pm-loop order goes live until a backstop cancels by hash only orders from the journal-proven set and works when every loop process is down. Test it with `kill -9` of the loop and with the service down. It must never use the account-wide `DELETE /cancel-all`. pm-kill is the natural home, but its design must cover the loop journal.
+2. Paper and shadow need no backstop. The gate blocks live use only.

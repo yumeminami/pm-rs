@@ -1,5 +1,16 @@
 # Release dependencies
 
+## Minimal execution loop
+
+pm-loop adds one core workspace package. Its only dependencies are pm-types and
+pm-ledger. It adds no third-party package, worker or lock.
+
+The planned program-layer crate pm-loop-run depends on pm-loop, pm-journal,
+pm-venue, pm-feeds and pm-clock. The PR that creates it justifies its threads
+here: one journal writer thread, feed reader threads and one sender.
+This decision adds no third-party package. pm-loop must never depend on
+pm-loop-run. Check with `cargo tree -p pm-loop`.
+
 ## Independent recorder
 
 `pm-recorder` adds one program-layer workspace package and no third-party package.

@@ -7,6 +7,7 @@ pm-journal stdio
 pm-oms core
 pm-risk core
 pm-ledger core
+pm-loop core
 pm-reconcile core
 pm-mock-exchange test
 pm-sign sign
