@@ -283,11 +283,18 @@ pub enum ReconcileTrigger {
     UnknownOrder,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct TerminalOrder {
+    instrument: InstrumentId,
+    side: Side,
+    remaining: i64,
+    matched_micros: i64,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DualLedger {
     config: LedgerConfig,
     state: LedgerSnapshot,
-    terminal: BTreeMap<OrderRef, OpenOrder>,
-    fills: BTreeMap<ExecutionKey, RestTrade>,
+    terminal: BTreeMap<OrderRef, TerminalOrder>,
+    fills: BTreeMap<ExecutionKey, (RestTrade, bool)>, // True for a first sighting after close.,
     foreign_frames: u32,
 }
 impl DualLedger {
@@ -407,7 +414,7 @@ impl DualLedger {
             (P::Prepared | P::Unknown | P::UnknownHeld, Rejected { .. })
             | (P::Prepared, ProvenUnsent { .. })
             | (P::Accepted | P::Unknown | P::UnknownHeld, CancelConfirmed { .. }) => {
-                return self.close(order)
+                return self.close(order, false)
             }
             (P::Prepared, Unknown { .. }) => entry.phase = P::Unknown,
             (P::Unknown, UnknownHeld { .. }) => entry.phase = P::UnknownHeld,
@@ -426,10 +433,22 @@ impl DualLedger {
     fn owned(&self, order: OrderRef) -> bool {
         self.state.orders.contains_key(&order) || self.terminal.contains_key(&order)
     }
-    fn close(&mut self, order: OrderRef) -> Result<()> {
+    fn close(&mut self, order: OrderRef, fully_matched: bool) -> Result<()> {
         let entry = self.state.orders.remove(&order).ok_or(INVALID)?;
         self.reserve(entry, neg(entry.remaining.micros())?)?;
-        self.terminal.insert(order, entry);
+        self.terminal.insert(
+            order,
+            TerminalOrder {
+                instrument: entry.instrument,
+                side: entry.side,
+                remaining: if fully_matched {
+                    0
+                } else {
+                    entry.remaining.micros()
+                },
+                matched_micros: entry.matched_micros,
+            },
+        );
         Ok(())
     }
     fn reserve(&mut self, entry: OpenOrder, delta: i64) -> Result<()> {
@@ -454,7 +473,7 @@ impl DualLedger {
         Ok(())
     }
     fn fill(&mut self, trade: RestTrade) -> Result<Applied> {
-        if let Some(previous) = self.fills.get(&trade.key) {
+        let late = if let Some((previous, late)) = self.fills.get(&trade.key) {
             if (RestTrade {
                 status: trade.status,
                 ..*previous
@@ -468,6 +487,7 @@ impl DualLedger {
             if !pending(previous.status) || trade.status == FillStatus::Booked {
                 return Err(INVALID);
             }
+            *late
         } else {
             if !self.owned(trade.order) {
                 self.foreign_frames = self
@@ -476,13 +496,18 @@ impl DualLedger {
                     .ok_or(LoopError::Overflow)?;
                 return Ok(Applied::Changed);
             }
-            self.book(trade)?;
+            let late = self.book(trade)?;
             self.transfer(trade, false, false)?;
-        }
+            late
+        };
         if !pending(trade.status) {
             self.transfer(trade, false, true)?;
             if trade.status == FillStatus::Final {
                 self.transfer(trade, true, false)?;
+            } else if late {
+                let entry = self.terminal.get_mut(&trade.order).ok_or(INVALID)?;
+                entry.remaining = add(entry.remaining, trade.qty.micros())?;
+                entry.matched_micros = sub(entry.matched_micros, trade.qty.micros())?;
             } else if let Some(entry) = self.state.orders.get_mut(&trade.order) {
                 entry.remaining = Qty::new(add(entry.remaining.micros(), trade.qty.micros())?)?;
                 entry.matched_micros = sub(entry.matched_micros, trade.qty.micros())?;
@@ -490,10 +515,21 @@ impl DualLedger {
                 self.reserve(entry, trade.qty.micros())?;
             }
         }
-        self.fills.insert(trade.key, trade);
+        self.fills.insert(trade.key, (trade, late));
         Ok(Applied::Changed)
     }
-    fn book(&mut self, trade: RestTrade) -> Result<()> {
+    fn book(&mut self, trade: RestTrade) -> Result<bool> {
+        if let Some(entry) = self.terminal.get_mut(&trade.order) {
+            if entry.instrument != trade.instrument
+                || entry.side != trade.side
+                || trade.qty.micros() > entry.remaining
+            {
+                return Err(INVALID);
+            }
+            entry.remaining = sub(entry.remaining, trade.qty.micros())?;
+            entry.matched_micros = add(entry.matched_micros, trade.qty.micros())?;
+            return Ok(true);
+        }
         let entry = self.state.orders.get_mut(&trade.order).ok_or(INVALID)?;
         let remaining = sub(entry.remaining.micros(), trade.qty.micros())?;
         if entry.instrument != trade.instrument || entry.side != trade.side || remaining < 0 {
@@ -502,11 +538,13 @@ impl DualLedger {
         entry.phase = OrderPhase::Accepted;
         entry.matched_micros = add(entry.matched_micros, trade.qty.micros())?;
         if remaining == 0 {
-            return self.close(trade.order);
+            self.close(trade.order, true)?;
+            return Ok(false);
         }
         entry.remaining = Qty::new(remaining)?;
         let entry = *entry;
-        self.reserve(entry, neg(trade.qty.micros())?)
+        self.reserve(entry, neg(trade.qty.micros())?)?;
+        Ok(false)
     }
     fn transfer(&mut self, trade: RestTrade, settled: bool, reverse: bool) -> Result<()> {
         let bucket = self
@@ -683,10 +721,10 @@ impl DualLedger {
             RestOrderStatus::Matched
                 if !disagreement && row.size_matched_micros == row.original.micros() =>
             {
-                self.close(order)?;
+                self.close(order, false)?;
                 queries.remove(&order);
             }
-            RestOrderStatus::Canceled if !disagreement => self.close(order)?,
+            RestOrderStatus::Canceled if !disagreement => self.close(order, false)?,
             _ => {
                 queries.insert(order);
             }
@@ -719,6 +757,7 @@ impl DualLedger {
         for trade in self
             .fills
             .values()
+            .map(|(trade, _)| trade)
             .filter(|t| t.side == Side::Buy && pending(t.status))
         {
             available = available

@@ -385,6 +385,7 @@ fn reconcile_and_unknown_orders() -> Check {
 }
 #[derive(Clone)]
 struct History {
+    closed: bool,
     row: RestOrder,
     origin: OrderOrigin,
     events: Vec<RestTrade>,
@@ -405,7 +406,7 @@ fn conservation(l: &DualLedger, histories: &[History]) -> Check {
     let mut cash = [0i64; 3];
     let [reserved, inflight, settled] = &mut cash;
     let mut buckets = std::collections::BTreeMap::<InstrumentId, Bucket>::new();
-    check!(histories.len() == s.orders.len());
+    check!(histories.iter().filter(|h| !h.closed).count() == s.orders.len());
     for h in histories {
         let mut matched = 0i64;
         let bucket = buckets.entry(h.row.instrument).or_default();
@@ -437,6 +438,11 @@ fn conservation(l: &DualLedger, histories: &[History]) -> Check {
             .micros()
             .checked_sub(matched)
             .ok_or("remaining")?;
+        check!(remaining >= 0);
+        if h.closed {
+            check!(!s.orders.contains_key(&h.row.order));
+            continue;
+        }
         let o = s.orders.get(&h.row.order).ok_or("order")?;
         check!(
             remaining >= 0
@@ -494,6 +500,7 @@ fn conservation_after_every_event() -> Check {
             )?;
             ok!(send(&mut l, prepare(r)?));
             histories.push(History {
+                closed: false,
                 row: r,
                 origin: OrderOrigin::JournalProven {
                     run: ok!(RunId::new(1)),
@@ -506,6 +513,18 @@ fn conservation_after_every_event() -> Check {
         for _ in 0..25 {
             let index = ok!(usize::try_from(roll(&mut seed) % 3));
             let h = histories.get_mut(index).ok_or("order")?;
+            if !h.closed && roll(&mut seed) & 3 == 0 {
+                let order = h.row.order;
+                let close = if h.events.is_empty() {
+                    LedgerEvent::Rejected { order }
+                } else {
+                    LedgerEvent::CancelConfirmed { order }
+                };
+                ok!(send(&mut l, close));
+                h.closed = true;
+                conservation(&l, &histories)?;
+                continue;
+            }
             let slot = ok!(u8::try_from(roll(&mut seed) % 4));
             let id = h
                 .row
@@ -701,6 +720,218 @@ fn missing_bucket_has_zero_exposure() -> Check {
     for view in [ExposureView::Risk, ExposureView::Quote] {
         let exposure = ok!(l.exposure(row(1, Side::Buy)?.instrument, view, MonoNs(0)));
         check!(exposure.worst_long_micros == 0 && exposure.worst_short_micros == 0);
+    }
+    Ok(())
+}
+
+fn canceled(side: Side) -> Result<(DualLedger, RestOrder), String> {
+    let mut l = ledger()?;
+    let r = row(1, side)?;
+    let order = r.order;
+    for e in [
+        prepare(r)?,
+        LedgerEvent::Accepted { order },
+        LedgerEvent::CancelConfirmed { order },
+    ] {
+        ok!(send(&mut l, e));
+    }
+    Ok((l, r))
+}
+
+fn check_late(l: &DualLedger, r: RestOrder, status: FillStatus) -> Check {
+    let s = ok!(l.snapshot());
+    let b = s.buckets.get(&r.instrument).ok_or("bucket")?;
+    let (shares, cash) = if r.side == Side::Buy {
+        (20, -12)
+    } else {
+        (-20, 8)
+    };
+    let (pending, settled) = match status {
+        FillStatus::Failed => ((0, 0), (0, 0)),
+        FillStatus::Final => ((0, 0), (shares, cash)),
+        _ => ((shares, cash), (0, 0)),
+    };
+    check!(!s.orders.contains_key(&r.order));
+    check!(
+        (
+            b.open_buy_micros,
+            b.open_sell_micros,
+            s.cash.reserved.micros()
+        ) == (0, 0, 0)
+    );
+    check!((b.inflight_micros, s.cash.inflight.micros()) == pending);
+    check!((b.settled_micros, s.cash.settled.micros()) == settled);
+    let position = if status == FillStatus::Failed {
+        0
+    } else {
+        shares
+    };
+    for view in [ExposureView::Risk, ExposureView::Quote] {
+        let e = ok!(l.exposure(r.instrument, view, MonoNs(0)));
+        check!((e.worst_long_micros, e.worst_short_micros) == (position, position));
+    }
+    Ok(())
+}
+
+#[test]
+fn late_fill_after_cancel_confirmed_via_apply() -> Check {
+    for side in [Side::Buy, Side::Sell] {
+        let (mut l, r) = canceled(side)?;
+        ok!(send(&mut l, event(trade(r, 1, FillStatus::Booked)?)));
+        check_late(&l, r, FillStatus::Booked)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn late_fill_recovered_via_reconcile() -> Check {
+    for side in [Side::Buy, Side::Sell] {
+        let (mut l, r) = canceled(side)?;
+        let t = trade(r, 1, FillStatus::Booked)?;
+        let report = ok!(l.reconcile(&RestView {
+            trades: vec![t],
+            ..rest()
+        }));
+        check!(report.drift == vec![Drift::FillMissing(t.key)]);
+        check_late(&l, r, t.status)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn late_fill_overfill_after_terminal_is_invalid() -> Check {
+    let (mut l, r) = canceled(Side::Buy)?;
+    let first = trade(r, 1, FillStatus::Booked)?;
+    let second = RestTrade {
+        qty: ok!(Qty::new(82)),
+        ..trade(r, 2, FillStatus::Booked)?
+    };
+    let before = l.clone();
+    check!(
+        matches!(
+            l.reconcile(&RestView {
+                trades: vec![first, second],
+                ..rest()
+            }),
+            Err(LoopError::Invalid(_))
+        ) && l == before
+    );
+    for invalid in [
+        RestTrade {
+            qty: ok!(Qty::new(102)),
+            ..first
+        },
+        RestTrade {
+            side: Side::Sell,
+            ..first
+        },
+        RestTrade {
+            instrument: row(2, Side::Buy)?.instrument,
+            ..first
+        },
+    ] {
+        check!(matches!(send(&mut l, event(invalid)), Err(LoopError::Invalid(_))) && l == before);
+    }
+    ok!(send(&mut l, event(first)));
+    let before = l.clone();
+    check!(matches!(send(&mut l, event(second)), Err(LoopError::Invalid(_))) && l == before);
+    Ok(())
+}
+
+#[test]
+fn late_fill_failed_does_not_reopen() -> Check {
+    for first in [FillStatus::Booked, FillStatus::Failed] {
+        let (mut l, r) = canceled(Side::Buy)?;
+        let t = trade(r, 1, first)?;
+        ok!(send(&mut l, event(t)));
+        ok!(send(
+            &mut l,
+            event(RestTrade {
+                status: FillStatus::Failed,
+                ..t
+            })
+        ));
+        check_late(&l, r, FillStatus::Failed)?;
+        ok!(send(
+            &mut l,
+            event(RestTrade {
+                qty: r.original,
+                ..trade(r, 2, FillStatus::Booked)?
+            })
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn late_fill_later_status_update() -> Check {
+    use FillStatus::*;
+    let (mut l, r) = canceled(Side::Sell)?;
+    for status in [Booked, Included, Retrying, Final] {
+        ok!(send(&mut l, event(trade(r, 1, status)?)));
+        check_late(&l, r, status)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn late_fill_after_rejected_or_proven_unsent() -> Check {
+    let r = row(1, Side::Buy)?;
+    let order = r.order;
+    for close in [
+        LedgerEvent::Rejected { order },
+        LedgerEvent::ProvenUnsent { order },
+    ] {
+        let mut l = ledger()?;
+        ok!(send(&mut l, prepare(r)?));
+        ok!(send(&mut l, close));
+        ok!(send(&mut l, event(trade(r, 1, FillStatus::Booked)?)));
+        check_late(&l, r, FillStatus::Booked)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn pre_close_fill_failure_preserves_close_remainder() -> Check {
+    for size in [20, 100] {
+        let mut l = ledger()?;
+        let r = row(1, Side::Buy)?;
+        ok!(send(&mut l, prepare(r)?));
+        let early = RestTrade {
+            qty: ok!(Qty::new(size)),
+            ..trade(r, 1, FillStatus::Booked)?
+        };
+        ok!(send(&mut l, event(early)));
+        if size < 100 {
+            ok!(send(
+                &mut l,
+                LedgerEvent::CancelConfirmed { order: r.order }
+            ));
+        }
+        ok!(send(
+            &mut l,
+            event(RestTrade {
+                status: FillStatus::Failed,
+                ..early
+            })
+        ));
+        let late = trade(r, 2, FillStatus::Booked)?;
+        if size < 100 {
+            ok!(send(
+                &mut l,
+                event(RestTrade {
+                    qty: ok!(Qty::new(80)),
+                    ..late
+                })
+            ));
+        }
+        let before = l.clone();
+        check!(
+            matches!(
+                send(&mut l, event(trade(r, 3, FillStatus::Booked)?)),
+                Err(LoopError::Invalid(_))
+            ) && l == before
+        );
     }
     Ok(())
 }

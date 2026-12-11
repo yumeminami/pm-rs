@@ -151,6 +151,7 @@ impl Exchange {
             log.push(self.fill(b'D', FillStatus::Final, ok!(Qty::new(remaining)))?);
         } else {
             log.push(LedgerEvent::CancelConfirmed { order });
+            log.push(self.fill(b'L', FillStatus::Final, qty)?);
         }
         Ok(log)
     }
@@ -468,8 +469,9 @@ fn sequence(seed: &mut u64, window: u64, n: &mut Counts) -> Check {
             .map_err(|_| "window")?
             .checked_add(1)
             .ok_or("window")?;
-        let lag =
+        let sampled_lag =
             usize::try_from(random(seed).checked_rem(bound).ok_or("window")?).map_err(|_| "lag")?;
+        let lag = if prefix.closed { frames } else { sampled_lag };
         let mut ahead = live.clone();
         for e in log.iter().skip(cut).take(lag) {
             truth.observe(*e)?;
