@@ -1,0 +1,124 @@
+{
+  "first": {
+    "commit": "22958d6",
+    "opening": "23:15",
+    "dispatch_by_role": {
+      "maker": {
+        "plans": 311,
+        "prepared": 307,
+        "withheld_after_prepared": 104,
+        "post_responses": 203
+      },
+      "taker": {
+        "plans": 0,
+        "prepared": 0,
+        "withheld_after_prepared": 0,
+        "post_responses": 0
+      }
+    },
+    "prepared": 307,
+    "post": 203,
+    "p50_write": 10,
+    "p95_write": 16,
+    "checks": {
+      "complete_windows": true,
+      "sample_size": true,
+      "latency": true,
+      "identified_local_outcomes": true,
+      "mock_accepted": true,
+      "closing_account": true,
+      "write_attempts_match_mock_posts": true
+    },
+    "withheld": [
+      {
+        "stage": "first_write",
+        "reason": "book_cursor_changed",
+        "orders": 4
+      },
+      {
+        "stage": "first_write",
+        "reason": "manager_head_changed",
+        "orders": 96
+      },
+      {
+        "stage": "http_handoff",
+        "reason": "financial_pending",
+        "orders": 1
+      },
+      {
+        "stage": "transport",
+        "reason": "binance_changed_or_stale",
+        "orders": 2
+      },
+      {
+        "stage": "transport",
+        "reason": "plan_expired",
+        "orders": 1
+      }
+    ],
+    "arrival": {
+      "passive": 187,
+      "no_fresh_consistent_book": 15,
+      "would_cross": 1
+    },
+    "maker_n": 203,
+    "p50_rest": 25,
+    "p95_rest": 271,
+    "near_print": 3,
+    "expired": 4,
+    "closing_hold": 0
+  },
+  "second": {
+    "commit": "70b7c6f",
+    "opening": "23:20",
+    "dispatch_by_role": {
+      "maker": {
+        "plans": 109,
+        "prepared": 107,
+        "withheld_after_prepared": 44,
+        "post_responses": 63
+      },
+      "taker": {
+        "plans": 0,
+        "prepared": 0,
+        "withheld_after_prepared": 0,
+        "post_responses": 0
+      }
+    },
+    "prepared": 107,
+    "post": 63,
+    "p50_write": 8,
+    "p95_write": 24,
+    "checks": {
+      "complete_windows": true,
+      "sample_size": true,
+      "latency": true,
+      "identified_local_outcomes": true,
+      "mock_accepted": true,
+      "closing_account": true,
+      "write_attempts_match_mock_posts": true
+    },
+    "withheld": [
+      {
+        "stage": "first_write",
+        "reason": "book_cursor_changed",
+        "orders": 1
+      },
+      {
+        "stage": "first_write",
+        "reason": "manager_head_changed",
+        "orders": 43
+      }
+    ],
+    "arrival": {
+      "passive": 58,
+      "no_fresh_consistent_book": 5
+    },
+    "maker_n": 63,
+    "p50_rest": 210,
+    "p95_rest": 2393,
+    "near_print": 4,
+    "expired": 0,
+    "closing_hold": 0
+  }
+}

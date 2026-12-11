@@ -1,0 +1,236 @@
+<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>pm-rs — Code Quality Report</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9e7e1;color:#23211c;
+  font:16.5px/1.72 'EB Garamond',Garamond,'Adobe Garamond Pro',Georgia,'Times New Roman',serif}
+.page{max-width:880px;margin:30px auto;background:#fffdf9;padding:60px 70px 72px;
+  box-shadow:0 1px 5px rgba(40,35,25,.16);border-top:5px solid #20303f}
+.kicker{font:600 12px/1 Georgia,serif;letter-spacing:3px;text-transform:uppercase;color:#7c8a93}
+h1{font-size:36px;margin:12px 0 3px;color:#20303f;letter-spacing:.3px;font-weight:600}
+.sub{font-size:17px;font-style:italic;color:#5e6a72}
+.ratebox{display:inline-block;margin:22px 0 4px;border:1.5px solid #20303f;padding:8px 18px}
+.ratebox .l{font:600 11px/1 Georgia,serif;letter-spacing:2px;text-transform:uppercase;color:#7c8a93}
+.ratebox .v{font-size:24px;font-weight:600;color:#20303f;margin-left:10px}
+.meta{margin-top:14px;font:13px/1.6 Georgia,serif;color:#6a7178}
+h2{font-size:20px;color:#20303f;margin:40px 0 12px;padding-bottom:6px;
+  border-bottom:1px solid #c7cdd2;letter-spacing:.3px;font-weight:600}
+h2 .secn{color:#9aa6ad;margin-right:10px}
+h3{font-size:16.5px;color:#2c3a44;margin:18px 0 5px;font-weight:600}
+p{margin:10px 0}
+code{font:13px/1.4 'SF Mono',ui-monospace,Consolas,monospace;background:#f2f0ea;
+  border:1px solid #e0ddd2;border-radius:3px;padding:1px 5px;color:#3a4a44}
+pre{background:#f6f4ee;border:1px solid #e0ddd2;border-left:3px solid #b9bfc4;border-radius:4px;
+  padding:11px 14px;margin:9px 0;overflow-x:auto;
+  font:12.5px/1.5 'SF Mono',ui-monospace,Consolas,monospace;color:#33402f}
+pre code{background:none;border:none;padding:0}
+table{width:100%;border-collapse:collapse;margin:14px 0;font:14.5px/1.55 Georgia,serif}
+th{text-align:left;color:#20303f;font-size:12px;letter-spacing:.6px;text-transform:uppercase;
+  border-bottom:2px solid #20303f;padding:8px 10px}
+td{padding:8px 10px;border-bottom:1px solid #e6e3da;vertical-align:top}
+tr:nth-child(even) td{background:#faf9f4}
+.rt{text-align:right;font-weight:600;color:#20303f;font-variant-numeric:tabular-nums}
+.scorerow{display:flex;align-items:center;gap:12px;margin:8px 0}
+.scorerow .nm{width:200px;font-size:15px}
+.scorerow .track{flex:1;height:7px;background:#ece9e0;border-radius:4px;overflow:hidden;max-width:240px}
+.scorerow .track>i{display:block;height:100%;background:#20303f}
+.scorerow .sc{width:38px;text-align:right;font-weight:600;color:#20303f;font-variant-numeric:tabular-nums}
+.scorerow .vd{flex:1;font-size:13.5px;color:#5e6a72}
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:680px){.twocol{grid-template-columns:1fr}}
+.pill{border:1px solid #e0ddd2;border-radius:8px;padding:13px 16px;background:#faf9f4}
+.pill h4{margin:0 0 5px;font-size:15px;color:#2c3a44}
+.pill p{margin:0;font-size:13.5px;color:#5e6a72}
+.finding{border:1px solid #e0ddd2;border-left:4px solid #b9bfc4;border-radius:6px;
+  padding:13px 17px;margin:12px 0;background:#fffdf9}
+.finding.crit{border-left-color:#8c2b22}
+.finding.med{border-left-color:#9a6a18}
+.finding.low{border-left-color:#2a4a73}
+.fhead{display:flex;align-items:baseline;gap:11px;flex-wrap:wrap}
+.sev{font:600 11px/1 Georgia,serif;letter-spacing:1px;text-transform:uppercase;
+  padding:3px 9px;border:1px solid;border-radius:2px;white-space:nowrap}
+.sev.crit{color:#8c2b22;border-color:#cf9b95;background:#f9eeed}
+.sev.med{color:#9a6a18;border-color:#d8b878;background:#fbf4e7}
+.sev.low{color:#2a4a73;border-color:#a8bdd6;background:#eef3fa}
+.sev.info{color:#5e6a72;border-color:#cdd2d6;background:#f3f4f6}
+.ft{font-weight:600;color:#2c3a44;font-size:15.5px}
+.loc{font:12.5px/1.4 'SF Mono',ui-monospace,monospace;color:#8a929a;margin:5px 0}
+.risk{font:12.5px/1.5 Georgia,serif;color:#6a7178;margin:4px 0}
+.risk b{color:#46525a}
+.fix{margin-top:7px;font-size:14px;color:#46525a}
+.fix b{color:#20303f}
+.foot{margin-top:46px;padding-top:15px;border-top:1px solid #c7cdd2;
+  font:13px/1.62 Georgia,serif;color:#6a7178}
+.foot .mh{font-weight:600;color:#46525a;font-style:normal}
+@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none}}
+</style></head><body><div class='page'>
+<div class='kicker'>Code Quality Assessment</div>
+<h1>pm-rs</h1>
+<div class='sub'>Crypto quant trading core (Polymarket / OKX / Hyperliquid) · Rust Cargo workspace · static + executed review</div>
+<div class='ratebox'><span class='l'>Overall Rating</span><span class='v'>B+ · 7.8/10</span></div>
+<div class='meta'>Rust 2021 · pinned 1.93.0 &nbsp;·&nbsp; 15 crates · ~58.7k production / ~34.8k test lines &nbsp;·&nbsp; 841 #[test] functions &nbsp;·&nbsp; Reviewed 2026-12-07</div>
+<h2><span class='secn'>1</span>Executive Summary</h2>
+<p>pm-rs is an unusually disciplined Rust monorepo: a strict crate-layer model (<code>scripts/layers.txt</code>, enforced by <code>scripts/check_layers.sh</code>), <code>#![no_std]</code> pure-core crates with float arithmetic banned, workspace-wide <code>forbid(unsafe_code)</code>, a very large and mostly real test suite, 54 evidence directories, and a CI pipeline that pins the toolchain and re-runs historical versions as oracles. On committed <code>HEAD</code> (<code>0a464bc</code>) the workspace is clean: <code>cargo fmt --check</code> passes, <code>cargo clippy --workspace --all-targets -D warnings</code> reports zero errors, and a full <code>cargo test --workspace</code> run returned <b>607 passed / 0 failed</b> across 71 test binaries.</p>
+<p>The code is, however, heavily concentrated. <code>pm-engine</code> is 56k of the 100k lines and the single <code>run()</code> dispatcher in <code>engine.rs</code> handles 29 commands; five parallel execution stacks (<code>paired</code>, <code>automation</code>, <code>calibrated_replay</code>, <code>strategy_runtime</code>, <code>paper</code>) share filenames and responsibilities. The project&#x27;s own DESIGN.md R12 rule asks for an explanation on any file above 1,000 code lines or function above 100 lines — a scan finds 3 files above 1,000 and ~66 production functions above 100 (plus 28 test functions), with only a few carrying the exemption note. Documentation volume is high (~124 tracked Markdown files, ~14k lines of design docs) and drifts from code in ways the report cites.</p>
+<p>The most actionable issues are not correctness bugs in the core money paths — which look defensively engineered with fixed-point arithmetic, typed send permits and fsync/rename durability — but (1) a feature-gated set of tests (auto-strategy = 212 tests, paired-paper/paper = 192) that the default <code>cargo test</code> does not run and that the review did not execute, (2) a documented STOP-fence ordering rule that <code>btc5-pilot-prepare</code> and <code>okx</code> projection handlers violate by writing output before the fence, (3) <code>pm-sign</code>, the crypto crate, with zero in-crate tests (covered only indirectly), and (4) the uncommitted working tree currently failing <code>cargo fmt</code> and <code>clippy</code>. None of these are High-severity data-loss/crash risks; they are Medium maintainability and hardening items.</p>
+<h2><span class='secn'>2</span>Codebase Metrics</h2>
+<table><tbody>
+<tr><td>Source files (.rs under crates/)</td><td class='rt'>379</td></tr>
+<tr><td>Production code / test code</td><td class='rt'>~58,706 / ~34,827 code lines (0.59 test-to-prod ratio)</td></tr>
+<tr><td>Test functions / integration binaries</td><td class='rt'>841 <code>#[test]</code> · 72 files under <code>tests/</code> · 71 binaries in full run</td></tr>
+<tr><td>Full <code>cargo test --workspace</code> (executed)</td><td class='rt'>607 passed / 0 failed / 4 ignored, 71 binaries, exit 0</td></tr>
+<tr><td><code>cargo clippy --workspace -D warnings</code> on HEAD</td><td class='rt'>0 errors</td></tr>
+<tr><td><code>cargo fmt --check</code> on HEAD / working tree</td><td class='rt'>clean / <b>dirty</b> (39 diff hunks in 17 files)</td></tr>
+<tr><td>Workspace members / layers</td><td class='rt'>15 crates; core=7 (all <code>#![no_std]</code> + <code>deny(float_arithmetic)</code>) · sign=1 · stdio=1 · edge=2 · program=3 · test=1</td></tr>
+<tr><td>Direct third-party dependencies</td><td class='rt'>26 (serde, serde_json, tokio, hyper, k256, sha3, sha2, hmac, rustls, tokio-tungstenite, zeroize, time, hex) — all pinned <code>=</code></td></tr>
+<tr><td>Lockfile packages</td><td class='rt'>134</td></tr>
+<tr><td>Most-churned file (git, last 90 days)</td><td class='rt'><code>crates/pm-engine/src/engine.rs</code> — 49 commits; then <code>pm-engine/src/model.rs</code> and <code>lib.rs</code> at 29</td></tr>
+<tr><td>Commits / contributors / span</td><td class='rt'>208 commits · 3 authors (<code>chisato</code> 222, <code>fengrongman</code> 74, <code>Codex</code> 32) · 2026-11-27 → 2026-12-05</td></tr>
+<tr><td>Largest files (code lines)</td><td class='rt'><code>engine.rs</code> 1,513 · <code>automation_cycle_tests.rs</code> 1,183 · <code>calibrated_replay/store.rs</code> 1,084 · <code>automation_service.rs</code> 920 · <code>calibrated_replay/store/service/signals.rs</code> 972</td></tr>
+<tr><td>Docs / evidence</td><td class='rt'>~124 tracked Markdown (~14k lines docs) + 54 evidence dirs (~19 MB), plus DESIGN.md 1,268 lines, LOG_FORMAT.md 1,267, README 572</td></tr>
+<tr><td>Markers / unsafe / prod unwrap</td><td class='rt'>0 TODO/FIXME/HACK across all crates · 0 <code>unsafe</code> blocks (13/15 libs <code>forbid(unsafe_code)</code>; 2 rely on workspace lint) · 0 <code>unwrap()/expect()</code> outside <code>cfg(test)</code> modules</td></tr>
+</tbody></table>
+<h2><span class='secn'>3</span>Module Assessment</h2>
+<table><thead><tr><th>Module</th><th>Size</th><th>Rating</th><th>Assessment</th></tr></thead><tbody>
+<tr><td><code>pm-types / pm-clock / pm-reconcile</code></td><td>874 / 250 / 368 code lines (core, `no_std`)</td><td class='rt'>A</td><td>Small, pure, explicit-time cores with fixed-point <code>Price</code>/<code>Qty</code> newtypes (<code>crates/pm-types/src/lib.rs:15-35</code>), <code>deny(float_arithmetic)</code> and doctest-enforced invariants. Nearly all code is test-covered; the only weakness is thin in-crate comments (2–3% of lines).</td></tr>
+<tr><td><code>pm-codec</code></td><td>1,755 code lines, 11 files</td><td class='rt'>A−</td><td>Hand-rolled little-endian frame codec with CRC32C and borrow-only decode (<code>crates/pm-codec/src/lib.rs:1-18</code>); 42 tests plus a differential harness and a 600k-decode <code>#[ignore]</code> loop. Clear and well-guarded; a small <code>unwrap</code> appears only inside its <code>cfg(test)</code> module.</td></tr>
+<tr><td><code>pm-journal</code></td><td>8,075 code lines, 35 files</td><td class='rt'>A−</td><td>The strongest subsystem: segmented writer, <code>SendPermit</code>/<code>Pending</code> typed tokens with <code>compile_fail</code> doctests (<code>crates/pm-journal/src/outbox.rs:16-110</code>), 31 fsync/rename durability sites, and crash-injection hooks (<code>writer/segmented.rs:381</code>). 119 tests including SIGKILL matrices. Dense but deliberately so.</td></tr>
+<tr><td><code>pm-ledger / pm-risk / pm-oms</code></td><td>2,940 / 1,064 / 5,701 code lines (core)</td><td class='rt'>B+</td><td>Fixed-point settlement folding and order-state transitions; 38 ledger + 15 risk + 54 oms tests. <code>pm-oms/src/strategy/policy/maker.rs:37</code> and <code>taker.rs:41</code> are two ~100-line policy functions (a deliberate &#x27;one policy per function&#x27; shape) but <code>paper_mm.rs</code> is 287 lines for one policy.</td></tr>
+<tr><td><code>pm-venue</code></td><td>8,253 code lines, 40 files</td><td class='rt'>B+</td><td>HTTP/CLOB adapter with allowlisted endpoints, redacted auth and TLS. 68 tests across 8 binaries (<code>tests/rpc.rs</code>, <code>tls.rs</code>, etc.). The only meaningful weakness is that a few prod modules (<code>nex.rs</code>, <code>open_orders.rs</code>, <code>order_wire.rs</code>) put <code>#[cfg(test)]</code> blocks early and have 20–40 <code>unwrap</code>s inside them — fine, but they blur the prod/test split when reading.</td></tr>
+<tr><td><code>pm-sign</code></td><td>323 code lines, 2 files</td><td class='rt'>C+</td><td>Correctly isolated EIP-712/HMAC code with strong independent fixtures in <code>docs/evidence/signing/</code> (a Python 1.0.2 oracle plus an SDK oracle), but <b>zero <code>#[test]</code> inside the crate</b>; it is exercised only indirectly through <code>pm-engine/tests/vectors.rs</code> and <code>pm-venue</code> tests. A bug here is money-critical.</td></tr>
+<tr><td><code>pm-feeds</code></td><td>7,409 code lines, 31 files</td><td class='rt'>B−</td><td>The messiest crate: 25 files at the top level, a 780-line <code>outcome_venues.rs</code>, and the working tree&#x27;s only <code>clippy</code>/<code>fmt</code> failures. Two untracked files (<code>ask_history.rs</code>, <code>manager_watch.rs</code>) suggest active churn; <code>stream.rs</code> mixes WebSocket plumbing with parsing. 59 tests provide reasonable coverage.</td></tr>
+<tr><td><code>pm-engine</code></td><td>56,032 code lines, 184 files</td><td class='rt'>C+</td><td>The engine holds 56% of the workspace and 87 top-level modules; <code>engine.rs</code> (1,513 code lines) contains the 29-command <code>run()</code> dispatcher and <code>place_guarded</code> (~220 lines). Five strategy stacks (<code>paired</code> 26 files, <code>automation</code> 10, <code>calibrated_replay</code> 13, <code>strategy_runtime</code> 12, <code>paper</code> 7) share file names and semantics, and only <code>strategy_runtime</code> is genuinely shared. It is test-rich (385 tests) but the test-to-prod ratio inside the engine (~15k test code / ~33.5k prod) is the lowest in the repo.</td></tr>
+<tr><td><code>pm-mock-exchange / pm-recorder / pm-ctl</code></td><td>3,117 / 1,457 / 766 code lines</td><td class='rt'>B</td><td>Mock exchange is a real independent CLOB with durable state and an independent EIP-712 hash (<code>crates/pm-mock-exchange/tests/venue.rs</code> is 895 lines); recorder is a bounded capture path; ctl is a small control protocol. All are small and test-covered (33 / 5 / 3 tests), but <code>pm-mock-exchange</code> and <code>pm-recorder</code> lack <code>#![forbid(unsafe_code)]</code> (they inherit only the workspace lint).</td></tr>
+</tbody></table>
+<h2><span class='secn'>4</span>Dimension Scorecard</h2>
+<div class='scorerow'><span class='nm'>Architecture &amp; design</span><span class='track'><i style='width:85%'></i></span><span class='sc'>8.5</span><span class='vd'>Explicit 6-layer crate DAG, pure-core <code>no_std</code> crates, checked by <code>scripts/check_layers.sh</code>; five overlapping engine stacks and a 29-command dispatcher are the debt.</span></div>
+<div class='scorerow'><span class='nm'>Readability &amp; documentation</span><span class='track'><i style='width:75%'></i></span><span class='sc'>7.5</span><span class='vd'>Every file has a <code>//!</code> header (100% compliance), DESIGN/LOG_FORMAT/DEPS are unusually detailed, but per-line comments are sparse (~1–2% in engine/feeds) and some docs drift from code.</span></div>
+<div class='scorerow'><span class='nm'>Correctness &amp; robustness</span><span class='track'><i style='width:80%'></i></span><span class='sc'>8.0</span><span class='vd'>Fixed-point money, checked arithmetic, typed send permits, fsync/rename durability, and 0 non-test <code>unwrap</code>; but the <code>pm-sign</code> crate has no own tests and one documented fence-ordering rule is violated.</span></div>
+<div class='scorerow'><span class='nm'>Testing</span><span class='track'><i style='width:80%'></i></span><span class='sc'>8.0</span><span class='vd'>607 passing tests / 71 binaries, crash-injection and Python-oracle harnesses; the feature-gated 212 auto-strategy tests were not run and several money paths are only indirectly covered.</span></div>
+<div class='scorerow'><span class='nm'>Simplicity (KISS/YAGNI/DRY)</span><span class='track'><i style='width:60%'></i></span><span class='sc'>6.0</span><span class='vd'>Five parallel execution stacks, 66 production functions over 100 lines, 941 string-typed <code>Invalid(&quot;...&quot;)</code> errors (705 distinct literals), and 59 <code>#[path]</code> modules in a 36-module crate.</span></div>
+<div class='scorerow'><span class='nm'>Consistency &amp; style</span><span class='track'><i style='width:85%'></i></span><span class='sc'>8.5</span><span class='vd'>cargo fmt is enforced in CI, a single rustfmt profile is used, and HEAD is clean; the working tree diverges from fmt in 17 files, mostly import ordering.</span></div>
+<div class='scorerow'><span class='nm'>Security</span><span class='track'><i style='width:80%'></i></span><span class='sc'>8.0</span><span class='vd'>Loopback-only placement, redacted journals, credential files at mode 0600, and cargo-deny source/license bans; no secret material found, but test-only env hooks exist in prod code.</span></div>
+<div class='scorerow'><span class='nm'>Build &amp; dependency hygiene</span><span class='track'><i style='width:90%'></i></span><span class='sc'>9.0</span><span class='vd'>All dependencies pinned with <code>=</code>, <code>--locked</code> everywhere, <code>cargo-deny</code> with license allowlist and advisory <code>version = 2</code>, <code>deny.toml</code> bans openssl/aws-lc; only 26 direct third-party deps.</span></div>
+<div class='scorerow'><span class='nm'>Concurrency &amp; safety</span><span class='track'><i style='width:85%'></i></span><span class='sc'>8.5</span><span class='vd'><code>forbid(unsafe_code)</code> on 13/15 libs, no <code>unsafe</code> blocks, single-writer journal ownership, STOP fences; a handful of <code>Arc&lt;Mutex&gt;</code> status cells in feeds are straightforward.</span></div>
+<div class='scorerow'><span class='nm'>Maintainability of docs vs code</span><span class='track'><i style='width:65%'></i></span><span class='sc'>6.5</span><span class='vd'>The doc volume is a strength, but DESIGN.md, README and DEPS.md contain stale claims (e.g. <code>pm-kill</code> &#x27;missing&#x27;, resimulate modes, file-size exemptions) that the code contradicts or does not implement.</span></div>
+<h2><span class='secn'>5</span>Strengths</h2>
+<div class='twocol'>
+<div class='pill'><h4>Enforced layer architecture, not just documentation</h4><p><code>scripts/layers.txt</code> declares every crate&#x27;s layer (core/sign/stdio/edge/program/test); <code>scripts/check_layers.sh</code> validates each Cargo edge against it and <code>check_core_purity.sh</code> enforces <code>#![no_std]</code> and no-alloc for core. All 7 core crates carry <code>#![no_std]</code> + <code>deny(clippy::float_arithmetic)</code> and the check passed on the working tree.</p></div>
+<div class='pill'><h4>Typed send permits and compile-fail invariants</h4><p><code>Pending&lt;T&gt;</code>/<code>SendPermit&lt;T&gt;</code> in <code>crates/pm-journal/src/outbox.rs</code> encode &#x27;durability before send&#x27; in the type system; many <code>compile_fail</code> doctests assert that permits cannot be constructed, cloned, or struct-updated. This is exactly the kind of money-safety rail that helps in review.</p></div>
+<div class='pill'><h4>Durability treated as a first-class concern</h4><p>31 <code>sync_all</code>/<code>fsync</code> sites, 3 atomic <code>rename</code> sites, <code>KnownOnDisk</code> vs <code>Fresh</code> bounds, and crash-injection tests (<code>crates/pm-journal/tests/segmented_kill.rs</code>, <code>torn_kill.rs</code>, and 839-line <code>pm-engine/tests/crash.rs</code>).</p></div>
+<div class='pill'><h4>No unsafe, almost no non-test panics surprising the reviewer</h4><p><code>#![forbid(unsafe_code)]</code> on 13/15 libs and zero <code>unsafe</code> blocks anywhere. A scan of every non-test file found <b>0</b> <code>unwrap()</code>/<code>expect()</code> outside <code>#[cfg(test)]</code> modules; error handling is uniformly <code>Result</code>-based with <code>Error::Invalid(&quot;…&quot;)</code>/typed enums.</p></div>
+<div class='pill'><h4>Dependency discipline</h4><p>Every third-party dependency is exact-pinned (<code>=1.0.228</code>, <code>=0.11.2</code>, …), CI runs with <code>--locked</code>, <code>cargo deny check</code> gates licenses and advisories, and <code>deny.toml</code> explicitly bans <code>openssl-sys</code>, <code>aws-lc-rs</code>, and the Polymarket SDK outside the test oracle.</p></div>
+<div class='pill'><h4>CI that re-runs old code as an oracle</h4><p><code>.github/workflows/ci.yml</code> checks out prior commits (<code>git archive e839bf8…</code>, <code>6112930b…</code>, <code>92f0e29b…</code>), builds them, and uses them as compatibility oracles for redemption, execution history and auto-strategy. That is a mature testing practice rarely seen.</p></div>
+</div>
+<h2><span class='secn'>6</span>Findings &amp; Risk Register</h2>
+<p><i>No Critical or High-severity correctness or security defects were found in the code that was read. The most significant risks are Medium: unrun feature-gated tests, a fence-ordering violation, a crypto crate with no own tests, and an uncommitted tree that currently fails fmt/clippy. Lower items are documentation and housekeeping. The core money path (journal → account → ledger) appeared defensively engineered on every read.</i></p>
+<div class='finding med'><div class='fhead'><span class='sev med'>Medium</span><span class='ft'>A documented STOP-fence ordering rule is violated by two early-return command handlers</span></div>
+<div class='loc'>crates/pm-engine/src/engine.rs:1336-1373 (vs DESIGN.md:1152 and the comment at engine.rs:1375)</div>
+<div class='risk'><b>Likelihood:</b> Low (only <code>btc5-pilot-prepare</code> and <code>paper-calibrated-project-okx</code> paths) &nbsp; <b>Impact:</b> Writes credentials/output files while an emergency STOP latch is present, contradicting the design&#x27;s &#x27;check STOP before loading credentials or opening the writer&#x27; rule</div>
+<p><code>run()</code> returns from 11 feature/command handlers (lines ~1327–1373) <b>before</b> the <code>StopDirectory::for_journal(dir)?.fence()?.check()?</code> at line 1376, whose own comment says &#x27;Check before reading an identity/credential file or opening the writer&#x27;. <code>btc5_pilot_start::prepare</code> writes <code>pm-signing-key</code>, <code>identity.json</code>, <code>clob-api.json</code>, etc. (<code>btc5_pilot_start.rs:155-164</code>, <code>private_file</code> at :54) and <code>okx_replay::run</code> creates/renames output files (<code>okx_replay.rs:378-382</code>), while DESIGN.md §9 line 1152 states the fence must precede credential loading. If an operator latches STOP, these handlers still run.</p>
+<pre><code>// engine.rs:1375-1378
+    // Check before reading an identity/credential file or opening the writer.
+    pm_journal::StopDirectory::for_journal(dir)?
+        .fence()?
+        .check()?;</code></pre>
+<div class='fix'><b>Recommended action:</b> Move the fence check ahead of the early-return dispatch block (or have each handler obtain its own <code>StopFence</code> as <code>paper/owner.rs</code>, <code>paired/owner.rs</code> and <code>calibrated_replay/store.rs</code> already do), and add a test that <code>btc5-pilot-prepare</code> refuses while STOP exists.</div>
+</div>
+<div class='finding med'><div class='fhead'><span class='sev med'>Medium</span><span class='ft'>More than 300 engine tests exist only under feature configurations</span></div>
+<div class='loc'>crates/pm-engine/Cargo.toml:8-15 (features <code>auto-strategy</code>, <code>paired-paper</code>, <code>paper</code>, …) · <code>crates/pm-engine/src/lib.rs:9-57</code></div>
+<div class='risk'><b>Likelihood:</b> Certain for this review; CI does run them via <code>scripts/ci_auto.sh</code>, <code>ci_paired.sh</code>, <code>ci_paper.sh</code> &nbsp; <b>Impact:</b> Default <code>cargo test</code> gives a green signal while ~116+ engine tests for automation/paired/paper paths do not build; local verification and review coverage differ sharply from CI</div>
+<p>The full workspace run reported 607 passing tests, but a feature-aware test listing shows the engine lib suite grows from 96 tests in the default build to 212 with <code>auto-strategy</code> and 192 with <code>paired-paper,paper</code>. The automation, paired-paper and paper execution paths are therefore largely unverified by the default <code>cargo test --workspace</code>. This is not a test-quality defect (CI runs them via <code>scripts/ci_auto.sh</code>, <code>ci_paired.sh</code>, <code>ci_paper.sh</code>), but a developer running the obvious command sees a much smaller suite than the evidence claims, and 207 <code>#[cfg(feature …)]</code> sites in pm-engine make missed branches likely.</p>
+<pre><code>// pm-engine Cargo.toml
+[features]
+fault-injection = []
+market-stream = [&quot;pm-feeds/market-stream&quot;]
+paper = [&quot;market-stream&quot;]
+strategy = []
+paired-paper = [&quot;strategy&quot;]
+paired-stream = [&quot;paired-paper&quot;, &quot;market-stream&quot;, &quot;pm-feeds/reference-stream&quot;]
+auto-strategy = [&quot;strategy&quot;, &quot;market-stream&quot;, &quot;pm-feeds/reference-stream&quot;]</code></pre>
+<div class='fix'><b>Recommended action:</b> Add a <code>cargo test --workspace --all-features</code> (or documented per-feature) target to the default local recipe in README, or restructure features so the most important strategy tests compile by default.</div>
+</div>
+<div class='finding med'><div class='fhead'><span class='sev med'>Medium</span><span class='ft'>The crypto crate <code>pm-sign</code> has no tests of its own</span></div>
+<div class='loc'>crates/pm-sign/src/lib.rs (323 code lines) · coverage only via <code>crates/pm-engine/tests/vectors.rs:1-30</code> and pm-venue tests</div>
+<div class='risk'><b>Likelihood:</b> Certain — <code>grep -c &#x27;#[test]&#x27; crates/pm-sign</code> returns 0 &nbsp; <b>Impact:</b> Signature/digest regressions surface as integration-test failures far from the cause; a money-critical primitives crate deserves local unit tests</div>
+<p><code>pm-sign</code> correctly documents its independent Python/SDK oracles (<code>docs/evidence/signing/README.md</code>), but the crate itself has no <code>#[test]</code> and no <code>#[cfg(test)]</code> module. Its EIP-712 word packing, HMAC and <code>verify_poly1271_session</code> are only checked when a consumer test happens to run them, and most <code>pm-venue</code> tests use <code>pm_sign::word(...).unwrap()</code> as a helper rather than testing it.</p>
+<div class='fix'><b>Recommended action:</b> Add a <code>#[cfg(test)]</code> module in <code>pm-sign</code> that pins a handful of <code>docs/evidence/signing/*.json</code> vectors and the <code>compile_fail</code>-style invariants for <code>word()</code>; low effort, high leverage.</div>
+</div>
+<div class='finding med'><div class='fhead'><span class='sev med'>Medium</span><span class='ft'>The working tree is dirty and fails <code>cargo fmt</code> and <code>clippy -D warnings</code></span></div>
+<div class='loc'>57 modified + 2 untracked files (3,673 insertions) · <code>crates/pm-feeds/src/binance.rs:171,173,235</code> · <code>manager_watch.rs:151</code> · <code>manager.rs:511-515</code></div>
+<div class='risk'><b>Likelihood:</b> Certain — reproduced locally &nbsp; <b>Impact:</b> Any CI run on the current tree fails at <code>cargo fmt --all -- --check</code> (39 diff hunks) and <code>cargo clippy</code> (errors in pm-feeds: 9 in the lib and 15 in the lib-test target)</div>
+<p>On committed <code>HEAD</code> fmt and clippy are clean, so this is in-flight work rather than a landed defect. Still, 3,673 uncommitted lines across the two most-churned crates plus a failing lint gate is a merge risk worth flagging. The clippy errors are ordinary (arithmetic-side-effects in <code>close_at</code>, <code>request[&quot;key&quot;]</code> indexing in tests, one <code>unwrap</code> in <code>manager_watch.rs</code>), and the fmt diffs are import ordering.</p>
+<pre><code>// cargo clippy --workspace --all-targets -D warnings
+// error: indexing may panic  --&gt; crates/pm-feeds/src/manager.rs:515:32
+//                     assert_eq!(request[&quot;decision_ns&quot;], 5_000_000_006_u64);
+// error: used `unwrap()` on an `Option` value
+//   --&gt; crates/pm-feeds/src/manager_watch.rs:151:19</code></pre>
+<div class='fix'><b>Recommended action:</b> Run <code>cargo fmt --all</code>, fix the 9 pm-feeds clippy findings, and commit before opening the next PR; add the two untracked files or ignore them deliberately.</div>
+</div>
+<div class='finding med'><div class='fhead'><span class='sev med'>Medium</span><span class='ft'>Five parallel execution stacks in pm-engine duplicate responsibilities</span></div>
+<div class='loc'>crates/pm-engine/src/{paired,automation,calibrated_replay,strategy_runtime,paper}/ · duplicated names <code>owner.rs</code> (paired/paper), <code>state.rs</code> (paired/paper/history), <code>cycle.rs</code> (paired/automation), <code>service.rs</code> (engine-root/paired/calibrated_replay)</div>
+<div class='risk'><b>Likelihood:</b> Structural — always present &nbsp; <b>Impact:</b> Roughly 68 files across five stacks; a fix or rule change must be replicated, and reviewers must learn each stack&#x27;s dialect to confirm equivalence</div>
+<p><code>paired</code> (26 files), <code>automation</code> (10), <code>calibrated_replay</code> (13), <code>strategy_runtime</code> (12) and <code>paper</code> (7) each own an owner/state/cycle/service pattern. <code>strategy_runtime</code> is shared by automation and paired (good), but <code>paper::owner</code> and <code>paired::owner</code> implement near-identical init/load/apply/replay flows (<code>paper/owner.rs:80-168</code>, <code>paired/owner.rs:303-432</code>). This is the largest source of the engine&#x27;s 56k-line size and of the R12 violations below.</p>
+<div class='fix'><b>Recommended action:</b> Extract the common owner lifecycle (init/load/replay/apply) into <code>strategy_runtime</code> and parameterize the persistence target, or at minimum document in each stack&#x27;s <code>//!</code> header which sibling it diverges from and why.</div>
+</div>
+<div class='finding med'><div class='fhead'><span class='sev med'>Medium</span><span class='ft'>The project&#x27;s own R12 size rule is widely exceeded without the required explanation</span></div>
+<div class='loc'>DESIGN.md:1129-1130 (&#x27;Explain files above 1,000 code lines or functions above 100 … in their design comments&#x27;)</div>
+<div class='risk'><b>Likelihood:</b> Certain — 3 files and ~66 production functions exceed the thresholds &nbsp; <b>Impact:</b> Harder review, higher merge-conflict surface in the hottest files, and the stated review aid is not applied</div>
+<p>Measured with the project&#x27;s own definition (non-blank, non-<code>//</code>, non-<code>#</code>): <code>engine.rs</code> 1,513, <code>automation_cycle_tests.rs</code> 1,183, <code>calibrated_replay/store.rs</code> 1,084 code lines. The function scan (project heuristic: &gt;100 code lines) flags ~66 production functions, including <code>run()</code> at <code>engine.rs:1319</code> (~330 lines, 29 commands), <code>place_guarded</code> at <code>engine.rs:871</code> (~220 lines), <code>automation_bootstrap::initialize</code> (<code>automation_bootstrap.rs:48</code>), and <code>maker</code>/<code>taker</code> in <code>pm-oms</code>. Only <code>automation/signals.rs:3-4</code> carries an explicit R12 exemption note. <code>scripts/count_lines.sh</code> prints warnings but exits 0 by design (&#x27;R12 is a review hint, not a gate&#x27;), so nothing catches the gap.</p>
+<pre><code>//! R12: ingestion keeps the exhaustive input match and cleanup together; the
+//! long function runs only on a fallible preview, never on a live writer or sender.
+// automation/signals.rs:3-4 — the one explicit exemption note found</code></pre>
+<div class='fix'><b>Recommended action:</b> Either split <code>run()</code>/<code>place_guarded</code> (e.g. sub-dispatchers per command family) or, cheaper, add the R12 rationale comment to the ~15 biggest offenders so the exemption is at least visible to reviewers.</div>
+</div>
+<div class='finding low'><div class='fhead'><span class='sev low'>Low</span><span class='ft'>A single CLI dispatcher owns 29 commands, with 941 string-typed error sites</span></div>
+<div class='loc'>crates/pm-engine/src/engine.rs:1319-1649 (<code>run</code>) · 705 distinct <code>Error::Invalid(&quot;…&quot;)</code> literals across the crate</div>
+<div class='risk'><b>Likelihood:</b> Structural &nbsp; <b>Impact:</b> Command routing is hard to unit-test in isolation; error strings are opaque to callers and duplicated (12× <code>&quot;summary object&quot;</code>, 9× <code>&quot;unknown intent&quot;</code>)</div>
+<p><code>run()</code> mixes prefix routing (<code>command.starts_with(&quot;paper-&quot;)</code>, <code>&quot;paired-&quot;</code>, <code>&quot;auto-&quot;</code>) with tuple-pattern matching over a 1,018-character usage string, and dispatches to ~20 handlers. Error handling in engine code is overwhelmingly <code>Error::Invalid(&amp;&#x27;static str)</code>, which is readable in logs but impossible to match on programmatically and invites copy-paste drift.</p>
+<div class='fix'><b>Recommended action:</b> Split <code>run()</code> into per-family dispatchers (<code>paper</code>, <code>paired</code>, <code>clob</code>, <code>admin</code>) and consider a small typed <code>Error</code> variant or enum for the handful of failures callers branch on; defer if not on the critical path.</div>
+</div>
+<div class='finding low'><div class='fhead'><span class='sev low'>Low</span><span class='ft'>Test-only crash hooks and env vars sit in production source</span></div>
+<div class='loc'>crates/pm-journal/src/writer/segmented.rs:381-397 · crates/pm-journal/src/backup.rs:238-252 · crates/pm-engine/src/lib.rs:120-131</div>
+<div class='risk'><b>Likelihood:</b> Low — gated by <code>test-crash-hook</code> / <code>fault-injection</code> features &nbsp; <b>Impact:</b> Prod binaries that accidentally enable these features can <code>SIGKILL</code> themselves; reviewers must verify the feature is off in release builds</div>
+<p><code>crash_after()</code> shells out to <code>/bin/kill -KILL &lt;pid&gt;</code> when <code>PM_JOURNAL_TEST_CRASH_AFTER</code> matches, and <code>checkpoint()</code> pauses for 30 s when <code>PM_ENGINE_PAUSE_AT</code> matches. Both are behind features and excluded from the default build, but they are not behind <code>#[cfg(debug_assertions)]</code>, and <code>ci.sh</code> does build crash-enabled binaries. This is acceptable trade-craft, yet it should be called out in the release checklist.</p>
+<div class='fix'><b>Recommended action:</b> Add <code>#[cfg(debug_assertions)]</code> (or a <code>cfg(test-support)</code> cfg) on top of the feature gate, and assert in <code>ci.sh</code> that release artifacts are built without <code>test-crash-hook</code>/<code>fault-injection</code>.</div>
+</div>
+<div class='finding low'><div class='fhead'><span class='sev low'>Low</span><span class='ft'>Documentation contains claims the code contradicts or does not implement</span></div>
+<div class='loc'>DEPS.md:10 (&#x27;pm-kill remains missing&#x27;) vs DESIGN.md:46/1053 · <code>_resimulate</code> mode <code>engine.rs:264</code> · README.md:15-80</div>
+<div class='risk'><b>Likelihood:</b> Certain &nbsp; <b>Impact:</b> Readers trust a large doc set (124 files) that is not continuously validated, so stale statements like a missing emergency-stop binary or an unreachable resimulate mode cost real review time</div>
+<p><code>DEPS.md</code> says <code>pm-kill</code> is missing while DESIGN.md §9 relies on it for the STOP-latch failure path; <code>Engine::load_mode(dir, _resimulate)</code> keeps the resimulate flag only to forward to <code>replay_automation</code> (fine), but the README describes modes and evidence that do not all exist. The docs are unusually thorough, which makes the drift more consequential, not less.</p>
+<div class='fix'><b>Recommended action:</b> Add a doc-consistency check (e.g. a script that greps for crate names cited in DESIGN/DEPS against <code>Cargo.toml</code> members) to CI, and fix the specific <code>pm-kill</code> and README claims.</div>
+</div>
+<div class='finding low'><div class='fhead'><span class='sev low'>Low</span><span class='ft'>Two crates lack <code>#![forbid(unsafe_code)]</code> at the crate root</span></div>
+<div class='loc'>crates/pm-mock-exchange/src/lib.rs · crates/pm-recorder/src/lib.rs</div>
+<div class='risk'><b>Likelihood:</b> Theoretical (no <code>unsafe</code> currently present) &nbsp; <b>Impact:</b> A future <code>unsafe</code> in either crate would not be blocked at compile time by the crate itself; only the workspace-level <code>unsafe_code = &quot;forbid&quot;</code> lint applies</div>
+<p>13 of 15 library crates declare <code>#![forbid(unsafe_code)]</code>; <code>pm-mock-exchange</code> and <code>pm-recorder</code> do not, though both inherit <code>[lints] workspace = true</code> (which sets <code>unsafe_code = &quot;forbid&quot;</code>). The gap is a consistency nit rather than a live safety hole.</p>
+<div class='fix'><b>Recommended action:</b> Add <code>#![forbid(unsafe_code)]</code> to both crate roots for uniformity with the other 13.</div>
+</div>
+<div class='finding info'><div class='fhead'><span class='sev info'>Info</span><span class='ft'>Core-crate comment density is thin in absolute terms</span></div>
+<div class='loc'>pm-engine ~1.2% comment lines, pm-feeds ~1.5%, pm-venue ~1.6% (measured <code>//</code>/<code>//!</code> lines / non-blank lines)</div>
+<div class='risk'><b>Likelihood:</b> Structural &nbsp; <b>Impact:</b> The <code>//!</code> header contract is met (100% of files), but in-function rationale is sparse in the largest crates, so a reader must consult DESIGN.md to understand non-obvious branches</div>
+<p>The repo compensates with exceptionally long module headers and design documents, so this is a stylistic observation, not a defect. It matters most in <code>automation/</code> and <code>calibrated_replay/</code> where the logic is subtle.</p>
+<div class='fix'><b>Recommended action:</b> When touching a subtle function, add a one-line &#x27;why&#x27; comment; no dedicated campaign needed.</div>
+</div>
+<h2><span class='secn'>7</span>Prioritized Recommendations</h2>
+<table><thead><tr><th>#</th><th>Phase</th><th>Action</th><th>Effort</th><th>Payoff</th></tr></thead><tbody>
+<tr><td>1</td><td>Immediate</td><td>Get the working tree back to green: run <code>cargo fmt --all</code>, fix the 9 <code>pm-feeds</code> clippy findings, and commit the 57 modified + 2 untracked files (or stash them) before opening the next PR.</td><td>Low</td><td>High</td></tr>
+<tr><td>2</td><td>Immediate</td><td>Add <code>#[cfg(test)]</code> unit tests to <code>pm-sign</code> that pin the existing <code>docs/evidence/signing/*.json</code> vectors; even a dozen cases create a local safety net for the crypto crate.</td><td>Low</td><td>High</td></tr>
+<tr><td>3</td><td>Near-term</td><td>Move the STOP-fence check ahead of the early-return dispatch in <code>run()</code> (or give each handler its own <code>StopFence</code>), and add a test that <code>btc5-pilot-prepare</code> / <code>okx</code> projection refuses while STOP exists.</td><td>Low</td><td>Medium</td></tr>
+<tr><td>4</td><td>Near-term</td><td>Make the default local test recipe cover features: add <code>--all-features</code> or a documented per-feature target, so 607 tests do not stand in for ~1,000.</td><td>Low</td><td>Medium</td></tr>
+<tr><td>5</td><td>Near-term</td><td>Split the two biggest <code>pm-engine</code> entry points (<code>run()</code> at 330 lines, <code>place_guarded</code> at ~220) into per-family dispatchers/helpers, or at minimum add R12 rationale comments to the ~15 largest functions and 3 largest files.</td><td>Medium</td><td>Medium</td></tr>
+<tr><td>6</td><td>Long-term</td><td>Consolidate the five execution stacks: extract the shared owner lifecycle (init/load/replay/apply) into <code>strategy_runtime</code> and document each stack&#x27;s divergences in its <code>//!</code> header.</td><td>High</td><td>High</td></tr>
+<tr><td>7</td><td>Long-term</td><td>Introduce a typed error variant for the handful of <code>Error::Invalid</code> cases callers branch on, and add a doc-consistency check to CI (<code>pm-kill</code>, resimulate, README claims).</td><td>Medium</td><td>Medium</td></tr>
+<tr><td>8</td><td>Long-term</td><td>Gate test-only crash hooks behind <code>cfg(debug_assertions)</code> in addition to their features, and assert release artifacts never enable <code>test-crash-hook</code>/<code>fault-injection</code>.</td><td>Low</td><td>Low</td></tr>
+</tbody></table>
+<h2><span class='secn'>8</span>Methodology &amp; Scope</h2>
+<p>Scope: all 15 workspace crates under <code>crates/</code>, the root <code>Cargo.toml</code>/<code>Cargo.lock</code>/<code>deny.toml</code>/<code>rust-toolchain.toml</code>, <code>scripts/</code> (CI gates), <code>.github/workflows/ci.yml</code>, and representative sections of DESIGN.md, LOG_FORMAT.md, DEPS.md and README.md. <code>target/</code>, <code>docs/evidence/</code> binary fixtures and <code>sdk-oracle</code> were excluded from source counting.</p>
+<p>Executed checks (not just static reading): <code>cargo fmt --all -- --check</code> on the working tree (fail, 39 hunks) and on a clean <code>HEAD</code> worktree (pass); <code>cargo clippy --workspace --all-targets -- -D warnings</code> on <code>HEAD</code> (0 errors) and on the working tree (9 pm-feeds errors); <code>cargo test --workspace --locked</code> (607 passed, 0 failed, 4 ignored, exit 0); <code>scripts/check_design_comments.sh</code>, <code>check_venue_words.sh</code>, <code>check_layers.sh</code> (15 members accepted) and <code>check_production.py</code>; crates without the exact <code>unwrap</code>-free property were verified with a script that ignores doc comments and <code>cfg(test)</code> modules.</p>
+<p>Static analysis: per-crate LOC/comment density, largest files, function length using the project&#x27;s own <code>scripts/count_lines.py</code> heuristic, TODO/unsafe/unwrap/marker greps, feature-gate counts, <code>#[path]</code> module counts, git churn over 90 days, and targeted reads of <code>engine.rs</code>, <code>journal/{writer,outbox,open}.rs</code>, <code>pm-types</code>, <code>pm-oms/strategy</code>, <code>pm-sign</code>, and the paired/paper/automation stacks.</p>
+<p>Judgment calibration: committed <code>HEAD</code> is genuinely clean and the core money paths are careful, so the grade is B+ (7.8) rather than lower. The deductions land on engine concentration, duplicated stacks, unrun feature-gated tests, and doc drift — not on correctness or security of the journal/ledger core.</p>
+<div class='foot'>
+<p>Static review plus a partial local execution. <code>cargo test --workspace</code> (default features), <code>cargo clippy</code> and <code>cargo fmt</code> were run; the feature-gated suites (<code>auto-strategy</code> 212 tests, <code>paired-paper</code>/<code>paper</code> 192 tests) and the <code>scripts/ci_*.sh</code> smoke/acceptance matrix were NOT executed. No live venue, RPC or credential path was contacted. Grades are the reviewer&#x27;s judgment.</p>
+<p>Generated by the code-quality-report skill · pm-rs @ 0a464bc · 2026-12-07</p>
+</div>
+</div></body></html>

@@ -1,0 +1,464 @@
+{
+  "start_s": 1796910600,
+  "end_s": 1796913000,
+  "captured_s": 1796913058,
+  "rows": [
+    {
+      "start_s": 1796910600,
+      "outcome_from_paper_settlement": "down",
+      "local_intents_with_matching_paper_token": 207,
+      "paper": {
+        "submitted": 59,
+        "filled": 5,
+        "filled_maker": 5,
+        "filled_taker": 0,
+        "winner": "Down",
+        "pnl": -0.508155,
+        "up_shares": 50.991112,
+        "down_shares": 33.999129,
+        "up_cost": 11.897867,
+        "down_cost": 22.609417,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 207,
+        "post_orders": 3,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796910900,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 150,
+      "paper": {
+        "submitted": 32,
+        "filled": 4,
+        "filled_maker": 4,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": -8.81088,
+        "up_shares": 2.944,
+        "down_shares": 20.0,
+        "up_cost": 1.77218,
+        "down_cost": 9.9827,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 150,
+        "post_orders": 4,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796911200,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 175,
+      "paper": {
+        "submitted": 17,
+        "filled": 2,
+        "filled_maker": 1,
+        "filled_taker": 1,
+        "winner": "Up",
+        "pnl": 5.770125,
+        "up_shares": 17.0,
+        "down_shares": 5.99,
+        "up_cost": 8.16,
+        "down_cost": 2.995,
+        "fees": 0.074875
+      },
+      "live": {
+        "local_intents": 175,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796911500,
+      "outcome_from_paper_settlement": "down",
+      "local_intents_with_matching_paper_token": 232,
+      "paper": {
+        "submitted": 56,
+        "filled": 12,
+        "filled_maker": 12,
+        "filled_taker": 0,
+        "winner": "Down",
+        "pnl": 1.467055,
+        "up_shares": 73.482257,
+        "down_shares": 86.340328,
+        "up_cost": 19.719855,
+        "down_cost": 65.153418,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 232,
+        "post_orders": 4,
+        "filled": 1,
+        "filled_maker": 1,
+        "filled_taker": 0,
+        "up_shares": 17.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 2.89,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": -2.89
+      }
+    },
+    {
+      "start_s": 1796911800,
+      "outcome_from_paper_settlement": "down",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 28,
+        "filled": 3,
+        "filled_maker": 3,
+        "filled_taker": 0,
+        "winner": "Down",
+        "pnl": 4.403,
+        "up_shares": 7.14,
+        "down_shares": 24.14,
+        "up_cost": 2.7132,
+        "down_cost": 17.0238,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796912100,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 72,
+        "filled": 12,
+        "filled_maker": 12,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": 0.07208,
+        "up_shares": 82.04,
+        "down_shares": 73.044,
+        "up_cost": 46.3416,
+        "down_cost": 35.62632,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796912400,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 53,
+        "filled": 5,
+        "filled_maker": 5,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": 9.177589,
+        "up_shares": 50.992223,
+        "down_shares": 34.0,
+        "up_cost": 34.164634,
+        "down_cost": 7.65,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796912700,
+      "outcome_from_paper_settlement": "down",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 82,
+        "filled": 15,
+        "filled_maker": 14,
+        "filled_taker": 1,
+        "winner": "Down",
+        "pnl": -2.806689,
+        "up_shares": 91.531016,
+        "down_shares": 72.028041,
+        "up_cost": 33.010471,
+        "down_cost": 41.773858999999995,
+        "fees": 0.0504
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    }
+  ],
+  "opening_wallet_cash_micros": 247042423,
+  "observed_wallet_cash_micros": 141752423,
+  "observed_wallet_cash_time": 1796912998,
+  "wvm_book_cash_micros": 244152423,
+  "live_placement_qualified": false,
+  "financial_pending": false,
+  "runtime_action": "shutdown",
+  "manual_esports_cash_out_micros": 102400000,
+  "observed_wallet_cash_delta_excluding_manual_micros": -2890000,
+  "wallet_cash_after_manual_flow_matches_wvm_window_pnl": true,
+  "service_exit": {
+    "result": "failed",
+    "reason": "paired-local-clock-stale",
+    "after_trial_end": true,
+    "clob_open_orders_after_drain": 0,
+    "checkpoint_write_ms": 34849,
+    "checkpoint_restored_from_post_run_journal": true
+  },
+  "taker_price_check": {
+    "accepted": 11,
+    "checked": 11,
+    "eligible": 5,
+    "rows": [
+      {
+        "id": 163,
+        "side": "up",
+        "maker_bid_c": 20.0,
+        "observed_ask_c": 21.0,
+        "fair_c": 24.2960415173,
+        "after_fee_edge_c": 2.4665415173,
+        "eligible": true,
+        "book_minus_plan_ms": -45
+      },
+      {
+        "id": 166,
+        "side": "up",
+        "maker_bid_c": 23.0,
+        "observed_ask_c": 24.0,
+        "fair_c": 29.0295727891,
+        "after_fee_edge_c": 4.1175727891,
+        "eligible": true,
+        "book_minus_plan_ms": -113
+      },
+      {
+        "id": 169,
+        "side": "up",
+        "maker_bid_c": 27.0,
+        "observed_ask_c": 29.0,
+        "fair_c": 31.6927211171,
+        "after_fee_edge_c": 1.6632211171,
+        "eligible": true,
+        "book_minus_plan_ms": -11
+      },
+      {
+        "id": 343,
+        "side": "down",
+        "maker_bid_c": 37.0,
+        "observed_ask_c": 42.0,
+        "fair_c": 42.8912583767,
+        "after_fee_edge_c": -0.3267416233,
+        "eligible": false,
+        "book_minus_plan_ms": -55
+      },
+      {
+        "id": 432,
+        "side": "down",
+        "maker_bid_c": 1.0,
+        "observed_ask_c": 2.0,
+        "fair_c": 3.3676080865,
+        "after_fee_edge_c": 1.2696080865,
+        "eligible": false,
+        "book_minus_plan_ms": -11
+      },
+      {
+        "id": 434,
+        "side": "down",
+        "maker_bid_c": 1.0,
+        "observed_ask_c": 2.0,
+        "fair_c": 3.2854519395,
+        "after_fee_edge_c": 1.1874519395,
+        "eligible": false,
+        "book_minus_plan_ms": -15
+      },
+      {
+        "id": 435,
+        "side": "down",
+        "maker_bid_c": 1.0,
+        "observed_ask_c": 2.0,
+        "fair_c": 3.2042668713,
+        "after_fee_edge_c": 1.1062668713,
+        "eligible": false,
+        "book_minus_plan_ms": -83
+      },
+      {
+        "id": 832,
+        "side": "down",
+        "maker_bid_c": 93.0,
+        "observed_ask_c": 94.0,
+        "fair_c": 97.2093529475,
+        "after_fee_edge_c": 2.9273529475,
+        "eligible": true,
+        "book_minus_plan_ms": -16
+      },
+      {
+        "id": 833,
+        "side": "down",
+        "maker_bid_c": 93.0,
+        "observed_ask_c": 94.0,
+        "fair_c": 97.2284618012,
+        "after_fee_edge_c": 2.9464618012,
+        "eligible": true,
+        "book_minus_plan_ms": -12
+      },
+      {
+        "id": 868,
+        "side": "up",
+        "maker_bid_c": 17.0,
+        "observed_ask_c": 20.0,
+        "fair_c": 20.1449004137,
+        "after_fee_edge_c": -0.6550995863,
+        "eligible": false,
+        "book_minus_plan_ms": -29
+      },
+      {
+        "id": 871,
+        "side": "down",
+        "maker_bid_c": 89.0,
+        "observed_ask_c": 90.0,
+        "fair_c": 91.6993418504,
+        "after_fee_edge_c": 1.2493418504,
+        "eligible": false,
+        "book_minus_plan_ms": -15
+      }
+    ]
+  },
+  "first_four_window_order_routing": [
+    {
+      "window": 1,
+      "kind": "share_take",
+      "planned": 9,
+      "recorded": 3,
+      "recorded_withheld": 3,
+      "other_withheld": 0,
+      "posted": 0,
+      "filled": 0
+    },
+    {
+      "window": 1,
+      "kind": "maker",
+      "planned": 262,
+      "recorded": 204,
+      "recorded_withheld": 201,
+      "other_withheld": 7,
+      "posted": 3,
+      "filled": 0
+    },
+    {
+      "window": 2,
+      "kind": "share_take",
+      "planned": 2,
+      "recorded": 1,
+      "recorded_withheld": 1,
+      "other_withheld": 0,
+      "posted": 0,
+      "filled": 0
+    },
+    {
+      "window": 2,
+      "kind": "maker",
+      "planned": 174,
+      "recorded": 149,
+      "recorded_withheld": 145,
+      "other_withheld": 5,
+      "posted": 4,
+      "filled": 0
+    },
+    {
+      "window": 3,
+      "kind": "share_take",
+      "planned": 1,
+      "recorded": 1,
+      "recorded_withheld": 1,
+      "other_withheld": 0,
+      "posted": 0,
+      "filled": 0
+    },
+    {
+      "window": 3,
+      "kind": "maker",
+      "planned": 203,
+      "recorded": 174,
+      "recorded_withheld": 174,
+      "other_withheld": 7,
+      "posted": 0,
+      "filled": 0
+    },
+    {
+      "window": 4,
+      "kind": "share_take",
+      "planned": 21,
+      "recorded": 1,
+      "recorded_withheld": 1,
+      "other_withheld": 2,
+      "posted": 0,
+      "filled": 0
+    },
+    {
+      "window": 4,
+      "kind": "maker",
+      "planned": 267,
+      "recorded": 231,
+      "recorded_withheld": 227,
+      "other_withheld": 13,
+      "posted": 4,
+      "filled": 1
+    }
+  ]
+}

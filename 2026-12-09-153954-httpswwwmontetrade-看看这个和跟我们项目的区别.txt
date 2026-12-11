@@ -1,0 +1,236 @@
+ ▐▛███▛█   Claude Code v2.1.340
+▝▜██████▀  deepseek-v4.1-flash-1017 · API Usage Billing
+ ▝▝   ▝▝   ~/workspace/pm-rs
+
+
+❯ https://www.monte.trade/ 看看这个和跟我们项目的区别                           
+
+  Thought for 3s (ctrl+o to expand)
+
+● I'll look at the site and at your project, then compare them
+
+  Thought for 3s, read 1 file, listed 1 directory (ctrl+o to expand)
+
+● Fetch(https://www.monte.trade/)
+  ⎿  Received 85.9KB (200 OK)
+
+  Thought for 3s, ran 1 shell command (ctrl+o to expand)
+
+● Fetch(https://github.com/monad-xyz/monte)
+  ⎿  Received 365.3KB (200 OK)
+
+  Thought for 11s, read 1 file, listed 1 directory (ctrl+o to expand)
+
+● 一句话区别
+
+  Monte 是一个通用的多场所市场微观结构研究/模拟/实盘框架（专注在“广度 + 数据 + 
+  模拟保真度”）；我们的 pm-rs 是一个只为 Polymarket / OKX / Hyperliquid 的 
+  BTC·ETH 5 分钟二元市场服务的生产级执行引擎（专注在“正确性 + 可回放 + 
+  资金安全”）。
+
+  逐项对比
+
+  维度: 主战场
+  Monte (monte.trade / monad-xyz): 20+
+    场所：Hyperliquid、Binance、Bybit、OKX、Coinbase、Kraken、Lighter，Monad
+    上 Kuru/Crystal，Uniswap，美股 Databento 行情
+  pm-rs: 只有 Polymarket CLOB + OKX + Hyperliquid；核心是 BTC/ETH 5 分钟
+    Up/Down
+  ────────────────────────────────────────
+  维度: 产品形态
+  Monte (monte.trade / monad-xyz): 框架 / 研究平台，强调“接新场所、改 Rust
+    内核”
+  pm-rs: 生产执行系统，强调签名提交、崩溃恢复、链上对账、赎回
+  ────────────────────────────────────────
+  维度: 策略表达
+  Monte (monte.trade / monad-xyz): Python 拟合出确定性
+    JSON（valuation.json、strategy.json），Rust 里 SignalGraph +
+    Quoter/Aggressor 演员模型
+  pm-rs: 手写策略 crate s002…s101，定点数、no_std 安全原语；典型如 S002
+    完整组合锁价套利
+  ────────────────────────────────────────
+  维度: 模拟器
+  Monte (monte.trade / monad-xyz): 队列位置精确（L3 逐单、L2 经验队列模型
+    book_lead_ns）、可配延迟、shadow 模式
+  pm-rs: paper：保守/乐观成交、预算 taker、显式
+    hold；真实成交标定仍未完成（文档里明确列为 open）
+  ────────────────────────────────────────
+  维度: 数据管线
+  Monte (monte.trade / monad-xyz): Avro 15 分钟分段 + NATS 实时总线 + Postgres
+    目录 + Data Dashboard / LiveViewer
+  pm-rs: 分段 journal + manifest/checkpoint，单机、无消息总线，控制走本地 Unix
+    socket；dashboard 在另一个仓库
+  ────────────────────────────────────────
+  维度: 语言构成
+  Monte (monte.trade / monad-xyz): Rust 内核 + Python（配置/拟合/编排） +
+    Node（UI）
+  pm-rs: 纯 Rust workspace（Python 只用于 smoke/replay/审计脚本，是 Rust
+    重建刻意为之）
+  ────────────────────────────────────────
+  维度: 工程哲学
+  Monte (monte.trade / monad-xyz): 吞吐、覆盖面、低延迟模拟
+  pm-rs: unsafe 禁止、unwrap/indexing/panic
+    禁止、溢出检查、逐笔定点记账、证据文档（docs/evidence/*）
+
+  值得借鉴 / 不必追的三点
+
+  可借鉴
+  1. 模拟保真度：Monte 把“队列位置 + 延迟”做成一等公民，这正是我们 paper
+     阶段最缺的——README 自己写着 “independent fill calibration remains open”。若
+     paper 结论要指导实盘，这是最大差距。
+  2. 信号与执行解耦：Python 拟合 → 确定性 JSON → Rust
+     执行的模式，比我们每个策略一个手写 Rust 文件迭代快得多（我们 S002–S101
+     十几个文件基本是同一套盘口模板）。
+  3. 研究/生产同一条 tick 路径：One code path from tick replay to live trading
+     —— 我们已有 paired-stream/capture-replay 的雏形，理念一致。
+
+  不必追
+  - 多场所广度、美股、AMM：超出当前业务域，也违背 YAGNI。
+  - NATS/Postgres/Node
+    看板：我们是单机确定性回放架构，引入消息总线反而破坏可重放性。
+
+  本质差异（也是我们的护城河）：Monte 不碰预测市场，没有完整组（complete-set）套
+  利、没有链上回执验证、没有赎回/资金认证。这些在 pm-rs 里占了 docs/
+  一大半篇幅，是 Monte 完全没有对应物的部分。
+
+  需要我把这份对比整理成一份 HTML 技术报告吗？
+
+✻ Crunched for 1m 13s · done 3:18 PM
+
+❯ https://github.com/monad-xyz/monte 源码在这里                                 
+
+  Thought for 50s, searched for 4 patterns, listed 4 directories, ran 21 shell commands · 1 failed (ctrl+o to expand)
+
+● 我克隆了源码并读了核心 crate（/tmp/monte-inspect，275k 行 Rust + 26k 行
+  Python，19 个 crate，326 个依赖）。下面是对比，全部基于源码而非宣传页。
+
+  实际是什么
+
+  Rust LOC
+  Monte: 275,235
+  pm-rs: 117,288
+  ────────────────────────────────────────
+  Python
+  Monte: 26,225（配置/拟合/编排，src/monte/）
+  pm-rs: 仅 scripts/ 下的 smoke 与审计脚本
+  ────────────────────────────────────────
+  crate 数 / 依赖数
+  Monte: 19 / 326
+  pm-rs: 17 / 136
+  ────────────────────────────────────────
+  主战场
+  Monte: 23
+    个场所：Hyperliquid、Lighter、Binance、Bybit、Coinbase、Kraken、OKX +
+    Monad 的 Kuru/Crystal/HelloTrade + Uniswap + Databento 美股
+  pm-rs: Polymarket CLOB + OKX + Hyperliquid，核心是 BTC/ETH 5 分钟二元窗
+  ────────────────────────────────────────
+  预测市场
+  Monte: 源码里 grep 不到 "polymarket"、也没有任何 outcome/token 市场抽象
+  pm-rs: 全部业务
+
+  关键点：Monte 的 Instrument 
+  是价格×数量的现货/永续模型（crates/core/src/lib.rs:283 用 f64 存 
+  price/quantity），没有"完整组"、没有二元结算、没有链上回执。
+  我们的占位是另一类问题：一组互补 token 的锁定套利、赎回、余额对账。
+
+  填入模型对比（最大差距所在）
+
+  Monte（crates/simulator/src/simulator/level_queue.rs）：
+  - L3 场所按命名订单队列（QueueModel::OrderByOrder），L2 场所用"级内数量 + 经验
+    book_lead_ns"估计排队位置。
+  - 显式建模网络延迟：submit_latency_to_md_ms / cancel_latency_to_md_ms /
+    modify_latency_to_md_ms（crates/simulator/src/config.rs:42-56），且校验延迟
+    不能小于回看窗口。
+  - 每个场所的 book_lead_ns 是实测出来的（Hyperliquid 5ms、Coinbase 14ms
+    median）。
+
+  pm-rs（crates/pm-oms/src/sim.rs）：
+  - 有 Submit/Cancel 的 arrived_ms
+    延迟字段（pm-engine/src/paper/state.rs:202,318），有 Conservative /
+    Optimistic 模型和 CalibratedFill 经验模型。
+  - 但官方文档自己承认：FVM_IMPLEMENTATION.md 里 "independent fill calibration"
+    仍是 Not established；README 也写 "actual fills govern... independent fill
+    calibration remains open"。
+  - 排队建模是 ShadowDepth 按级分配一个 fraction_ppm（默认 100%）+ 已用量，比
+    Monte 的"逐单队列 / 经验级队列"粗。
+
+  结论：Monte 的模拟器带宽更宽（但每个新场所都需要一次耗时数小时的 real-data
+  标定：docs/concepts/simulator-fill-model/level-venue-measurements.md 明确写着
+  "once its multi-hour level-queue measurements are
+  established"）；我们做的是单一市场的高精度，但标定这一环还没闭环。
+
+  架构与策略表达
+
+  Monte 的分层：
+  Recorder → Avro 15min 分段 + NATS 实时流(尽力而为,不作存档)
+          → VenueEventLoop → MarketDataEngine(Feeds + SignalGraph)
+          → StrategyEngine(Actors/OrderManager) → ExecutionVenue → Sim | Live 
+  adapter
+  - "One code path from tick replay to live"：同一个 packet loop、同一个 Engine 
+    跑 replay / simulation / shadow / live，只有 packet
+    来源、时钟、执行场所不同。这是它最值得学的设计。
+  - 策略是 Python 编译出的确定性 JSON（strategy.json：actors + signals + feeds +
+    风控参数），Rust 按 JSON 组合 Quoter/Aggressor 演员。改策略不改 Rust。
+
+  pm-rs 的现状：
+  - 架构上是确定性状态机 + 持久化 journal + 单机回放，控制走 Unix
+    socket，没有消息总线，没有
+    dashboard（在另一个仓库）。这换来了可重放性和崩溃恢复保证。
+  - 策略是手写 Rust 文件（s002..s101，15 个），Strategy trait 只有 4 个
+    hook（on_book/on_trade/on_tick/on_window_end），每个策略约 15-30
+    行。迭代成本明显高于 Monte 的 JSON 配置。
+  - 没有 shadow 模式（grep shadow 只匹配到 valuation 影子字段），Monte 的
+    shadow-live 是独立模式。
+
+  工程纪律对比（这块我们更严）
+
+  ┌───────────────────────┬──────────────────────────────────────────────────┐
+  │         Monte         │                      pm-rs                       │
+  ├───────────────────────┼──────────────────────────────────────────────────┤
+  │ clippy.toml 只有      │ 整个 workspace deny：unwrap/expect/panic/indexin │
+  │ allow-unwrap-in-tests │ g/arithmetic_side_effects/cast_possible_truncati │
+  │  = true               │ on/as_conversions/todo/unimplemented/unsafe_code │
+  ├───────────────────────┼──────────────────────────────────────────────────┤
+  │ price: f64            │ 定点数（Price/Qty/Micros），pm-risk 甚至         │
+  │ 作为核心类型          │ deny(clippy::float_arithmetic)                   │
+  ├───────────────────────┼──────────────────────────────────────────────────┤
+  │ 有 NATS/Postgres/Node │ 单机确定性、no_std 纯核心、溢出检查开在 dev 和   │
+  │  看板                 │ release                                          │
+  ├───────────────────────┼──────────────────────────────────────────────────┤
+  │ 102 个 Rust 测试文件  │ 68 个测试文件 + 54 份 evidence                   │
+  │ + 69 个 Python 测试   │ 文档（docs/evidence/）                           │
+  └───────────────────────┴──────────────────────────────────────────────────┘
+
+  这是两条不同的路线：Monte 是 Apache-2.0 
+  的开源研究框架，要广度、要易扩展、要新人可上手；pm-rs 是
+  资金安全优先的生产执行系统，要正确性和可审计性。
+
+  建议
+
+  值得借鉴（按 ROI 排序）
+  1. JSON 策略契约 + SignalGraph 式组合——把我们 15
+     个手写策略里的共同模板抽成"参数 + 组合的信号图"，策略迭代从"改 Rust
+     重编译"变成"改 JSON"。
+  2. shadow-live 模式——Monte 的 monte_bot --shadow-live → --live
+     是一个干净的晋级路径，比我们目前"paper /
+     真实"二元切换更平滑，且能直接产出延迟标定数据。
+  3. book_lead_ns 这类场所级实测参数——我们的 paper 标定缺的就是这个形态：把"某个
+     场所的盘口领先/滞后"变成一个可测量、可回填的常量。
+
+  不要追
+  - 多场所广度、美股、Uniswap、NATS、Postgres、Node 看板——全部违背 YAGNI，且
+    NATS 会让回放不再是单机确定的。
+  - f64 核心类型——我们的定点数 + deny(float_arithmetic)
+    是优势，不要为了对齐而放弃。
+
+  核心差异（护城河）：Monte
+  完全没有预测市场语义。我们的完整组锁定、链上回执验证、赎回、余额认证这些占了
+  docs/ 一半以上，Monte
+  里零对应物——这部分不能从它那里抄，也不该被它的"通才框架"定位带偏。
+
+  需要我把这份对比整理成 HTML 报告（按 tech-report-html
+  的苹果极简风）方便分享吗？
+
+✻ Crunched for 1m 36s · done 3:20 PM
+
+※ recap: You asked how Monte (monte.trade) differs from pm-rs. I cloned and read its source and gave a full comparison: same Rust core idea, but Monte is a general multi-venue research framework with no prediction-market support or our safety rigor. Next: say whether you want an HTML report. (turn off recaps in /config)
