@@ -1,7 +1,12 @@
 //! Job: Measure elapsed time from receipt through venue reply.
 //! Why: A serial single in-flight request can hide where time was spent.
 //! Guarantees: Every interval uses caller-supplied monotonic nanoseconds.
-//! Failure: Count incomplete and unordered samples. An empty valid set has no report.
+//! With at least the policy minimum of complete samples, a p95 above its limit
+//! (40,000,000 ns tick-to-ack or 15,000,000 ns internal) fails even with rejections.
+//! Otherwise, too few samples or either rejection count above policy is inconclusive.
+//! Otherwise the guard passes, including equality. Overall, fail takes precedence
+//! over inconclusive, then pass. Any complete backlog sample flags the report.
+//! Failure: With no complete samples, retain rejection counts and omit all quantiles.
 //! Rejected: Attributing the entire response interval to computation.
 //! Design: DESIGN.md section 14.7
 
@@ -119,19 +124,19 @@ pub struct StageReport {
     /// Valid samples delayed by the journal backlog.
     pub behind_backlog: u64,
     /// Receipt to computation distribution.
-    pub compute: Quantiles,
+    pub compute: Option<Quantiles>,
     /// Computation to signing distribution.
-    pub sign: Quantiles,
+    pub sign: Option<Quantiles>,
     /// Signing to commit distribution.
-    pub commit: Quantiles,
+    pub commit: Option<Quantiles>,
     /// Commit to reply distribution.
-    pub send: Quantiles,
+    pub send: Option<Quantiles>,
     /// Receipt to reply distribution.
-    pub tick_to_ack: Quantiles,
+    pub tick_to_ack: Option<Quantiles>,
     /// Receipt to signing distribution.
-    pub t3_minus_t1: Quantiles,
+    pub t3_minus_t1: Option<Quantiles>,
     /// Signing to reply distribution.
-    pub t4_minus_t3: Quantiles,
+    pub t4_minus_t3: Option<Quantiles>,
 }
 
 /// Summarize complete samples and count each rejection by cause.
@@ -164,23 +169,27 @@ pub fn stage_report(stamps: &[StageStamps]) -> Result<StageReport> {
         *counter = counter.checked_add(1).ok_or(LoopError::Overflow)?;
     }
     let [compute, sign, commit, send, tick_to_ack, t3_minus_t1, t4_minus_t3] = columns;
-    if compute.is_empty() {
-        return Err(LoopError::Invalid("no complete samples"));
-    }
-    let compute = summarize(compute)?;
+    let distribution = |values: Vec<u64>| {
+        if values.is_empty() {
+            Ok(None)
+        } else {
+            summarize(values).map(Some)
+        }
+    };
+    let compute = distribution(compute)?;
     Ok(StageReport {
         label: BOX_TO_VENUE_LABEL,
-        samples: compute.count,
+        samples: compute.map_or(0, |q| q.count),
         rejected_missing,
         rejected_out_of_order,
         behind_backlog,
         compute,
-        sign: summarize(sign)?,
-        commit: summarize(commit)?,
-        send: summarize(send)?,
-        tick_to_ack: summarize(tick_to_ack)?,
-        t3_minus_t1: summarize(t3_minus_t1)?,
-        t4_minus_t3: summarize(t4_minus_t3)?,
+        sign: distribution(sign)?,
+        commit: distribution(commit)?,
+        send: distribution(send)?,
+        tick_to_ack: distribution(tick_to_ack)?,
+        t3_minus_t1: distribution(t3_minus_t1)?,
+        t4_minus_t3: distribution(t4_minus_t3)?,
     })
 }
 
@@ -188,22 +197,82 @@ pub fn stage_report(stamps: &[StageStamps]) -> Result<StageReport> {
 pub const GUARD_TICK_TO_ACK_P95_NS: u64 = 40_000_000;
 /// Maximum internal p95 in nanoseconds.
 pub const GUARD_T3_MINUS_T1_P95_NS: u64 = 15_000_000;
+/// Evidence required to evaluate latency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuardPolicy {
+    min_samples: u64,
+    max_rejected_missing: u64,
+    max_rejected_out_of_order: u64,
+}
+impl GuardPolicy {
+    /// Require a positive number of complete samples and bound each rejection count.
+    pub fn new(
+        min_samples: u64,
+        max_rejected_missing: u64,
+        max_rejected_out_of_order: u64,
+    ) -> Result<Self> {
+        if min_samples == 0 {
+            return Err(LoopError::Invalid("min_samples must be positive"));
+        }
+        Ok(Self {
+            min_samples,
+            max_rejected_missing,
+            max_rejected_out_of_order,
+        })
+    }
+    /// Acceptance policy requiring complete ordered stamps on every submit.
+    pub fn strict(min_samples: u64) -> Result<Self> {
+        Self::new(min_samples, 0, 0)
+    }
+}
+/// Outcome of a latency guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuardStatus {
+    /// Evidence meets the policy and latency limit.
+    Pass,
+    /// Enough complete samples demonstrate a breach.
+    Fail,
+    /// Evidence is insufficient to pass judgment.
+    Inconclusive,
+}
 /// Latency guard results and backlog context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GuardVerdict {
-    /// Tick-to-ack p95 meets its limit.
-    pub tick_to_ack_ok: bool,
-    /// Internal p95 meets its limit.
-    pub internal_ok: bool,
+    /// Tick-to-ack guard.
+    pub tick_to_ack: GuardStatus,
+    /// Receipt-to-signing guard.
+    pub internal: GuardStatus,
+    /// Combined guard outcome.
+    pub overall: GuardStatus,
     /// At least one valid sample waited behind the backlog.
     pub backlog_flagged: bool,
 }
-/// A box-to-venue guard breach is an engineering failure even if markouts pass.
-/// These measurements cannot establish production latency.
-pub fn guard_verdict(report: &StageReport) -> GuardVerdict {
+/// Evaluate the box-to-venue guards against the evidence policy.
+pub fn guard_verdict(report: &StageReport, policy: &GuardPolicy) -> GuardVerdict {
+    use GuardStatus::{Fail, Inconclusive, Pass};
+    let evaluate = |distribution: Option<Quantiles>, limit| match distribution {
+        None => Inconclusive,
+        Some(_) if report.samples < policy.min_samples => Inconclusive,
+        Some(q) if q.p95_ns > limit => Fail,
+        Some(_)
+            if report.rejected_missing > policy.max_rejected_missing
+                || report.rejected_out_of_order > policy.max_rejected_out_of_order =>
+        {
+            Inconclusive
+        }
+        Some(_) => Pass,
+    };
+    let tick_to_ack = evaluate(report.tick_to_ack, GUARD_TICK_TO_ACK_P95_NS);
+    let internal = evaluate(report.t3_minus_t1, GUARD_T3_MINUS_T1_P95_NS);
+    let overall = match (tick_to_ack, internal) {
+        (Fail, _) | (_, Fail) => Fail,
+        (Inconclusive, _) | (_, Inconclusive) => Inconclusive,
+        (Pass, Pass) => Pass,
+    };
     GuardVerdict {
-        tick_to_ack_ok: report.tick_to_ack.p95_ns <= GUARD_TICK_TO_ACK_P95_NS,
-        internal_ok: report.t3_minus_t1.p95_ns <= GUARD_T3_MINUS_T1_P95_NS,
+        tick_to_ack,
+        internal,
+        overall,
         backlog_flagged: report.behind_backlog > 0,
     }
 }

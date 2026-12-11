@@ -5,7 +5,7 @@
 //! Rejected: Inferring a missing reply duration.
 //! Design: DESIGN.md section 14.7 and 14.12 PR-1
 
-use pm_loop::{error::LoopError, latency::*, latest::MonoNs};
+use pm_loop::{latency::*, latest::MonoNs};
 
 const CSV: &str = include_str!("fixtures/wvm_live_1210_stages.csv");
 const GOLDEN: &str = include_str!("fixtures/wvm_live_1210_stages.golden");
@@ -83,6 +83,7 @@ fn recorded_stage_table() -> Result<(), String> {
             .next()
             .ok_or_else(|| format!("missing {name}"))?
             .split_whitespace();
+        let q = q.ok_or_else(|| format!("missing {name} quantiles"))?;
         let actual = [q.count, q.p50_ns, q.p95_ns, q.p99_ns, q.max_ns];
         if fields.next() != Some(name) {
             return Err(format!("expected {name}"));
@@ -122,8 +123,39 @@ fn recorded_replay_is_deterministic() -> Result<(), String> {
 #[test]
 fn empty_csv_body() -> Result<(), String> {
     let rows = samples("unit,order,t1_ns,t2_ns,t3_ns,t3c_ns,t4_ns,behind_backlog\n")?;
-    if stage_report(&rows) != Err(LoopError::Invalid("no complete samples")) {
-        return Err("expected empty replay to return a missing-samples error".into());
+    let r = stage_report(&rows).map_err(|e| format!("{e:?}"))?;
+    if r.samples != 0
+        || [
+            r.compute,
+            r.sign,
+            r.commit,
+            r.send,
+            r.tick_to_ack,
+            r.t3_minus_t1,
+            r.t4_minus_t3,
+        ] != [None; 7]
+    {
+        return Err(format!("unexpected empty report: {r:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn recorded_guard_verdict() -> Result<(), String> {
+    let r = stage_report(&samples(CSV)?).map_err(|e| format!("{e:?}"))?;
+    let policy = GuardPolicy::strict(52).map_err(|e| format!("{e:?}"))?;
+    let verdict = guard_verdict(&r, &policy);
+    let expected = GuardVerdict {
+        tick_to_ack: GuardStatus::Fail,
+        internal: GuardStatus::Fail,
+        overall: GuardStatus::Fail,
+        backlog_flagged: true,
+    };
+    if verdict != expected || r.behind_backlog != 9 {
+        return Err(format!(
+            "recorded verdict {verdict:?}, backlog {}",
+            r.behind_backlog
+        ));
     }
     Ok(())
 }

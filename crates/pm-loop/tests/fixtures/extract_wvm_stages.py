@@ -1,4 +1,10 @@
-"""Extract approximate per-order stages and independent nearest-rank references."""
+"""What: Extract approximate per-order stages and independent nearest-rank references.
+Why: Replay historical durations against a deterministic reference.
+Inputs/outputs: Two original journal files produce a CSV and a golden table.
+Invariants: Deterministic, integers only, no network; writes only the two output files.
+Failure: Raises on duplicate non-reply events, negative durations or missing input files.
+Rejected: Treating these derived intervals as a true T1-T4 measurement.
+"""
 import argparse
 import csv
 import re
@@ -79,7 +85,7 @@ def extract(source, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, nargs="?", default=Path("/home/fengrongman/forge-pm-loop-notes/wvm-input"))
+    parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path, nargs="?", default=Path(__file__).resolve().parent)
     args = parser.parse_args()
     extract(args.source, args.output)
