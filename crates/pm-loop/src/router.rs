@@ -8,26 +8,68 @@
 use crate::error::{LoopError, Result};
 use crate::{
     latest::{BookSnapshot, MonoNs},
-    ledger::{LedgerSnapshot, OpenOrder, OrderRef},
+    ledger::{LedgerSnapshot, OrderRef},
     pricing::TargetQuote,
 };
 use alloc::vec::Vec;
 use pm_types::{InstrumentId, IntentId, OrderType, Price, Qty, RunId, Side};
 /// Upper bound on placements per batch.
 pub const MAX_PLACE_BATCH: usize = 15;
+/// Upper bound on cancellations per batch.
+pub const MAX_CANCEL_BATCH: usize = 1000;
 /// Batch limits and timing constraints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RouterConfig {
     /// Minimum price change for replacement.
-    pub min_requote_delta_pips: u32,
+    min_requote_delta_pips: u32,
     /// Minimum interval between sends.
-    pub throttle_ms: u64,
+    throttle_ms: u64,
     /// Placement limit per batch.
-    pub max_place_batch: usize,
+    max_place_batch: usize,
     /// Cancellation limit per batch.
-    pub max_cancel_batch: usize,
+    max_cancel_batch: usize,
     /// Time budget for a send.
-    pub send_deadline_ms: u64,
+    send_deadline_ms: u64,
+}
+impl RouterConfig {
+    pub fn new(
+        min_requote_delta_pips: u32,
+        throttle_ms: u64,
+        max_place_batch: usize,
+        max_cancel_batch: usize,
+        send_deadline_ms: u64,
+    ) -> Result<Self> {
+        if max_place_batch == 0
+            || max_place_batch > MAX_PLACE_BATCH
+            || max_cancel_batch == 0
+            || max_cancel_batch > MAX_CANCEL_BATCH
+            || send_deadline_ms == 0
+        {
+            return Err(LoopError::Invalid("invalid router limits"));
+        }
+        Ok(Self {
+            min_requote_delta_pips,
+            throttle_ms,
+            max_place_batch,
+            max_cancel_batch,
+            send_deadline_ms,
+        })
+    }
+    pub fn min_requote_delta_pips(&self) -> u32 {
+        self.min_requote_delta_pips
+    }
+    pub fn throttle_ms(&self) -> u64 {
+        self.throttle_ms
+    }
+    pub fn max_place_batch(&self) -> usize {
+        self.max_place_batch
+    }
+    pub fn max_cancel_batch(&self) -> usize {
+        self.max_cancel_batch
+    }
+    pub fn send_deadline_ms(&self) -> u64 {
+        self.send_deadline_ms
+    }
 }
 /// Requested order terms before signing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,9 +100,12 @@ pub struct CancelScope {
 impl CancelScope {
     /// Define a run scope that requires a nonempty instrument list.
     pub fn new(_run: RunId, _instruments: Vec<InstrumentId>) -> Result<Self> {
-        Err(LoopError::Unimplemented("router::new"))
+        Err(LoopError::Unimplemented("router::cancel_scope_new"))
     }
-    /// Select eligible working orders from the snapshot.
+    /// Select only OrderOrigin::JournalProven orders on this run and its instruments.
+    /// Include Prepared, Unknown and UnknownHeld. Foreign orders are ineligible.
+    /// An ack after cancel keeps CancelState::Wanted. The next decision cancels
+    /// again with a new Cancel record.
     pub fn resolve(&self, _ledger: &LedgerSnapshot) -> Result<Vec<OrderRef>> {
         Err(LoopError::Unimplemented("router::resolve"))
     }
@@ -72,8 +117,6 @@ pub enum Command {
     PlaceBatch(Vec<PlaceIntent>),
     /// Cancel identified orders.
     CancelBatch(Vec<OrderRef>),
-    /// Cancel working orders within the scope.
-    CancelScoped(CancelScope),
 }
 /// Directional change affecting working quotes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +156,9 @@ pub struct DecideInput<'a> {
     /// Latest books.
     pub books: &'a [BookSnapshot],
     /// Current orders.
-    pub working: &'a [OpenOrder],
+    pub ledger: &'a LedgerSnapshot,
+    pub scope: &'a CancelScope,
+    pub halt: Halt,
     /// Directional signal.
     pub signal: Signal,
 }
@@ -127,15 +172,22 @@ pub struct Router {
 }
 impl Router {
     /// Prepare a router with the supplied limits.
-    pub fn new(_config: RouterConfig) -> Result<Self> {
-        Err(LoopError::Unimplemented("router::new"))
+    pub fn new(config: RouterConfig) -> Result<Self> {
+        Ok(Self {
+            config,
+            last_send: None,
+        })
     }
-    /// Plan commands from targets and current orders.
+    /// Under Halt::Latched, emit no placements or replacements and cancel only resolve() results.
     pub fn decide(&mut self, _input: &DecideInput<'_>) -> Result<Vec<Command>> {
         Err(LoopError::Unimplemented("router::decide"))
     }
+    /// Bind signed order hashes to intents.
+    pub fn on_prepared(&mut self, _legs: &[PreparedLeg]) -> Result<()> {
+        Err(LoopError::Unimplemented("router::on_prepared"))
+    }
     /// Record the outcome of one placement leg.
-    pub fn on_outcome(&mut self, _intent: IntentId, _outcome: LegOutcome) -> Result<()> {
+    pub fn on_outcome(&mut self, _order: OrderRef, _outcome: LegOutcome) -> Result<()> {
         Err(LoopError::Unimplemented("router::on_outcome"))
     }
 }
@@ -147,4 +199,50 @@ pub fn clamp_post_only(
     _tick: Price,
 ) -> Result<Option<Price>> {
     Err(LoopError::Unimplemented("router::clamp_post_only"))
+}
+/// Journal write failure latches routing to journal-proven cancels only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Halt {
+    Running,
+    Latched,
+}
+/// Order hash assigned at signing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreparedLeg {
+    pub intent: IntentId,
+    pub order: OrderRef,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowResult {
+    Accepted,
+    Rejected(RejectReason),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplyRow {
+    pub order: Option<OrderRef>,
+    pub result: RowResult,
+}
+/// Match unique hashes only, never row positions. Missing or duplicate rows,
+/// unknown hashes and non-200 replies yield Unknown.
+pub fn map_place_reply(
+    _legs: &[OrderRef],
+    _http_ok: bool,
+    _rows: &[ReplyRow],
+) -> Result<Vec<(OrderRef, LegOutcome)>> {
+    Err(LoopError::Unimplemented("router::map_place_reply"))
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CancelOutcome {
+    Canceled,
+    NotCanceled,
+    Unknown,
+}
+/// Absent hashes and non-200 replies yield Unknown. A retry needs new Cancel records.
+pub fn map_cancel_reply(
+    _requested: &[OrderRef],
+    _http_ok: bool,
+    _canceled: &[OrderRef],
+    _not_canceled: &[OrderRef],
+) -> Result<Vec<(OrderRef, CancelOutcome)>> {
+    Err(LoopError::Unimplemented("router::map_cancel_reply"))
 }

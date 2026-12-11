@@ -1,10 +1,10 @@
 //! Job: Describe record durability and ledger recovery.
 //! Why: Blocking on settlement or diagnostic logging delays quote decisions.
-//! Guarantees: Restart replays ordered events before reconciliation and never sends.
+//! Guarantees: Restart under a new epoch replays ordered events before reconciliation and never sends.
 //! The ordered journal preserves fills, replies and outbound intents for attribution.
 //! Market-frame, book and quote logs are lossy. Measure gaps in coverage.
 //! Acceptance runs require zero drops in the quote and decision logs.
-//! Failure: Missing evidence leaves an unknown outcome and holds quoting.
+//! Failure: Journal write failure latches the router to cancels by hash of journal-proven orders only.
 //! Rejected: Treating lossy observations as durable order history.
 //! Design: DESIGN.md section 14.6
 
@@ -12,7 +12,7 @@ use crate::error::{LoopError, Result};
 use crate::{
     latency::StageStamps,
     latest::{BookTop, MonoNs},
-    ledger::{LedgerSnapshot, OrderRef, RestView, SequencedEvent, ZombiePolicy},
+    ledger::{Epoch, LedgerConfig, LedgerSnapshot, OrderRef, RestView, SequencedEvent, Stamp},
 };
 use alloc::vec::Vec;
 use pm_types::{InstrumentId, Price, Qty, Side};
@@ -112,7 +112,8 @@ pub struct UserFrame {
     /// Frame sequence.
     pub seq: u64,
     /// Receive time.
-    pub received: MonoNs,
+    pub received: Stamp,
+    pub decoder_version: u16,
     /// Original payload.
     pub bytes: Vec<u8>,
 }
@@ -120,11 +121,12 @@ pub struct UserFrame {
 pub fn durability(_class: RecordClass) -> Result<Durability> {
     Err(LoopError::Unimplemented("record::durability"))
 }
-/// Replay the journal and reconcile available venue observations.
+/// Replay under a new epoch and reconcile available observations. Replay never sends.
 pub fn rebuild_ledger(
     _events: &[SequencedEvent],
     _rest: Option<&RestView>,
-    _policy: ZombiePolicy,
+    _config: LedgerConfig,
+    _epoch: Epoch,
 ) -> Result<LedgerSnapshot> {
     Err(LoopError::Unimplemented("record::rebuild_ledger"))
 }

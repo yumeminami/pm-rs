@@ -79,11 +79,13 @@ pub fn inventory_skew_pips(_net_position_micros: i64, _params: &PricingParams) -
     Err(LoopError::Unimplemented("pricing::inventory_skew_pips"))
 }
 /// Check that fair value exceeds the ask plus taker fees and required edge for FAK.
+/// Fee in quote-currency micros = shares x rate x p x (1 - p).
+/// Rate is in parts per million (0.05 = 50_000). Required edge is ppm of notional.
 pub fn taker_edge_ok(
     _fair_value_ppt: i64,
     _ask: Price,
     _qty: Qty,
-    _fee_rate: u32,
+    _fee_rate_ppm: u32,
     _required_edge_ppm: i64,
 ) -> Result<bool> {
     Err(LoopError::Unimplemented("pricing::taker_edge_ok"))

@@ -12,6 +12,8 @@ pub const BOX_TO_VENUE_LABEL: &str = "box-to-venue, not production";
 /// Observed timestamps for one request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StageStamps {
+    /// T3c waited behind the journal backlog. Interpret latency guards with this flag.
+    pub behind_backlog: bool,
     /// Input received.
     pub t1_received: MonoNs,
     /// Computation finished.

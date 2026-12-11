@@ -2,6 +2,7 @@
 //! Why: Crossed post-only rejects make optimistic fill counts unreliable.
 //! Guarantees: Requoting resets queue position. Freeze the model before the run.
 //! Use the conservative queue-position model for acceptance and report the optimistic model alongside it.
+//! A simulated order stays fillable until its cancel is acknowledged.
 //! Failure: Insufficient conservative evidence keeps quoting disabled.
 //! Rejected: Approving a strategy from optimistic fills alone.
 //! Design: DESIGN.md section 14.8. The analysis scripts named in docs/evidence/pm-loop/METRIC_SPEC.md
@@ -82,6 +83,10 @@ impl FillTracker {
     /// Replace an order and reset its queue position.
     pub fn requote(&mut self, _order: RestingOrder) -> Result<()> {
         Err(LoopError::Unimplemented("fillmodel::requote"))
+    }
+    /// Remove eligibility on ack. Until then trades may still fill the order.
+    pub fn cancel_acked(&mut self, _order: OrderRef) -> Result<()> {
+        Err(LoopError::Unimplemented("fillmodel::cancel_acked"))
     }
     /// Determine simulated executions for one public trade.
     pub fn on_trade(&mut self, _trade: PublicTrade) -> Result<Vec<SimFill>> {
