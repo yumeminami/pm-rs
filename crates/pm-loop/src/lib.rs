@@ -10,6 +10,8 @@
 #![deny(clippy::float_arithmetic)]
 
 extern crate alloc;
+/// Program shell settings and startup reporting.
+pub mod config;
 /// Shared loop errors.
 pub mod error;
 /// Queue simulation and fill evaluation.

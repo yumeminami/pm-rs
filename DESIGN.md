@@ -1368,7 +1368,7 @@ Worst short = settled + inflight − open_sell. The loop never awaits settlement
 Deduplicate fills by exact `pm_ledger::ExecutionKey` without truncation. Later statuses advance the same execution. Retain fills for unknown orders as orphans and report them on reconcile.
 The owner sets the zombie threshold at 1,500 ms after a cancel request without acknowledgement. ExposureView::Quote releases floor(80% of remaining quantity) for quoting. ExposureView::Risk keeps the full
 reservation until cancel confirmation or REST proof of closure. The soft release never reaches pm-risk. Apply late zombie fills and track the order until terminal evidence. Only the unfilled remainder can be cancelled (14.11).
-Low-priority REST reconciliation runs about every 10 s (assumption, configurable). REST evidence overrides local state. Log and count every Drift: Orphan, Missing, QtyMismatch and FillMissing.
+Low-priority REST reconciliation uses `ReconcileConfig.rest_interval_ms` in `config.rs`. Dali accepted 10,000 ms as the starting value on 2026-12-11. REST evidence overrides local state. Log and count every Drift: Orphan, Missing, QtyMismatch and FillMissing.
 
 The owner requires `restart_replay_reproduces_ledger` in `crates/pm-loop/tests`. A deterministic local xorshift generates at least 10,000 event sequences across at least 200 simulated window rollovers.
 Include duplicates, reordering, partial fills, Failed after Booked, cancels, zombies and orphans. Cut at every record boundary and at a torn tail. At each cut generate a model-exchange REST view
@@ -1431,7 +1431,9 @@ Rejected: Account-wide cancellation could remove orders owned by another strateg
 One shell thread owns the pm-journal Writer. pm-journal starts no threads.
 Prepared, Cancel and user frames share one ordered channel. A sender waits only for its order's commit receipt.
 User frames are fire and forget and group-committed. Apply each immediately to the in-memory ledger with its sequence number.
-The writer catches up asynchronously. Bound the channel by queued frames or oldest age (assumption: 10,000 frames or 1 s).
+The writer catches up asynchronously. Use `JournalChannelConfig.high_watermark_frames` for queued frames and `JournalChannelConfig.high_watermark_age_ms` for the oldest frame age (config.rs).
+Dali accepted starting values of 10,000 frames and 1,000 ms on 2026-12-11.
+At startup the shell logs all three `ConfigInfo` fields once at INFO level: `high_watermark_frames`, `high_watermark_age_ms` and `rest_interval_ms`.
 At the watermark pull all quotes and stop placing orders while draining. Apply backpressure at capacity to bound memory without drops.
 EIO, ENOSPC or a short write is fatal. Stop new orders, cancel resting orders through the existing emergency path and exit.
 REST reconcile recovers frames pending fsync at a crash (14.4).
@@ -1493,7 +1495,7 @@ Use the midpoint of the same token's own logged book nearest +1 s, +3 s and +5 s
 At settlement use the outcome value. Report count and size fill rates by submit distance from the touch
 (inside, at touch, 1c, 2c, 3–5c, >5c) and accepted quotes per fill event.
 
-Sage's approved `docs/evidence/pm-loop/METRIC_SPEC.md` has SHA256 `8c9e4116e30003239229417922d042757a3f89a51818276fa2345d9054dd1b03`.
+Sage's re-issued `docs/evidence/pm-loop/METRIC_SPEC.md` is APPROVED by Dali 2026-12-11. Its SHA256 is `2155df6c8978f94d4e9aca69dd4d31a2ff35b100a9a7f0a2a442a4c9fde15cdb`.
 The owner approved its [J] judgement anchors on 2026-12-11. Baseline numbers are in BASELINE_NOTE.md,
 SHA256 `3fe97d7dc20c1a8ad1d741c0051509a8e4877d1061bd0b07ae81ec3460657efc`,
 on the box under `/workspace/sage/own-baseline/runs/20261211T041929Z/`. It is not vendored.
@@ -1615,9 +1617,7 @@ scripts/check_core_purity.sh
 
 Open decisions for Antirez or Dali:
 
-1. Choose the shell crate name and layer. Proposed: a new program-layer pm-loop-run because pm-engine is already very large.
-2. Choose the batch cancel permit shape in 14.5.
-3. Set frame-count and age watermarks for the ordered channel (14.6).
-4. Set the REST reconcile interval.
-5. Place the user frame decoder in pm-feeds (proposed) or the shell.
-6. Keep the vendored METRIC_SPEC.md under docs/evidence/pm-loop/ or reference only Sage's file.
+1. Choose the shell crate name and layer. Proposed: a new program-layer pm-loop-run because pm-engine is already very large. Antirez's call.
+2. Choose the batch cancel permit shape in 14.5. Antirez's call.
+3. Place the user frame decoder in pm-feeds (proposed) or the shell.
+4. Keep the vendored METRIC_SPEC.md under docs/evidence/pm-loop/ or reference only Sage's file.

@@ -1,6 +1,6 @@
 # METRIC_SPEC - paper acceptance of the minimal pm-rs execution loop (PROPOSAL for Dali's approval)
 
-Author: Sage · Research. Run 20261211T041929Z (2026-12-11 12:19 CST). Baseline numbers come from BASELINE_NOTE.md (live dual_mm + dangerous-replica, 2026-12-02 17:58 -> 12-03 09:30 CST). Status: pre-registration DRAFT; becomes binding when Dali approves and the file SHA is recorded before any loop paper data is read. Paper/shadow only; no live. Fill counts alone are never acceptance evidence.
+Author: Sage · Research. Run 20261211T041929Z (2026-12-11 12:19 CST). Baseline numbers come from BASELINE_NOTE.md (live dual_mm + dangerous-replica, 2026-12-02 17:58 -> 12-03 09:30 CST). Status: APPROVED by Dali 2026-12-11 (anchors [J] as drafted). Binding once this file SHA is recorded before any loop paper data is read. Paper/shadow only; no live. Fill counts alone are never acceptance evidence.
 Thresholds marked [J] are judgement anchors proposed by me, not statistically derived; those marked [B] are baseline values.
 
 ## 1. Data the loop MUST log (otherwise the metrics below cannot be computed and the verdict is INCONCLUSIVE)

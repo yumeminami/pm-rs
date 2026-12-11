@@ -6,6 +6,10 @@
 //! Design: DESIGN.md section 14.1
 
 use pm_loop::{
+    config::{
+        config_info, LoopShellConfig, START_HIGH_WATERMARK_AGE_MS, START_HIGH_WATERMARK_FRAMES,
+        START_REST_RECONCILE_INTERVAL_MS,
+    },
     error::LoopError,
     fillmodel::{markout_ppt, min_n_met, Cell, CellCounts},
     latency::quantiles,
@@ -16,6 +20,19 @@ use pm_loop::{
 use pm_types::{Price, Qty, RunId, Side};
 #[test]
 fn operations_report_unimplemented() -> Result<(), &'static str> {
+    let shell = LoopShellConfig::starting();
+    if shell.journal_channel.high_watermark_frames != START_HIGH_WATERMARK_FRAMES
+        || shell.journal_channel.high_watermark_age_ms != START_HIGH_WATERMARK_AGE_MS
+        || shell.reconcile.rest_interval_ms != START_REST_RECONCILE_INTERVAL_MS
+    {
+        return Err("unexpected starting shell settings");
+    }
+    if !matches!(shell.validate(), Err(LoopError::Unimplemented(_))) {
+        return Err("unexpected result from validate");
+    }
+    if !matches!(config_info(&shell), Err(LoopError::Unimplemented(_))) {
+        return Err("unexpected result from config_info");
+    }
     let price = Price::new(1);
     let params = PricingParams {
         tick: price,
