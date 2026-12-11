@@ -1322,7 +1322,7 @@ This PR only records the decision. The PR that creates the crate adds its line t
 
 Dali accepted configurable starting watermarks of 10,000 frames and 1,000 ms and a
 10,000 ms REST reconcile interval on 2026-12-11. Log the settings at startup at INFO (`ConfigInfo`).
-Capacity, low watermark, cancel reserve and Unknown lookup settings are design assumptions to confirm.
+Capacity, low watermark, cancel reserve and Unknown lookup settings are configurable defaults based on design assumptions.
 
 Run CPU-only offline replay on the box under `/workspace` or in an rd001 work directory without bulk transfers. Live public-data shadow on the box reads public feeds only and sends simulated orders to loopback pm-mock-exchange.
 Label all box latency “box-to-venue, not production”.
@@ -1383,11 +1383,14 @@ A previously applied ordinal (`seq <= applied_seq`) returns `Applied::Duplicate`
 A gap or illegal transition returns `LoopError::Invalid` and changes no state, including the ordinal.
 Replay gives the same result.
 
+**Invalid from apply**. In live mode the shell raises an alarm, latches Halt::Latched, stops placing and replacing, and logs the seq and event. It never skips the event and continues. Replay reports the first failing seq and stops there without a crash loop.
+
 | Order before event | Evidence or event | Result |
 |---|---|---|
 | No order | Prepared commit receipt | Enter Prepared and reserve both views. |
 | Prepared | Accepted | A venue ack or definitive live lookup by hash establishes Accepted. Keep the hold. |
 | Prepared | Rejected or ProvenUnsent | Release the working reservation. |
+| Prepared, Unknown or UnknownHeld | Fill | Allowed. A fill proves acceptance. Move the order to Accepted first, preserve its remaining quantity, then book the fill under the fill settlement table. A fill before the POST reply is normal and never Invalid on that basis. |
 | Prepared | Unknown | Hold and query by hash immediately. |
 | Accepted | CancelWanted, then CancelRequested | Mark the cancel wanted, then record its request stamp. Hold the remainder. |
 | Accepted | CancelConfirmed or fully filled | Release the unfilled remainder on confirmation, or consume the reservation on full fill. |
@@ -1397,7 +1400,9 @@ Replay gives the same result.
 | Terminal | Any further order transition at a new ordinal | Invalid. Fill settlement has its own transitions below. |
 
 In core, `CancelScope::resolve` selects only JournalProven orders for the run on the scope's instruments.
-This includes Prepared legs awaiting an ack, Unknown and UnknownHeld.
+Journal genesis stores run_id (`crates/pm-journal/src/open.rs:229–238`), so reopening the same journal keeps the same RunId and earlier orders stay in scope.
+Starting a new journal with a new RunId would require scope and resolve to cover every run in that journal, which this design does not do.
+The scope includes Prepared legs awaiting an ack, Unknown and UnknownHeld.
 If a leg is acknowledged after a cancel was sent, it stays `CancelState::Wanted`.
 At the next decision cancel it again with a new Cancel record.
 
@@ -1406,7 +1411,7 @@ At the next decision cancel it again with a new Cancel record.
 Identify each `LedgerEvent::Fill` by its full `pm_ledger::ExecutionKey`.
 It carries order, instrument, side, status, price, quantity, `fee_micros` and `liquidity`.
 Fees use quote-currency micros, the unit of `Micros` cash. Positive means paid and negative means rebate.
-Liquidity is Maker or Taker. Keep a fill for an unknown order as an orphan fill and report it.
+Liquidity is Maker or Taker. A Fill whose order hash is absent from orders counts as foreign (`ReconcileReport.foreign_trades`) and never enters our position. The user stream and REST trades cover the whole shared account. If the hash matches a Prepared record in our journal but is missing from the ledger, raise an alarm and latch Halt for the ledger bug.
 
 | Fill before event | Allowed next status | Accounting |
 |---|---|---|
@@ -1436,7 +1441,8 @@ It keeps the reservation.
 
 Reuse the pm-oms Unknown and UnknownHeld states. Unknown starts an immediate lookup by hash.
 `lookup_step` uses `UnknownLookupConfig.retry_interval_ms` and `max_attempts` to bound retries.
-On exhaustion enter UnknownHeld. `risk_blocked` blocks new risk on that instrument and side
+All unknown orders share `UnknownLookupConfig.max_lookups_per_sec` (configurable default 20), including every hash in an ambiguous cancel batch.
+On exhaustion enter UnknownHeld. The 10 s background sweep keeps querying that order by hash. `risk_blocked` blocks new risk on that instrument and side
 in either state until resolution or committed operator release. Never resend the placement.
 `ReconcileTrigger::Reconnect` and `ZombieTimeout` also start an immediate reconcile.
 `ReconcileConfig.rest_interval_ms` (10,000 ms) schedules only the background drift sweep.
@@ -1462,7 +1468,7 @@ Re-arming the timer on restart could release 80 percent of a long-dead cancel to
 | LoopShellConfig::validate | Invalid channel limits or lookup and reconcile settings (14.6). |
 
 The owner requires `restart_replay_reproduces_ledger` in `crates/pm-loop/tests`. A deterministic local xorshift generates at least 10,000 event sequences across at least 200 simulated window rollovers.
-Include duplicates, reordering, partial fills, Failed after Booked, cancels, zombies and orphans. Cut at every record boundary and at a torn tail. At each cut generate a model-exchange REST view
+Include duplicates, reordering, partial fills, Failed after Booked, cancels, zombies, foreign fills and journal hashes missing from the ledger. Cut at every record boundary and at a torn tail. At each cut generate a model-exchange REST view
 and choose a random journal lag from zero through W frames. Use the same ZombiePolicy throughout.
 
 | Restart proof | Required assertion |
@@ -1495,6 +1501,7 @@ PostGate in `crates/pm-venue/src/http_send_gate.rs` checks the same rule at the 
 A venue WouldCross reject ends that intent. The next decision creates a new intent. Never resend the rejected one.
 
 PR-5 adds two batch operations to pm-venue. The venue client knows neither the run nor the journal.
+The journal-failure path uses EmergencyCancelPermit for cancel-by-hash only (14.6).
 Core resolves scope first. The shell supplies permits and binds the composite request digest in the evidence.
 
 | Batch operation | Request | Reply |
@@ -1535,7 +1542,7 @@ One shell thread owns the pm-journal Writer. pm-journal starts no threads.
 Prepared, Cancel and user frames share one ordered channel. A sender waits only for its order's commit receipt.
 User frames are fire and forget and group-committed. Apply each immediately to the in-memory ledger with its sequence number.
 The writer catches up asynchronously. REST reconcile recovers pending frames after a crash (14.4).
-Log all eight `ConfigInfo` fields once at INFO on startup.
+Log all nine `ConfigInfo` fields once at INFO on startup.
 
 | JournalChannelConfig field | Starting value | Basis |
 |---|---:|---|
@@ -1549,21 +1556,21 @@ Log all eight `ConfigInfo` fields once at INFO on startup.
 Pull quotes and stop placing. Reopen only at or below the low watermark and below the age limit.
 The gap between thresholds prevents flapping. Apply backpressure at capacity.
 `admit` keeps cancel_reserve_frames free for Cancel records when ordinary admission is full.
-Cancel can use the reserve up to physical capacity.
-`LoopShellConfig::validate` requires nonzero values, low < high < capacity and high + reserve <= capacity.
+Cancel records and their replies (VenueReply of a cancel) both use the Cancel frame class and can use the reserve up to physical capacity.
+`LoopShellConfig::validate` requires nonzero values, low < high < capacity and high + reserve < capacity.
 The age limit must be below the zombie delay.
 If a full channel prevents user-stream reads and the WebSocket drops, handle it as a reconnect and reconcile immediately.
 Flag runs with `StageStamps.behind_backlog` when reading the 15 ms and 40 ms guards.
 
-On a journal or fsync failure the loop cancels by hash only, and only orders that are JournalProven. This is the single documented exception to write-before-send (R5): cancelling is risk reducing and idempotent. The loop never places and never replaces, and never cancels a hash that is not journal-proven. It writes a best-effort record as a line on stderr or in a secondary file. It then enters a latched halt (Halt::Latched) that refuses new orders until a restart plus reconcile. pm-kill and pm-ctl stay as the backstop.
+On a journal or fsync failure the loop cancels by hash only, and only orders that are JournalProven. This is the single documented exception to write-before-send (R5): cancelling is risk reducing and idempotent. The loop never places and never replaces, and never cancels a hash that is not journal-proven. It writes a best-effort record as a line on stderr or in a secondary file. The halt latches before the first emergency cancel and refuses new orders until a restart plus reconcile. The exception uses a distinct EmergencyCancelPermit (router.rs), built only while Halt::Latched for a hash in the JournalProvenSet. Callers obtain this set only through JournalProvenSet::from_ledger and cannot build it from arbitrary hashes. The permit authorises only the cancel-by-hash DELETE body and has no place or POST variant. SendPermit requires a commit receipt (`crates/pm-venue/src/orders.rs:511–533`), which a failed fsync cannot produce. The separate permit preserves that requirement.
 
-**pm-ctl cancel-all scope**. The CLI sends Action::CancelAll to a running service
+**pm-ctl cancel-all scope**. pm-ctl controls pm-engine, not pm-loop-run. The CLI sends Action::CancelAll to a running service
 (`crates/pm-ctl/src/lib.rs:68`, `crates/pm-ctl/src/main.rs:82`).
 The service sets a runtime flag and cancels its tracked orders one at a time with ClobClient::cancel
 (`crates/pm-engine/src/engine.rs:1525`, `crates/pm-venue/src/orders.rs:511–533`).
 Each request carries `{"orderID":"0x<hash>"}`. No pm-venue code calls the account-wide DELETE /cancel-all.
 pm-ctl has no effect when the service is down. Gap for Dali: pm-kill is a later program (line 46)
-with no crate under crates/ today. The dead-service backstop is missing.
+with no crate under crates/ today. The missing dead-service backstop is a live gate (14.12).
 
 PR-6 adds a pure versioned user-frame decoder in pm-feeds.
 It maps raw frame bytes to plain pm-feeds-owned facts. The shell maps those facts to LedgerEvent.
@@ -1696,7 +1703,7 @@ Rejected: Approving from optimistic fills alone would credit trades before our q
 | R2 | DEPS.md records zero added third-party packages. |
 | R3 | Core no_std in layers.txt, only pm-types and pm-ledger. No clock, I/O, HashMap or float. |
 | R4 | Forbid unsafe. No unwrap, expect, panic or todo. Stubs return Err(Unimplemented). |
-| R5 | Fsync before every outbound order request. SendPermit gates send. Commit batch legs together. The single exception is the journal-failure cancel path in 14.6. |
+| R5 | Fsync before every outbound order request. SendPermit gates send. Commit batch legs together. The single exception is the journal-failure cancel path carried by EmergencyCancelPermit in 14.6. |
 | R6 | Replay never sends. rebuild_ledger has no network dependency. Replay starts a new epoch and gives prior-epoch cancels no timed soft release. Restart proof (a) through (i) is in 14.4. |
 | R7 | Extend the shell crash matrix with kills during frame backlog, after Prepared and after send. |
 | R8 | Assign new record kinds with a LOG_FORMAT.md version bump and golden samples in PR-6. |
@@ -1735,7 +1742,7 @@ Each implementation PR cites this section and delivers the listed evidence.
 | PR-3 | Stateless pricing | Golden fixed-point vectors check skew sign and cap with today's fair value input. |
 | PR-4 | Dual ledger and restart proof | Run restart_replay_reproduces_ledger with all nine checks in 14.4, including (f)–(i). Test Prepared reservation and provenance. |
 | PR-5 | Core scope resolution and pm-venue batch place and cancel | Mock tests show zero crossed quotes leave at decision time, 15-leg batching, per-hash place and cancel reply mapping, and cancellation confined to the run and instruments. Grep pm-venue for use of cancel-all or market cancel endpoints. Under Halt::Latched, decide() emits no place. |
-| PR-6 | pm-feeds decoder, ordered journal channel, lossy writer and METRIC_SPEC logs | Block the metrics writer and check loop progress and drop counts. The ordered channel never drops. Test channel_state hysteresis and admit at the reserve boundary. Inject a failing journal writer and verify only journal-proven cancels leave. Check coverage and attribution on a recorded sample. |
+| PR-6 | pm-feeds decoder, ordered journal channel, lossy writer and METRIC_SPEC logs | Block the metrics writer and check loop progress and drop counts. The ordered channel never drops. Test channel_state hysteresis and admit at the reserve boundary. With a failing writer, verify EmergencyCancelPermit requires Halt::Latched and a journal-proven hash. No place can be built with it. Only journal-proven cancel-by-hash requests leave. Check coverage and attribution on a recorded sample. |
 | PR-7 | Box shadow integration with public data and the loopback mock | Run 200 window rollovers and a 5 s disconnect. Compare both fill and markout reports. Apply the METRIC_SPEC evaluation plan after config freeze. |
 
 Design PR checks:
@@ -1759,13 +1766,19 @@ scripts/check_core_purity.sh
 4. Keep the vendored METRIC_SPEC.md pinned to SHA256 `2155df6c8978f94d4e9aca69dd4d31a2ff35b100a9a7f0a2a442a4c9fde15cdb`. Re-vendor if Sage re-issues it.
 5. Use the fatal journal failure path in 14.6 (Dali, option a).
 
-**Starting values still to confirm**
+**Configurable defaults (assumptions)**
 
 
-| Setting | Starting assumption |
+| Setting | Configurable default |
 |---|---:|
 | Channel capacity | 16,384 frames |
 | Low watermark | 5,000 frames |
 | Cancel reserve | 256 frames |
 | Unknown lookup retry interval | 250 ms |
 | Unknown lookup maximum attempts | 8 |
+| Shared maximum hash lookups per second | 20 |
+
+**Live gates (owner: Dali)**
+
+1. No pm-loop order goes live until a backstop cancels by hash only orders from the journal-proven set and works when every loop process is down. Test it with `kill -9` of the loop and with the service down. It must never use the account-wide `DELETE /cancel-all`. pm-kill is the natural home, but its design must cover the loop journal.
+2. Paper and shadow need no backstop. The gate blocks live use only.

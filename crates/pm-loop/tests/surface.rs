@@ -11,16 +11,15 @@ use pm_loop::{
     fillmodel::{min_n_met, Cell, CellCounts, FillModel, FillTracker},
     latest::MonoNs,
     ledger::{
-        DualLedger, Epoch, ExposureView, LedgerConfig, LedgerEvent, OrderRef, RestView,
-        SequencedEvent, ZombiePolicy,
+        CashBucket, DualLedger, Epoch, ExposureView, LedgerConfig, LedgerEvent, LedgerSnapshot,
+        OrderRef, RestView, SequencedEvent, ZombiePolicy,
     },
     record::snapshot_coverage_ppm,
-    router::{map_cancel_reply, map_place_reply, CancelScope},
+    router::{map_cancel_reply, map_place_reply, CancelScope, JournalProvenSet},
 };
 use pm_types::{InstrumentId, Micros, RunId};
 #[test]
-fn operations_report_unimplemented() -> Result<(), &'static str> {
-    let cfg = LoopShellConfig::starting();
+fn ledger_reports_unimplemented() -> Result<(), &'static str> {
     let order = OrderRef { hash: [1; 32] };
     let now = MonoNs(1);
     let zombie = ZombiePolicy::new(1500, 80).map_err(|_| "policy")?;
@@ -33,13 +32,11 @@ fn operations_report_unimplemented() -> Result<(), &'static str> {
     )
     .map_err(|_| "ledger")?;
     let instrument = InstrumentId::new([1; 32]).map_err(|_| "instrument")?;
-    let run = RunId::new(1).map_err(|_| "run")?;
     let rest = RestView {
         listed: vec![],
         looked_up: vec![],
         trades: vec![],
     };
-    let mut tracker = FillTracker::new(FillModel::Conservative);
     if !matches!(
         ledger.apply(SequencedEvent {
             seq: 1,
@@ -57,6 +54,30 @@ fn operations_report_unimplemented() -> Result<(), &'static str> {
     }
     if !matches!(ledger.reconcile(&rest), Err(LoopError::Unimplemented(_))) {
         return Err("unexpected result from ledger.reconcile");
+    }
+    Ok(())
+}
+#[test]
+fn router_reports_unimplemented() -> Result<(), &'static str> {
+    let run = RunId::new(1).map_err(|_| "run")?;
+    let order = OrderRef { hash: [1; 32] };
+    let instrument = InstrumentId::new([1; 32]).map_err(|_| "instrument")?;
+    let snapshot = LedgerSnapshot {
+        buckets: Default::default(),
+        cash: CashBucket {
+            settled: Micros::new(0),
+            inflight: Micros::new(0),
+            reserved: Micros::new(0),
+        },
+        orders: Default::default(),
+        applied_seq: 0,
+        epoch: Epoch(1),
+    };
+    if !matches!(
+        JournalProvenSet::from_ledger(&snapshot),
+        Err(LoopError::Unimplemented(_))
+    ) {
+        return Err("unexpected result from JournalProvenSet::from_ledger");
     }
     if !matches!(
         CancelScope::new(run, vec![instrument]),
@@ -76,6 +97,12 @@ fn operations_report_unimplemented() -> Result<(), &'static str> {
     ) {
         return Err("unexpected result from map_cancel_reply");
     }
+    Ok(())
+}
+#[test]
+fn config_reports_unimplemented() -> Result<(), &'static str> {
+    let cfg = LoopShellConfig::starting();
+    let now = MonoNs(1);
     if !matches!(
         config::channel_state(ChannelState::Open, 0, None, now, &cfg.journal_channel),
         Err(LoopError::Unimplemented(_))
@@ -94,6 +121,12 @@ fn operations_report_unimplemented() -> Result<(), &'static str> {
     ) {
         return Err("unexpected result from config::lookup_step");
     }
+    Ok(())
+}
+#[test]
+fn fillmodel_reports_unimplemented() -> Result<(), &'static str> {
+    let mut tracker = FillTracker::new(FillModel::Conservative);
+    let order = OrderRef { hash: [1; 32] };
     if !matches!(
         tracker.cancel_acked(order),
         Err(LoopError::Unimplemented(_))
@@ -112,6 +145,10 @@ fn operations_report_unimplemented() -> Result<(), &'static str> {
     ) {
         return Err("unexpected result from min_n_met");
     }
+    Ok(())
+}
+#[test]
+fn record_reports_unimplemented() -> Result<(), &'static str> {
     if !matches!(
         snapshot_coverage_ppm(&[], &[], 250),
         Err(LoopError::Unimplemented(_))

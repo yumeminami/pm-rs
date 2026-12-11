@@ -206,6 +206,48 @@ pub enum Halt {
     Running,
     Latched,
 }
+/// Sorted hashes of JournalProven orders in the ledger.
+pub struct JournalProvenSet {
+    hashes: Vec<OrderRef>,
+}
+impl JournalProvenSet {
+    pub fn from_ledger(_ledger: &LedgerSnapshot) -> Result<Self> {
+        Err(LoopError::Unimplemented("router::proven_set_from_ledger"))
+    }
+    #[cfg(test)]
+    fn from_hashes(mut hashes: Vec<OrderRef>) -> Self {
+        hashes.sort_unstable();
+        hashes.dedup();
+        Self { hashes }
+    }
+    fn contains(&self, hash: OrderRef) -> bool {
+        self.hashes.binary_search(&hash).is_ok()
+    }
+}
+/// Built only while Halt::Latched for a JournalProven hash.
+#[derive(Debug)]
+pub struct EmergencyCancelPermit {
+    hash: OrderRef,
+    _private: (),
+}
+impl EmergencyCancelPermit {
+    pub fn new(halt: Halt, proven: &JournalProvenSet, hash: OrderRef) -> Result<Self> {
+        if halt != Halt::Latched {
+            return Err(LoopError::Invalid("emergency cancel needs Halt::Latched"));
+        }
+        if !proven.contains(hash) {
+            return Err(LoopError::Invalid(
+                "emergency cancel needs a journal-proven hash",
+            ));
+        }
+        Ok(Self { hash, _private: () })
+    }
+}
+/// Build only the cancel-by-hash DELETE body. The permit has no POST or place variant.
+pub fn emergency_cancel_body(_permit: EmergencyCancelPermit) -> Result<Vec<u8>> {
+    let _hash = _permit.hash;
+    Err(LoopError::Unimplemented("router::emergency_cancel_body"))
+}
 /// Order hash assigned at signing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PreparedLeg {
@@ -245,4 +287,27 @@ pub fn map_cancel_reply(
     _not_canceled: &[OrderRef],
 ) -> Result<Vec<(OrderRef, CancelOutcome)>> {
     Err(LoopError::Unimplemented("router::map_cancel_reply"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EmergencyCancelPermit, Halt, JournalProvenSet, LoopError, OrderRef};
+    use alloc::vec;
+    #[test]
+    fn emergency_permit_rules() -> core::result::Result<(), &'static str> {
+        let hash = OrderRef { hash: [1; 32] };
+        let proven = JournalProvenSet::from_hashes(vec![hash]);
+        let other = JournalProvenSet::from_hashes(vec![OrderRef { hash: [2; 32] }]);
+        for (halt, set) in [(Halt::Running, &proven), (Halt::Latched, &other)] {
+            if !matches!(
+                EmergencyCancelPermit::new(halt, set, hash),
+                Err(LoopError::Invalid(_))
+            ) {
+                return Err("invalid emergency permit granted");
+            }
+        }
+        EmergencyCancelPermit::new(Halt::Latched, &proven, hash)
+            .map_err(|_| "proven cancel rejected")?;
+        Ok(())
+    }
 }

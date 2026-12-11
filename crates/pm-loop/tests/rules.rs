@@ -31,6 +31,7 @@ fn shell_bounds() -> Result<(), &'static str> {
         |c| c.reconcile.rest_interval_ms = 0,
         |c| c.unknown_lookup.retry_interval_ms = 0,
         |c| c.unknown_lookup.max_attempts = 0,
+        |c| c.unknown_lookup.max_lookups_per_sec = 0,
     ];
     for change in cases {
         let mut invalid = cfg;
@@ -39,7 +40,18 @@ fn shell_bounds() -> Result<(), &'static str> {
             return Err("invalid shell settings accepted");
         }
     }
-    Ok(())
+    let mut boundary = cfg;
+    boundary.journal_channel.low_watermark_frames = 1;
+    boundary.journal_channel.high_watermark_frames = 2;
+    boundary.journal_channel.cancel_reserve_frames = 3;
+    boundary.journal_channel.capacity_frames = 5;
+    if !matches!(boundary.validate(&zombie), Err(LoopError::Invalid(_))) {
+        return Err("high plus reserve at capacity accepted");
+    }
+    boundary.journal_channel.capacity_frames = 6;
+    boundary
+        .validate(&zombie)
+        .map_err(|_| "one spare frame rejected")
 }
 #[test]
 fn zombie_and_cash_bounds() -> Result<(), &'static str> {

@@ -26,6 +26,8 @@ pub struct ReconcileConfig {
 pub struct UnknownLookupConfig {
     pub retry_interval_ms: u64,
     pub max_attempts: u32,
+    /// Shared hash lookup cap across all unknown orders, including a 1,000-hash ambiguous cancel batch.
+    pub max_lookups_per_sec: u32,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoopShellConfig {
@@ -49,6 +51,8 @@ pub const START_REST_RECONCILE_INTERVAL_MS: u64 = 10_000;
 pub const START_UNKNOWN_RETRY_INTERVAL_MS: u64 = 250;
 /// Design assumption pending acceptance.
 pub const START_UNKNOWN_MAX_ATTEMPTS: u32 = 8;
+/// Configurable default (assumption) for the shared hash lookup rate.
+pub const START_UNKNOWN_MAX_LOOKUPS_PER_SEC: u32 = 20;
 impl LoopShellConfig {
     pub fn starting() -> Self {
         Self {
@@ -65,9 +69,11 @@ impl LoopShellConfig {
             unknown_lookup: UnknownLookupConfig {
                 retry_interval_ms: START_UNKNOWN_RETRY_INTERVAL_MS,
                 max_attempts: START_UNKNOWN_MAX_ATTEMPTS,
+                max_lookups_per_sec: START_UNKNOWN_MAX_LOOKUPS_PER_SEC,
             },
         }
     }
+    /// The high watermark plus the cancel reserve must be strictly below capacity.
     pub fn validate(&self, zombie: &ZombiePolicy) -> Result<()> {
         let c = &self.journal_channel;
         let reserved_depth = c
@@ -78,12 +84,13 @@ impl LoopShellConfig {
             || c.low_watermark_frames >= c.high_watermark_frames
             || c.high_watermark_frames >= c.capacity_frames
             || c.cancel_reserve_frames == 0
-            || reserved_depth > c.capacity_frames
+            || reserved_depth >= c.capacity_frames
             || c.high_watermark_age_ms == 0
             || c.high_watermark_age_ms >= zombie.after_ms()
             || self.reconcile.rest_interval_ms == 0
             || self.unknown_lookup.retry_interval_ms == 0
             || self.unknown_lookup.max_attempts == 0
+            || self.unknown_lookup.max_lookups_per_sec == 0
         {
             return Err(LoopError::Invalid("invalid shell configuration"));
         }
@@ -101,6 +108,7 @@ pub struct ConfigInfo {
     pub rest_interval_ms: u64,
     pub retry_interval_ms: u64,
     pub max_attempts: u32,
+    pub max_lookups_per_sec: u32,
 }
 pub fn config_info(config: &LoopShellConfig) -> Result<ConfigInfo> {
     Ok(ConfigInfo {
@@ -112,6 +120,7 @@ pub fn config_info(config: &LoopShellConfig) -> Result<ConfigInfo> {
         rest_interval_ms: config.reconcile.rest_interval_ms,
         retry_interval_ms: config.unknown_lookup.retry_interval_ms,
         max_attempts: config.unknown_lookup.max_attempts,
+        max_lookups_per_sec: config.unknown_lookup.max_lookups_per_sec,
     })
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,7 +130,9 @@ pub enum ChannelState {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameClass {
+    /// Cancel records and their VenueReply records can use the reserve.
     Cancel,
+    /// All other records.
     Other,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
