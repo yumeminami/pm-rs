@@ -1,8 +1,8 @@
 //! Job: Expose the newest book or reference observation.
 //! Why: The paired_book_coverage gate stalled independent consumers.
-//! Guarantees: Each slot overwrites one value and the shell owns its lock.
-//! Failure: Invalid or stale observations stop quoting.
-//! Rejected: Waiting for all instruments to update together.
+//! Guarantees: Reads never wait or mutate. Only increasing (generation, version) pairs replace the value.
+//! Failure: Count fenced frames. Future timestamps, unusable books and nonpositive references are Invalid.
+//! Rejected: Waiting for paired updates or detecting feed gaps here. The caller samples time after reading.
 //! Design: DESIGN.md section 14.2
 
 use crate::error::{LoopError, Result};
@@ -56,6 +56,20 @@ pub struct ReferenceSnapshot {
 pub struct Latest<T> {
     value: Option<T>,
     version: u64,
+    fence: Option<(Generation, u64)>,
+    overwritten: u64,
+    rejected_old_generation: u64,
+    rejected_old_version: u64,
+}
+/// Cumulative slot activity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LatestStats {
+    /// Accepted frames that replaced an existing value.
+    pub overwritten: u64,
+    /// Frames rejected from an older generation.
+    pub rejected_old_generation: u64,
+    /// Frames rejected for a non-increasing version within the current generation.
+    pub rejected_old_version: u64,
 }
 impl<T: Clone> Latest<T> {
     /// Create an empty slot at revision zero.
@@ -63,15 +77,65 @@ impl<T: Clone> Latest<T> {
         Self {
             value: None,
             version: 0,
+            fence: None,
+            overwritten: 0,
+            rejected_old_generation: 0,
+            rejected_old_version: 0,
         }
     }
-    /// Replace the observation and return its revision.
-    pub fn publish(&mut self, _value: T) -> Result<u64> {
-        Err(LoopError::Unimplemented("latest::publish"))
+    fn store(&mut self, value: T, generation: Generation, version: u64) -> Result<u64> {
+        if let Some((g, v)) = self.fence {
+            let counter = if generation < g {
+                Some(&mut self.rejected_old_generation)
+            } else if generation == g && version <= v {
+                Some(&mut self.rejected_old_version)
+            } else {
+                None
+            };
+            if let Some(count) = counter {
+                *count = count.checked_add(1).ok_or(LoopError::Overflow)?;
+                return Err(LoopError::Stale);
+            }
+        }
+        let revision = self.version.checked_add(1).ok_or(LoopError::Overflow)?;
+        if self.value.is_some() {
+            self.overwritten = self.overwritten.checked_add(1).ok_or(LoopError::Overflow)?;
+        }
+        self.version = revision;
+        self.value = Some(value);
+        self.fence = Some((generation, version));
+        Ok(revision)
     }
     /// Read the current revision and observation together.
     pub fn read(&self) -> Result<Option<(u64, T)>> {
-        Err(LoopError::Unimplemented("latest::read"))
+        Ok(self.value.clone().map(|value| (self.version, value)))
+    }
+    /// Return cumulative overwrite and rejection counts.
+    pub fn stats(&self) -> LatestStats {
+        LatestStats {
+            overwritten: self.overwritten,
+            rejected_old_generation: self.rejected_old_generation,
+            rejected_old_version: self.rejected_old_version,
+        }
+    }
+    /// Count accepted revisions between the last seen revision and the current one.
+    pub fn hidden_since(&self, seen_revision: u64) -> u64 {
+        self.version
+            .checked_sub(seen_revision)
+            .and_then(|n| n.checked_sub(1))
+            .unwrap_or_default()
+    }
+}
+impl Latest<BookSnapshot> {
+    /// Publish a newer book and return its slot revision.
+    pub fn publish(&mut self, value: BookSnapshot) -> Result<u64> {
+        self.store(value, value.generation, value.version)
+    }
+}
+impl Latest<ReferenceSnapshot> {
+    /// Publish a newer reference and return its slot revision.
+    pub fn publish(&mut self, value: ReferenceSnapshot) -> Result<u64> {
+        self.store(value, value.generation, value.version)
     }
 }
 /// Age classification of an observation.
@@ -89,24 +153,76 @@ pub enum Freshness {
 /// Age thresholds for quoting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FreshnessPolicy {
-    /// Fresh window in milliseconds.
-    pub fresh_ms: u64,
-    /// Stale threshold in milliseconds.
-    pub stale_ms: u64,
+    fresh_ms: u64,
+    stale_ms: u64,
+}
+const NS_PER_MS: u64 = 1_000_000;
+impl FreshnessPolicy {
+    /// Validate the ordered thresholds and their nanosecond range.
+    pub fn new(fresh_ms: u64, stale_ms: u64) -> Result<Self> {
+        if fresh_ms == 0 {
+            return Err(LoopError::Invalid("fresh_ms must be positive"));
+        }
+        if fresh_ms >= stale_ms {
+            return Err(LoopError::Invalid("fresh_ms must be below stale_ms"));
+        }
+        stale_ms
+            .checked_mul(NS_PER_MS)
+            .ok_or(LoopError::Invalid("stale_ms too large"))?;
+        Ok(Self { fresh_ms, stale_ms })
+    }
+    /// First aging millisecond.
+    pub fn fresh_ms(&self) -> u64 {
+        self.fresh_ms
+    }
+    /// First stale millisecond.
+    pub fn stale_ms(&self) -> u64 {
+        self.stale_ms
+    }
+}
+fn classify(received: MonoNs, now: MonoNs, policy: FreshnessPolicy) -> Result<Freshness> {
+    let Some(age) = now.0.checked_sub(received.0) else {
+        return Ok(Freshness::Invalid);
+    };
+    let fresh = policy
+        .fresh_ms
+        .checked_mul(NS_PER_MS)
+        .ok_or(LoopError::Overflow)?;
+    let stale = policy
+        .stale_ms
+        .checked_mul(NS_PER_MS)
+        .ok_or(LoopError::Overflow)?;
+    if age < fresh {
+        return Ok(Freshness::Fresh);
+    }
+    let age_ms = age.checked_div(NS_PER_MS).ok_or(LoopError::Overflow)?;
+    Ok(if age < stale {
+        Freshness::Aging { age_ms }
+    } else {
+        Freshness::Stale { age_ms }
+    })
 }
 /// Classify the book at the supplied time.
 pub fn classify_book(
-    _book: &BookSnapshot,
-    _now: MonoNs,
-    _policy: FreshnessPolicy,
+    book: &BookSnapshot,
+    now: MonoNs,
+    policy: FreshnessPolicy,
 ) -> Result<Freshness> {
-    Err(LoopError::Unimplemented("latest::classify_book"))
+    if !book.tradable
+        || matches!((book.top.bid, book.top.ask), (Some((bid, _)), Some((ask, _))) if bid >= ask)
+    {
+        return Ok(Freshness::Invalid);
+    }
+    classify(book.received, now, policy)
 }
 /// Classify the reference at the supplied time.
 pub fn classify_reference(
-    _reference: &ReferenceSnapshot,
-    _now: MonoNs,
-    _policy: FreshnessPolicy,
+    reference: &ReferenceSnapshot,
+    now: MonoNs,
+    policy: FreshnessPolicy,
 ) -> Result<Freshness> {
-    Err(LoopError::Unimplemented("latest::classify_reference"))
+    if reference.price_micros <= 0 {
+        return Ok(Freshness::Invalid);
+    }
+    classify(reference.received, now, policy)
 }
