@@ -1,0 +1,374 @@
+<title>FairValueMachine 复现计划</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  --bg:#f1f3f2; --surface:#ffffff; --surface-2:#e9ecea;
+  --ink:#13181a; --muted:#5b686d; --faint:#8a969a;
+  --line:#d5dbd8; --line-strong:#bcc6c2;
+  --accent:#274c77; --accent-soft:#dfe7f1;
+  --pos:#1a7f5a; --neg:#b4443c; --warn:#9a6a12;
+  --pos-soft:#cfe9dc; --neg-soft:#f2d6d3;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;
+  --serif:"IBM Plex Serif",Georgia,"Times New Roman",serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0d1214; --surface:#141b1e; --surface-2:#1a2326;
+    --ink:#e4e9e7; --muted:#96a3a6; --faint:#6f7d80;
+    --line:#232e31; --line-strong:#334246;
+    --accent:#8fb3e0; --accent-soft:#1b2b3d;
+    --pos:#5fc39a; --neg:#e58b83; --warn:#d9a441;
+    --pos-soft:#17322a; --neg-soft:#3a2321;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0d1214; --surface:#141b1e; --surface-2:#1a2326;
+  --ink:#e4e9e7; --muted:#96a3a6; --faint:#6f7d80;
+  --line:#232e31; --line-strong:#334246;
+  --accent:#8fb3e0; --accent-soft:#1b2b3d;
+  --pos:#5fc39a; --neg:#e58b83; --warn:#d9a441;
+  --pos-soft:#17322a; --neg-soft:#3a2321;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:16px/1.6 var(--sans);
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:980px;margin:0 auto;padding-block:52px 96px}
+a{color:var(--accent)}
+code{font-family:var(--mono);font-size:.86em;background:var(--surface-2);padding:.12em .38em;border-radius:4px;border:1px solid var(--line)}
+h1,h2,h3{font-family:var(--serif);font-weight:600;letter-spacing:-.012em;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.14}
+h2{font-size:clamp(21px,2.6vw,27px);line-height:1.25}
+h3{font-size:17px;line-height:1.35}
+p{margin:0}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+.lede{font-size:clamp(16px,2vw,18px);color:var(--muted);max-width:66ch}
+header.top{display:grid;gap:16px;padding-bottom:34px;border-bottom:1px solid var(--line-strong)}
+.meta{display:flex;flex-wrap:wrap;gap:8px 22px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.meta b{color:var(--ink);font-weight:500}
+section{display:grid;gap:18px;margin-top:52px}
+section > .head{display:grid;gap:10px}
+.num{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.08em}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:22px 24px}
+.panel.tight{padding:16px 20px}
+.callout{background:var(--accent-soft);border:1px solid var(--line-strong);border-left:3px solid var(--accent);border-radius:8px;padding:18px 22px;display:grid;gap:8px}
+.callout.warn{background:transparent;border-left-color:var(--warn);border-color:var(--line)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media (max-width:720px){.grid2,.grid3{grid-template-columns:1fr}}
+.kpi{display:grid;gap:4px}
+.kpi .v{font-family:var(--mono);font-size:clamp(19px,2.6vw,24px);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.kpi .k{font-size:12px;color:var(--muted);line-height:1.45}
+.pos{color:var(--pos)} .neg{color:var(--neg)} .wn{color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.tblw{overflow-x:auto}
+th,td{text-align:left;padding:9px 14px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:500;white-space:nowrap}
+td.n,th.n{text-align:right;padding-right:18px;font-family:var(--mono);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.phase{display:grid;gap:14px;padding:22px 0 4px;border-top:1px solid var(--line)}
+.phase:first-of-type{border-top:0;padding-top:6px}
+.phead{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:baseline}
+.tag{font-family:var(--mono);font-size:11px;letter-spacing:.06em;padding:3px 8px;border-radius:5px;border:1px solid var(--line-strong);color:var(--muted);white-space:nowrap}
+.tag.ok{color:var(--pos);border-color:var(--pos)}
+.tag.hold{color:var(--warn);border-color:var(--warn)}
+.tag.block{color:var(--neg);border-color:var(--neg)}
+ul.clean{margin:0;padding-left:18px;display:grid;gap:7px}
+ul.clean li::marker{color:var(--faint)}
+.gate{border-left:2px solid var(--line-strong);padding:2px 0 2px 14px;display:grid;gap:4px}
+.gate b{font-weight:600}
+.gate.acc{border-left-color:var(--accent)}
+.small{font-size:13px;color:var(--muted)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+figure{margin:0;display:grid;gap:10px}
+figcaption{font-size:12.5px;color:var(--muted);line-height:1.55}
+#attr{width:100%;height:auto;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--muted);font-family:var(--mono)}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.risk{display:grid;gap:12px}
+.risk .row{display:grid;grid-template-columns:170px 1fr;gap:16px;padding:13px 0;border-bottom:1px solid var(--line)}
+.risk .row:last-child{border-bottom:0}
+@media (max-width:640px){.risk .row{grid-template-columns:1fr;gap:4px}}
+footer{margin-top:64px;padding-top:22px;border-top:1px solid var(--line-strong);font-size:12.5px;color:var(--muted);display:grid;gap:8px}
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <div class="eyebrow">复现计划 · Polymarket BTC 5 分钟</div>
+  <h1>FairValueMachine 的收益从哪里来，以及怎么照着做</h1>
+  <p class="lede">结论先说：它的钱不是来自双边配对价差（配对部分是亏的），而是来自「挂单成交后的方向性残仓」。因此复现目标不是复制一个定价模型，而是一条可验收的执行与库存流程。</p>
+  <div class="meta">
+    <span>样本 <b>2026-11-23 → 12-06</b> 14 个完整 UTC+8 日</span>
+    <span>市场 <b>4,032</b> 个 BTC5 窗口</span>
+    <span>钱包 <b class="mono">0xd844…5908</b></span>
+    <span>计划版本 <b>2026-12-08</b></span>
+  </div>
+</header>
+
+<section>
+  <div class="head">
+    <div class="num">01 · 证据</div>
+    <h2>毛利拆开以后，配对与残仓是两个相反的东西</h2>
+    <p class="lede">14 天 72,113 笔成交、$662,991 买入成本、毛额 +$9,781（换手收益率 1.48%）。把每窗的持仓按「较少一侧份数」拆成配对仓和残仓后，两部分的符号完全相反。</p>
+  </div>
+
+  <div class="grid3">
+    <div class="panel kpi"><span class="k">毛额（未扣费、未计返佣）</span><span class="v pos">+$9,781</span><span class="k">= 换手成本 $662,991 的 1.48%</span></div>
+    <div class="panel kpi"><span class="k">配对仓贡献</span><span class="v neg">−$10,501</span><span class="k">3,013 个双边窗，平均 −2.17¢/对<br>FIFO 口径 −1.36¢/对</span></div>
+    <div class="panel kpi"><span class="k">残仓（方向）贡献</span><span class="v pos">+$20,282</span><span class="k">3,399 个可判定残仓的窗<br>方向命中 2,082 / 3,399 = 61.2%</span></div>
+  </div>
+
+  <figure class="panel">
+    <div class="legend">
+      <span><i class="sw" style="background:var(--neg)"></i>配对仓每日贡献</span>
+      <span><i class="sw" style="background:var(--pos)"></i>残仓每日贡献</span>
+      <span><i class="sw" style="background:var(--accent)"></i>当日净额</span>
+    </div>
+    <div id="attr"></div>
+    <figcaption>BTC5，按开窗日（UTC+8）。配对仓 13/14 天为负，残仓 13/14 天为正。这意味着收益依赖的是「留下哪一边」，而不是「两边都买到」。同期的对照账户 Dangerous 方向命中只有 53.8%，几乎等于没有方向信息——两者用的是同一批市场。</figcaption>
+  </figure>
+
+  <div class="panel">
+    <h3>残仓的成本与胜负：一张不能当 edge 读的表</h3>
+    <p class="small" style="margin:6px 0 14px">残仓定义上就是「较重的一侧」，所以它的平均成本与最终胜负是同一段路径的两个结果：赢了才买得到 70¢ 的残仓。下表只用来描述残仓的形态——低价残仓亏得最狠，高价残仓几乎全中——<b>不能</b>把「每份期望」当作可交易的价差读出。真正的检验是 P2 的 markout：在残仓形成的时刻向前看，而不是向结算看。</p>
+    <div class="tblw"><table>
+      <thead><tr><th>残仓成本区间</th><th class="n">窗口数</th><th class="n">每份成本</th><th class="n">命中率</th><th class="n">每份成本差</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">0 – 30¢</td><td class="n">467</td><td class="n">22.0¢</td><td class="n">4.9%</td><td class="n neg">−17.0¢</td></tr>
+        <tr><td class="mono">30 – 40¢</td><td class="n">485</td><td class="n">35.0¢</td><td class="n">11.1%</td><td class="n neg">−23.9¢</td></tr>
+        <tr><td class="mono">40 – 50¢</td><td class="n">572</td><td class="n">45.0¢</td><td class="n">33.9%</td><td class="n neg">−11.1¢</td></tr>
+        <tr><td class="mono">50 – 60¢</td><td class="n">726</td><td class="n">55.1¢</td><td class="n">71.5%</td><td class="n pos">+16.4¢</td></tr>
+        <tr><td class="mono">60 – 100¢</td><td class="n">1,379</td><td class="n">70.5¢</td><td class="n">93.7%</td><td class="n pos">+23.2¢</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h3>这条策略的尺寸</h3>
+      <div class="tblw"><table>
+        <tbody>
+          <tr><td>单窗毛额均值 / 中位数</td><td class="n">+$2.43 / $0.00</td></tr>
+          <tr><td>单窗标准差</td><td class="n">$53.4</td></tr>
+          <tr><td>单窗最差</td><td class="n neg">−$530</td></tr>
+          <tr><td>14 天路径最大回撤</td><td class="n neg">−$3,723</td></tr>
+          <tr><td>单窗成本 p50 / p95 / max</td><td class="n">$105 / $517 / $1,783</td></tr>
+          <tr><td>同时占用峰值（1 小时窗）</td><td class="n">≈ $7,700</td></tr>
+          <tr><td>成交窗占比</td><td class="n">3,651 / 4,032 = 90.6%</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+    <div class="panel">
+      <h3>费用与返佣是同一量级</h3>
+      <div class="tblw"><table>
+        <tbody>
+          <tr><td>近 30 天已实现毛额</td><td class="n pos">+$20,965</td></tr>
+          <tr><td>手续费</td><td class="n neg">−$14,650</td></tr>
+          <tr><td>Maker 返佣</td><td class="n pos">+$1,827</td></tr>
+          <tr><td>Taker 返佣</td><td class="n pos">+$6,745</td></tr>
+          <tr><td>净额（不含返佣）</td><td class="n">+$6,316</td></tr>
+          <tr><td>净额（含返佣）</td><td class="n pos">+$14,888</td></tr>
+        </tbody>
+      </table></div>
+      <p class="small" style="margin-top:10px">当前官方费率是 <span class="mono">0.05·p·(1−p)</span>，仅对 Taker 收取，rebateRate 0.2。观测期内费用/换手从 11 月下旬的约 1.1% 降到 12 月初的约 0.45%：费率与返佣口径在样本期内变过，任何复现都必须把「费率版本」和「返佣档位」当作输入，而不是对全期取平均。</p>
+    </div>
+  </div>
+
+  <div class="callout">
+    <h3>已有证据能确定什么、不能确定什么</h3>
+    <p class="small" style="color:var(--ink)">已核实：三笔签名时点聚类（开窗前 89 秒、开窗后 45 秒、开窗后 165 秒），签单量以 30 份为主、50 份次之；11-28/29 两天 4,897 张可从链上还原的签名单，maker 3,057 / taker 1,490 / 混合 350；BTC 以 Maker 为主（maker 成交笔数占 50–66%，随样本波动）；窗口内不合并、持有到结算，赎回中位 37 秒。</p>
+    <p class="small" style="color:var(--ink)">不能确定：它内部用什么公允价、是否用 Chainlink 60s TWAP、撤单节奏、真实排队位置。此前两轮条件模型都没能超过训练基率（方向准确率 53.4%，AP 0.392）。<b>所以计划不重建它的模型，只重建它的流程，并把「净收益」当作独立待验证目标。</b></p>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="num">02 · 验收定义</div>
+    <h2>「复现」写成三条可判定的门槛</h2>
+  </div>
+  <div class="panel tight">
+    <div class="gate acc"><b>G1 机制门槛 · 成交结构</b><span class="small">在冻结盘口上，maker 成交笔数占比、首笔时点中位数、第二侧补边间隔中位数、双边窗占比，四项都落在 FVM 14 天观测的区间内（Maker 成交笔数占比 50–73%、首笔中位 23–64 秒、补边间隔中位 28–42 秒、双边窗 82.5%）。不要求收益。</span></div>
+    <div class="gate acc" style="margin-top:14px"><b>G2 经济门槛 · 费后净额</b><span class="small">在同一批冻结输入上，按当日真实费率与返佣档位重跑，净额为正是必要条件。现有 14 天毛额 +$9,781 低于「全部成交按 Taker 计费」的压力值 $13,318；这说明费用口径足以让结论翻转，G2 有实质失败风险，必须如实报告。</span></div>
+    <div class="gate acc" style="margin-top:14px"><b>G3 前向门槛 · 独立样本</b><span class="small">21 个从未用于开发的完整 UTC 日、每币 ≥300 个可对齐市场，净收益按 30 分钟块 bootstrap 后区间下界 &gt; 0，且「配对」「残仓」两条分解方向与开发集一致。样本量由方差决定：单窗 sd $53，要在 2σ 下分辨 $2.4/窗，需 ≈1,900 窗 ≈ 7 天；分辨费后 $1.2/窗，需 ≈7,300 窗 ≈ 25 天。</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="num">03 · 计划</div>
+    <h2>六个阶段，每阶段有产物和停止条件</h2>
+    <p class="lede">默认全部在 Paper 与离线回放内进行。任何实盘步骤都受仓库既有规则约束：5–10 个真实窗口逐笔对账后才替换正式版本，单窗预算 $49.99、单窗最坏亏损 $7.50。</p>
+  </div>
+
+  <div class="phase">
+    <div class="phead"><span class="tag ok">P0 · 3 天</span><h3>锁定基线，先把「钱怎么算」修对</h3></div>
+    <ul class="clean">
+      <li>冻结 14 天输入：Pendulum 盘口、Binance 1 秒收盘线、Gamma 结算、FVM 公开成交与链上签名单（已有 <code>output/btc5-fvm-fourteen-days-2026-12-07/</code>）。写入 <code>evidence.sha256</code>，之后只读。</li>
+      <li>把手续费与返佣做成账本的一等公民：按市场 <code>feeSchedule</code> 的生效时间分段，Maker 零费 + 0.2 返佣率，Taker <code>0.05·p·(1−p)</code>，返佣按钱包档位单独记一行，不摊进单窗 edge。</li>
+      <li>复算并逐字节复现 <code>gross-attribution.json</code> 与 <code>report.json</code>；新增一份「费后」口径。</li>
+    </ul>
+    <div class="gate"><b>产物</b><span class="small"><code>output/btc5-fvm-replication/p0/{net-attribution.json, fee-ledger.csv, README}</code></span></div>
+    <div class="gate"><b>停止条件</b><span class="small">如果费后 14 天为负且返佣是唯一来源，直接进入 P2 的「只做 maker、放弃 taker」分支，不要先做执行器。</span></div>
+  </div>
+
+  <div class="phase">
+    <div class="phead"><span class="tag ok">P1 · 1–2 周</span><h3>在 pm-oms 里建一条 FVM 通道</h3></div>
+    <ul class="clean">
+      <li>新增 <code>pm-oms::strategy::policy::fvm</code>，与现有 <code>paper_mm.rs</code>（Dual MM / WVM）并列，复用 <code>Portfolio</code>、<code>room</code> 与风险额度，不新开账户。</li>
+      <li>规则写死为数据，不写死为逻辑：双边 maker 报价 = 公允价 − 4.6¢ − 库存偏斜；最高到买一、低于卖一；最小价差 1¢。Taker 仅在费后公允价差 ≥2¢ 时出手，同窗同侧一次。</li>
+      <li>报价时点复现三个聚类：开窗前预签、开窗 +45 秒、+165 秒；签单量 30 / 50 份。用 <code>M1</code> 的队列模型 + 保守成交（必须出现低于限价、且规模超过可见买一深度 + 缓冲的公开卖单）。</li>
+      <li>库存策略参数化：允许残仓上限、按净敞口调价、何时停止该侧加仓。</li>
+    </ul>
+    <div class="gate"><b>产物</b><span class="small">策略 crate + 4 个卡（maker-only、maker+lock、residual-allowed、paired-only 对照），以及 <code>fvm-replay</code> 子命令，输入固定录像、输出 per-window CSV 与决策日志。</span></div>
+    <div class="gate"><b>G1 判定</b><span class="small">maker 占比 50–66%、首笔中位 25–65 秒、双侧窗占比 ≥70%、第二侧间隔中位 34–42 秒。任一不达标视为执行模型不合格，先修队列模型，不调信号。</span></div>
+  </div>
+
+  <div class="phase">
+    <div class="phead"><span class="tag hold">P2 · 1 周</span><h3>把「方向性残仓」变成可陈述的规则</h3></div>
+    <ul class="clean">
+      <li>三个对照：<b>paired-only</b>（成交后立刻补平）、<b>residual-allowed</b>（允许留一边）、<b>inventory-skew</b>（用库存偏斜间接产生残仓）。同一输入、同一费用、同一队列。</li>
+      <li>重点回答：61% 的残仓命中率是「选择」还是「代价」——即残仓在窗口剩余时间里的 markout 是否真为正。已有 Toolkit 口径：1 秒 +1.6¢、5 秒 +0.7¢、10 秒 −3.8¢、30 秒 −10.9¢（83 笔样本），说明过早的残仓在 10 秒以上会被逆向选择吃掉。</li>
+      <li>若 residual-allowed 的收益全部来自「事后知道哪边赢」，则 P2 失败，退化为 paired-only，并去赚返佣与 Maker 返点。</li>
+    </ul>
+    <div class="gate"><b>产物</b><span class="small">三组 per-window 结果 + 分 30 秒时间块的收益曲线 + 一张 markout 表。</span></div>
+    <div class="gate"><b>停止条件</b><span class="small">residual-allowed 在任一留出日命中率 ≤54%，或费后为负，则 P3 只上线 paired-only 版本。</span></div>
+  </div>
+
+  <div class="phase">
+    <div class="phead"><span class="tag hold">P3 · 21 天</span><h3>Paper 前向，按预注册验收</h3></div>
+    <ul class="clean">
+      <li>用 <code>deploy/paper/</code> 现有的 <code>polybot-outcome-paper@</code> 模板另开一个 <code>fvm</code> 实例，独立 journal 与独立账本，不污染 Dual MM / WVM 的历史。</li>
+      <li>预注册写进 <code>protocol.txt</code>：起止日、参数快照、费率版本、零成交窗口计入、按 30 分钟块 bootstrap、失败判定。</li>
+      <li>每日核对：成交笔数、maker/taker 比、结算到账、账本 ↔ Dashboard ↔ Gamma 三方一致。</li>
+    </ul>
+    <div class="gate"><b>G3 判定</b><span class="small">21 日净额为正，且配对/残仓分解与开发集同号；否则不进入实盘。</span></div>
+  </div>
+
+  <div class="phase">
+    <div class="phead"><span class="tag block">P4 · 5–10 窗</span><h3>小额实盘只做验收，不做盈利</h3></div>
+    <ul class="clean">
+      <li>沿用 <code>crates/pm-engine/src/btc5_pilot_start.rs</code> 的预检与常量：预算 $49.99、单窗亏损 $7.50、锁利 $15 停手、最后 10 秒停止报价、Rust 唯一执行入口。</li>
+      <li>每个窗口逐笔对账：订单终态、成交、手续费、Polygon 回执、官方结算。零成交窗口仍计入样本，故障窗口单列。</li>
+      <li>Paper 与实盘的同窗差异要单独量化——现有证据显示 Paper 的 Maker 成交是按历史抽样分配份额，不要求真实队列被打穿，这一条会把 Paper 的高估直接带进实盘。</li>
+    </ul>
+    <div class="gate"><b>停止条件</b><span class="small">出现「Paper 成交率 − 实盘成交率 &gt; 30%」或单窗亏损触发，暂停并按 AGENTS.md 的维护窗口规则处置。</span></div>
+  </div>
+
+  <div class="phase">
+    <div class="phead"><span class="tag">P5 · 之后</span><h3>只有四件事同时成立才扩规模</h3></div>
+    <ul class="clean">
+      <li>21 日前向为正；5–10 窗实盘对账为正；返佣档位在扩容后不会下降（Taker 档位依赖 30 天加权成交量，200k 起才有返佣）；平仓/赎回路径在链上复核通过。</li>
+      <li>扩规模时同步跟踪同时占用：14 天样本的峰值约 $7.7k，单窗 p99 成本 $851，资金约束会先于策略约束生效。</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="num">04 · 落点</div>
+    <h2>每条任务落在哪个文件</h2>
+    <p class="lede">pm-rs 已经有执行、账本、风控和 Paper 载具，缺的是这条策略通道与费用/返佣口径。下面是按现有结构的最小改动路径，不新增服务框架。</p>
+  </div>
+  <div class="panel tight tblw">
+    <table>
+      <thead><tr><th>缺口</th><th>落点</th><th>做法</th></tr></thead>
+      <tbody>
+        <tr><td>FVM 报价规则</td><td class="mono">crates/pm-oms/src/strategy/policy/fvm.rs</td><td>新模块，复用 <code>Portfolio</code> / <code>room</code> / <code>Limits</code>，与 <code>paper_mm.rs</code> 同层</td></tr>
+        <tr><td>队列与部分成交</td><td class="mono">crates/pm-oms/src/sim/calibrated.rs</td><td>保留现有校准；新增「公开卖单打穿可见深度」的触发条件，替换按样本比例直接分配</td></tr>
+        <tr><td>Market 决策与日志</td><td class="mono">crates/pm-engine/src/calibrated_replay/store/service/signals.rs</td><td>已支持公允价缓存、盘口重定价与 hold 原因；加 FVM 的报价时点与残仓状态</td></tr>
+        <tr><td>费用与返佣</td><td class="mono">crates/pm-oms/src/strategy/fee.rs、pm-ledger</td><td>费率按市场版本化，返佣作为独立钱包收入行</td></tr>
+        <tr><td>Paper 实例</td><td class="mono">deploy/paper/polybot-outcome-paper@.service</td><td>新增 <code>fvm.json</code> 档位，独立 journal 与状态路径</td></tr>
+        <tr><td>离线评估</td><td class="mono">polymarket/output/btc5-dsp-fvm-benchmark-2026-12-08/benchmark.py</td><td>已有 fifo/avg 两种配对口径与 fee_stress；补费后净额与分块 bootstrap</td></tr>
+        <tr><td>公允价输入</td><td class="mono">pm-feeds（PolyBolt）</td><td>官方 <code>price.crypto.twap</code> 需要单独授权；未取得前一律标记为代理值，禁止用于实盘</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="num">05 · 风险</div>
+    <h2>最可能让这件事失败的四点</h2>
+  </div>
+  <div class="panel">
+    <div class="risk">
+      <div class="row"><div class="mono wn">收益是方向性的</div><div class="small">61% 命中率高于对照账户的 54%，但这不是「价差套利」。它要求「买到会赢的一边」，而目前没有任何已验证的信号能独立产生这个选择。计划因此把 paired-only 作为退路，而不是把它当失败。</div></div>
+      <div class="row"><div class="mono wn">费用吃掉大部分毛利</div><div class="small">14 天毛额 $9,781，费用压力测试 $13,318。近期费率下降是重大变量；若费率回升，同样的成交需要更高的边际价差。</div></div>
+      <div class="row"><div class="mono wn">Paper 的 Maker 成交是乐观的</div><div class="small">现网 Paper 用历史样本按比例分配份额，不要求公开成交打穿队列；同策略实盘成交率可能显著更低。这条差异足以让 Paper 的正收益消失，必须用 G3/P4 单独验证。</div></div>
+      <div class="row"><div class="mono wn">数据源不是官方的</div><div class="small">结算用 Chainlink 60 秒 TWAP，公开接口对未授权调用返回 <span class="mono">auth_required</span>。用 Binance 现价替代只有 63% 事后方向一致，而用 Binance 60 秒均价重建可达 96%——但那是事后重建，不是实时可得。这是 P1 的硬依赖。</div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="num">06 · 需要你定</div>
+    <h2>三个决定会改变计划分支</h2>
+  </div>
+  <div class="grid3">
+    <div class="panel kpi"><span class="k">资金规模</span><span class="v" style="font-size:17px">$50 起 / 还是先 Paper</span><span class="k">默认先走 P0–P3，不碰真钱；实盘按 $49.99 上限。如果你已有更大授权额度，P5 的资金敏感性要重做。</span></div>
+    <div class="panel kpi"><span class="k">Chainlink 授权</span><span class="v" style="font-size:17px">有 / 没有</span><span class="k">没有则 P1 只能用 Binance 代理，P4 之前必须补齐，否则实盘公允价不可信。</span></div>
+    <div class="panel kpi"><span class="k">目标</span><span class="v" style="font-size:17px">机制复现 / 净收益</span><span class="k">只做机制复现，做到 G1 就收；追求净收益，必须走完 G3 与 P4。两者的停止条件不同。</span></div>
+  </div>
+</section>
+
+<footer>
+  <div>数据来源：Polymarket Data API v2（activity / user-pnl / positions）、Gamma 结算、Pendulum 盘口录像、Binance 1s 收盘线、Polygon 回执；本地产物 <span class="mono">output/btc5-dsp-fvm-benchmark-2026-12-08/</span>、<span class="mono">output/btc5-fvm-fourteen-days-2026-12-07/</span>、<span class="mono">output/btc5-fvm-expanded-cohort-2026-12-07/</span>。</div>
+  <div>所有金额为美元；时间为 UTC+8；「毛额」未扣手续费与返佣，除非标注「费后」。本页是计划，不是收益承诺。</div>
+</footer>
+
+</div>
+
+<script>
+(function(){
+  var data=[
+    ["11-23",-1221,1317],["11-24",-1717,1605],["11-25",-2224,390],["11-26",-1055,2286],
+    ["11-27",-685,3619],["11-28",-454,2424],["11-29",-628,1237],["11-30",-1100,1331],
+    ["12-01",-414,1795],["12-02",-49,568],["12-03",-256,838],["12-04",-406,1952],
+    ["12-05",-361,968],["12-06",69,-47]
+  ];
+  var W=720,H=300,ml=8,mr=8,mt=16,mb=46;
+  var maxAbs=0;
+  data.forEach(function(d){ maxAbs=Math.max(maxAbs,Math.abs(d[1]),Math.abs(d[2])); });
+  maxAbs=Math.ceil(maxAbs/1000)*1000+500;
+  var plotW=W-ml-mr, plotH=H-mt-mb;
+  var zeroY=mt+plotH*(maxAbs/(maxAbs*2));
+  var bandW=plotW/data.length;
+  var barW=Math.min(20,bandW*0.34);
+  function y(v){ return zeroY - (v/maxAbs)*(plotH/2); }
+  var svg='<svg id="attr-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="FVM BTC5 每日配对与残仓贡献" style="width:100%;height:auto">';
+  // gridlines
+  [-3500,-2000,0,2000,3500].forEach(function(g){
+    if(Math.abs(g)>maxAbs) return;
+    svg+='<line x1="'+ml+'" x2="'+(W-mr)+'" y1="'+y(g)+'" y2="'+y(g)+'" style="stroke:var(--line);stroke-width:1'+(g===0?'':';stroke-dasharray:2 4')+'"/>';
+    svg+='<text x="'+(W-mr)+'" y="'+(y(g)-4)+'" text-anchor="end" style="font-family:var(--mono);font-size:10px;fill:var(--faint)">'+(g>0?'+$':'$')+g+'</text>';
+  });
+  data.forEach(function(d,i){
+    var cx=ml+bandW*(i+0.5);
+    var xp=cx-barW-1, xt=cx+1;
+    var yp=y(0), hp=y(d[1])-y(0);
+    var yt=y(0), ht=y(d[2])-y(0);
+    svg+='<rect x="'+xp+'" y="'+Math.min(yp,yp+hp)+'" width="'+barW+'" height="'+Math.abs(hp)+'" style="fill:var(--neg)"><title>'+d[0]+' 配对 '+d[1]+'</title></rect>';
+    svg+='<rect x="'+xt+'" y="'+Math.min(yt,yt+ht)+'" width="'+barW+'" height="'+Math.abs(ht)+'" style="fill:var(--pos)"><title>'+d[0]+' 残仓 '+d[2]+'</title></rect>';
+    var net=d[2]+d[1];
+    svg+='<line x1="'+(cx+barW+3)+'" x2="'+(cx+barW+3)+'" y1="'+y(0)+'" y2="'+y(net)+'" style="stroke:var(--accent);stroke-width:2"/>';
+    svg+='<circle cx="'+(cx+barW+3)+'" cy="'+y(net)+'" r="2.4" style="fill:var(--accent)"/>';
+    if(i%2===0){
+      svg+='<text x="'+cx+'" y="'+(H-24)+'" text-anchor="middle" style="font-family:var(--mono);font-size:10px;fill:var(--muted)">'+d[0]+'</text>';
+    }
+  });
+  svg+='<line x1="'+ml+'" x2="'+(W-mr)+'" y1="'+zeroY+'" y2="'+zeroY+'" style="stroke:var(--line-strong);stroke-width:1.5"/>';
+  svg+='</svg>';
+  document.getElementById('attr').innerHTML=svg;
+})();
+</script>

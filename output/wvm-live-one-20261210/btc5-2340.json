@@ -1,0 +1,71 @@
+{
+  "start_s": 1796917200,
+  "end_s": 1796917500,
+  "captured_s": 1796917578,
+  "rows": [
+    {
+      "start_s": 1796917200,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 11,
+      "paper": {
+        "submitted": 14,
+        "filled": 2,
+        "filled_maker": 2,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": -9.490368,
+        "up_shares": 0.034,
+        "down_shares": 16.99262,
+        "up_cost": 0.0085,
+        "down_cost": 9.515868,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 11,
+        "post_orders": 7,
+        "filled": 1,
+        "filled_maker": 1,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 17.0,
+        "cost_including_cash_fees": 9.01,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": -9.01
+      }
+    }
+  ],
+  "venue_outcome": {
+    "closed": true,
+    "tokens": [
+      {
+        "outcome": "Up",
+        "winner": true,
+        "price": 1
+      },
+      {
+        "outcome": "Down",
+        "winner": false,
+        "price": 0
+      }
+    ]
+  },
+  "opening_wallet_cash_micros": 141752423,
+  "closing_wallet_cash_micros": 132742423,
+  "closing_open_orders": 0,
+  "closing_reserved_micros": 0,
+  "closing_financial_pending": false,
+  "service_exit": "btc5-pilot-closed",
+  "local_decision_to_first_network_write_ms_median": 10,
+  "post_response_ms_median": 583.598,
+  "local_maker_ack_to_first_cancel_commit_ms_median": 17.0,
+  "real_post_responses": 7,
+  "real_accepted": 6,
+  "real_http_400": 1,
+  "reject_detail_available": false,
+  "filled_order_id": 5,
+  "real_maker_receipt_parts_shares": [
+    7,
+    10
+  ],
+  "paper_pnl_difference_live_minus_paper_usd": "0.480368"
+}

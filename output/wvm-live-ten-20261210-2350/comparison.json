@@ -1,0 +1,777 @@
+{
+  "now": 1796970725,
+  "schedule": {
+    "btc5_preflight": "checked",
+    "cash_micros": 132742423,
+    "end_s": 1796920800,
+    "pilot_budget_micros": 100000000,
+    "start_s": 1796917800,
+    "wallet_open_orders": 0,
+    "window_count": 10,
+    "risk": {
+      "window_count": 10,
+      "total_cost_micros": 100000000,
+      "window_loss_micros": 100000000,
+      "cumulative_loss_micros": 100000000
+    },
+    "engine_sha256": "5017c7baea72ead281c74fc7086c381b0eccd3411736092ff9ade66fafacf28e"
+  },
+  "rows": [
+    {
+      "start_s": 1796917800,
+      "paper": {
+        "orders": 31,
+        "fills": 5,
+        "winner": "Down",
+        "pnl": -12.58
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 1,
+        "start": 1796917800,
+        "end": 1796918100,
+        "winner": "DOWN",
+        "now": 1796918360,
+        "paper": {
+          "orders": 31,
+          "fills": 5,
+          "winner": "Down",
+          "pnl": -12.58,
+          "up_shares": 51.0,
+          "down_shares": 34.0,
+          "up_cost": 26.86,
+          "down_cost": 19.72,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 27,
+          "ack": 26,
+          "filled": 3,
+          "rejected": 1,
+          "up": 17.0,
+          "down": 34.0,
+          "cost": 26.35,
+          "fees": 0.0,
+          "pending": 7,
+          "pnl": 7.65
+        }
+      }
+    },
+    {
+      "start_s": 1796918100,
+      "paper": {
+        "orders": 31,
+        "fills": 2,
+        "winner": "Down",
+        "pnl": -2.55
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 2,
+        "start": 1796918100,
+        "end": 1796918400,
+        "winner": "DOWN",
+        "now": 1796918477,
+        "paper": {
+          "orders": 31,
+          "fills": 2,
+          "winner": "Down",
+          "pnl": -2.55,
+          "up_shares": 17.0,
+          "down_shares": 17.0,
+          "up_cost": 7.14,
+          "down_cost": 12.41,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 15,
+          "ack": 13,
+          "filled": 2,
+          "rejected": 2,
+          "up": 16.997469,
+          "down": 0.625,
+          "cost": 2.634671,
+          "fees": 0.0,
+          "pending": 3,
+          "pnl": -2.009671
+        }
+      }
+    },
+    {
+      "start_s": 1796918400,
+      "paper": {
+        "orders": 44,
+        "fills": 6,
+        "winner": "Up",
+        "pnl": 9.01
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 3,
+        "start": 1796918400,
+        "end": 1796918700,
+        "winner": "UP",
+        "now": 1796918775,
+        "paper": {
+          "orders": 44,
+          "fills": 6,
+          "winner": "Up",
+          "pnl": 9.01,
+          "up_shares": 51.0,
+          "down_shares": 51.0,
+          "up_cost": 22.95,
+          "down_cost": 19.04,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 3,
+          "ack": 3,
+          "filled": 1,
+          "rejected": 0,
+          "up": 0.0,
+          "down": 6.62,
+          "cost": 3.4424,
+          "fees": 0.0,
+          "pending": 1,
+          "pnl": -3.4424
+        }
+      }
+    },
+    {
+      "start_s": 1796918700,
+      "paper": {
+        "orders": 73,
+        "fills": 10,
+        "winner": "Up",
+        "pnl": -1.17835
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 4,
+        "start": 1796918700,
+        "end": 1796919000,
+        "winner": "UP",
+        "now": 1796919090,
+        "paper": {
+          "orders": 73,
+          "fills": 10,
+          "winner": "Up",
+          "pnl": -1.17835,
+          "up_shares": 53.531655,
+          "down_shares": 59.005787,
+          "up_cost": 44.073173,
+          "down_cost": 10.636832,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 0,
+          "ack": 0,
+          "filled": 0,
+          "rejected": 0,
+          "up": 0.0,
+          "down": 0.0,
+          "cost": 0.0,
+          "fees": 0.0,
+          "pending": 0,
+          "pnl": 0.0
+        }
+      }
+    },
+    {
+      "start_s": 1796919000,
+      "paper": {
+        "orders": 23,
+        "fills": 4,
+        "winner": "Up",
+        "pnl": 3.9492
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 5,
+        "start": 1796919000,
+        "end": 1796919300,
+        "winner": "UP",
+        "now": 1796919375,
+        "paper": {
+          "orders": 23,
+          "fills": 4,
+          "winner": "Up",
+          "pnl": 3.9492,
+          "up_shares": 34.08,
+          "down_shares": 17.0,
+          "up_cost": 20.1008,
+          "down_cost": 10.03,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 0,
+          "ack": 0,
+          "filled": 0,
+          "rejected": 0,
+          "up": 0.0,
+          "down": 0.0,
+          "cost": 0.0,
+          "fees": 0.0,
+          "pending": 0,
+          "pnl": 0.0
+        }
+      }
+    },
+    {
+      "start_s": 1796919300,
+      "paper": {
+        "orders": 40,
+        "fills": 4,
+        "winner": "Up",
+        "pnl": 1.322802
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 6,
+        "start": 1796919300,
+        "end": 1796919600,
+        "winner": "UP",
+        "now": 1796919677,
+        "paper": {
+          "orders": 40,
+          "fills": 4,
+          "winner": "Up",
+          "pnl": 1.322802,
+          "up_shares": 33.991118,
+          "down_shares": 15.403294,
+          "up_cost": 23.793605,
+          "down_cost": 8.874711,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 0,
+          "ack": 0,
+          "filled": 0,
+          "rejected": 0,
+          "up": 0.0,
+          "down": 0.0,
+          "cost": 0.0,
+          "fees": 0.0,
+          "pending": 0,
+          "pnl": 0.0
+        }
+      }
+    },
+    {
+      "start_s": 1796919600,
+      "paper": {
+        "orders": 41,
+        "fills": 4,
+        "winner": "Down",
+        "pnl": 0.083011
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 7,
+        "start": 1796919600,
+        "end": 1796919900,
+        "winner": "DOWN",
+        "now": 1796919977,
+        "paper": {
+          "orders": 41,
+          "fills": 4,
+          "winner": "Down",
+          "pnl": 0.083011,
+          "up_shares": 17.0,
+          "down_shares": 36.990765,
+          "up_cost": 9.35,
+          "down_cost": 27.473675,
+          "fees": 0.084079
+        },
+        "live": {
+          "sent": 0,
+          "ack": 0,
+          "filled": 0,
+          "rejected": 0,
+          "up": 0.0,
+          "down": 0.0,
+          "cost": 0.0,
+          "fees": 0.0,
+          "pending": 0,
+          "pnl": 0.0
+        }
+      }
+    },
+    {
+      "start_s": 1796919900,
+      "paper": {
+        "orders": 14,
+        "fills": 4,
+        "winner": "Up",
+        "pnl": 3.91646
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 8,
+        "start": 1796919900,
+        "end": 1796920200,
+        "winner": "UP",
+        "now": 1796920282,
+        "paper": {
+          "orders": 14,
+          "fills": 4,
+          "winner": "Up",
+          "pnl": 3.91646,
+          "up_shares": 34.034,
+          "down_shares": 17.0,
+          "up_cost": 27.90754,
+          "down_cost": 2.21,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 0,
+          "ack": 0,
+          "filled": 0,
+          "rejected": 0,
+          "up": 0.0,
+          "down": 0.0,
+          "cost": 0.0,
+          "fees": 0.0,
+          "pending": 0,
+          "pnl": 0.0
+        }
+      }
+    },
+    {
+      "start_s": 1796920200,
+      "paper": {
+        "orders": 55,
+        "fills": 8,
+        "winner": "Up",
+        "pnl": -10.029637
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 9,
+        "start": 1796920200,
+        "end": 1796920500,
+        "winner": "UP",
+        "now": 1796920577,
+        "paper": {
+          "orders": 55,
+          "fills": 8,
+          "winner": "Up",
+          "pnl": -10.029637,
+          "up_shares": 55.907228,
+          "down_shares": 56.97,
+          "up_cost": 37.575265,
+          "down_cost": 28.3616,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 0,
+          "ack": 0,
+          "filled": 0,
+          "rejected": 0,
+          "up": 0.0,
+          "down": 0.0,
+          "cost": 0.0,
+          "fees": 0.0,
+          "pending": 0,
+          "pnl": 0.0
+        }
+      }
+    },
+    {
+      "start_s": 1796920500,
+      "paper": {
+        "orders": 46,
+        "fills": 7,
+        "winner": "Down",
+        "pnl": -7.20938
+      },
+      "live_log": {
+        "ack": 0,
+        "sent": 0,
+        "filled": 0,
+        "reject": 0
+      },
+      "receipt_review": {
+        "n": 10,
+        "start": 1796920500,
+        "end": 1796920800,
+        "winner": "DOWN",
+        "now": 1796920880,
+        "paper": {
+          "orders": 46,
+          "fills": 7,
+          "winner": "Down",
+          "pnl": -7.20938,
+          "up_shares": 56.99415,
+          "down_shares": 36.996985,
+          "up_cost": 11.008757,
+          "down_cost": 33.197608,
+          "fees": 0.0
+        },
+        "live": {
+          "sent": 0,
+          "ack": 0,
+          "filled": 0,
+          "rejected": 0,
+          "up": 0.0,
+          "down": 0.0,
+          "cost": 0.0,
+          "fees": 0.0,
+          "pending": 0,
+          "pnl": 0.0
+        }
+      }
+    }
+  ],
+  "closing": null,
+  "unit_active": "inactive",
+  "drained": false,
+  "paper_active": true,
+  "comparison": [
+    {
+      "start_s": 1796917800,
+      "outcome_from_paper_settlement": "down",
+      "local_intents_with_matching_paper_token": 50,
+      "paper": {
+        "submitted": 31,
+        "filled": 5,
+        "filled_maker": 5,
+        "filled_taker": 0,
+        "winner": "Down",
+        "pnl": -12.58,
+        "up_shares": 51.0,
+        "down_shares": 34.0,
+        "up_cost": 26.86,
+        "down_cost": 19.72,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 50,
+        "post_orders": 27,
+        "filled": 3,
+        "filled_maker": 3,
+        "filled_taker": 0,
+        "up_shares": 17.0,
+        "down_shares": 34.0,
+        "cost_including_cash_fees": 26.35,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 7.65
+      }
+    },
+    {
+      "start_s": 1796918100,
+      "outcome_from_paper_settlement": "down",
+      "local_intents_with_matching_paper_token": 65,
+      "paper": {
+        "submitted": 31,
+        "filled": 2,
+        "filled_maker": 2,
+        "filled_taker": 0,
+        "winner": "Down",
+        "pnl": -2.55,
+        "up_shares": 17.0,
+        "down_shares": 17.0,
+        "up_cost": 7.14,
+        "down_cost": 12.41,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 65,
+        "post_orders": 15,
+        "filled": 2,
+        "filled_maker": 2,
+        "filled_taker": 0,
+        "up_shares": 16.997469,
+        "down_shares": 0.625,
+        "cost_including_cash_fees": 2.634671,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": -2.009671
+      }
+    },
+    {
+      "start_s": 1796918400,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 11,
+      "paper": {
+        "submitted": 44,
+        "filled": 6,
+        "filled_maker": 6,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": 9.01,
+        "up_shares": 51.0,
+        "down_shares": 51.0,
+        "up_cost": 22.95,
+        "down_cost": 19.04,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 11,
+        "post_orders": 3,
+        "filled": 1,
+        "filled_maker": 1,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 6.62,
+        "cost_including_cash_fees": 3.4424,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": -3.4424
+      }
+    },
+    {
+      "start_s": 1796918700,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 73,
+        "filled": 10,
+        "filled_maker": 10,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": -1.17835,
+        "up_shares": 53.531655,
+        "down_shares": 59.005787,
+        "up_cost": 44.073173,
+        "down_cost": 10.636832,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796919000,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 23,
+        "filled": 4,
+        "filled_maker": 4,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": 3.9492,
+        "up_shares": 34.08,
+        "down_shares": 17.0,
+        "up_cost": 20.1008,
+        "down_cost": 10.03,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796919300,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 40,
+        "filled": 4,
+        "filled_maker": 4,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": 1.322802,
+        "up_shares": 33.991118,
+        "down_shares": 15.403294,
+        "up_cost": 23.793605,
+        "down_cost": 8.874711,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796919600,
+      "outcome_from_paper_settlement": "down",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 41,
+        "filled": 4,
+        "filled_maker": 3,
+        "filled_taker": 1,
+        "winner": "Down",
+        "pnl": 0.083011,
+        "up_shares": 17.0,
+        "down_shares": 36.990765,
+        "up_cost": 9.35,
+        "down_cost": 27.473675,
+        "fees": 0.084079
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796919900,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 14,
+        "filled": 4,
+        "filled_maker": 4,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": 3.91646,
+        "up_shares": 34.034,
+        "down_shares": 17.0,
+        "up_cost": 27.90754,
+        "down_cost": 2.21,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796920200,
+      "outcome_from_paper_settlement": "up",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 55,
+        "filled": 8,
+        "filled_maker": 8,
+        "filled_taker": 0,
+        "winner": "Up",
+        "pnl": -10.029637,
+        "up_shares": 55.907228,
+        "down_shares": 56.97,
+        "up_cost": 37.575265,
+        "down_cost": 28.3616,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    },
+    {
+      "start_s": 1796920500,
+      "outcome_from_paper_settlement": "down",
+      "local_intents_with_matching_paper_token": 0,
+      "paper": {
+        "submitted": 46,
+        "filled": 7,
+        "filled_maker": 7,
+        "filled_taker": 0,
+        "winner": "Down",
+        "pnl": -7.20938,
+        "up_shares": 56.99415,
+        "down_shares": 36.996985,
+        "up_cost": 11.008757,
+        "down_cost": 33.197608,
+        "fees": 0.0
+      },
+      "live": {
+        "local_intents": 0,
+        "post_orders": 0,
+        "filled": 0,
+        "filled_maker": 0,
+        "filled_taker": 0,
+        "up_shares": 0.0,
+        "down_shares": 0.0,
+        "cost_including_cash_fees": 0.0,
+        "cash_fees": 0.0,
+        "settlement_pnl_before_rebates": 0.0
+      }
+    }
+  ]
+}
