@@ -203,9 +203,11 @@ fn classify(received: MonoNs, now: MonoNs, policy: FreshnessPolicy) -> Result<Fr
     })
 }
 impl BookSnapshot {
-    pub(crate) fn has_usable_touch(&self) -> bool {
+    /// Tradable, with at least one side, every price in 1..=9999, and no crossed or locked touch.
+    pub(crate) fn is_quotable(&self) -> bool {
         self.tradable
             && (self.top.bid.is_some() || self.top.ask.is_some())
+            && !matches!((self.top.bid, self.top.ask), (Some((bid, _)), Some((ask, _))) if bid >= ask)
             && [self.top.bid, self.top.ask]
                 .into_iter()
                 .flatten()
@@ -218,9 +220,7 @@ pub fn classify_book(
     now: MonoNs,
     policy: FreshnessPolicy,
 ) -> Result<Freshness> {
-    if !book.has_usable_touch()
-        || matches!((book.top.bid, book.top.ask), (Some((bid, _)), Some((ask, _))) if bid >= ask)
-    {
+    if !book.is_quotable() {
         return Ok(Freshness::Invalid);
     }
     classify(book.received, now, policy)

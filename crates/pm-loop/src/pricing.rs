@@ -34,17 +34,17 @@ pub struct PricingSpec {
     pub quote_qty: Qty,
     /// Baseline half spread in pips.
     pub base_half_spread_pips: u32,
-    /// Price adjustment per inventory unit.
+    /// Price adjustment per inventory unit. Zero disables inventory skew.
     pub skew_pips_per_unit: u32,
     /// Micro-shares per inventory unit.
     pub skew_unit_micros: i64,
-    /// Maximum inventory adjustment.
+    /// Maximum inventory adjustment. Zero disables inventory skew.
     pub max_skew_pips: u32,
     /// Extra spread for aging data.
     pub aging_widen_pips: u32,
     /// Position limit in micro-shares.
     pub max_position_micros: i64,
-    /// Final phase starts with this many seconds left.
+    /// Final phase starts with this many seconds left. Values above 300 include the entire 300-second window.
     pub last_phase_secs: u32,
     /// Permit quotes during the final phase.
     pub quote_in_last_phase: bool,
@@ -161,7 +161,7 @@ pub fn target_quote(
         mode: QuoteMode::Pulled,
     };
     if matches!(freshness, Freshness::Stale { .. } | Freshness::Invalid)
-        || !input.book.has_usable_touch()
+        || !input.book.is_quotable()
         || input.seconds_remaining <= s.pull_before_expiry_secs
         || (input.seconds_remaining <= s.last_phase_secs && !s.quote_in_last_phase)
     {
@@ -193,7 +193,7 @@ pub fn target_quote(
         && input.net_position_micros > s.max_position_micros.checked_neg().ok_or(Overflow)?)
     .then(|| price(mul(ask, tick)?))
     .transpose()?;
-    if matches!((bid, ask), (Some(b), Some(a)) if b >= a) {
+    if (bid.is_none() && ask.is_none()) || matches!((bid, ask), (Some(b), Some(a)) if b >= a) {
         return Ok(pulled);
     }
     Ok(TargetQuote {

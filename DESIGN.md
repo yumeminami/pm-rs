@@ -1353,12 +1353,12 @@ This linear Avellaneda-Stoikov-style rule uses fixed point throughout, with no s
 **PR-3 rules.** `PricingParams::new` validates a `PricingSpec`: tick in 1..=9999 pips, positive order-size-valid quantity, base half spread ≥1 pip, base plus aging spread ≤9999 pips, positive skew unit and position limit, skew cap ≤9999 pips, and 1 ≤ pull_before_expiry_secs ≤ last_phase_secs. WVM fair_value and shrink stay in pm-oms. Golden vectors pass the integer shrink output to pm-loop as a value.
 
 1. Validate fair value in 0..=10¹² ppt. One pip is 10⁸ ppt.
-2. Use the worse of book and reference freshness. Pull for Stale or Invalid, an untradable or empty book, or an out-of-range touch. Always pull at or below pull_before_expiry_secs. At or below last_phase_secs, quote only with quote_in_last_phase approval (first240/last60 in a 300-second window).
+2. Use the worse of book and reference freshness. Pull for Stale or Invalid, an untradable, empty, crossed or locked book, or an out-of-range touch. Always pull at or below pull_before_expiry_secs. At or below last_phase_secs, quote only with quote_in_last_phase approval (first240/last60 in a 300-second window).
 3. Aging selects Widened and adds the aging spread. Fresh selects Normal.
 4. Subtract signed skew from fair value in ppt, then subtract/add the half spread for bid/ask. Truncate skew toward zero before capping.
 5. Round bid down and ask up to tick multiples. Cap bid at the highest legal grid price and floor ask at one tick.
 6. Clamp bid strictly below the touch ask and ask strictly above the touch bid, on grid. Each present touch applies independently on one-sided books. Rounding and clamping never increase aggressiveness.
-7. Drop prices outside the legal grid. At the positive position limit or beyond, drop the bid. At the negative limit or below, drop the ask. A surviving side retains its mode. Pull if both resulting sides exist and bid ≥ ask.
+7. Drop prices outside the legal grid. At the positive position limit or beyond, drop the bid. At the negative limit or below, drop the ask. A surviving side retains its mode. Pull if both resulting sides are absent, or both exist and bid >= ask.
 
 For quantity q in micros and ask p in pips, `taker_edge_ok` requires floor(q × fv / 10¹²) strictly greater than cost + fee + edge. Cost = ceil(q × p / 10⁴), fee = ceil(q × fee_rate_ppm × p × (10⁴ − p) / 10¹⁴), and edge = ceil(cost × required_edge_ppm / 10⁶).
 

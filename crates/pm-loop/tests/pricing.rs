@@ -173,6 +173,36 @@ fn phase_cases(approved: bool) -> Test {
     Ok(())
 }
 #[test]
+fn both_sides_dropped_is_pulled() -> Test {
+    let p = params(spec()?)?;
+    let i = PricingInput {
+        fair_value_ppt: 0,
+        net_position_micros: p
+            .spec()
+            .max_position_micros
+            .checked_neg()
+            .ok_or("position")?,
+        ..input(Some(4900), None)?
+    };
+    for f in [Fresh, Aging { age_ms: 200 }] {
+        check(&i, &p, f, Pulled, (None, None))?;
+    }
+    Ok(())
+}
+#[test]
+fn crossed_or_locked_book_is_pulled() -> Test {
+    let p = params(spec()?)?;
+    let policy = FreshnessPolicy::new(100, 1000).map_err(err)?;
+    for (bid, ask) in [(5100, 4900), (5000, 5000)] {
+        let i = input(Some(bid), Some(ask))?;
+        equal(classify_book(&i.book, i.book.received, policy), Ok(Invalid))?;
+        for f in [Fresh, Aging { age_ms: 200 }, Stale { age_ms: 1000 }] {
+            check(&i, &p, f, Pulled, (None, None))?;
+        }
+    }
+    Ok(())
+}
+#[test]
 fn time_segmentation_boundaries() -> Test {
     phase_cases(false)?;
     phase_cases(true)
@@ -431,7 +461,17 @@ fn taker_edge() -> Test {
 }
 // Exhaust every legal price. The reference never divides a target price by the tick.
 fn reference(i: &PricingInput, s: PricingSpec, f: Freshness) -> Result<(QuoteMode, Sides), String> {
-    if i.seconds_remaining <= s.pull_before_expiry_secs
+    let bid = i.book.top.bid.map(|(p, _)| p.pips());
+    let ask = i.book.top.ask.map(|(p, _)| p.pips());
+    if !i.book.tradable
+        || (bid.is_none() && ask.is_none())
+        || [bid, ask]
+            .into_iter()
+            .flatten()
+            .any(|p| !(1..=9999).contains(&p))
+        || bid.zip(ask).is_some_and(|(b, a)| b >= a)
+        || matches!(f, Stale { .. } | Invalid)
+        || i.seconds_remaining <= s.pull_before_expiry_secs
         || (!s.quote_in_last_phase && i.seconds_remaining <= s.last_phase_secs)
     {
         return Ok((Pulled, (None, None)));
@@ -480,7 +520,14 @@ fn reference(i: &PricingInput, s: PricingSpec, f: Freshness) -> Result<(QuoteMod
             ask = Some(g);
         }
     }
-    Ok((mode, (bid, ask)))
+    Ok((
+        if bid.is_none() && ask.is_none() {
+            Pulled
+        } else {
+            mode
+        },
+        (bid, ask),
+    ))
 }
 #[test]
 fn differential_against_brute_force_reference() -> Test {
@@ -491,7 +538,8 @@ fn differential_against_brute_force_reference() -> Test {
         seed ^= seed << 17;
         seed.checked_rem(bound).ok_or("bound")
     };
-    for _ in 0..4000 {
+    let mut counts = [0_u16; 7];
+    for _ in 0..8000 {
         let tick = match draw(3)? {
             0 => 1,
             1 => 5,
@@ -512,12 +560,22 @@ fn differential_against_brute_force_reference() -> Test {
             .checked_add(1)
             .and_then(|n| n.checked_add(gap))
             .ok_or("ask")?;
-        let book = match draw(3)? {
+        let bad = match draw(3)? {
+            0 => 0,
+            1 => 10000,
+            _ => u32::MAX,
+        };
+        let book = match draw(12)? {
             0 => (Some(b), None),
             1 => (None, Some(a)),
+            2 => (None, None),
+            3 => (Some(a), Some(b)),
+            4 => (Some(b), Some(b)),
+            5 => (Some(bad), None),
+            6 => (None, Some(bad)),
             _ => (Some(b), Some(a)),
         };
-        let i = PricingInput {
+        let mut i = PricingInput {
             fair_value_ppt: i64::try_from(draw(1_000_000_000_001)?).map_err(err)?,
             net_position_micros: i64::try_from(draw(250_000_001)?)
                 .map_err(err)?
@@ -526,13 +584,48 @@ fn differential_against_brute_force_reference() -> Test {
             seconds_remaining: u32::try_from(draw(301)?).map_err(err)?,
             ..input(book.0, book.1)?
         };
-        let f = if draw(2)? == 0 {
-            Fresh
-        } else {
-            Aging { age_ms: 200 }
+        i.book.tradable = draw(8)? != 0;
+        let f = match draw(6)? {
+            0 => Stale { age_ms: 1000 },
+            1 => Invalid,
+            2 | 3 => Aging { age_ms: 200 },
+            _ => Fresh,
         };
+        let pair = book.0.zip(book.1);
+        let defects = [
+            pair.is_some_and(|(b, a)| b > a),
+            pair.is_some_and(|(b, a)| b == a),
+            book == (None, None),
+            [book.0, book.1]
+                .into_iter()
+                .flatten()
+                .any(|p| !(1..=9999).contains(&p)),
+            matches!(f, Stale { .. }),
+            f == Invalid,
+            !i.book.tradable,
+        ];
+        for (count, hit) in counts.iter_mut().zip(defects) {
+            *count = count.checked_add(u16::from(hit)).ok_or("count")?;
+        }
         let (mode, prices) = reference(&i, s, f)?;
-        check(&i, &params(s)?, f, mode, prices)?;
+        check(&i, &params(s)?, f, mode, prices)
+            .map_err(|e| format!("input={i:?} spec={s:?} freshness={f:?}: {e}"))?;
+    }
+    for (name, count) in [
+        "crossed",
+        "locked",
+        "empty",
+        "out-of-range",
+        "Stale",
+        "Invalid",
+        "untradable",
+    ]
+    .into_iter()
+    .zip(counts)
+    {
+        if count == 0 {
+            return Err(format!("no {name} cases"));
+        }
     }
     Ok(())
 }
