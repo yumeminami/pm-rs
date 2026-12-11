@@ -1,5 +1,11 @@
 # Release dependencies
 
+## Minimal execution loop
+
+pm-loop adds one core workspace package. Its only dependencies are pm-types and
+pm-ledger. It adds no third-party package, worker or lock. Justify the program
+shell and any new dependency here before it lands.
+
 ## Independent recorder
 
 `pm-recorder` adds one program-layer workspace package and no third-party package.

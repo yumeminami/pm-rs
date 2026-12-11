@@ -626,6 +626,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pm-loop"
+version = "0.1.0"
+dependencies = [
+ "pm-ledger",
+ "pm-types",
+]
+
+[[package]]
 name = "pm-mock-exchange"
 version = "0.1.0"
 dependencies = [
