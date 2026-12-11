@@ -563,12 +563,12 @@ impl DualLedger {
         view: ExposureView,
         now: MonoNs,
     ) -> Result<Exposure> {
-        let bucket = self
-            .state
-            .buckets
-            .get(&instrument)
-            .copied()
-            .unwrap_or_default();
+        let Some(bucket) = self.state.buckets.get(&instrument) else {
+            return Ok(Exposure {
+                worst_long_micros: 0,
+                worst_short_micros: 0,
+            });
+        };
         let mut buys = bucket.open_buy_micros;
         let mut sells = bucket.open_sell_micros;
         if view == ExposureView::Quote {
@@ -679,6 +679,12 @@ impl DualLedger {
         match row.status {
             RestOrderStatus::Live => {
                 self.state.orders.get_mut(&order).ok_or(INVALID)?.phase = OrderPhase::Accepted
+            }
+            RestOrderStatus::Matched
+                if !disagreement && row.size_matched_micros == row.original.micros() =>
+            {
+                self.close(order)?;
+                queries.remove(&order);
             }
             RestOrderStatus::Canceled if !disagreement => self.close(order)?,
             _ => {

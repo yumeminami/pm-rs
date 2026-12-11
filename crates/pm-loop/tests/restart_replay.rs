@@ -142,7 +142,16 @@ impl Exchange {
         }
         log.push(self.fill(b'A', FillStatus::Failed, qty)?);
         log.push(self.fill(b'B', FillStatus::Final, qty)?);
-        log.push(LedgerEvent::CancelConfirmed { order });
+        if self.epoch.0 & 1 == 0 {
+            let remaining = row
+                .original
+                .micros()
+                .checked_sub(qty.micros().checked_mul(2).ok_or("qty")?)
+                .ok_or("remaining")?;
+            log.push(self.fill(b'D', FillStatus::Final, ok!(Qty::new(remaining)))?);
+        } else {
+            log.push(LedgerEvent::CancelConfirmed { order });
+        }
         Ok(log)
     }
     fn observe(&mut self, event: LedgerEvent) -> Check {
@@ -188,6 +197,9 @@ impl Exchange {
             .filter(|t| t.status != FillStatus::Failed)
             .try_fold(0i64, |n, t| n.checked_add(t.qty.micros()))
             .ok_or("matches")?;
+        if self.row.size_matched_micros == self.row.original.micros() {
+            self.closed = true;
+        }
         Ok(())
     }
     fn listed(&self) -> bool {
@@ -218,7 +230,9 @@ impl Exchange {
                 vec![(
                     self.row.order,
                     HashLookup::Found(RestOrder {
-                        status: if self.closed {
+                        status: if self.row.size_matched_micros == self.row.original.micros() {
+                            RestOrderStatus::Matched
+                        } else if self.closed {
                             RestOrderStatus::Canceled
                         } else {
                             RestOrderStatus::Live

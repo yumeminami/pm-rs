@@ -580,3 +580,127 @@ fn cash_headroom_counts_only_pending_buys_and_quote_soft_release() -> Check {
     check!(ok!(l.cash_headroom(ExposureView::Risk, now)).micros() == 60);
     Ok(())
 }
+
+#[test]
+fn rest_fully_matched_with_booked_fills_closes() -> Check {
+    for side in [Side::Buy, Side::Sell] {
+        let mut l = ledger()?;
+        let r = row(1, side)?;
+        ok!(send(&mut l, prepare(r)?));
+        let partial = trade(r, 1, FillStatus::Booked)?;
+        ok!(send(&mut l, event(partial)));
+        // Failed restores remaining and subtracts the same quantity from matched.
+        // Booking the last fill therefore always closes before lookup runs.
+        ok!(send(
+            &mut l,
+            event(RestTrade {
+                status: FillStatus::Failed,
+                ..partial
+            })
+        ));
+        let full = RestOrder {
+            status: RestOrderStatus::Matched,
+            size_matched_micros: r.original.micros(),
+            ..r
+        };
+        let last = RestTrade {
+            qty: r.original,
+            ..trade(r, 2, FillStatus::Booked)?
+        };
+        let report = ok!(l.reconcile(&RestView {
+            listed: vec![r],
+            trades: vec![last],
+            looked_up: vec![(r.order, HashLookup::Found(full))],
+        }));
+        let s = ok!(l.snapshot());
+        let bucket = s.buckets.get(&r.instrument).ok_or("missing bucket")?;
+        check!(
+            bucket.open_buy_micros == 0
+                && bucket.open_sell_micros == 0
+                && s.cash.reserved.micros() == 0
+        );
+        check!(!s.orders.contains_key(&r.order) && !report.requery.contains(&r.order));
+        check!(report.drift == vec![Drift::FillMissing(last.key)]);
+    }
+    Ok(())
+}
+
+fn check_matched_hold(l: &mut DualLedger, listed: RestOrder, found: RestOrder) -> Check {
+    let before = l.clone();
+    let report = ok!(l.reconcile(&RestView {
+        listed: vec![listed],
+        looked_up: vec![(listed.order, HashLookup::Found(found))],
+        ..rest()
+    }));
+    check!(*l == before && report.requery.contains(&listed.order));
+    Ok(())
+}
+
+#[test]
+fn rest_matched_with_missing_fill_evidence_keeps_reservation() -> Check {
+    let mut l = ledger()?;
+    let r = row(1, Side::Buy)?;
+    ok!(send(&mut l, prepare(r)?));
+    let partial = trade(r, 1, FillStatus::Booked)?;
+    ok!(send(&mut l, event(partial)));
+    let listed = RestOrder {
+        size_matched_micros: partial.qty.micros(),
+        ..r
+    };
+    for matched in [r.original.micros(), partial.qty.micros()] {
+        check_matched_hold(
+            &mut l,
+            listed,
+            RestOrder {
+                status: RestOrderStatus::Matched,
+                size_matched_micros: matched,
+                ..r
+            },
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn rest_matched_with_mismatched_terms_does_not_close() -> Check {
+    let mut l = ledger()?;
+    let r = row(1, Side::Buy)?;
+    ok!(send(&mut l, prepare(r)?));
+    let full = RestOrder {
+        status: RestOrderStatus::Matched,
+        size_matched_micros: r.original.micros(),
+        ..r
+    };
+    for found in [
+        RestOrder {
+            instrument: row(2, Side::Buy)?.instrument,
+            ..full
+        },
+        RestOrder {
+            side: Side::Sell,
+            ..full
+        },
+        RestOrder {
+            price: Price::new(4999),
+            ..full
+        },
+        RestOrder {
+            original: ok!(Qty::new(102)),
+            size_matched_micros: 102,
+            ..full
+        },
+    ] {
+        check_matched_hold(&mut l, r, found)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_bucket_has_zero_exposure() -> Check {
+    let l = ledger()?;
+    for view in [ExposureView::Risk, ExposureView::Quote] {
+        let exposure = ok!(l.exposure(row(1, Side::Buy)?.instrument, view, MonoNs(0)));
+        check!(exposure.worst_long_micros == 0 && exposure.worst_short_micros == 0);
+    }
+    Ok(())
+}
