@@ -1,7 +1,7 @@
 //! Job: Expose the newest book or reference observation.
 //! Why: The paired_book_coverage gate stalled independent consumers.
 //! Guarantees: Reads never wait or mutate. Only increasing (generation, version) pairs replace the value.
-//! Failure: Count fenced frames. Future timestamps, unusable books and nonpositive references are Invalid.
+//! Failure: Count fenced frames. Future timestamps, empty or malformed books and nonpositive references are Invalid.
 //! Rejected: Waiting for paired updates or detecting feed gaps here. The caller samples time after reading.
 //! Design: DESIGN.md section 14.2
 
@@ -202,15 +202,25 @@ fn classify(received: MonoNs, now: MonoNs, policy: FreshnessPolicy) -> Result<Fr
         Freshness::Stale { age_ms }
     })
 }
+impl BookSnapshot {
+    /// Tradable, with at least one side, every price in 1..=9999, and no crossed or locked touch.
+    pub(crate) fn is_quotable(&self) -> bool {
+        self.tradable
+            && (self.top.bid.is_some() || self.top.ask.is_some())
+            && !matches!((self.top.bid, self.top.ask), (Some((bid, _)), Some((ask, _))) if bid >= ask)
+            && [self.top.bid, self.top.ask]
+                .into_iter()
+                .flatten()
+                .all(|(price, _)| (1..=9999).contains(&price.pips()))
+    }
+}
 /// Classify the book at the supplied time.
 pub fn classify_book(
     book: &BookSnapshot,
     now: MonoNs,
     policy: FreshnessPolicy,
 ) -> Result<Freshness> {
-    if !book.tradable
-        || matches!((book.top.bid, book.top.ask), (Some((bid, _)), Some((ask, _))) if bid >= ask)
-    {
+    if !book.is_quotable() {
         return Ok(Freshness::Invalid);
     }
     classify(book.received, now, policy)
