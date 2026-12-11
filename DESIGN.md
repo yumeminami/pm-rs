@@ -1290,7 +1290,7 @@ Design PR D defines the interfaces. Seven implementation PRs follow in 14.12. Pa
 Write code with Codex at low reasoning effort. Antirez reviews each PR. Dali then reviews the money-touching ledger (14.4), venue changes (14.5) and journal records (14.6).
 We never merge our own PR.
 
-The owner selected PR-1's T1 to T4 report as the authoritative latency baseline. Until then, the following observations provide context only.
+PR-1 delivers the T1 to T4 math and an old-path replay fixture. The authoritative runtime T1 to T4 baseline lands in PR-7, when the shell is wired. Until then, the following observations provide context only.
 
 | Source | Observation | Limit |
 |---|---|---|
@@ -1333,6 +1333,8 @@ Each feed task overwrites one `Latest<T>` slot: one venue book stream per outcom
 A read copies the newest value and version counter. Snapshots carry the connection generation and local monotonic receive time. The book carries a tradable flag. The decision loop never waits for coverage.
 Classify each token independently with `FreshnessPolicy.fresh_ms` and `stale_ms`. Fresh permits normal quotes. Aging widens them. Stale, Invalid or missing data pulls that token's quotes immediately.
 A parse fault, crossed book or generation change clears tradability until a full snapshot arrives. Keep pm-feeds' BookTracker validation. Remove the wait on the other token.
+
+**PR-2 rules.** Publish accepts the first frame, then requires a strictly greater lexicographic (generation, version) pair. A higher generation resets the version. An older generation or a non-increasing version within the same generation returns Stale and increments its rejection counter, preserving the frame, fence and slot revision. Latest-only delivery hides intermediate revisions, so version gaps are accepted. BookTracker in pm-feeds owns gap detection and the tradable flag. Read never blocks or changes state. The caller samples now after reading the slot and passes it to the pure classifiers. Age is now minus received in nanoseconds. Comparing against the millisecond thresholds converted to nanoseconds, age < fresh is Fresh, fresh <= age < stale is Aging, and age >= stale is Stale. A future receive time, an untradable book, a crossed or locked book (bid >= ask), or a reference price <= 0 is Invalid. FreshnessPolicy::new requires 0 < fresh_ms < stale_ms and a stale threshold representable in u64 nanoseconds.
 
 **Tradeoff**
 
