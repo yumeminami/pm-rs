@@ -1499,6 +1499,8 @@ and choose a random journal lag from zero through W frames. Use the same ZombieP
 
 The shell PR adds a kill -9 version against pm-journal and pm-mock-exchange.
 
+**PR-4 rules (implementation choices).** A failed execution restores remaining size and its limit-price reservation while the order is working. Terminal orders stay closed. All execution terms except status are immutable. Cash headroom is signed, charges pending buys including fees, and credits quote-only releases rounded down to whole cash micros. Reservations and execution notionals require exact cash micros. Reconciliation compares listings before recovering trades, checks closures afterward, and commits atomically without advancing the ordinal. Reports sort and deduplicate drift and requery entries. Foreign counts include distinct REST hashes or execution keys per sweep and foreign stream observations since the previous successful sweep.
+
 **Tradeoff**
 
 Gain: Reservations cover every committed leg before send and fills affect the next quote before settlement.

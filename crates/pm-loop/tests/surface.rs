@@ -1,6 +1,6 @@
 //! Job: Check representative operations on the design surface.
 //! Why: A silent success could enable quoting after crossed post-only rejects.
-//! Guarantees: Every sampled operation must report that its body is absent.
+//! Guarantees: An empty ledger has zero exposure. Unfinished operations report their labels.
 //! Failure: An unexpected result fails the test and blocks acceptance.
 //! Rejected: Using successful placeholders for unfinished operations.
 //! Design: DESIGN.md section 14.1
@@ -19,7 +19,7 @@ use pm_loop::{
 };
 use pm_types::{InstrumentId, Micros, RunId};
 #[test]
-fn ledger_reports_unimplemented() -> Result<(), &'static str> {
+fn empty_ledger_rejects_ack_and_has_zero_exposure() -> Result<(), &'static str> {
     let order = OrderRef { hash: [1; 32] };
     let now = MonoNs(1);
     let zombie = ZombiePolicy::new(1500, 80).map_err(|_| "policy")?;
@@ -42,18 +42,19 @@ fn ledger_reports_unimplemented() -> Result<(), &'static str> {
             seq: 1,
             event: LedgerEvent::Accepted { order }
         }),
-        Err(LoopError::Unimplemented(_))
+        Err(LoopError::Invalid(_))
     ) {
-        return Err("unexpected result from ledger.apply");
+        return Err("ack accepted without preparation");
     }
-    if !matches!(
-        ledger.exposure(instrument, ExposureView::Quote, now),
-        Err(LoopError::Unimplemented(_))
-    ) {
-        return Err("unexpected result from ledger.exposure");
-    }
-    if !matches!(ledger.reconcile(&rest), Err(LoopError::Unimplemented(_))) {
-        return Err("unexpected result from ledger.reconcile");
+    let exposure = ledger
+        .exposure(instrument, ExposureView::Quote, now)
+        .map_err(|_| "exposure")?;
+    let report = ledger.reconcile(&rest).map_err(|_| "reconcile")?;
+    if exposure.worst_long_micros != 0
+        || exposure.worst_short_micros != 0
+        || !report.drift.is_empty()
+    {
+        return Err("empty ledger has exposure or drift");
     }
     Ok(())
 }
